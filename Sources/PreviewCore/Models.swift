@@ -1,0 +1,330 @@
+import Foundation
+import UniformTypeIdentifiers
+
+// MARK: - Workspace Color
+
+/// Soothing, eye-friendly accent colors for workspaces.
+public enum WorkspaceColor: String, CaseIterable, Codable, Sendable, Identifiable {
+    case sage
+    case slate
+    case ocean
+    case sand
+    case lavender
+    case rose
+    case amber
+    case mist
+
+    public var id: String { rawValue }
+
+    public var displayName: String {
+        switch self {
+        case .sage: "Sage"
+        case .slate: "Slate"
+        case .ocean: "Ocean"
+        case .sand: "Sand"
+        case .lavender: "Lavender"
+        case .rose: "Rose"
+        case .amber: "Amber"
+        case .mist: "Mist"
+        }
+    }
+
+    /// RGB tuple (0...1) so PreviewCore stays decoupled from SwiftUI/AppKit.
+    public var rgb: (red: Double, green: Double, blue: Double) {
+        switch self {
+        case .sage: (0.45, 0.65, 0.55)
+        case .slate: (0.46, 0.53, 0.62)
+        case .ocean: (0.35, 0.57, 0.72)
+        case .sand: (0.73, 0.65, 0.50)
+        case .lavender: (0.58, 0.52, 0.75)
+        case .rose: (0.76, 0.51, 0.56)
+        case .amber: (0.80, 0.62, 0.36)
+        case .mist: (0.52, 0.66, 0.67)
+        }
+    }
+}
+
+// MARK: - Document Tag
+
+/// Study workflow tag for documents inside a workspace.
+public enum DocumentTag: String, CaseIterable, Codable, Sendable, Identifiable {
+    case none
+    case todo
+    case doing
+    case done
+
+    public var id: String { rawValue }
+
+    public var displayName: String {
+        switch self {
+        case .none: "No Tag"
+        case .todo: "Todo"
+        case .doing: "Doing"
+        case .done: "Done"
+        }
+    }
+
+    public var symbolName: String {
+        switch self {
+        case .none: "tag"
+        case .todo: "circle"
+        case .doing: "circle.lefthalf.filled"
+        case .done: "checkmark.circle.fill"
+        }
+    }
+}
+
+// MARK: - Document Kind
+
+/// Supported native document formats in Preview++.
+public enum DocumentKind: String, Codable, Sendable {
+    case pdf
+    case markdown
+    case image
+    case unsupported
+
+    public var systemImage: String {
+        switch self {
+        case .pdf: "doc.richtext"
+        case .markdown: "doc.text"
+        case .image: "photo"
+        case .unsupported: "doc"
+        }
+    }
+
+    public static func detect(for url: URL) -> DocumentKind {
+        let ext = url.pathExtension.lowercased()
+        switch ext {
+        case "pdf":
+            return .pdf
+        case "md", "markdown", "mdown", "mkd":
+            return .markdown
+        case "png", "jpg", "jpeg", "heic", "heif", "tiff", "tif", "gif", "webp", "bmp":
+            return .image
+        default:
+            if let type = UTType(filenameExtension: ext) {
+                if type.conforms(to: .pdf) { return .pdf }
+                if type.conforms(to: .image) { return .image }
+            }
+            return .unsupported
+        }
+    }
+}
+
+// MARK: - Workspace
+
+/// An isolated study/project context with its own color, folder root, tags, and persisted tabs.
+public struct Workspace: Identifiable, Codable, Hashable, Sendable {
+    public let id: UUID
+    public var name: String
+    public var rootPath: String?
+    public var color: WorkspaceColor
+    public var createdAt: Date
+    public var lastOpenedAt: Date
+    public var sortOrder: Int
+
+    public init(
+        id: UUID = UUID(),
+        name: String,
+        rootPath: String? = nil,
+        color: WorkspaceColor = .sage,
+        createdAt: Date = Date(),
+        lastOpenedAt: Date = Date(),
+        sortOrder: Int = 0
+    ) {
+        self.id = id
+        self.name = name
+        self.rootPath = rootPath
+        self.color = color
+        self.createdAt = createdAt
+        self.lastOpenedAt = lastOpenedAt
+        self.sortOrder = sortOrder
+    }
+
+    public var rootURL: URL? {
+        rootPath.map { URL(fileURLWithPath: $0, isDirectory: true) }
+    }
+}
+
+// MARK: - Tab State
+
+/// Persisted open tab state inside a workspace so reopening resumes right where the user left off.
+public struct TabState: Identifiable, Codable, Hashable, Sendable {
+    public let id: UUID
+    public let workspaceID: UUID
+    public var filePath: String
+    public var title: String
+    public var kind: DocumentKind
+    public var pdfPageIndex: Int
+    public var scrollOffsetY: Double
+    public var zoomScale: Double
+    public var isPinned: Bool
+    public var orderIndex: Int
+    public var lastAccessedAt: Date
+
+    public init(
+        id: UUID = UUID(),
+        workspaceID: UUID,
+        filePath: String,
+        title: String? = nil,
+        kind: DocumentKind? = nil,
+        pdfPageIndex: Int = 0,
+        scrollOffsetY: Double = 0,
+        zoomScale: Double = 1.0,
+        isPinned: Bool = false,
+        orderIndex: Int = 0,
+        lastAccessedAt: Date = Date()
+    ) {
+        let url = URL(fileURLWithPath: filePath)
+        self.id = id
+        self.workspaceID = workspaceID
+        self.filePath = filePath
+        self.title = title ?? url.lastPathComponent
+        self.kind = kind ?? DocumentKind.detect(for: url)
+        self.pdfPageIndex = pdfPageIndex
+        self.scrollOffsetY = scrollOffsetY
+        self.zoomScale = zoomScale
+        self.isPinned = isPinned
+        self.orderIndex = orderIndex
+        self.lastAccessedAt = lastAccessedAt
+    }
+
+    public var fileURL: URL {
+        URL(fileURLWithPath: filePath)
+    }
+}
+
+// MARK: - Split Pane State
+
+/// Represents an individual pane in a dynamically sized multi-pane split layout.
+public struct SplitPaneState: Identifiable, Codable, Hashable, Sendable {
+    public let id: UUID
+    public let workspaceID: UUID
+    public var tabID: UUID?
+    /// Relative width ratio weight among sibling panes (dynamically normalized and clamped to minimum width).
+    public var weight: Double
+    public var orderIndex: Int
+
+    public init(
+        id: UUID = UUID(),
+        workspaceID: UUID,
+        tabID: UUID? = nil,
+        weight: Double = 1.0,
+        orderIndex: Int = 0
+    ) {
+        self.id = id
+        self.workspaceID = workspaceID
+        self.tabID = tabID
+        self.weight = max(0.05, weight)
+        self.orderIndex = orderIndex
+    }
+}
+
+// MARK: - Workspace UI State
+
+/// Layout and session restoration state for a workspace window.
+public struct WorkspaceUIState: Codable, Hashable, Sendable {
+    public let workspaceID: UUID
+    public var activeTabID: UUID?
+    public var focusedPaneID: UUID?
+    public var isLeftSidebarVisible: Bool
+    public var isRightInspectorVisible: Bool
+    public var activeTagFilter: DocumentTag?
+
+    public init(
+        workspaceID: UUID,
+        activeTabID: UUID? = nil,
+        focusedPaneID: UUID? = nil,
+        isLeftSidebarVisible: Bool = true,
+        isRightInspectorVisible: Bool = false,
+        activeTagFilter: DocumentTag? = nil
+    ) {
+        self.workspaceID = workspaceID
+        self.activeTabID = activeTabID
+        self.focusedPaneID = focusedPaneID
+        self.isLeftSidebarVisible = isLeftSidebarVisible
+        self.isRightInspectorVisible = isRightInspectorVisible
+        self.activeTagFilter = activeTagFilter
+    }
+}
+
+// MARK: - Saved Signature
+
+/// Locally stored signature image data (PNG) for signing PDFs.
+public struct SavedSignature: Identifiable, Codable, Hashable, Sendable {
+    public let id: UUID
+    public var name: String
+    public var pngData: Data
+    public var createdAt: Date
+
+    public init(id: UUID = UUID(), name: String, pngData: Data, createdAt: Date = Date()) {
+        self.id = id
+        self.name = name
+        self.pngData = pngData
+        self.createdAt = createdAt
+    }
+}
+
+// MARK: - Markdown View Mode
+
+public enum MarkdownViewMode: String, CaseIterable, Codable, Sendable, Identifiable {
+    case edit
+    case split
+    case preview
+
+    public var id: String { rawValue }
+
+    public var displayName: String {
+        switch self {
+        case .edit: "Edit"
+        case .split: "Split"
+        case .preview: "Preview"
+        }
+    }
+}
+
+// MARK: - App Settings
+
+/// Global application preferences persisted in SQLite.
+public struct AppSettings: Codable, Hashable, Sendable {
+    /// Global kill-switch to disable all AI features (Phase 2 Markitdown MCP & Phase 3 LLM).
+    public var isAIEnabled: Bool
+    public var defaultMarkdownViewMode: MarkdownViewMode
+    public var lastActiveWorkspaceID: UUID?
+
+    public init(
+        isAIEnabled: Bool = false,
+        defaultMarkdownViewMode: MarkdownViewMode = .split,
+        lastActiveWorkspaceID: UUID? = nil
+    ) {
+        self.isAIEnabled = isAIEnabled
+        self.defaultMarkdownViewMode = defaultMarkdownViewMode
+        self.lastActiveWorkspaceID = lastActiveWorkspaceID
+    }
+}
+
+// MARK: - File Tree Node
+
+/// Lightweight representation of a workspace folder or supported file for the left sidebar.
+public struct FileTreeNode: Identifiable, Hashable, Sendable {
+    public let id: String
+    public let url: URL
+    public let name: String
+    public let isDirectory: Bool
+    public let kind: DocumentKind
+    public var children: [FileTreeNode]
+
+    public init(
+        url: URL,
+        isDirectory: Bool,
+        kind: DocumentKind,
+        children: [FileTreeNode] = []
+    ) {
+        self.id = url.standardizedFileURL.path
+        self.url = url.standardizedFileURL
+        self.name = url.lastPathComponent
+        self.isDirectory = isDirectory
+        self.kind = kind
+        self.children = children
+    }
+}

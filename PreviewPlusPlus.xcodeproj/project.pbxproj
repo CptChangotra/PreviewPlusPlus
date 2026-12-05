@@ -1,0 +1,328 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 56;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		AA0001010000000000000001 /* PreviewPlusPlusApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0001010000000000000001 /* PreviewPlusPlusApp.swift */; };
+		AA0001010000000000000002 /* AppCoordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0001010000000000000002 /* AppCoordinator.swift */; };
+		AA0001010000000000000003 /* WorkspaceSessionController.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0001010000000000000003 /* WorkspaceSessionController.swift */; };
+		AA0001010000000000000004 /* ThemeHelpers.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0001010000000000000004 /* ThemeHelpers.swift */; };
+		AA0001010000000000000005 /* TopTabBarView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0001010000000000000005 /* TopTabBarView.swift */; };
+		AA0001010000000000000006 /* LeftSidebarView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0001010000000000000006 /* LeftSidebarView.swift */; };
+		AA0001010000000000000007 /* RightInspectorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0001010000000000000007 /* RightInspectorView.swift */; };
+		AA0001010000000000000008 /* Sheets.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0001010000000000000008 /* Sheets.swift */; };
+		AA0001010000000000000009 /* WorkspaceWindowView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0001010000000000000009 /* WorkspaceWindowView.swift */; };
+		AA0002010000000000000001 /* PreviewCore in Frameworks */ = {isa = PBXBuildFile; productRef = DD0001010000000000000001 /* PreviewCore */; };
+		AA0002010000000000000002 /* PreviewPDF in Frameworks */ = {isa = PBXBuildFile; productRef = DD0001010000000000000002 /* PreviewPDF */; };
+		AA0002010000000000000003 /* PreviewMarkdown in Frameworks */ = {isa = PBXBuildFile; productRef = DD0001010000000000000003 /* PreviewMarkdown */; };
+		AA0002010000000000000004 /* PreviewImage in Frameworks */ = {isa = PBXBuildFile; productRef = DD0001010000000000000004 /* PreviewImage */; };
+		AA0002010000000000000005 /* PreviewAI in Frameworks */ = {isa = PBXBuildFile; productRef = DD0001010000000000000005 /* PreviewAI */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXFileReference section */
+		BB0000010000000000000001 /* Preview++.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "Preview++.app"; sourceTree = BUILT_PRODUCTS_DIR; };
+		BB0001010000000000000001 /* PreviewPlusPlusApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PreviewPlusPlusApp.swift; sourceTree = "<group>"; };
+		BB0001010000000000000002 /* AppCoordinator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppCoordinator.swift; sourceTree = "<group>"; };
+		BB0001010000000000000003 /* WorkspaceSessionController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkspaceSessionController.swift; sourceTree = "<group>"; };
+		BB0001010000000000000004 /* ThemeHelpers.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ThemeHelpers.swift; sourceTree = "<group>"; };
+		BB0001010000000000000005 /* TopTabBarView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TopTabBarView.swift; sourceTree = "<group>"; };
+		BB0001010000000000000006 /* LeftSidebarView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LeftSidebarView.swift; sourceTree = "<group>"; };
+		BB0001010000000000000007 /* RightInspectorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RightInspectorView.swift; sourceTree = "<group>"; };
+		BB0001010000000000000008 /* Sheets.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sheets.swift; sourceTree = "<group>"; };
+		BB0001010000000000000009 /* WorkspaceWindowView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkspaceWindowView.swift; sourceTree = "<group>"; };
+		BB000101000000000000000A /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		CC0001010000000000000001 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				AA0002010000000000000001 /* PreviewCore in Frameworks */,
+				AA0002010000000000000002 /* PreviewPDF in Frameworks */,
+				AA0002010000000000000003 /* PreviewMarkdown in Frameworks */,
+				AA0002010000000000000004 /* PreviewImage in Frameworks */,
+				AA0002010000000000000005 /* PreviewAI in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		EE0001010000000000000001 = {
+			isa = PBXGroup;
+			children = (
+				EE0001010000000000000002 /* Sources */,
+				EE0001010000000000000006 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		EE0001010000000000000002 /* Sources */ = {
+			isa = PBXGroup;
+			children = (
+				EE0001010000000000000003 /* PreviewApp */,
+			);
+			path = Sources;
+			sourceTree = "<group>";
+		};
+		EE0001010000000000000003 /* PreviewApp */ = {
+			isa = PBXGroup;
+			children = (
+				BB0001010000000000000001 /* PreviewPlusPlusApp.swift */,
+				BB0001010000000000000002 /* AppCoordinator.swift */,
+				BB0001010000000000000003 /* WorkspaceSessionController.swift */,
+				BB0001010000000000000004 /* ThemeHelpers.swift */,
+				EE0001010000000000000004 /* Views */,
+				EE0001010000000000000005 /* Resources */,
+			);
+			path = PreviewApp;
+			sourceTree = "<group>";
+		};
+		EE0001010000000000000004 /* Views */ = {
+			isa = PBXGroup;
+			children = (
+				BB0001010000000000000005 /* TopTabBarView.swift */,
+				BB0001010000000000000006 /* LeftSidebarView.swift */,
+				BB0001010000000000000007 /* RightInspectorView.swift */,
+				BB0001010000000000000008 /* Sheets.swift */,
+				BB0001010000000000000009 /* WorkspaceWindowView.swift */,
+			);
+			path = Views;
+			sourceTree = "<group>";
+		};
+		EE0001010000000000000005 /* Resources */ = {
+			isa = PBXGroup;
+			children = (
+				BB000101000000000000000A /* Info.plist */,
+			);
+			path = Resources;
+			sourceTree = "<group>";
+		};
+		EE0001010000000000000006 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				BB0000010000000000000001 /* Preview++.app */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		FF0001010000000000000001 /* PreviewPlusPlus */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = GG0001010000000000000003 /* Build configuration list for PBXNativeTarget "PreviewPlusPlus" */;
+			buildPhases = (
+				CC0001010000000000000002 /* Sources */,
+				CC0001010000000000000001 /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = PreviewPlusPlus;
+			packageProductDependencies = (
+				DD0001010000000000000001 /* PreviewCore */,
+				DD0001010000000000000002 /* PreviewPDF */,
+				DD0001010000000000000003 /* PreviewMarkdown */,
+				DD0001010000000000000004 /* PreviewImage */,
+				DD0001010000000000000005 /* PreviewAI */,
+			);
+			productName = "Preview++";
+			productReference = BB0000010000000000000001 /* Preview++.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		FF0002010000000000000001 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				LastSwiftUpdateCheck = 1600;
+				LastUpgradeCheck = 1600;
+			};
+			buildConfigurationList = GG0001010000000000000001 /* Build configuration list for PBXProject "PreviewPlusPlus" */;
+			compatibilityVersion = "Xcode 14.0";
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+				Base,
+			);
+			mainGroup = EE0001010000000000000001;
+			packageReferences = (
+				HH0001010000000000000001 /* XCLocalSwiftPackageReference "." */,
+			);
+			productRefGroup = EE0001010000000000000006 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				FF0001010000000000000001 /* PreviewPlusPlus */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXSourcesBuildPhase section */
+		CC0001010000000000000002 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				AA0001010000000000000001 /* PreviewPlusPlusApp.swift in Sources */,
+				AA0001010000000000000002 /* AppCoordinator.swift in Sources */,
+				AA0001010000000000000003 /* WorkspaceSessionController.swift in Sources */,
+				AA0001010000000000000004 /* ThemeHelpers.swift in Sources */,
+				AA0001010000000000000005 /* TopTabBarView.swift in Sources */,
+				AA0001010000000000000006 /* LeftSidebarView.swift in Sources */,
+				AA0001010000000000000007 /* RightInspectorView.swift in Sources */,
+				AA0001010000000000000008 /* Sheets.swift in Sources */,
+				AA0001010000000000000009 /* WorkspaceWindowView.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin XCBuildConfiguration section */
+		GG0002010000000000000001 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				COMBINE_HIDPI_IMAGES = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				MACOSX_DEPLOYMENT_TARGET = 15.0;
+				ONLY_ACTIVE_ARCH = YES;
+				SDKROOT = macosx;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)";
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 6.0;
+			};
+			name = Debug;
+		};
+		GG0002010000000000000002 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				COMBINE_HIDPI_IMAGES = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				MACOSX_DEPLOYMENT_TARGET = 15.0;
+				SDKROOT = macosx;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_VERSION = 6.0;
+			};
+			name = Release;
+		};
+		GG0002010000000000000003 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_IDENTITY = "-";
+				CODE_SIGN_STYLE = Manual;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = "";
+				ENABLE_HARDENED_RUNTIME = NO;
+				INFOPLIST_FILE = Sources/PreviewApp/Resources/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				MARKETING_VERSION = 0.1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.previewplusplus.app;
+				PRODUCT_NAME = "Preview++";
+				SWIFT_VERSION = 6.0;
+			};
+			name = Debug;
+		};
+		GG0002010000000000000004 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_IDENTITY = "-";
+				CODE_SIGN_STYLE = Manual;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = "";
+				ENABLE_HARDENED_RUNTIME = NO;
+				INFOPLIST_FILE = Sources/PreviewApp/Resources/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				MARKETING_VERSION = 0.1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.previewplusplus.app;
+				PRODUCT_NAME = "Preview++";
+				SWIFT_VERSION = 6.0;
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		GG0001010000000000000001 /* Build configuration list for PBXProject "PreviewPlusPlus" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				GG0002010000000000000001 /* Debug */,
+				GG0002010000000000000002 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		GG0001010000000000000003 /* Build configuration list for PBXNativeTarget "PreviewPlusPlus" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				GG0002010000000000000003 /* Debug */,
+				GG0002010000000000000004 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+/* End XCConfigurationList section */
+
+/* Begin XCLocalSwiftPackageReference section */
+		HH0001010000000000000001 /* XCLocalSwiftPackageReference "." */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = .;
+		};
+/* End XCLocalSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		DD0001010000000000000001 /* PreviewCore */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = HH0001010000000000000001 /* XCLocalSwiftPackageReference "." */;
+			productName = PreviewCore;
+		};
+		DD0001010000000000000002 /* PreviewPDF */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = HH0001010000000000000001 /* XCLocalSwiftPackageReference "." */;
+			productName = PreviewPDF;
+		};
+		DD0001010000000000000003 /* PreviewMarkdown */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = HH0001010000000000000001 /* XCLocalSwiftPackageReference "." */;
+			productName = PreviewMarkdown;
+		};
+		DD0001010000000000000004 /* PreviewImage */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = HH0001010000000000000001 /* XCLocalSwiftPackageReference "." */;
+			productName = PreviewImage;
+		};
+		DD0001010000000000000005 /* PreviewAI */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = HH0001010000000000000001 /* XCLocalSwiftPackageReference "." */;
+			productName = PreviewAI;
+		};
+/* End XCSwiftPackageProductDependency section */
+	};
+	rootObject = FF0002010000000000000001 /* Project object */;
+}
