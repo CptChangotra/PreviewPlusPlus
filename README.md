@@ -52,6 +52,15 @@ See [Install](#install).
 
 ### Option 1: Homebrew Tap (Recommended)
 
+Make sure you have Homebrew installed on your machine with the following command:
+```zsh
+brew --version
+```
+If it isn't, run this command and follow instructions:
+```zsh
+/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
+```
+
 Requires **macOS 15.0 (Sequoia)** or newer (Apple Silicon & Intel Universal):
 
 ```zsh
