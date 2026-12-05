@@ -62,12 +62,14 @@ Built with **Swift 6**, **SwiftUI**, **AppKit**, **PDFKit**, **WebKit**, and **S
 Requires **macOS 15.0 (Sequoia)** or newer (Apple Silicon & Intel Universal):
 
 ```zsh
+brew trust --cask cptchangotra/tap/previewplusplus
 brew install --cask cptchangotra/tap/previewplusplus
 ```
 
 Or add the tap first:
 
 ```zsh
+brew trust --cask cptchangotra/tap/previewplusplus
 brew tap cptchangotra/tap
 brew install --cask previewplusplus
 ```
