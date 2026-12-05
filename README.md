@@ -48,6 +48,51 @@ See [Install](#install).
 
 ---
 
+## Install
+
+### Option 1: Homebrew Tap (Recommended)
+
+Requires **macOS 15.0 (Sequoia)** or newer (Apple Silicon & Intel Universal):
+
+```zsh
+brew trust --cask cptchangotra/tap/previewplusplus
+brew install --cask cptchangotra/tap/previewplusplus
+```
+
+Or add the tap first:
+
+```zsh
+brew trust --cask cptchangotra/tap/previewplusplus
+brew tap cptchangotra/tap
+brew install --cask previewplusplus
+```
+
+> Preview++ is ad-hoc signed. The Cask automatically clears `com.apple.quarantine` during `postflight`, installs `/Applications/Preview++.app`, links the `ppp` CLI tool, and registers **Services → Open in Preview++** in Finder.
+
+### Option 2: Build & Install from Source
+Requires Xcode (or Swift 6.0+ toolchain):
+
+```zsh
+./scripts/install.sh
+```
+
+To build a universal release archive (`dist/PreviewPlusPlus-v0.1.0-macos.zip`) and update `Casks/previewplusplus.rb` + `dist/homebrew-tap/`:
+
+```zsh
+./scripts/release.sh 0.1.0 --universal
+```
+
+### Option 3: Run from Xcode
+
+```zsh
+open PreviewPlusPlus.xcodeproj
+```
+
+Select the **PreviewPlusPlus** scheme and press `⌘R`.
+
+---
+
+
 ## Features
 
 ### Independent Windows First, Optional Workspaces
@@ -72,50 +117,6 @@ See [Install](#install).
 
 ---
 
-## Install
-
-### Option 1: Homebrew Tap (Recommended)
-
-Requires **macOS 15.0 (Sequoia)** or newer (Apple Silicon & Intel Universal):
-
-```zsh
-brew trust --cask cptchangotra/tap/previewplusplus
-brew install --cask cptchangotra/tap/previewplusplus
-```
-
-Or add the tap first:
-
-```zsh
-brew trust --cask cptchangotra/tap/previewplusplus
-brew tap cptchangotra/tap
-brew install --cask previewplusplus
-```
-
-> Preview++ is ad-hoc signed. The Cask automatically clears `com.apple.quarantine` during `postflight`, installs `/Applications/Preview++.app`, links the `ppp` CLI tool, and registers **Services → Open in Preview++** in Finder.
-
-### Option 2: Build & Install from Source
-
-Requires Xcode (or Swift 6.0+ toolchain):
-
-```zsh
-./scripts/install.sh
-```
-
-To build a universal release archive (`dist/PreviewPlusPlus-v0.1.0-macos.zip`) and update `Casks/previewplusplus.rb` + `dist/homebrew-tap/`:
-
-```zsh
-./scripts/release.sh 0.1.0 --universal
-```
-
-### Option 3: Run from Xcode
-
-```zsh
-open PreviewPlusPlus.xcodeproj
-```
-
-Select the **PreviewPlusPlus** scheme and press `⌘R`.
-
----
 
 ## Keyboard Shortcuts
 
