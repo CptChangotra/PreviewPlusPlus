@@ -6,14 +6,36 @@ import SwiftUI
 struct WindowChromeConfigurator: NSViewRepresentable {
     let titleBarHeight: CGFloat
     var onBecomeKey: () -> Void
+    var onFullScreenChanged: (Bool, CGFloat) -> Void
+    var shouldMaximizeOnDoubleClick: () -> Bool
+    var onEscapePressed: () -> Bool
+    var onOptionArrowStep: (Int) -> Bool
 
-    init(titleBarHeight: CGFloat = 42, onBecomeKey: @escaping () -> Void = {}) {
+    init(
+        titleBarHeight: CGFloat = 42,
+        onBecomeKey: @escaping () -> Void = {},
+        onFullScreenChanged: @escaping (Bool, CGFloat) -> Void = { _, _ in },
+        shouldMaximizeOnDoubleClick: @escaping () -> Bool = { true },
+        onEscapePressed: @escaping () -> Bool = { false },
+        onOptionArrowStep: @escaping (Int) -> Bool = { _ in false }
+    ) {
         self.titleBarHeight = titleBarHeight
         self.onBecomeKey = onBecomeKey
+        self.onFullScreenChanged = onFullScreenChanged
+        self.shouldMaximizeOnDoubleClick = shouldMaximizeOnDoubleClick
+        self.onEscapePressed = onEscapePressed
+        self.onOptionArrowStep = onOptionArrowStep
     }
 
     func makeCoordinator() -> Coordinator {
-        Coordinator(titleBarHeight: titleBarHeight, onBecomeKey: onBecomeKey)
+        Coordinator(
+            titleBarHeight: titleBarHeight,
+            onBecomeKey: onBecomeKey,
+            onFullScreenChanged: onFullScreenChanged,
+            shouldMaximizeOnDoubleClick: shouldMaximizeOnDoubleClick,
+            onEscapePressed: onEscapePressed,
+            onOptionArrowStep: onOptionArrowStep
+        )
     }
 
     func makeNSView(context: Context) -> ChromeObserverNSView {
@@ -25,6 +47,10 @@ struct WindowChromeConfigurator: NSViewRepresentable {
     func updateNSView(_ nsView: ChromeObserverNSView, context: Context) {
         context.coordinator.titleBarHeight = titleBarHeight
         context.coordinator.onBecomeKey = onBecomeKey
+        context.coordinator.onFullScreenChanged = onFullScreenChanged
+        context.coordinator.shouldMaximizeOnDoubleClick = shouldMaximizeOnDoubleClick
+        context.coordinator.onEscapePressed = onEscapePressed
+        context.coordinator.onOptionArrowStep = onOptionArrowStep
         if let window = nsView.window {
             context.coordinator.alignTrafficLights(in: window)
         }
@@ -34,17 +60,41 @@ struct WindowChromeConfigurator: NSViewRepresentable {
     final class Coordinator: NSObject {
         var titleBarHeight: CGFloat
         var onBecomeKey: () -> Void
+        var onFullScreenChanged: (Bool, CGFloat) -> Void
+        var shouldMaximizeOnDoubleClick: () -> Bool
+        var onEscapePressed: () -> Bool
+        var onOptionArrowStep: (Int) -> Bool
         private weak var observedWindow: NSWindow?
+        private var preZoomFrame: NSRect?
         nonisolated(unsafe) private var observers: [NSObjectProtocol] = []
+        nonisolated(unsafe) private var mouseDownMonitor: Any?
+        nonisolated(unsafe) private var keyDownMonitor: Any?
 
-        init(titleBarHeight: CGFloat, onBecomeKey: @escaping () -> Void) {
+        init(
+            titleBarHeight: CGFloat,
+            onBecomeKey: @escaping () -> Void,
+            onFullScreenChanged: @escaping (Bool, CGFloat) -> Void,
+            shouldMaximizeOnDoubleClick: @escaping () -> Bool,
+            onEscapePressed: @escaping () -> Bool,
+            onOptionArrowStep: @escaping (Int) -> Bool
+        ) {
             self.titleBarHeight = titleBarHeight
             self.onBecomeKey = onBecomeKey
+            self.onFullScreenChanged = onFullScreenChanged
+            self.shouldMaximizeOnDoubleClick = shouldMaximizeOnDoubleClick
+            self.onEscapePressed = onEscapePressed
+            self.onOptionArrowStep = onOptionArrowStep
         }
 
         deinit {
             for token in observers {
                 NotificationCenter.default.removeObserver(token)
+            }
+            if let monitor = mouseDownMonitor {
+                NSEvent.removeMonitor(monitor)
+            }
+            if let monitor = keyDownMonitor {
+                NSEvent.removeMonitor(monitor)
             }
         }
 
@@ -57,6 +107,8 @@ struct WindowChromeConfigurator: NSViewRepresentable {
                 observers.removeAll()
                 observedWindow = window
 
+                window.appearance = NSAppearance(named: .darkAqua)
+                window.backgroundColor = NSColor(calibratedRed: 0.094, green: 0.094, blue: 0.096, alpha: 1.0)
                 window.titleVisibility = .hidden
                 window.titlebarAppearsTransparent = true
                 window.styleMask.insert(.fullSizeContentView)
@@ -65,6 +117,8 @@ struct WindowChromeConfigurator: NSViewRepresentable {
                 let names: [Notification.Name] = [
                     NSWindow.didResizeNotification,
                     NSWindow.didEndLiveResizeNotification,
+                    NSWindow.didChangeScreenNotification,
+                    NSWindow.didEnterFullScreenNotification,
                     NSWindow.didExitFullScreenNotification,
                     NSWindow.didBecomeKeyNotification
                 ]
@@ -79,6 +133,18 @@ struct WindowChromeConfigurator: NSViewRepresentable {
                             MainActor.assumeIsolated {
                                 self.onBecomeKey()
                             }
+                        } else if notif.name == NSWindow.didEnterFullScreenNotification {
+                            MainActor.assumeIsolated {
+                                self.notifyFullScreenState(for: window, overrideFS: true)
+                            }
+                        } else if notif.name == NSWindow.didExitFullScreenNotification {
+                            MainActor.assumeIsolated {
+                                self.notifyFullScreenState(for: window, overrideFS: false)
+                            }
+                        } else if notif.name == NSWindow.didChangeScreenNotification || notif.name == NSWindow.didResizeNotification {
+                            MainActor.assumeIsolated {
+                                self.notifyFullScreenState(for: window, overrideFS: nil)
+                            }
                         }
                         MainActor.assumeIsolated {
                             self.alignTrafficLights(in: window)
@@ -90,6 +156,69 @@ struct WindowChromeConfigurator: NSViewRepresentable {
                 if window.isKeyWindow {
                     onBecomeKey()
                 }
+                notifyFullScreenState(for: window, overrideFS: nil)
+
+                if mouseDownMonitor == nil {
+                    mouseDownMonitor = NSEvent.addLocalMonitorForEvents(matching: .leftMouseDown) { [weak self] event in
+                        guard let self,
+                              let win = self.observedWindow,
+                              event.window === win,
+                              event.clickCount == 2 else {
+                            return event
+                        }
+                        let yFromTop = win.frame.height - event.locationInWindow.y
+                        let isFullScreen = win.styleMask.contains(.fullScreen)
+                        let topOffset: CGFloat = isFullScreen ? max(24, (win.screen?.safeAreaInsets.top ?? 0) + 6) : 0
+                        guard yFromTop >= topOffset && yFromTop <= (topOffset + self.titleBarHeight) else {
+                            return event
+                        }
+                        let hitView = win.contentView?.hitTest(event.locationInWindow)
+                        if hitView is NSControl {
+                            return event
+                        }
+                        if !isFullScreen && event.locationInWindow.x < 78 {
+                            return event
+                        }
+                        if self.shouldMaximizeOnDoubleClick() {
+                            self.animatedToggleMaximize(in: win)
+                            return nil
+                        }
+                        return event
+                    }
+                }
+                if keyDownMonitor == nil {
+                    keyDownMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+                        guard let self,
+                              let win = self.observedWindow,
+                              event.window === win else {
+                            return event
+                        }
+                        let modifiers = event.modifierFlags
+                            .intersection(.deviceIndependentFlagsMask)
+                            .intersection([.command, .option, .control, .shift])
+
+                        // Esc (keyCode 53): deselect persistent annotation tools / popups
+                        if event.keyCode == 53 && modifiers.isEmpty {
+                            if self.onEscapePressed() {
+                                return nil
+                            }
+                            return event
+                        }
+
+                        // Option + Up (126) / Option + Down (125): cycle annotation tool color
+                        if modifiers == .option && (event.keyCode == 126 || event.keyCode == 125) {
+                            if win.firstResponder is NSTextView {
+                                return event
+                            }
+                            let delta = event.keyCode == 126 ? -1 : 1
+                            if self.onOptionArrowStep(delta) {
+                                return nil
+                            }
+                        }
+
+                        return event
+                    }
+                }
             }
 
             DispatchQueue.main.async { [weak self, weak window] in
@@ -98,17 +227,51 @@ struct WindowChromeConfigurator: NSViewRepresentable {
             }
         }
 
+        private func animatedToggleMaximize(in win: NSWindow) {
+            guard let screen = win.screen ?? NSScreen.main else {
+                win.zoom(nil)
+                return
+            }
+            let targetMax = screen.visibleFrame
+            let isAlreadyMaximized = abs(win.frame.width - targetMax.width) < 6
+                && abs(win.frame.height - targetMax.height) < 6
+            let targetFrame: NSRect
+            if isAlreadyMaximized, let saved = preZoomFrame {
+                preZoomFrame = nil
+                targetFrame = saved
+            } else {
+                preZoomFrame = win.frame
+                targetFrame = targetMax
+            }
+            NSAnimationContext.runAnimationGroup { context in
+                context.duration = 0.22
+                context.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+                win.animator().setFrame(targetFrame, display: true)
+            }
+        }
+
+        private func notifyFullScreenState(for window: NSWindow, overrideFS: Bool?) {
+            let isFS = overrideFS ?? window.styleMask.contains(.fullScreen)
+            let screenTop = window.screen?.safeAreaInsets.top ?? 0
+            let inset: CGFloat = isFS ? max(24, screenTop > 0 ? screenTop + 6 : 24) : 0
+            onFullScreenChanged(isFS, inset)
+        }
+
         func alignTrafficLights(in window: NSWindow) {
+            guard !window.styleMask.contains(.fullScreen) else { return }
             let buttonTypes: [NSWindow.ButtonType] = [.closeButton, .miniaturizeButton, .zoomButton]
             // Center buttons at `titleBarHeight / 2` below the top edge of the window.
             let targetCenterInWindowY = window.frame.height - (titleBarHeight / 2.0)
 
-            for type in buttonTypes {
+            for (index, type) in buttonTypes.enumerated() {
                 guard let button = window.standardWindowButton(type),
                       let superview = button.superview else { continue }
 
-                let convertedPoint = superview.convert(NSPoint(x: 0, y: targetCenterInWindowY), from: nil)
+                let verticalMargin = round((titleBarHeight - button.frame.height) / 2.0)
+                let targetWindowX = verticalMargin + CGFloat(index) * 20.0
+                let convertedPoint = superview.convert(NSPoint(x: targetWindowX, y: targetCenterInWindowY), from: nil)
                 var origin = button.frame.origin
+                origin.x = round(convertedPoint.x)
                 origin.y = round(convertedPoint.y - (button.frame.height / 2.0))
                 button.setFrameOrigin(origin)
 
@@ -131,7 +294,8 @@ struct WindowChromeConfigurator: NSViewRepresentable {
                         sf.size.height = titleBarHeight
                         superview.frame = sf
                     }
-                    let refreshedPoint = superview.convert(NSPoint(x: 0, y: targetCenterInWindowY), from: nil)
+                    let refreshedPoint = superview.convert(NSPoint(x: targetWindowX, y: targetCenterInWindowY), from: nil)
+                    origin.x = round(refreshedPoint.x)
                     origin.y = round(refreshedPoint.y - (button.frame.height / 2.0))
                     button.setFrameOrigin(origin)
                 }

@@ -80,6 +80,7 @@ public enum DocumentTag: String, CaseIterable, Codable, Sendable, Identifiable {
 public enum DocumentKind: String, Codable, Sendable {
     case pdf
     case markdown
+    case epub
     case image
     case unsupported
 
@@ -87,6 +88,7 @@ public enum DocumentKind: String, Codable, Sendable {
         switch self {
         case .pdf: "doc.richtext"
         case .markdown: "doc.text"
+        case .epub: "book.closed"
         case .image: "photo"
         case .unsupported: "doc"
         }
@@ -99,6 +101,8 @@ public enum DocumentKind: String, Codable, Sendable {
             return .pdf
         case "md", "markdown", "mdown", "mkd":
             return .markdown
+        case "epub":
+            return .epub
         case "png", "jpg", "jpeg", "heic", "heif", "tiff", "tif", "gif", "webp", "bmp":
             return .image
         default:
@@ -384,6 +388,7 @@ public enum SidebarSpace: String, CaseIterable, Codable, Sendable, Identifiable 
     case directory
     case pdfPages
     case notes
+    case outline
 
     public var id: String { rawValue }
 
@@ -392,6 +397,7 @@ public enum SidebarSpace: String, CaseIterable, Codable, Sendable, Identifiable 
         case .directory: "Files"
         case .pdfPages: "Pages"
         case .notes: "Notes"
+        case .outline: "Sections"
         }
     }
 
@@ -400,6 +406,7 @@ public enum SidebarSpace: String, CaseIterable, Codable, Sendable, Identifiable 
         case .directory: "circle.fill"
         case .pdfPages: "pencil"
         case .notes: "brain"
+        case .outline: "pin"
         }
     }
 }

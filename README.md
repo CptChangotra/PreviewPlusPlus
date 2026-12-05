@@ -73,23 +73,39 @@ Sources/
 
 ### Requirements
 - macOS 15.0 (Sequoia) or newer
-- Xcode (or Swift 6.0+ toolchain)
 
-### Option 1: Build & Install `Preview++.app`
+### Option 1: Install via Homebrew Tap (Recommended for Users)
+
+```zsh
+brew install --cask cptchangotra/tap/previewplusplus
+```
+
+Or add the tap first:
+
+```zsh
+brew tap cptchangotra/tap
+brew install --cask previewplusplus
+```
+
+> Preview++ is unsigned (ad-hoc signed). The Cask automatically clears macOS Gatekeeper quarantine attributes (`com.apple.quarantine`) in `postflight`, links the `ppp` CLI tool, and registers the **Services → Open in Preview++** Finder context action for PDF and Markdown files.
+
+### Option 2: Build & Install from Source
+
+Requires Xcode (or Swift 6.0+ toolchain):
 
 ```zsh
 ./scripts/install.sh
 ```
 
-This compiles `PreviewPlusPlus` in Release mode, bundles `build/Preview++.app`, installs it to `/Applications/Preview++.app` (or `~/Applications/Preview++.app` if `/Applications` is not writable), and launches it.
+This compiles `Preview++` and `ppp` in Release mode, bundles `build/Preview++.app`, installs it to `/Applications/Preview++.app` (or `~/Applications/Preview++.app` if `/Applications` is not writable), symlinks `ppp`, refreshes LaunchServices & Finder Services, and launches it.
 
-To build the `.app` bundle locally without installing:
+To build a distributable GitHub Release `.zip` + Homebrew Cask (`v0.1.0`):
 
 ```zsh
-./scripts/install.sh --build-only
+./scripts/release.sh 0.1.0 --universal
 ```
 
-### Option 2: Run from Xcode
+### Option 3: Run from Xcode
 
 ```zsh
 open PreviewPlusPlus.xcodeproj

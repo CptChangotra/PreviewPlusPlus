@@ -3,25 +3,33 @@ set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 APP_NAME="Preview++"
-EXECUTABLE_NAME="PreviewPlusPlus"
+EXECUTABLE_NAME="Preview++"
 BUNDLE_ID="com.previewplusplus.app"
 MIN_MACOS="15.0"
+APP_VERSION="${PREVIEW_VERSION:-0.1.0}"
+BUILD_NUMBER="${PREVIEW_BUILD_NUMBER:-1}"
 
 BUILD_ONLY=false
-if [[ "${1:-}" == "--build-only" ]]; then
-    BUILD_ONLY=true
-fi
+ARCH_FLAGS=()
+for arg in "$@"; do
+    case "${arg}" in
+        --build-only) BUILD_ONLY=true ;;
+        --universal) ARCH_FLAGS=(--arch arm64 --arch x86_64) ;;
+    esac
+done
 
 # Prefer full Xcode toolchain when installed (avoids CLT/SDK version mismatches).
 if [[ -z "${DEVELOPER_DIR:-}" && -d "/Applications/Xcode.app/Contents/Developer" ]]; then
     export DEVELOPER_DIR="/Applications/Xcode.app/Contents/Developer"
 fi
 
-echo "Building ${APP_NAME} (Release)..."
-swift build --package-path "${ROOT_DIR}" -c release --product "${EXECUTABLE_NAME}"
+echo "Building ${APP_NAME} v${APP_VERSION} and ppp CLI (Release)..."
+swift build --package-path "${ROOT_DIR}" -c release ${ARCH_FLAGS[@]+"${ARCH_FLAGS[@]}"} --product "${EXECUTABLE_NAME}"
+swift build --package-path "${ROOT_DIR}" -c release ${ARCH_FLAGS[@]+"${ARCH_FLAGS[@]}"} --product "ppp"
 
-BIN_DIR="$(swift build --package-path "${ROOT_DIR}" -c release --show-bin-path)"
+BIN_DIR="$(swift build --package-path "${ROOT_DIR}" -c release ${ARCH_FLAGS[@]+"${ARCH_FLAGS[@]}"} --show-bin-path)"
 BIN_PATH="${BIN_DIR}/${EXECUTABLE_NAME}"
+CLI_BIN_PATH="${BIN_DIR}/ppp"
 
 if [[ ! -f "${BIN_PATH}" ]]; then
     echo "Error: Built binary not found at ${BIN_PATH}" >&2
@@ -31,17 +39,43 @@ fi
 APP_DIR="${ROOT_DIR}/build/${APP_NAME}.app"
 CONTENTS_DIR="${APP_DIR}/Contents"
 MACOS_DIR="${CONTENTS_DIR}/MacOS"
+RESOURCES_DIR="${CONTENTS_DIR}/Resources"
 
 rm -rf "${APP_DIR}"
-mkdir -p "${MACOS_DIR}"
+mkdir -p "${MACOS_DIR}" "${RESOURCES_DIR}"
 
 cp "${BIN_PATH}" "${MACOS_DIR}/${EXECUTABLE_NAME}"
 chmod +x "${MACOS_DIR}/${EXECUTABLE_NAME}"
+if [[ -f "${CLI_BIN_PATH}" ]]; then
+    cp "${CLI_BIN_PATH}" "${MACOS_DIR}/ppp"
+    chmod +x "${MACOS_DIR}/ppp"
+fi
+
+ASSETS_DIR="${ROOT_DIR}/Sources/PreviewApp/Resources/Assets.xcassets"
+if [[ -d "${ASSETS_DIR}" ]] && command -v xcrun >/dev/null 2>&1; then
+    xcrun actool "${ASSETS_DIR}" \
+        --compile "${RESOURCES_DIR}" \
+        --platform macosx \
+        --minimum-deployment-target "${MIN_MACOS}" \
+        --app-icon AppIcon \
+        --output-partial-info-plist /tmp/preview-actool-info.plist >/dev/null 2>&1 || true
+fi
+if [[ ! -f "${RESOURCES_DIR}/AppIcon.icns" && -f "${ROOT_DIR}/resources/icon/light/AppIcon-light.icns" ]]; then
+    cp "${ROOT_DIR}/resources/icon/light/AppIcon-light.icns" "${RESOURCES_DIR}/AppIcon.icns"
+fi
+if [[ -f "${ROOT_DIR}/resources/icon/light/AppIcon-light.icns" ]]; then
+    cp "${ROOT_DIR}/resources/icon/light/AppIcon-light.icns" "${RESOURCES_DIR}/AppIcon-light.icns"
+fi
+if [[ -f "${ROOT_DIR}/resources/icon/dark/AppIcon-dark.icns" ]]; then
+    cp "${ROOT_DIR}/resources/icon/dark/AppIcon-dark.icns" "${RESOURCES_DIR}/AppIcon-dark.icns"
+fi
 
 sed \
     -e "s/\$(EXECUTABLE_NAME)/${EXECUTABLE_NAME}/g" \
     -e "s/\$(PRODUCT_BUNDLE_IDENTIFIER)/${BUNDLE_ID}/g" \
     -e "s/\$(MACOSX_DEPLOYMENT_TARGET)/${MIN_MACOS}/g" \
+    -e "s/<string>0.1.0<\/string>/<string>${APP_VERSION}<\/string>/g" \
+    -e "s/<string>1<\/string>/<string>${BUILD_NUMBER}<\/string>/g" \
     "${ROOT_DIR}/Sources/PreviewApp/Resources/Info.plist" > "${CONTENTS_DIR}/Info.plist"
 
 printf "APPL????" > "${CONTENTS_DIR}/PkgInfo"
@@ -64,6 +98,26 @@ fi
 DEST_APP="${INSTALL_BASE}/${APP_NAME}.app"
 rm -rf "${DEST_APP}"
 cp -R "${APP_DIR}" "${DEST_APP}"
+touch "${DEST_APP}"
+/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "${DEST_APP}" >/dev/null 2>&1 || true
+/System/Library/CoreServices/pbs -update >/dev/null 2>&1 || true
+/System/Library/CoreServices/pbs -flush >/dev/null 2>&1 || true
 
 echo "Installed to ${DEST_APP}"
+
+# Install/symlink ppp CLI onto PATH
+CLI_TARGET=""
+for candidate in "/opt/homebrew/bin" "/usr/local/bin"; do
+    if [[ -d "${candidate}" && -w "${candidate}" ]]; then
+        CLI_TARGET="${candidate}/ppp"
+        break
+    fi
+done
+if [[ -z "${CLI_TARGET}" ]]; then
+    mkdir -p "${HOME}/.local/bin"
+    CLI_TARGET="${HOME}/.local/bin/ppp"
+fi
+ln -sf "${DEST_APP}/Contents/MacOS/ppp" "${CLI_TARGET}"
+echo "Installed CLI to ${CLI_TARGET}"
+
 open "${DEST_APP}"

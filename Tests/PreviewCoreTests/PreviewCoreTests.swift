@@ -332,4 +332,139 @@ final class PreviewCoreTests: XCTestCase {
         let settings = try reopened.fetchSettings()
         XCTAssertEqual(settings.lastActiveGroupID, indGroupID)
     }
+
+    func testCLIPhase1ArgumentParsingAndCommandQueue() throws {
+        let cwd = "/tmp/student-dir"
+
+        // 1. Base command
+        XCTAssertEqual(try CLIArgumentParser.parse(arguments: [], currentDirectoryPath: cwd), .openApp)
+
+        // 2-3. Single and multiple files
+        XCTAssertEqual(
+            try CLIArgumentParser.parse(arguments: ["notes.md"], currentDirectoryPath: cwd),
+            .openFiles(paths: ["/tmp/student-dir/notes.md"])
+        )
+        XCTAssertEqual(
+            try CLIArgumentParser.parse(arguments: ["a.pdf", "b.md"], currentDirectoryPath: cwd),
+            .openFiles(paths: ["/tmp/student-dir/a.pdf", "/tmp/student-dir/b.md"])
+        )
+
+        // 4 & 9. Independent group (persistent & temporary)
+        XCTAssertEqual(
+            try CLIArgumentParser.parse(arguments: ["a.pdf", "b.md", "-g"], currentDirectoryPath: cwd),
+            .openGroup(paths: ["/tmp/student-dir/a.pdf", "/tmp/student-dir/b.md"], workspaceName: nil, temporary: false)
+        )
+        XCTAssertEqual(
+            try CLIArgumentParser.parse(arguments: ["a.pdf", "-g", "-t"], currentDirectoryPath: cwd),
+            .openGroup(paths: ["/tmp/student-dir/a.pdf"], workspaceName: nil, temporary: true)
+        )
+
+        // 5 & 10. Group in existing workspace (persistent & temporary)
+        XCTAssertEqual(
+            try CLIArgumentParser.parse(arguments: ["a.pdf", "-g", "-CS101"], currentDirectoryPath: cwd),
+            .openGroup(paths: ["/tmp/student-dir/a.pdf"], workspaceName: "CS101", temporary: false)
+        )
+        XCTAssertEqual(
+            try CLIArgumentParser.parse(arguments: ["a.pdf", "-g", "-t", "-StudySpace"], currentDirectoryPath: cwd),
+            .openGroup(paths: ["/tmp/student-dir/a.pdf"], workspaceName: "StudySpace", temporary: true)
+        )
+
+        // 6-8. Directory & current-directory workspaces (persistent & temporary)
+        XCTAssertEqual(
+            try CLIArgumentParser.parse(arguments: ["lectures", "-w"], currentDirectoryPath: cwd),
+            .openWorkspace(directoryPath: "/tmp/student-dir/lectures", temporary: false)
+        )
+        XCTAssertEqual(
+            try CLIArgumentParser.parse(arguments: ["lectures", "-w", "-t"], currentDirectoryPath: cwd),
+            .openWorkspace(directoryPath: "/tmp/student-dir/lectures", temporary: true)
+        )
+        XCTAssertEqual(
+            try CLIArgumentParser.parse(arguments: ["-w"], currentDirectoryPath: cwd),
+            .openWorkspace(directoryPath: "/tmp/student-dir", temporary: false)
+        )
+        XCTAssertEqual(
+            try CLIArgumentParser.parse(arguments: ["-w", "-t"], currentDirectoryPath: cwd),
+            .openWorkspace(directoryPath: "/tmp/student-dir", temporary: true)
+        )
+
+        // 11-12. New pdf / md here
+        XCTAssertEqual(
+            try CLIArgumentParser.parse(arguments: ["-n", "pdf"], currentDirectoryPath: cwd),
+            .newDocument(kind: .pdf, directoryPath: "/tmp/student-dir", fileName: nil)
+        )
+        XCTAssertEqual(
+            try CLIArgumentParser.parse(arguments: ["-n", "md"], currentDirectoryPath: cwd),
+            .newDocument(kind: .markdown, directoryPath: "/tmp/student-dir", fileName: nil)
+        )
+
+        // Workspace fuzzy matching
+        let ws1 = Workspace(name: "Study Space", color: .lavender)
+        let ws2 = Workspace(name: "CS101", color: .sage)
+        XCTAssertEqual(CLIArgumentParser.matchWorkspace(named: "StudySpace", in: [ws1, ws2])?.id, ws1.id)
+        XCTAssertEqual(CLIArgumentParser.matchWorkspace(named: "cs101", in: [ws1, ws2])?.id, ws2.id)
+        XCTAssertNil(CLIArgumentParser.matchWorkspace(named: "Missing", in: [ws1, ws2]))
+
+        // Error cases
+        XCTAssertThrowsError(try CLIArgumentParser.parse(arguments: ["-g"], currentDirectoryPath: cwd))
+        XCTAssertThrowsError(try CLIArgumentParser.parse(arguments: ["-w", "-g", "a.pdf"], currentDirectoryPath: cwd))
+        XCTAssertThrowsError(try CLIArgumentParser.parse(arguments: ["-n", "txt"], currentDirectoryPath: cwd))
+
+        // IPC queue round-trip
+        let tempQueueDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("PreviewCLIQueueTests-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: tempQueueDir) }
+
+        let queue = CLICommandQueue(directoryURL: tempQueueDir)
+        let expected = CLICommand.openGroup(paths: ["/tmp/a.pdf"], workspaceName: "CS101", temporary: true)
+        try queue.enqueue(expected)
+        let dequeued = queue.dequeueAll()
+        XCTAssertEqual(dequeued.map(\.command), [expected])
+        XCTAssertTrue(queue.dequeueAll().isEmpty)
+    }
+
+    func testPermissionDeniedDetection() {
+        let cocoaRead = NSError(domain: NSCocoaErrorDomain, code: NSFileReadNoPermissionError)
+        let cocoaWrite = NSError(domain: NSCocoaErrorDomain, code: NSFileWriteNoPermissionError)
+        let posixPerm = NSError(domain: NSPOSIXErrorDomain, code: Int(EPERM))
+        let posixAccess = NSError(domain: NSPOSIXErrorDomain, code: Int(EACCES))
+        let wrapped = NSError(domain: NSCocoaErrorDomain, code: NSFileReadUnknownError, userInfo: [NSUnderlyingErrorKey: posixAccess])
+        let notFound = NSError(domain: NSCocoaErrorDomain, code: NSFileNoSuchFileError)
+
+        XCTAssertTrue(FileSystemService.isPermissionDenied(cocoaRead))
+        XCTAssertTrue(FileSystemService.isPermissionDenied(cocoaWrite))
+        XCTAssertTrue(FileSystemService.isPermissionDenied(posixPerm))
+        XCTAssertTrue(FileSystemService.isPermissionDenied(posixAccess))
+        XCTAssertTrue(FileSystemService.isPermissionDenied(wrapped))
+        XCTAssertFalse(FileSystemService.isPermissionDenied(notFound))
+    }
+
+    func testPersistentExternalFilesPerWorkspace() throws {
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("PreviewExternalFilesTests-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let dbURL = tempDir.appendingPathComponent("test.sqlite")
+        let wsID = UUID()
+        let extPath1 = "/tmp/external_one.pdf"
+        let extPath2 = "/tmp/external_two.md"
+
+        do {
+            let store = try WorkspaceStore(databaseURL: dbURL)
+            try store.saveWorkspace(Workspace(id: wsID, name: "Physics", rootPath: "/tmp/physics", color: .ocean))
+            try store.addExternalFilePath(extPath1, to: wsID)
+            try store.addExternalFilePath(extPath2, to: wsID)
+            try store.addExternalFilePath(extPath1, to: wsID) // duplicate insert ignored
+        }
+
+        let reopened = try WorkspaceStore(databaseURL: dbURL)
+        let fetched = try reopened.fetchExternalFilePaths(for: wsID)
+        XCTAssertEqual(fetched.count, 2)
+        XCTAssertTrue(fetched.contains(URL(fileURLWithPath: extPath1).standardizedFileURL.path))
+        XCTAssertTrue(fetched.contains(URL(fileURLWithPath: extPath2).standardizedFileURL.path))
+
+        try reopened.removeExternalFilePath(extPath1, from: wsID)
+        let remaining = try reopened.fetchExternalFilePaths(for: wsID)
+        XCTAssertEqual(remaining, [URL(fileURLWithPath: extPath2).standardizedFileURL.path])
+    }
 }

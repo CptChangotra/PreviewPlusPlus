@@ -3,14 +3,100 @@ import PDFKit
 import PreviewCore
 import SwiftUI
 
+@MainActor
 final class PreviewAppDelegate: NSObject, NSApplicationDelegate {
+    private nonisolated(unsafe) var themeObserver: NSObjectProtocol?
+    private static var pendingServiceURLs: [URL] = []
+    private static var onOpenServiceURLs: (([URL]) -> Void)?
+
+    static func registerServiceHandler(_ handler: @escaping ([URL]) -> Void) {
+        onOpenServiceURLs = handler
+        let queued = pendingServiceURLs
+        pendingServiceURLs.removeAll()
+        if !queued.isEmpty {
+            handler(queued)
+        }
+    }
+
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.regular)
+        NSApp.servicesProvider = self
+        NSUpdateDynamicServices()
+        Self.syncApplicationIconWithSystemAppearance()
+        themeObserver = DistributedNotificationCenter.default().addObserver(
+            forName: Notification.Name("AppleInterfaceThemeChangedNotification"),
+            object: nil,
+            queue: .main
+        ) { _ in
+            MainActor.assumeIsolated {
+                Self.syncApplicationIconWithSystemAppearance()
+            }
+        }
+        NSApp.appearance = NSAppearance(named: .darkAqua)
         NSApp.activate(ignoringOtherApps: true)
+    }
+
+    deinit {
+        if let themeObserver {
+            DistributedNotificationCenter.default().removeObserver(themeObserver)
+        }
+    }
+
+    @MainActor
+    private static func syncApplicationIconWithSystemAppearance() {
+        let style = UserDefaults.standard.persistentDomain(forName: UserDefaults.globalDomain)?["AppleInterfaceStyle"] as? String
+        let isSystemDark = (style?.caseInsensitiveCompare("dark") == .orderedSame)
+        let iconName = isSystemDark ? "AppIcon-dark" : "AppIcon-light"
+        if let iconURL = Bundle.main.url(forResource: iconName, withExtension: "icns"),
+           let image = NSImage(contentsOf: iconURL) {
+            NSApp.applicationIconImage = image
+        }
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
         false
+    }
+
+    /// macOS Services handler invoked when the user right-clicks PDF / .md files in Finder -> Services -> Open in Preview++.
+    @objc func openFilesService(
+        _ pasteboard: NSPasteboard,
+        userData: String?,
+        error errorString: AutoreleasingUnsafeMutablePointer<NSString?>
+    ) {
+        let urls = Self.extractSupportedServiceURLs(from: pasteboard)
+        guard !urls.isEmpty else {
+            errorString.pointee = "No supported PDF or Markdown files were provided."
+            return
+        }
+        NSApp.activate(ignoringOtherApps: true)
+        if let handler = Self.onOpenServiceURLs {
+            handler(urls)
+        } else {
+            Self.pendingServiceURLs.append(contentsOf: urls)
+        }
+    }
+
+    private static func extractSupportedServiceURLs(from pasteboard: NSPasteboard) -> [URL] {
+        var collected: [URL] = []
+        if let urls = pasteboard.readObjects(forClasses: [NSURL.self], options: [
+            .urlReadingFileURLsOnly: true
+        ]) as? [URL] {
+            collected.append(contentsOf: urls)
+        }
+        let filenamesType = NSPasteboard.PasteboardType("NSFilenamesPboardType")
+        if let paths = pasteboard.propertyList(forType: filenamesType) as? [String] {
+            for path in paths {
+                collected.append(URL(fileURLWithPath: path))
+            }
+        }
+        var seen = Set<String>()
+        return collected.compactMap { url in
+            let std = url.standardizedFileURL
+            let kind = DocumentKind.detect(for: std)
+            guard kind == .pdf || kind == .markdown else { return nil }
+            guard seen.insert(std.path).inserted else { return nil }
+            return std
+        }
     }
 }
 
@@ -19,17 +105,32 @@ struct PreviewPlusPlusApp: App {
     @NSApplicationDelegateAdaptor(PreviewAppDelegate.self) private var appDelegate
     @State private var coordinator = AppCoordinator()
 
+    @Environment(\.openWindow) private var openWindow
+
     var body: some Scene {
         WindowGroup(for: UUID.self) { $workspaceID in
             let session = coordinator.session(for: workspaceID)
             WorkspaceWindowView(session: session)
                 .environment(coordinator)
+                .preferredColorScheme(.dark)
                 .frame(minWidth: 860, minHeight: 560)
                 .onAppear {
-                    coordinator.markWorkspaceActive(workspaceID)
+                    coordinator.markSessionFocused(session)
+                    PreviewAppDelegate.registerServiceHandler { urls in
+                        for url in urls {
+                            coordinator.openFileFromFinder(url)
+                        }
+                    }
+                    coordinator.registerWindowOpener { id in
+                        openWindow(value: id)
+                    }
+                    coordinator.processPendingCLICommands()
+                }
+                .onOpenURL { url in
+                    coordinator.openFileFromFinder(url)
                 }
         } defaultValue: {
-            coordinator.defaultWorkspaceID
+            coordinator.startupDefaultWindowID()
         }
         .windowStyle(.hiddenTitleBar)
         .defaultSize(width: 1180, height: 760)
@@ -40,6 +141,7 @@ struct PreviewPlusPlusApp: App {
 }
 
 struct PreviewCommands: Commands {
+    @Environment(\.openWindow) private var openWindow
     let coordinator: AppCoordinator
     @FocusedValue(\.activeWorkspaceSession) private var focusedSession
 
@@ -53,17 +155,29 @@ struct PreviewCommands: Commands {
 
     var body: some Commands {
         CommandGroup(replacing: .newItem) {
+            Button("New Window") {
+                let id = coordinator.createEmptyWindowID()
+                openWindow(value: id)
+            }
+            .keyboardShortcut("n", modifiers: .command)
+
+            Button("New Independent Window") {
+                let id = coordinator.createTemporaryWindowID()
+                openWindow(value: id)
+            }
+            .keyboardShortcut("n", modifiers: [.command, .shift])
+
             Button("New Document (.md or .pdf)…") {
                 activeSession?.presentNewDocumentPopup()
             }
-            .keyboardShortcut("n", modifiers: .command)
+            .keyboardShortcut("n", modifiers: [.command, .option])
 
             Button("Open File…") {
                 activeSession?.openFilePanel()
             }
             .keyboardShortcut("o", modifiers: .command)
 
-            Button("Select Workspace Vault…") {
+            Button("Open Workspace Folder…") {
                 activeSession?.openFolderPanel()
             }
             .keyboardShortcut("o", modifiers: [.command, .shift])
@@ -176,6 +290,28 @@ struct PreviewCommands: Commands {
             }
             .keyboardShortcut("p", modifiers: [.command, .option])
             .disabled(activeKind != .pdf)
+
+            Divider()
+
+            Button("Sidebar: Files") {
+                activeSession?.selectSidebarSpace(.directory)
+            }
+            .keyboardShortcut("1", modifiers: .option)
+
+            Button("Sidebar: Pages Grid") {
+                activeSession?.selectSidebarSpace(.pdfPages)
+            }
+            .keyboardShortcut("2", modifiers: .option)
+
+            Button("Sidebar: Highlights & Notes") {
+                activeSession?.selectSidebarSpace(.notes)
+            }
+            .keyboardShortcut("3", modifiers: .option)
+
+            Button("Sidebar: Table of Sections") {
+                activeSession?.selectSidebarSpace(.outline)
+            }
+            .keyboardShortcut("4", modifiers: .option)
 
             Divider()
 
@@ -324,7 +460,7 @@ struct PreviewCommands: Commands {
             Button("Heading (## )") {
                 activeSession?.markdownController.insertPrefixAtCurrentLine("## ")
             }
-            .keyboardShortcut("1", modifiers: [.command, .shift])
+            .keyboardShortcut("h", modifiers: [.command, .option])
             .disabled(activeKind != .markdown)
 
             Button("Checklist (- [ ] )") {

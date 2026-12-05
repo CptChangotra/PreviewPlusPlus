@@ -20,6 +20,8 @@ struct LeftSidebarView: View {
                     PDFPagesGridSpaceView(session: session)
                 case .notes:
                     NotesAndHighlightsSpaceView(session: session)
+                case .outline:
+                    TableOfSectionsSpaceView(session: session)
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -27,8 +29,8 @@ struct LeftSidebarView: View {
             Divider().opacity(0.45)
             bottomSpaceSwitcher
         }
-        .frame(minWidth: 220, idealWidth: 250, maxWidth: 325)
-        .background(Color(nsColor: .controlBackgroundColor).opacity(0.55))
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color(nsColor: AppSurfaceColors.sidePanelBackground))
     }
 
     // MARK: - Bottom Arc-Style Space Switcher
@@ -64,12 +66,18 @@ struct LeftSidebarView: View {
                 space: .notes,
                 icon: "brain",
                 iconSize: 12.5,
-                help: "Highlights & Notes"
+                help: "Highlights & Notes (⌥3)"
+            )
+            spaceButton(
+                space: .outline,
+                icon: "pin",
+                iconSize: 12.5,
+                help: "Table of Sections (⌥4)"
             )
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 8)
-        .background(Color(nsColor: .controlBackgroundColor).opacity(0.4))
+        .background(Color(nsColor: AppSurfaceColors.sidePanelBackground))
     }
 
     private func spaceButton(
@@ -110,7 +118,34 @@ struct LeftSidebarView: View {
 
             Divider().opacity(0.45)
 
-            if session.activeGroup == nil && session.workspace.rootURL == nil {
+            if let deniedURL = session.permissionDeniedFolderURL {
+                VStack(spacing: 10) {
+                    Image(systemName: "lock.shield")
+                        .font(.system(size: 26))
+                        .foregroundStyle(.secondary)
+                    Text("Permission Needed")
+                        .font(.callout.weight(.semibold))
+                    Text("macOS denied access to “\(deniedURL.lastPathComponent)”.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                    HStack(spacing: 8) {
+                        Button("Grant Access…") {
+                            session.promptAccessForDeniedWorkspaceFolder()
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .controlSize(.small)
+
+                        Button("Privacy Settings") {
+                            LocationPermissionPrompter.shared.openPrivacyFilesAndFoldersSettings()
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                    }
+                }
+                .padding(16)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if session.activeGroup == nil && session.workspace.rootURL == nil {
                 emptyFolderState
             } else if session.fileTree.isEmpty {
                 ContentUnavailableView(
@@ -140,7 +175,7 @@ struct LeftSidebarView: View {
     }
 
     private var directoryHeaderBar: some View {
-        HStack(spacing: 6) {
+        HStack(alignment: .center, spacing: 4) {
             Text(session.activeGroup?.name ?? session.workspace.rootURL?.lastPathComponent ?? "Folder")
                 .font(.system(size: 11.5, weight: .semibold))
                 .foregroundStyle(.secondary)
@@ -154,7 +189,9 @@ struct LeftSidebarView: View {
                 } label: {
                     Image(systemName: "t.square")
                         .font(.system(size: 12))
-                        .frame(width: 16, height: 16, alignment: .center)
+                        .foregroundStyle(.secondary)
+                        .frame(width: 20, height: 20, alignment: .center)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.borderless)
                 .help("New Group")
@@ -164,6 +201,9 @@ struct LeftSidebarView: View {
                 } label: {
                     Image(systemName: "plus")
                         .font(.system(size: 11.5))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 20, height: 20, alignment: .center)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.borderless)
                 .help("Add File to Group (⌘O)")
@@ -173,6 +213,9 @@ struct LeftSidebarView: View {
                 } label: {
                     Image(systemName: "arrow.uturn.left")
                         .font(.system(size: 11))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 20, height: 20, alignment: .center)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.borderless)
                 .help("Exit Group")
@@ -183,6 +226,9 @@ struct LeftSidebarView: View {
             } label: {
                 Image(systemName: "square.and.pencil")
                     .font(.system(size: 12))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 20, height: 20, alignment: .center)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.borderless)
             .help("New Document (.md or .pdf) (⌘N)")
@@ -192,6 +238,9 @@ struct LeftSidebarView: View {
             } label: {
                 Image(systemName: "arrow.clockwise")
                     .font(.system(size: 11.5))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 20, height: 20, alignment: .center)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.borderless)
             .help("Refresh")
@@ -202,9 +251,12 @@ struct LeftSidebarView: View {
                 } label: {
                     Image(systemName: "folder.badge.gearshape")
                         .font(.system(size: 12))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 20, height: 20, alignment: .center)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.borderless)
-                .help("Select Workspace Vault (⌘⇧O)")
+                .help("Open Workspace Folder (⌘⇧O)")
             }
         }
         .padding(.horizontal, 12)
@@ -244,14 +296,14 @@ struct LeftSidebarView: View {
             Image(systemName: "folder.badge.plus")
                 .font(.system(size: 28, weight: .light))
                 .foregroundStyle(.secondary)
-            Text("No Vault Linked")
+            Text("No Workspace Folder Linked")
                 .font(.callout.weight(.medium))
-            Text("Link a course or project folder to browse PDFs, notes, and images.")
+            Text("Preview++ opens files independently by default. Optionally link a folder to browse files.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
                 .padding(.horizontal, 18)
-            Button("Select Vault…") {
+            Button("Open Workspace Folder…") {
                 session.openFolderPanel()
             }
             .buttonStyle(.bordered)
@@ -539,7 +591,7 @@ private struct NotesAndHighlightsSpaceView: View {
                         }
                     }
 
-                case .image, .unsupported:
+                case .epub, .image, .unsupported:
                     ContentUnavailableView(
                         "No Notes Available",
                         systemImage: "brain",
@@ -663,13 +715,16 @@ private struct FileTreeRow: View {
             let tag = session.tag(for: node.url.path)
 
             Button {
-                session.openFile(node.url)
+                session.openFile(node.url, inNewTab: NSEvent.modifierFlags.contains(.command))
             } label: {
                 HStack(spacing: 6) {
                     Spacer().frame(width: 10)
-                    Image(systemName: node.kind.systemImage)
-                        .font(.system(size: 12))
-                        .foregroundStyle(isActive ? session.workspace.color.swiftUIColor : .secondary)
+                    FileTypeIconView(
+                        kind: node.kind,
+                        url: node.url,
+                        size: 12,
+                        isDimmed: !isActive
+                    )
                     Text(node.name)
                         .font(.system(size: 12.5, weight: isActive ? .medium : .regular))
                         .lineLimit(1)
@@ -695,11 +750,20 @@ private struct FileTreeRow: View {
                 NSItemProvider(object: node.url as NSURL)
             }
             .contextMenu {
-                Button("Open in Tab") {
-                    session.openFile(node.url)
+                Button("Open (Overwrite Tab)") {
+                    session.openFile(node.url, inNewTab: false)
+                }
+                Button("Open in New Tab") {
+                    session.openFile(node.url, inNewTab: true)
                 }
                 Button("Open in Split Pane") {
                     session.openFileInSplitPane(node.url)
+                }
+                if session.externalFilePaths.contains(node.url.standardizedFileURL.path) {
+                    Divider()
+                    Button("Remove External File from Workspace") {
+                        session.removeExternalFile(node.url)
+                    }
                 }
                 if session.activeGroup != nil {
                     Button("Remove from Group") {
@@ -729,6 +793,145 @@ private struct FileTreeRow: View {
                     NSWorkspace.shared.activateFileViewerSelecting([node.url])
                 }
             }
+        }
+    }
+}
+
+private struct TableOfSectionsSpaceView: View {
+    @Bindable var session: WorkspaceSessionController
+
+    private struct SectionItem: Identifiable {
+        let id = UUID()
+        let title: String
+        let level: Int
+        let pageIndex: Int?
+        let chapterIndex: Int?
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack {
+                Label("Table of Sections", systemImage: "pin")
+                    .font(.system(size: 11.5, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                Spacer()
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+
+            Divider().opacity(0.45)
+
+            if let tab = session.activeTab {
+                let items = buildSections(for: tab)
+                if items.isEmpty {
+                    ContentUnavailableView(
+                        "No Sections",
+                        systemImage: "pin",
+                        description: Text("Headings, PDF outline items, or EPUB chapters appear here.")
+                    )
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else {
+                    ScrollView {
+                        LazyVStack(alignment: .leading, spacing: 2) {
+                            ForEach(items) { item in
+                                Button {
+                                    jump(to: item, in: tab)
+                                } label: {
+                                    HStack(spacing: 6) {
+                                        if item.level > 0 {
+                                            Spacer().frame(width: CGFloat(min(item.level, 4) * 10))
+                                        }
+                                        Image(systemName: item.level == 0 ? "pin.fill" : "chevron.right")
+                                            .font(.system(size: item.level == 0 ? 9 : 8.5))
+                                            .foregroundStyle(.secondary)
+                                        Text(item.title)
+                                            .font(.system(size: 12, weight: item.level == 0 ? .medium : .regular))
+                                            .lineLimit(1)
+                                        Spacer()
+                                        if let pageIndex = item.pageIndex {
+                                            Text("p.\(pageIndex + 1)")
+                                                .font(.caption2.monospacedDigit())
+                                                .foregroundStyle(.tertiary)
+                                        }
+                                    }
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 5)
+                                    .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                        .padding(6)
+                    }
+                }
+            } else {
+                ContentUnavailableView(
+                    "Nothing Open",
+                    systemImage: "pin",
+                    description: Text("Open a PDF, Markdown note, or EPUB to browse its sections.")
+                )
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        }
+    }
+
+    private func buildSections(for tab: TabState) -> [SectionItem] {
+        switch tab.kind {
+        case .pdf:
+            guard let doc = session.pdfDocuments[tab.id] else { return [] }
+            if let root = doc.outlineRoot, root.numberOfChildren > 0 {
+                var items: [SectionItem] = []
+                func collect(_ node: PDFOutline, level: Int) {
+                    for i in 0..<node.numberOfChildren {
+                        guard let child = node.child(at: i) else { continue }
+                        let pageIdx = child.destination?.page.map { doc.index(for: $0) }
+                        let label = (child.label ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                        if !label.isEmpty {
+                            items.append(SectionItem(title: label, level: level, pageIndex: pageIdx, chapterIndex: nil))
+                        }
+                        collect(child, level: level + 1)
+                    }
+                }
+                collect(root, level: 0)
+                if !items.isEmpty { return items }
+            }
+            return (0..<doc.pageCount).map { idx in
+                SectionItem(title: "Page \(idx + 1)", level: 0, pageIndex: idx, chapterIndex: nil)
+            }
+
+        case .markdown:
+            let text = session.markdownTexts[tab.id] ?? ""
+            var items: [SectionItem] = []
+            for line in text.components(separatedBy: .newlines) {
+                let trimmed = line.trimmingCharacters(in: .whitespaces)
+                if trimmed.hasPrefix("#") {
+                    let hashes = trimmed.prefix(while: { $0 == "#" })
+                    let level = max(0, hashes.count - 1)
+                    let title = String(trimmed.dropFirst(hashes.count)).trimmingCharacters(in: .whitespaces)
+                    if !title.isEmpty {
+                        items.append(SectionItem(title: title, level: level, pageIndex: nil, chapterIndex: nil))
+                    }
+                }
+            }
+            return items
+
+        case .epub:
+            guard let epub = session.epubDocuments[tab.id] else { return [] }
+            return epub.chapters.enumerated().map { idx, ch in
+                SectionItem(title: ch.title, level: 0, pageIndex: nil, chapterIndex: idx)
+            }
+
+        case .image, .unsupported:
+            return []
+        }
+    }
+
+    private func jump(to item: SectionItem, in tab: TabState) {
+        if let pageIndex = item.pageIndex, let idx = session.tabs.firstIndex(where: { $0.id == tab.id }) {
+            session.tabs[idx].pdfPageIndex = pageIndex
+            session.updateTabPDFPosition(tabID: tab.id, pageIndex: pageIndex, zoomScale: session.tabs[idx].zoomScale)
+        } else if let chapterIndex = item.chapterIndex {
+            session.epubChapterIndices[tab.id] = chapterIndex
         }
     }
 }

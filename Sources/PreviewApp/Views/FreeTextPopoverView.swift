@@ -9,10 +9,6 @@ struct FreeTextInspectorMiniPane: View {
 
     var body: some View {
         if let editing = session.activeFreeTextSession {
-            let textBinding = Binding<String>(
-                get: { session.activeFreeTextSession?.text ?? editing.text },
-                set: { session.updateActiveFreeText(text: $0) }
-            )
             let styleBinding = Binding<PDFFreeTextStyle>(
                 get: { session.activeFreeTextSession?.style ?? editing.style },
                 set: { session.updateActiveFreeText(style: $0) }
@@ -20,7 +16,7 @@ struct FreeTextInspectorMiniPane: View {
 
             VStack(alignment: .leading, spacing: 12) {
                 HStack {
-                    Label("Text Box", systemImage: "textbox")
+                    Label("Text Format", systemImage: "textbox")
                         .font(.system(size: 12, weight: .semibold))
                     Spacer()
                     Button {
@@ -34,26 +30,12 @@ struct FreeTextInspectorMiniPane: View {
                     .help("Delete Text Box")
 
                     Button("Done") {
-                        session.activeFreeTextSession = nil
+                        session.finishFreeTextEditing()
                     }
                     .font(.caption.weight(.medium))
                     .buttonStyle(.bordered)
                     .controlSize(.mini)
                 }
-
-                TextEditor(text: textBinding)
-                    .font(.system(size: 12.5))
-                    .scrollContentBackground(.hidden)
-                    .padding(6)
-                    .frame(height: 64)
-                    .background(
-                        RoundedRectangle(cornerRadius: 7, style: .continuous)
-                            .fill(Color(nsColor: .textBackgroundColor))
-                    )
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 7, style: .continuous)
-                            .strokeBorder(Color.primary.opacity(0.10), lineWidth: 1)
-                    )
 
                 // Font family & size
                 HStack(spacing: 8) {

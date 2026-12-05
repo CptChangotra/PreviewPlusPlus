@@ -86,12 +86,13 @@ struct TopTabBarView: View {
 
     @State private var hoveredTabID: UUID?
     @State private var isHoveringTabStrip = false
+    @State private var isWorkspacePopoverPresented = false
 
     var body: some View {
         ZStack(alignment: .bottom) {
             // Subtle titlebar track + bottom seam behind tabs; active Chrome tab paints over the seam.
             Rectangle()
-                .fill(.bar)
+                .fill(Color(nsColor: AppSurfaceColors.middleCanvasBackground))
                 .overlay(alignment: .bottom) {
                     Rectangle()
                         .fill(Color.primary.opacity(0.10))
@@ -99,11 +100,14 @@ struct TopTabBarView: View {
                 }
 
             HStack(alignment: .center, spacing: 8) {
-                // Exact clearance for traffic lights vertically centered at barHeight / 2
-                Spacer().frame(width: 72)
+                // Exact clearance for traffic lights (or shifted left to traffic-light origin in fullscreen)
+                Spacer().frame(width: session.isFullScreen ? 12 : 78)
 
                 workspaceMenuPill
                     .frame(maxHeight: .infinity, alignment: .center)
+                    .onHover { hovering in
+                        setTitlebarHover("workspace-pill", hovering: hovering)
+                    }
 
                 Divider()
                     .frame(height: 16)
@@ -111,19 +115,25 @@ struct TopTabBarView: View {
 
                 // Chrome-style protruding tabs + quick-open '+' + hover 't.square' New Group right next to tabs
                 ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(alignment: .bottom, spacing: -4) {
+                    HStack(alignment: .bottom, spacing: -9) {
                         ForEach(Array(session.tabs.enumerated()), id: \.element.id) { index, tab in
                             chromeTabItem(tab, index: index)
+                                .transition(
+                                    .asymmetric(
+                                        insertion: .opacity.combined(with: .scale(scale: 0.94, anchor: .leading)),
+                                        removal: .opacity.combined(with: .scale(scale: 0.85, anchor: .leading))
+                                    )
+                                )
                         }
 
-                        HStack(spacing: 4) {
+                        HStack(alignment: .center, spacing: 5) {
                             Button {
                                 session.isQuickOpenPresented = true
                             } label: {
                                 Image(systemName: "plus")
                                     .font(.system(size: 11.5, weight: .medium))
                                     .foregroundStyle(.secondary)
-                                    .frame(width: 24, height: 24)
+                                    .frame(width: 24, height: 24, alignment: .center)
                                     .background(Circle().fill(Color.primary.opacity(0.05)))
                                     .contentShape(Circle())
                             }
@@ -146,9 +156,13 @@ struct TopTabBarView: View {
                                 .transition(.opacity.combined(with: .scale(scale: 0.85)))
                             }
                         }
-                        .padding(.leading, session.tabs.isEmpty ? 4 : 10)
-                        .padding(.bottom, 5)
+                        .frame(height: Self.barHeight, alignment: .center)
+                        .padding(.leading, session.tabs.isEmpty ? 4 : 6)
+                        .onHover { hovering in
+                            setTitlebarHover("tab-actions", hovering: hovering)
+                        }
                     }
+                    .animation(.easeInOut(duration: 0.18), value: session.tabs.map(\.id))
                     .padding(.horizontal, 4)
                     .frame(height: Self.barHeight, alignment: .bottom)
                 }
@@ -165,10 +179,21 @@ struct TopTabBarView: View {
                 trailingControls
                     .frame(maxHeight: .infinity, alignment: .center)
                     .padding(.trailing, 10)
+                    .onHover { hovering in
+                        setTitlebarHover("trailing-controls", hovering: hovering)
+                    }
             }
             .frame(height: Self.barHeight)
         }
         .frame(height: Self.barHeight)
+    }
+
+    private func setTitlebarHover(_ id: String, hovering: Bool) {
+        if hovering {
+            session.hoveredTitlebarItemIDs.insert(id)
+        } else {
+            session.hoveredTitlebarItemIDs.remove(id)
+        }
     }
 
     private var trailingControls: some View {
@@ -227,121 +252,56 @@ struct TopTabBarView: View {
     }
 
     private var workspaceMenuPill: some View {
-        Menu {
-            if session.activeGroup != nil {
-                Button("Exit Group (Back to \(session.workspace.name))", systemImage: "arrow.uturn.left") {
-                    session.exitGroup()
-                }
-                Divider()
-            } else {
-                Button("New Group…", systemImage: "t.square") {
-                    session.isNewGroupSheetPresented = true
-                }
-                Divider()
-            }
+        let wsNumber = session.isTemporaryWindow ? nil : coordinator.workspaceNumber(for: session.workspace.id)
+        let pillColor = session.headerColor.swiftUIColor
 
-            Section("Workspaces") {
-                ForEach(coordinator.workspaces) { ws in
-                    Button {
-                        session.switchWorkspace(to: ws)
-                    } label: {
-                        HStack {
-                            Text("📚 \(ws.name)")
-                            if ws.id == session.workspace.id && session.activeGroup == nil {
-                                Image(systemName: "checkmark")
-                            }
-                        }
-                    }
-                }
-            }
-
-            let workspaceGroups = coordinator.groups(in: session.workspace.id)
-            if !workspaceGroups.isEmpty {
-                Section("Groups in \(session.workspace.name)") {
-                    ForEach(workspaceGroups) { group in
-                        Button {
-                            session.switchToGroup(group)
-                        } label: {
-                            HStack {
-                                Image(systemName: session.activeGroup?.id == group.id ? "checkmark.circle.fill" : "t.square")
-                                Text("\(session.workspace.name) >> \(group.name)")
-                            }
-                        }
-                    }
-                }
-            }
-
-            let independentGroups = coordinator.independentGroups
-            if !independentGroups.isEmpty {
-                Section("Independent Groups") {
-                    ForEach(independentGroups) { group in
-                        Button {
-                            session.switchToGroup(group)
-                        } label: {
-                            HStack {
-                                Image(systemName: session.activeGroup?.id == group.id ? "checkmark.circle.fill" : "t.square")
-                                Text(group.name)
-                            }
-                        }
-                    }
-                }
-            }
-
-            Divider()
-
-            Button("Select Workspace Vault…", systemImage: "folder") {
-                session.openFolderPanel()
-            }
-
-            Menu(session.activeGroup == nil ? "Workspace Color" : "Group Color") {
-                ForEach(WorkspaceColor.allCases) { color in
-                    Button {
-                        if var group = session.activeGroup {
-                            group.color = color
-                            coordinator.updateGroup(group)
-                        } else {
-                            var updated = session.workspace
-                            updated.color = color
-                            coordinator.updateWorkspace(updated)
-                        }
-                    } label: {
-                        HStack {
-                            Text(color.displayName)
-                            if session.headerColor == color {
-                                Image(systemName: "checkmark")
-                            }
-                        }
-                    }
-                }
-            }
-
-            Menu("Open in New Window") {
-                ForEach(coordinator.workspaces) { ws in
-                    Button(ws.name) {
-                        openWindow(value: ws.id)
-                    }
-                }
-            }
-
-            Divider()
-
-            Button("📚 New Workspace…") {
-                onRequestNewWorkspace()
-            }
+        return Button {
+            isWorkspacePopoverPresented.toggle()
         } label: {
-            let pillColor = session.headerColor.swiftUIColor
             HStack(alignment: .center, spacing: 5) {
-                if session.activeGroup == nil {
-                    Text("📚")
-                        .font(.system(size: 12))
-                } else {
+                if let group = session.activeGroup {
+                    if !group.isIndependent {
+                        if let wsNumber {
+                            Text("\(wsNumber)")
+                                .font(.system(size: 10, weight: .bold, design: .rounded))
+                                .monospacedDigit()
+                                .foregroundStyle(.secondary)
+                        }
+                        Text(session.workspace.name)
+                            .font(.system(size: 12.5, weight: .semibold))
+                            .lineLimit(1)
+                        Text(">>")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(.secondary)
+                    }
                     Image(systemName: "t.square")
-                        .font(.system(size: 12.5, weight: .semibold))
+                        .font(.system(size: 12, weight: .semibold))
                         .frame(width: 14, height: 14, alignment: .center)
+                    Text(group.name)
+                        .font(.system(size: 12.5, weight: .semibold))
+                        .lineLimit(1)
+                } else {
+                    if session.isTemporaryWindow {
+                        Text("🪟")
+                            .font(.system(size: 12))
+                    } else if let wsNumber {
+                        Text("\(wsNumber)")
+                            .font(.system(size: 10, weight: .bold, design: .rounded))
+                            .monospacedDigit()
+                            .padding(.horizontal, 5)
+                            .padding(.vertical, 1)
+                            .background(pillColor.opacity(0.28), in: RoundedRectangle(cornerRadius: 4, style: .continuous))
+                    } else {
+                        Text("📚")
+                            .font(.system(size: 12))
+                    }
+                    Text(session.workspace.name)
+                        .font(.system(size: 12.5, weight: .semibold))
+                        .lineLimit(1)
                 }
-                Text(session.headerTitle)
-                    .font(.system(size: 12.5, weight: .semibold))
-                    .lineLimit(1)
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 9, weight: .semibold))
+                    .foregroundStyle(.secondary)
             }
             .padding(.horizontal, 10)
             .padding(.vertical, 4.5)
@@ -354,9 +314,25 @@ struct TopTabBarView: View {
                     .strokeBorder(pillColor.opacity(0.85), lineWidth: 1.5)
             )
         }
-        .menuStyle(.borderlessButton)
+        .buttonStyle(.plain)
         .fixedSize()
-        .help("Switch Workspace, Group, Vault, or Color")
+        .help("Switch Workspace, Group, Folder, or Color")
+        .popover(isPresented: $isWorkspacePopoverPresented, arrowEdge: .bottom) {
+            WorkspaceSwitcherPopoverView(
+                session: session,
+                onRequestNewWorkspace: {
+                    isWorkspacePopoverPresented = false
+                    onRequestNewWorkspace()
+                },
+                onOpenWorkspaceInNewWindow: { ws in
+                    isWorkspacePopoverPresented = false
+                    openWindow(value: ws.id)
+                },
+                onDismiss: {
+                    isWorkspacePopoverPresented = false
+                }
+            )
+        }
     }
 
     private func chromeTabItem(_ tab: TabState, index: Int) -> some View {
@@ -375,9 +351,12 @@ struct TopTabBarView: View {
                 session.selectTab(tab.id)
             } label: {
                 HStack(spacing: 6) {
-                    Image(systemName: tab.kind.systemImage)
-                        .font(.system(size: 11))
-                        .foregroundStyle(isActive ? session.workspace.color.swiftUIColor : .secondary)
+                    FileTypeIconView(
+                        kind: tab.kind,
+                        url: tab.fileURL,
+                        size: 11.5,
+                        isDimmed: !isActive
+                    )
 
                     Text(tab.title)
                         .font(.system(size: 12, weight: isActive ? .medium : .regular))
@@ -400,16 +379,17 @@ struct TopTabBarView: View {
                     }
 
                     // Spacer reserved for close button overlay
-                    Spacer().frame(width: 14)
+                    Spacer().frame(width: 12)
                 }
-                .padding(.leading, 16)
-                .padding(.trailing, 14)
+                .padding(.leading, 13)
+                .padding(.trailing, 10)
+                .offset(y: -1.5)
                 .frame(height: 34)
                 .background(
                     Group {
                         if isActive {
                             ChromeTabShape()
-                                .fill(Color(nsColor: .windowBackgroundColor))
+                                .fill(Color(nsColor: AppSurfaceColors.sidePanelBackground))
                                 .overlay(
                                     ChromeTabOutlineShape()
                                         .stroke(Color.primary.opacity(0.11), lineWidth: 1)
@@ -426,7 +406,9 @@ struct TopTabBarView: View {
 
             // Close button placed above the tab button so it never triggers tab selection
             Button {
-                session.requestCloseTab(tab.id)
+                withAnimation(.easeInOut(duration: 0.18)) {
+                    session.requestCloseTab(tab.id)
+                }
             } label: {
                 Image(systemName: "xmark")
                     .font(.system(size: 9, weight: .semibold))
@@ -439,19 +421,25 @@ struct TopTabBarView: View {
             }
             .buttonStyle(.plain)
             .opacity(isActive || isHovered ? 0.85 : 0.40)
-            .padding(.trailing, 12)
+            .offset(y: -1.5)
+            .padding(.trailing, 9)
 
             if showTrailingSeparator {
                 Rectangle()
                     .fill(Color.primary.opacity(0.12))
                     .frame(width: 1, height: 15)
-                    .padding(.trailing, 2)
+                    .padding(.trailing, 4)
                     .allowsHitTesting(false)
             }
         }
         .zIndex(isActive ? 2 : (isHovered ? 1 : 0))
         .onHover { hovering in
             hoveredTabID = hovering ? tab.id : (hoveredTabID == tab.id ? nil : hoveredTabID)
+            setTitlebarHover("tab-\(tab.id.uuidString)", hovering: hovering)
+        }
+        .onDisappear {
+            hoveredTabID = (hoveredTabID == tab.id) ? nil : hoveredTabID
+            session.hoveredTitlebarItemIDs.remove("tab-\(tab.id.uuidString)")
         }
         .contextMenu {
             Button("Open in Split Pane", systemImage: "rectangle.split.2x1") {
@@ -462,5 +450,313 @@ struct TopTabBarView: View {
                 session.requestCloseTab(tab.id)
             }
         }
+    }
+}
+
+/// Nested chevron workspace switcher: click a workspace to open it, or hover over it to reveal its groups underneath.
+private struct WorkspaceSwitcherPopoverView: View {
+    @Environment(AppCoordinator.self) private var coordinator
+    @Bindable var session: WorkspaceSessionController
+
+    var onRequestNewWorkspace: () -> Void
+    var onOpenWorkspaceInNewWindow: (Workspace) -> Void
+    var onDismiss: () -> Void
+
+    @State private var hoveredWorkspaceID: UUID?
+    @State private var pinnedExpandedWorkspaceIDs: Set<UUID> = []
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            if session.activeGroup != nil {
+                Button {
+                    session.exitGroup()
+                    onDismiss()
+                } label: {
+                    HStack(spacing: 7) {
+                        Image(systemName: "arrow.uturn.left")
+                            .font(.system(size: 11, weight: .semibold))
+                        Text("Back to \(session.workspace.name)")
+                            .font(.system(size: 12, weight: .medium))
+                        Spacer()
+                    }
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 5)
+                    .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+
+                Divider().opacity(0.4)
+            }
+
+            ScrollView {
+                VStack(alignment: .leading, spacing: 3) {
+                    sectionTitle("Workspaces")
+
+                    ForEach(Array(coordinator.workspaces.enumerated()), id: \.element.id) { idx, ws in
+                        let wsGroups = coordinator.groups(in: ws.id)
+                        let isSelected = (ws.id == session.workspace.id && session.activeGroup == nil && !session.isTemporaryWindow)
+                        let isExpanded = hoveredWorkspaceID == ws.id
+                            || pinnedExpandedWorkspaceIDs.contains(ws.id)
+                            || (ws.id == session.workspace.id && session.activeGroup != nil)
+
+                        VStack(alignment: .leading, spacing: 2) {
+                            HStack(spacing: 7) {
+                                Button {
+                                    session.switchWorkspace(to: ws)
+                                    onDismiss()
+                                } label: {
+                                    HStack(spacing: 7) {
+                                        Text("\(idx + 1)")
+                                            .font(.system(size: 10, weight: .bold, design: .rounded))
+                                            .monospacedDigit()
+                                            .foregroundStyle(.secondary)
+                                            .frame(minWidth: 16, minHeight: 16)
+                                            .background(
+                                                RoundedRectangle(cornerRadius: 4, style: .continuous)
+                                                    .fill(Color.primary.opacity(0.08))
+                                            )
+
+                                        Circle()
+                                            .fill(ws.color.swiftUIColor)
+                                            .frame(width: 8, height: 8)
+
+                                        Text(ws.name)
+                                            .font(.system(size: 12.5, weight: isSelected ? .semibold : .regular))
+                                            .lineLimit(1)
+
+                                        if let folderName = ws.rootURL?.lastPathComponent {
+                                            Text(folderName)
+                                                .font(.caption2)
+                                                .foregroundStyle(.tertiary)
+                                                .lineLimit(1)
+                                        }
+
+                                        Spacer(minLength: 4)
+
+                                        if isSelected {
+                                            Image(systemName: "checkmark")
+                                                .font(.system(size: 10, weight: .semibold))
+                                                .foregroundStyle(Color.accentColor)
+                                        }
+                                    }
+                                    .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
+
+                                if !wsGroups.isEmpty {
+                                    Button {
+                                        withAnimation(.easeOut(duration: 0.14)) {
+                                            if pinnedExpandedWorkspaceIDs.contains(ws.id) {
+                                                pinnedExpandedWorkspaceIDs.remove(ws.id)
+                                            } else {
+                                                pinnedExpandedWorkspaceIDs.insert(ws.id)
+                                            }
+                                        }
+                                    } label: {
+                                        Image(systemName: "chevron.right")
+                                            .font(.system(size: 10, weight: .semibold))
+                                            .foregroundStyle(.secondary)
+                                            .rotationEffect(.degrees(isExpanded ? 90 : 0))
+                                            .frame(width: 18, height: 18)
+                                            .contentShape(Rectangle())
+                                    }
+                                    .buttonStyle(.plain)
+                                    .help("Show groups in \(ws.name)")
+                                }
+                            }
+                            .padding(.horizontal, 7)
+                            .padding(.vertical, 5)
+                            .background(
+                                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                    .fill(
+                                        isSelected
+                                            ? ws.color.swiftUIColor.opacity(0.14)
+                                            : (hoveredWorkspaceID == ws.id ? Color.primary.opacity(0.06) : Color.clear)
+                                    )
+                            )
+                            .contextMenu {
+                                Button("Open Workspace") {
+                                    session.switchWorkspace(to: ws)
+                                    onDismiss()
+                                }
+                                Button("Open in New Window") {
+                                    onOpenWorkspaceInNewWindow(ws)
+                                }
+                            }
+
+                            if isExpanded && !wsGroups.isEmpty {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    ForEach(wsGroups) { group in
+                                        let isGroupActive = session.activeGroup?.id == group.id
+                                        Button {
+                                            session.switchToGroup(group)
+                                            onDismiss()
+                                        } label: {
+                                            HStack(spacing: 6) {
+                                                Image(systemName: isGroupActive ? "checkmark.circle.fill" : "t.square")
+                                                    .font(.system(size: 11, weight: .medium))
+                                                    .foregroundStyle(group.color.swiftUIColor)
+                                                    .frame(width: 14)
+                                                Text(group.name)
+                                                    .font(.system(size: 12, weight: isGroupActive ? .semibold : .regular))
+                                                    .lineLimit(1)
+                                                Spacer()
+                                                Text("\(group.filePaths.count)")
+                                                    .font(.caption2)
+                                                    .foregroundStyle(.tertiary)
+                                            }
+                                            .padding(.horizontal, 7)
+                                            .padding(.vertical, 4)
+                                            .background(
+                                                RoundedRectangle(cornerRadius: 5, style: .continuous)
+                                                    .fill(isGroupActive ? group.color.swiftUIColor.opacity(0.14) : Color.clear)
+                                            )
+                                            .contentShape(Rectangle())
+                                        }
+                                        .buttonStyle(.plain)
+                                    }
+                                }
+                                .padding(.leading, 18)
+                                .padding(.top, 1)
+                                .padding(.bottom, 3)
+                                .overlay(alignment: .leading) {
+                                    Rectangle()
+                                        .fill(Color.primary.opacity(0.10))
+                                        .frame(width: 1)
+                                        .padding(.leading, 11)
+                                        .padding(.vertical, 2)
+                                }
+                                .transition(.opacity.combined(with: .move(edge: .top)))
+                            }
+                        }
+                        // Hover wraps both the workspace row and its revealed child groups so moving onto a group keeps it open.
+                        .onHover { hovering in
+                            withAnimation(.easeOut(duration: 0.14)) {
+                                if hovering {
+                                    hoveredWorkspaceID = ws.id
+                                } else if hoveredWorkspaceID == ws.id {
+                                    hoveredWorkspaceID = nil
+                                }
+                            }
+                        }
+                    }
+
+                    let independentGroups = coordinator.independentGroups
+                    if !independentGroups.isEmpty {
+                        Divider()
+                            .opacity(0.4)
+                            .padding(.vertical, 3)
+
+                        sectionTitle("Independent Groups")
+
+                        ForEach(independentGroups) { group in
+                            let isGroupActive = session.activeGroup?.id == group.id
+                            Button {
+                                session.switchToGroup(group)
+                                onDismiss()
+                            } label: {
+                                HStack(spacing: 7) {
+                                    Image(systemName: isGroupActive ? "checkmark.circle.fill" : "t.square")
+                                        .font(.system(size: 11.5, weight: .medium))
+                                        .foregroundStyle(group.color.swiftUIColor)
+                                        .frame(width: 16)
+                                    Text(group.name)
+                                        .font(.system(size: 12.5, weight: isGroupActive ? .semibold : .regular))
+                                        .lineLimit(1)
+                                    Spacer()
+                                    Text("\(group.filePaths.count)")
+                                        .font(.caption2)
+                                        .foregroundStyle(.tertiary)
+                                }
+                                .padding(.horizontal, 7)
+                                .padding(.vertical, 5)
+                                .background(
+                                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                        .fill(isGroupActive ? group.color.swiftUIColor.opacity(0.14) : Color.clear)
+                                )
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                }
+            }
+            .frame(maxHeight: 280)
+
+            Divider().opacity(0.4)
+
+            // Color picker row for active Workspace or Group
+            HStack(spacing: 6) {
+                Text(session.activeGroup == nil ? "Color" : "Group Color")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                Spacer()
+                ForEach(WorkspaceColor.allCases) { color in
+                    Button {
+                        if var group = session.activeGroup {
+                            group.color = color
+                            coordinator.updateGroup(group)
+                        } else {
+                            var updated = session.workspace
+                            updated.color = color
+                            coordinator.updateWorkspace(updated)
+                        }
+                    } label: {
+                        Circle()
+                            .fill(color.swiftUIColor)
+                            .frame(width: 11, height: 11)
+                            .overlay(
+                                Circle()
+                                    .strokeBorder(Color.primary.opacity(session.headerColor == color ? 0.85 : 0), lineWidth: 1.5)
+                            )
+                    }
+                    .buttonStyle(.plain)
+                    .help(color.displayName)
+                }
+            }
+            .padding(.horizontal, 6)
+            .padding(.vertical, 2)
+
+            Divider().opacity(0.4)
+
+            HStack(spacing: 6) {
+                Button("New Group…", systemImage: "t.square") {
+                    onDismiss()
+                    session.isNewGroupSheetPresented = true
+                }
+                .font(.caption)
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+
+                Button("Folder…", systemImage: "folder") {
+                    onDismiss()
+                    session.openFolderPanel()
+                }
+                .font(.caption)
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+
+                Spacer()
+
+                Button("New Workspace…") {
+                    onRequestNewWorkspace()
+                }
+                .font(.caption)
+                .buttonStyle(.borderedProminent)
+                .controlSize(.small)
+            }
+        }
+        .padding(10)
+        .frame(width: 300)
+    }
+
+    private func sectionTitle(_ title: String) -> some View {
+        Text(title.uppercased())
+            .font(.system(size: 9.5, weight: .semibold))
+            .tracking(0.5)
+            .foregroundStyle(.secondary)
+            .padding(.horizontal, 6)
+            .padding(.top, 2)
     }
 }

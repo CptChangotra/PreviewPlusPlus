@@ -233,6 +233,21 @@ public final class WorkspaceStore: @unchecked Sendable {
                 try db.execute("INSERT INTO schema_version (version) VALUES (4);")
             }
         }
+
+        if currentVersion < 5 {
+            try db.inTransaction {
+                try db.execute("""
+                    CREATE TABLE IF NOT EXISTS workspace_external_files (
+                        workspace_id TEXT NOT NULL,
+                        file_path TEXT NOT NULL,
+                        added_at REAL NOT NULL,
+                        PRIMARY KEY (workspace_id, file_path),
+                        FOREIGN KEY (workspace_id) REFERENCES workspaces(id) ON DELETE CASCADE
+                    );
+                    """)
+                try db.execute("INSERT INTO schema_version (version) VALUES (5);")
+            }
+        }
     }
 
     // MARK: - Workspaces
@@ -520,6 +535,39 @@ public final class WorkspaceStore: @unchecked Sendable {
                 WHERE workspace_id = ? AND folder_path = ?;
                 """, bindings: [.text(workspaceID.uuidString), .text(normalized)])
         }
+    }
+
+    // MARK: - Persistent External Files per Workspace
+
+    public func fetchExternalFilePaths(for workspaceID: UUID) throws -> [String] {
+        try db.query("""
+            SELECT file_path
+            FROM workspace_external_files
+            WHERE workspace_id = ?
+            ORDER BY added_at ASC;
+            """, bindings: [.text(workspaceID.uuidString)]) { row in
+            row.string(at: 0) ?? ""
+        }.filter { !$0.isEmpty }
+    }
+
+    public func addExternalFilePath(_ filePath: String, to workspaceID: UUID) throws {
+        let normalized = URL(fileURLWithPath: filePath).standardizedFileURL.path
+        try db.execute("""
+            INSERT OR IGNORE INTO workspace_external_files (workspace_id, file_path, added_at)
+            VALUES (?, ?, ?);
+            """, bindings: [
+                .text(workspaceID.uuidString),
+                .text(normalized),
+                .real(Date().timeIntervalSince1970)
+            ])
+    }
+
+    public func removeExternalFilePath(_ filePath: String, from workspaceID: UUID) throws {
+        let normalized = URL(fileURLWithPath: filePath).standardizedFileURL.path
+        try db.execute("""
+            DELETE FROM workspace_external_files
+            WHERE workspace_id = ? AND file_path = ?;
+            """, bindings: [.text(workspaceID.uuidString), .text(normalized)])
     }
 
     // MARK: - Groups (Workspace-Scoped & Independent)

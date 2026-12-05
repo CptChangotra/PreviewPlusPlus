@@ -13,6 +13,7 @@ public enum PDFInteractionMode: String, Sendable {
     case stickyNote
     case freeText
     case placeSignature
+    case placeImage
 
     public var markupSubtype: PDFAnnotationSubtype? {
         switch self {
@@ -33,6 +34,7 @@ public enum PDFInteractionMode: String, Sendable {
         case .stickyNote: "Sticky Note — click page"
         case .freeText: "Text Box — click page"
         case .placeSignature: "Signature — click page"
+        case .placeImage: "Insert Image — click page"
         }
     }
 }
@@ -46,6 +48,8 @@ public struct PDFCanvasView: NSViewRepresentable {
     public var displayMode: PDFDisplayMode
     public var interactionMode: PDFInteractionMode
     public var inkColor: NSColor
+    public var cursorColor: NSColor
+    public var canvasBackgroundColor: NSColor?
     public var searchQuery: String
     public var activeSearchMatchIndex: Int
     public var documentRevision: Int
@@ -53,13 +57,22 @@ public struct PDFCanvasView: NSViewRepresentable {
     public var zoomRevision: Int
     public var fitRevision: Int
 
+    public var activeFreeTextAnnotation: PDFAnnotation?
+    public var activeFreeTextPageIndex: Int?
+    public var activeFreeTextText: String
+    public var activeFreeTextStyle: PDFFreeTextStyle?
+    public var pendingPlacementImage: NSImage?
+
     public var onSelectionChanged: ((PDFSelection?) -> Void)?
     public var onMarkupSelectionCompleted: ((PDFSelection, PDFAnnotationSubtype) -> Void)?
     public var onInkStrokeCompleted: (([CGPoint], Int) -> Void)?
     public var onStickyNoteRequested: ((CGPoint, Int) -> Void)?
     public var onFreeTextRequested: ((CGPoint, Int) -> Void)?
     public var onFreeTextAnnotationTapped: ((PDFAnnotation, Int) -> Void)?
+    public var onFreeTextTextChanged: ((String) -> Void)?
+    public var onFreeTextEditingEnded: (() -> Void)?
     public var onSignaturePlacementRequested: ((CGPoint, Int) -> Void)?
+    public var onImagePlacementRequested: ((CGPoint, Int) -> Void)?
     public var onImageDropped: ((NSImage, Int, CGRect) -> Void)?
     public var onSearchMatchCountChanged: ((Int) -> Void)?
     public var onEscapePressed: (() -> Void)?
@@ -71,19 +84,29 @@ public struct PDFCanvasView: NSViewRepresentable {
         displayMode: PDFDisplayMode = .singlePageContinuous,
         interactionMode: PDFInteractionMode = .browse,
         inkColor: NSColor = .systemBlue,
+        cursorColor: NSColor = .systemYellow,
+        canvasBackgroundColor: NSColor? = nil,
         searchQuery: String = "",
         activeSearchMatchIndex: Int = 0,
         documentRevision: Int = 0,
         annotationRevision: Int = 0,
         zoomRevision: Int = 0,
         fitRevision: Int = 0,
+        activeFreeTextAnnotation: PDFAnnotation? = nil,
+        activeFreeTextPageIndex: Int? = nil,
+        activeFreeTextText: String = "",
+        activeFreeTextStyle: PDFFreeTextStyle? = nil,
+        pendingPlacementImage: NSImage? = nil,
         onSelectionChanged: ((PDFSelection?) -> Void)? = nil,
         onMarkupSelectionCompleted: ((PDFSelection, PDFAnnotationSubtype) -> Void)? = nil,
         onInkStrokeCompleted: (([CGPoint], Int) -> Void)? = nil,
         onStickyNoteRequested: ((CGPoint, Int) -> Void)? = nil,
         onFreeTextRequested: ((CGPoint, Int) -> Void)? = nil,
         onFreeTextAnnotationTapped: ((PDFAnnotation, Int) -> Void)? = nil,
+        onFreeTextTextChanged: ((String) -> Void)? = nil,
+        onFreeTextEditingEnded: (() -> Void)? = nil,
         onSignaturePlacementRequested: ((CGPoint, Int) -> Void)? = nil,
+        onImagePlacementRequested: ((CGPoint, Int) -> Void)? = nil,
         onImageDropped: ((NSImage, Int, CGRect) -> Void)? = nil,
         onSearchMatchCountChanged: ((Int) -> Void)? = nil,
         onEscapePressed: (() -> Void)? = nil
@@ -94,19 +117,29 @@ public struct PDFCanvasView: NSViewRepresentable {
         self.displayMode = displayMode
         self.interactionMode = interactionMode
         self.inkColor = inkColor
+        self.cursorColor = cursorColor
+        self.canvasBackgroundColor = canvasBackgroundColor
         self.searchQuery = searchQuery
         self.activeSearchMatchIndex = activeSearchMatchIndex
         self.documentRevision = documentRevision
         self.annotationRevision = annotationRevision
         self.zoomRevision = zoomRevision
         self.fitRevision = fitRevision
+        self.activeFreeTextAnnotation = activeFreeTextAnnotation
+        self.activeFreeTextPageIndex = activeFreeTextPageIndex
+        self.activeFreeTextText = activeFreeTextText
+        self.activeFreeTextStyle = activeFreeTextStyle
+        self.pendingPlacementImage = pendingPlacementImage
         self.onSelectionChanged = onSelectionChanged
         self.onMarkupSelectionCompleted = onMarkupSelectionCompleted
         self.onInkStrokeCompleted = onInkStrokeCompleted
         self.onStickyNoteRequested = onStickyNoteRequested
         self.onFreeTextRequested = onFreeTextRequested
         self.onFreeTextAnnotationTapped = onFreeTextAnnotationTapped
+        self.onFreeTextTextChanged = onFreeTextTextChanged
+        self.onFreeTextEditingEnded = onFreeTextEditingEnded
         self.onSignaturePlacementRequested = onSignaturePlacementRequested
+        self.onImagePlacementRequested = onImagePlacementRequested
         self.onImageDropped = onImageDropped
         self.onSearchMatchCountChanged = onSearchMatchCountChanged
         self.onEscapePressed = onEscapePressed
@@ -121,11 +154,11 @@ public struct PDFCanvasView: NSViewRepresentable {
         pdfView.autoScales = true
         pdfView.displayMode = .singlePageContinuous
         pdfView.displaysPageBreaks = true
-        pdfView.backgroundColor = NSColor(name: nil) { appearance in
+        pdfView.backgroundColor = canvasBackgroundColor ?? NSColor(name: nil) { appearance in
             if appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua {
-                return NSColor(calibratedRed: 0.11, green: 0.12, blue: 0.13, alpha: 1.0)
+                return NSColor(calibratedRed: 0.094, green: 0.094, blue: 0.096, alpha: 1.0)
             }
-            return NSColor(calibratedRed: 0.94, green: 0.94, blue: 0.92, alpha: 1.0)
+            return NSColor(calibratedRed: 0.880, green: 0.880, blue: 0.886, alpha: 1.0)
         }
         pdfView.delegate = context.coordinator
         pdfView.coordinator = context.coordinator
@@ -156,6 +189,13 @@ public struct PDFCanvasView: NSViewRepresentable {
         context.coordinator.parent = self
         pdfView.interactionMode = interactionMode
         pdfView.inkColor = inkColor
+        pdfView.cursorColor = cursorColor
+        pdfView.pendingPlacementImage = pendingPlacementImage
+        pdfView.updateCursorBadgeVisibility()
+        pdfView.documentView?.unregisterDraggedTypes()
+        if let canvasBackgroundColor, pdfView.backgroundColor != canvasBackgroundColor {
+            pdfView.backgroundColor = canvasBackgroundColor
+        }
         if pdfView.displayMode != displayMode {
             pdfView.displayMode = displayMode
         }
@@ -225,10 +265,17 @@ public struct PDFCanvasView: NSViewRepresentable {
                 pdfView.go(to: match)
             }
         }
+
+        pdfView.syncInlineFreeTextEditor(
+            annotation: activeFreeTextAnnotation,
+            pageIndex: activeFreeTextPageIndex,
+            text: activeFreeTextText,
+            style: activeFreeTextStyle
+        )
     }
 
     @MainActor
-    public final class Coordinator: NSObject, PDFViewDelegate {
+    public final class Coordinator: NSObject, PDFViewDelegate, NSTextViewDelegate {
         var parent: PDFCanvasView
         var lastRevision: Int = -1
         var lastAnnotationRevision: Int = -1
@@ -237,9 +284,16 @@ public struct PDFCanvasView: NSViewRepresentable {
         var lastSearchQuery: String = ""
         var lastSearchMatchIndex: Int = 0
         var cachedSearchMatches: [PDFSelection] = []
+        var isUpdatingInlineText = false
 
         init(parent: PDFCanvasView) {
             self.parent = parent
+        }
+
+        public func textDidChange(_ notification: Notification) {
+            guard !isUpdatingInlineText,
+                  let textView = notification.object as? NSTextView else { return }
+            parent.onFreeTextTextChanged?(textView.string)
         }
 
         @objc func handlePageChange(_ notification: Notification) {
@@ -275,25 +329,260 @@ public final class InteractivePDFView: PDFView {
     weak var coordinator: PDFCanvasView.Coordinator?
     var interactionMode: PDFInteractionMode = .browse
     var inkColor: NSColor = .systemBlue
+    var cursorColor: NSColor = .systemYellow
+    var pendingPlacementImage: NSImage?
 
     private var activeStrokePoints: [CGPoint] = []
     private weak var activeInkPage: PDFPage?
     private var liveStrokeLayer: CAShapeLayer?
+    private var cursorBadgeLayer: CAShapeLayer?
+    private var livePreviewImageLayer: CALayer?
+    private var cursorTrackingArea: NSTrackingArea?
+
+    private weak var editingAnnotation: PDFAnnotation?
+    private var inlineTextContainer: NSView?
+    private var inlineTextView: NSTextView?
+
+    private static let supportedImageDragTypes: [NSPasteboard.PasteboardType] = [
+        .fileURL,
+        .png,
+        .tiff,
+        NSPasteboard.PasteboardType("public.jpeg"),
+        NSPasteboard.PasteboardType("public.heic"),
+        NSPasteboard.PasteboardType("public.image")
+    ]
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
-        registerForDraggedTypes([.fileURL, .png, .tiff])
+        registerForDraggedTypes(Self.supportedImageDragTypes)
     }
 
     required init?(coder: NSCoder) {
         super.init(coder: coder)
-        registerForDraggedTypes([.fileURL, .png, .tiff])
+        registerForDraggedTypes(Self.supportedImageDragTypes)
+    }
+
+    public override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let existing = cursorTrackingArea {
+            removeTrackingArea(existing)
+        }
+        let area = NSTrackingArea(
+            rect: bounds,
+            options: [.mouseMoved, .mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect],
+            owner: self,
+            userInfo: nil
+        )
+        addTrackingArea(area)
+        cursorTrackingArea = area
+    }
+
+    func updateCursorBadgeVisibility() {
+        if interactionMode == .browse {
+            cursorBadgeLayer?.isHidden = true
+            if pendingPlacementImage == nil {
+                livePreviewImageLayer?.isHidden = true
+            }
+        } else {
+            cursorBadgeLayer?.fillColor = cursorColor.cgColor
+            if interactionMode != .placeImage && interactionMode != .placeSignature {
+                livePreviewImageLayer?.isHidden = true
+            }
+        }
+    }
+
+    private func showLiveImagePreview(_ image: NSImage, at viewPoint: CGPoint, isSignature: Bool) {
+        wantsLayer = true
+        let previewLayer: CALayer
+        if let existing = livePreviewImageLayer {
+            previewLayer = existing
+        } else {
+            let created = CALayer()
+            created.opacity = 0.72
+            created.borderColor = NSColor.controlAccentColor.cgColor
+            created.borderWidth = 1.5
+            created.cornerRadius = 4
+            created.zPosition = 998
+            layer?.addSublayer(created)
+            livePreviewImageLayer = created
+            previewLayer = created
+        }
+
+        let zoom = max(0.25, scaleFactor)
+        let targetWidth: CGFloat = isSignature ? 180 : min(220, max(80, image.size.width))
+        let aspect = image.size.width > 0 ? (image.size.height / image.size.width) : 1.0
+        let targetHeight: CGFloat = isSignature ? 70 : (targetWidth * aspect)
+
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        previewLayer.isHidden = false
+        previewLayer.contents = image
+        previewLayer.contentsGravity = .resizeAspect
+        previewLayer.bounds = CGRect(x: 0, y: 0, width: targetWidth * zoom, height: targetHeight * zoom)
+        previewLayer.position = viewPoint
+        CATransaction.commit()
+    }
+
+    private func hideLiveImagePreview() {
+        livePreviewImageLayer?.isHidden = true
+    }
+
+    private func updateCursorBadge(at viewPoint: CGPoint) {
+        guard interactionMode != .browse else {
+            cursorBadgeLayer?.isHidden = true
+            return
+        }
+        wantsLayer = true
+        let badge: CAShapeLayer
+        if let existing = cursorBadgeLayer {
+            badge = existing
+        } else {
+            let created = CAShapeLayer()
+            let diameter: CGFloat = 12
+            created.bounds = CGRect(x: 0, y: 0, width: diameter, height: diameter)
+            created.path = CGPath(ellipseIn: created.bounds, transform: nil)
+            created.strokeColor = NSColor.white.withAlphaComponent(0.95).cgColor
+            created.lineWidth = 1.6
+            created.shadowColor = NSColor.black.cgColor
+            created.shadowOpacity = 0.28
+            created.shadowRadius = 2.5
+            created.shadowOffset = CGSize(width: 0, height: -1)
+            created.zPosition = 999
+            layer?.addSublayer(created)
+            cursorBadgeLayer = created
+            badge = created
+        }
+
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        badge.isHidden = false
+        badge.fillColor = cursorColor.cgColor
+        badge.position = CGPoint(x: viewPoint.x + 14, y: viewPoint.y - 14)
+        CATransaction.commit()
+    }
+
+    public override func mouseMoved(with event: NSEvent) {
+        let viewPoint = convert(event.locationInWindow, from: nil)
+        updateCursorBadge(at: viewPoint)
+        if (interactionMode == .placeImage || interactionMode == .placeSignature),
+           let image = pendingPlacementImage {
+            showLiveImagePreview(image, at: viewPoint, isSignature: interactionMode == .placeSignature)
+        }
+        super.mouseMoved(with: event)
+    }
+
+    public override func mouseEntered(with event: NSEvent) {
+        let viewPoint = convert(event.locationInWindow, from: nil)
+        updateCursorBadge(at: viewPoint)
+        if (interactionMode == .placeImage || interactionMode == .placeSignature),
+           let image = pendingPlacementImage {
+            showLiveImagePreview(image, at: viewPoint, isSignature: interactionMode == .placeSignature)
+        }
+        super.mouseEntered(with: event)
+    }
+
+    public override func mouseExited(with event: NSEvent) {
+        cursorBadgeLayer?.isHidden = true
+        hideLiveImagePreview()
+        super.mouseExited(with: event)
+    }
+
+    func syncInlineFreeTextEditor(
+        annotation: PDFAnnotation?,
+        pageIndex: Int?,
+        text: String,
+        style: PDFFreeTextStyle?
+    ) {
+        guard let annotation,
+              let pageIndex,
+              let doc = document,
+              let page = doc.page(at: pageIndex),
+              let style else {
+            if let prev = editingAnnotation {
+                prev.shouldDisplay = true
+                editingAnnotation = nil
+            }
+            inlineTextContainer?.removeFromSuperview()
+            inlineTextContainer = nil
+            inlineTextView = nil
+            return
+        }
+
+        let isNewSession = (editingAnnotation !== annotation)
+        if let prev = editingAnnotation, prev !== annotation {
+            prev.shouldDisplay = true
+        }
+        editingAnnotation = annotation
+        annotation.shouldDisplay = false
+
+        let container: NSView
+        let textView: NSTextView
+        if let existingContainer = inlineTextContainer, let existingTV = inlineTextView {
+            container = existingContainer
+            textView = existingTV
+        } else {
+            let newContainer = NSView(frame: .zero)
+            newContainer.wantsLayer = true
+            newContainer.layer?.cornerRadius = 4
+            newContainer.layer?.borderWidth = 1.25
+            newContainer.layer?.borderColor = NSColor.controlAccentColor.withAlphaComponent(0.75).cgColor
+
+            let tv = NSTextView(frame: .zero)
+            tv.isEditable = true
+            tv.isSelectable = true
+            tv.isRichText = false
+            tv.drawsBackground = false
+            tv.isVerticallyResizable = true
+            tv.isHorizontallyResizable = false
+            tv.textContainerInset = NSSize(width: 4, height: 3)
+            tv.textContainer?.lineFragmentPadding = 2
+            tv.textContainer?.widthTracksTextView = true
+            tv.autoresizingMask = [.width, .height]
+            tv.delegate = coordinator
+            newContainer.addSubview(tv)
+            addSubview(newContainer)
+
+            inlineTextContainer = newContainer
+            inlineTextView = tv
+            container = newContainer
+            textView = tv
+        }
+
+        var viewFrame = convert(annotation.bounds, from: page)
+        viewFrame.size.width = max(viewFrame.size.width, 140)
+        viewFrame.size.height = max(viewFrame.size.height, 28)
+        container.frame = viewFrame
+        textView.frame = container.bounds
+
+        container.layer?.backgroundColor = style.hasBackgroundFill
+            ? NSColor(calibratedRed: 0.99, green: 0.98, blue: 0.93, alpha: 0.94).cgColor
+            : NSColor.clear.cgColor
+
+        let scaledFont = style.buildNSFont(scale: max(0.3, scaleFactor))
+        coordinator?.isUpdatingInlineText = true
+        if textView.string != text {
+            textView.string = text
+        }
+        textView.font = scaledFont
+        textView.textColor = style.textColor.nsColor
+        textView.alignment = style.alignment
+        textView.insertionPointColor = style.textColor.nsColor
+        coordinator?.isUpdatingInlineText = false
+
+        if isNewSession {
+            window?.makeFirstResponder(textView)
+            textView.selectAll(nil)
+        }
     }
 
     // MARK: - Mouse / Trackpad Annotation Interaction
 
     public override func mouseDown(with event: NSEvent) {
         let viewPoint = convert(event.locationInWindow, from: nil)
+        if let container = inlineTextContainer, !container.frame.contains(viewPoint) {
+            coordinator?.parent.onFreeTextEditingEnded?()
+            return
+        }
         guard let page = page(for: viewPoint, nearest: true),
               let doc = document else {
             super.mouseDown(with: event)
@@ -316,9 +605,17 @@ public final class InteractivePDFView: PDFView {
         case .stickyNote:
             coordinator?.parent.onStickyNoteRequested?(pagePoint, pageIndex)
         case .freeText:
+            if let hit = page.annotation(at: pagePoint), hit.type == "FreeText" {
+                coordinator?.parent.onFreeTextAnnotationTapped?(hit, pageIndex)
+                return
+            }
             coordinator?.parent.onFreeTextRequested?(pagePoint, pageIndex)
         case .placeSignature:
+            hideLiveImagePreview()
             coordinator?.parent.onSignaturePlacementRequested?(pagePoint, pageIndex)
+        case .placeImage:
+            hideLiveImagePreview()
+            coordinator?.parent.onImagePlacementRequested?(pagePoint, pageIndex)
         case .ink:
             activeInkPage = page
             activeStrokePoints = [pagePoint]
@@ -391,20 +688,30 @@ public final class InteractivePDFView: PDFView {
     // MARK: - Drag & Drop Images onto PDF Pages
 
     public override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
-        if extractDroppedImage(from: sender.draggingPasteboard) != nil {
+        if let image = extractDroppedImage(from: sender.draggingPasteboard) {
+            let viewPoint = convert(sender.draggingLocation, from: nil)
+            showLiveImagePreview(image, at: viewPoint, isSignature: false)
             return .copy
         }
         return super.draggingEntered(sender)
     }
 
     public override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation {
-        if extractDroppedImage(from: sender.draggingPasteboard) != nil {
+        if let image = extractDroppedImage(from: sender.draggingPasteboard) {
+            let viewPoint = convert(sender.draggingLocation, from: nil)
+            showLiveImagePreview(image, at: viewPoint, isSignature: false)
             return .copy
         }
         return super.draggingUpdated(sender)
     }
 
+    public override func draggingExited(_ sender: NSDraggingInfo?) {
+        hideLiveImagePreview()
+        super.draggingExited(sender)
+    }
+
     public override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
+        hideLiveImagePreview()
         guard let image = extractDroppedImage(from: sender.draggingPasteboard) else {
             return super.performDragOperation(sender)
         }

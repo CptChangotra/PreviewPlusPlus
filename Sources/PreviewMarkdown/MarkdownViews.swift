@@ -279,7 +279,7 @@ public struct MarkdownEditorView: NSViewRepresentable {
         textView.delegate = context.coordinator
         textView.string = text
         if let storage = textView.textStorage {
-            context.coordinator.highlighter.applyHighlighting(to: storage)
+            context.coordinator.highlighter.applyHighlighting(to: storage, cursorLocation: 0)
         }
 
         scrollView.documentView = textView
@@ -297,7 +297,7 @@ public struct MarkdownEditorView: NSViewRepresentable {
             let selected = textView.selectedRange()
             textView.string = text
             if let storage = textView.textStorage {
-                context.coordinator.highlighter.applyHighlighting(to: storage)
+                context.coordinator.highlighter.applyHighlighting(to: storage, cursorLocation: selected.location)
             }
             let clampedLoc = min(selected.location, (text as NSString).length)
             textView.setSelectedRange(NSRange(location: clampedLoc, length: 0))
@@ -331,7 +331,7 @@ public struct MarkdownEditorView: NSViewRepresentable {
             }
             let selected = textView.selectedRange()
             if let storage = textView.textStorage {
-                highlighter.applyHighlighting(to: storage)
+                highlighter.applyHighlighting(to: storage, cursorLocation: selected.location)
             }
             textView.setSelectedRange(selected)
 
@@ -341,6 +341,15 @@ public struct MarkdownEditorView: NSViewRepresentable {
                 workspaceFileNames: parent.workspaceFileNames
             )
             parent.onCompletionMatchChanged?(match)
+        }
+
+        public func textViewDidChangeSelection(_ notification: Notification) {
+            guard !isUpdatingInternally, let textView, let storage = textView.textStorage else { return }
+            isUpdatingInternally = true
+            defer { isUpdatingInternally = false }
+            let selected = textView.selectedRange()
+            highlighter.applyHighlighting(to: storage, cursorLocation: selected.location)
+            textView.setSelectedRange(selected)
         }
 
         public func textView(_ textView: NSTextView, doCommandBy commandSelector: Selector) -> Bool {
