@@ -43,3 +43,4 @@ PreviewPlusPlus.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/
 *.sqlite-shm
 *.log
 spec.md
+documentation/

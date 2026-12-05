@@ -101,4 +101,45 @@ final class PreviewPDFTests: XCTestCase {
         XCTAssertTrue(reloadedTypes.contains("Ink"))
         XCTAssertNotNil(engine.thumbnail(for: reloaded, pageIndex: 0))
     }
+
+    func testArmedMarkupInteractionModeMappings() {
+        XCTAssertEqual(PDFInteractionMode.highlight.markupSubtype, .highlight)
+        XCTAssertEqual(PDFInteractionMode.underline.markupSubtype, .underline)
+        XCTAssertEqual(PDFInteractionMode.strikeOut.markupSubtype, .strikeOut)
+        XCTAssertNil(PDFInteractionMode.browse.markupSubtype)
+        XCTAssertNil(PDFInteractionMode.ink.markupSubtype)
+    }
+
+    func testFreeTextStylingAndAnnotationCollection() throws {
+        let doc = PDFDocument()
+        try engine.addPage(style: .blank, in: doc)
+
+        let freeText = try engine.addFreeText(
+            "Initial",
+            bounds: CGRect(x: 80, y: 500, width: 200, height: 30),
+            onPageAt: 0,
+            in: doc
+        )
+        let style = PDFFreeTextStyle(
+            fontFamily: .mono,
+            fontSize: 20,
+            isBold: true,
+            isItalic: true,
+            alignment: .center,
+            textColor: .blue,
+            hasBackgroundFill: true
+        )
+        style.apply(to: freeText, text: "Line 1\nLine 2\nLine 3")
+        XCTAssertEqual(freeText.contents, "Line 1\nLine 2\nLine 3")
+        XCTAssertEqual(freeText.alignment, .center)
+        XCTAssertEqual(freeText.font?.pointSize, 20)
+        XCTAssertGreaterThan(freeText.color.alphaComponent, 0.5)
+        XCTAssertGreaterThan(freeText.bounds.height, 40)
+
+        try engine.addStickyNote(text: "Remember proof", at: CGPoint(x: 150, y: 400), onPageAt: 0, in: doc)
+        let collected = engine.collectAnnotations(in: doc)
+        XCTAssertEqual(collected.count, 2)
+        XCTAssertTrue(collected.contains { $0.kindLabel == "Text Box" && $0.excerpt.contains("Line 1") })
+        XCTAssertTrue(collected.contains { $0.kindLabel == "Sticky Note" && $0.excerpt == "Remember proof" })
+    }
 }

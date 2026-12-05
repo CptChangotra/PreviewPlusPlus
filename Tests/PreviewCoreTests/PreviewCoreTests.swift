@@ -226,4 +226,110 @@ final class PreviewCoreTests: XCTestCase {
         let restoredUI = try reopened.fetchUIState(for: wsID)
         XCTAssertEqual(restoredUI.focusedPaneID, pane2.id)
     }
+
+    func testSidebarExpandedFoldersDefaultCollapsedAndPersist() throws {
+        let dbURL = tempDir.appendingPathComponent("folders.sqlite")
+        let wsID = UUID()
+        let folderA = tempDir.appendingPathComponent("Week1", isDirectory: true).path
+        let folderB = tempDir.appendingPathComponent("Week2", isDirectory: true).path
+
+        do {
+            let store = try WorkspaceStore(databaseURL: dbURL)
+            try store.saveWorkspace(Workspace(id: wsID, name: "CS", color: .sage))
+            // Default on first run: all folders collapsed
+            XCTAssertTrue(try store.fetchExpandedFolders(for: wsID).isEmpty)
+
+            try store.setFolderExpanded(true, folderPath: folderA, in: wsID)
+            try store.setFolderExpanded(true, folderPath: folderB, in: wsID)
+            try store.setFolderExpanded(false, folderPath: folderA, in: wsID)
+        }
+
+        let reopened = try WorkspaceStore(databaseURL: dbURL)
+        let expanded = try reopened.fetchExpandedFolders(for: wsID)
+        XCTAssertEqual(expanded, [URL(fileURLWithPath: folderB).standardizedFileURL.path])
+    }
+
+    func testWorkspaceScopedQuickOpenSearch() throws {
+        let fs = FileSystemService()
+        let wsA = tempDir.appendingPathComponent("WS_A", isDirectory: true)
+        let wsB = tempDir.appendingPathComponent("WS_B", isDirectory: true)
+        let subA = wsA.appendingPathComponent("Notes", isDirectory: true)
+        try FileManager.default.createDirectory(at: subA, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: wsB, withIntermediateDirectories: true)
+
+        try "# Algo\n".write(to: subA.appendingPathComponent("Algorithms.md"), atomically: true, encoding: .utf8)
+        try Data().write(to: wsA.appendingPathComponent("Algebra.pdf"))
+        try "# Bio\n".write(to: wsB.appendingPathComponent("Biology.md"), atomically: true, encoding: .utf8)
+
+        let results = fs.searchWorkspaceFiles(query: "alg", in: wsA)
+        XCTAssertEqual(results.map(\.fileName), ["Algebra.pdf", "Algorithms.md"])
+        XCTAssertFalse(results.contains { $0.fileName == "Biology.md" })
+
+        let fuzzy = fs.searchWorkspaceFiles(query: "lgr", in: wsA)
+        XCTAssertTrue(fuzzy.contains { $0.fileName == "Algorithms.md" })
+    }
+
+    func testWorkspaceAndIndependentGroupsPersistenceAndTitles() throws {
+        let dbURL = tempDir.appendingPathComponent("groups.sqlite")
+        let wsID = UUID()
+        let wsGroupID = UUID()
+        let indGroupID = UUID()
+
+        let file1 = tempDir.appendingPathComponent("lecture.pdf").path
+        let file2 = tempDir.appendingPathComponent("summary.md").path
+
+        do {
+            let store = try WorkspaceStore(databaseURL: dbURL)
+            try store.saveWorkspace(Workspace(id: wsID, name: "CS101", rootPath: tempDir.path, color: .ocean))
+
+            let wsGroup = WorkspaceGroup(
+                id: wsGroupID,
+                name: "Midterm Prep",
+                workspaceID: wsID,
+                color: .sage,
+                filePaths: [file1, file2]
+            )
+            let indGroup = WorkspaceGroup(
+                id: indGroupID,
+                name: "Reading List",
+                workspaceID: nil,
+                color: .lavender,
+                filePaths: [file2]
+            )
+
+            XCTAssertFalse(wsGroup.isIndependent)
+            XCTAssertEqual(wsGroup.headerTitle(parentWorkspaceName: "CS101"), "CS101 >> Midterm Prep")
+
+            XCTAssertTrue(indGroup.isIndependent)
+            XCTAssertEqual(indGroup.headerTitle(parentWorkspaceName: "CS101"), "Reading List")
+
+            try store.saveGroup(wsGroup)
+            try store.saveGroup(indGroup)
+
+            let tab = TabState(workspaceID: wsGroupID, filePath: file1, pdfPageIndex: 5)
+            try store.saveGroupTabs([tab], for: wsGroupID)
+            try store.saveGroupUIState(WorkspaceUIState(workspaceID: wsGroupID, activeTabID: tab.id), for: wsGroupID)
+            try store.setGroupTag(.doing, for: file1, in: wsGroupID)
+
+            let settings = AppSettings(isAIEnabled: false, defaultMarkdownViewMode: .split, lastActiveWorkspaceID: wsID, lastActiveGroupID: indGroupID)
+            try store.saveSettings(settings)
+        }
+
+        let reopened = try WorkspaceStore(databaseURL: dbURL)
+        let groups = try reopened.fetchGroups()
+        XCTAssertEqual(groups.count, 2)
+
+        let restoredWSGroup = try XCTUnwrap(groups.first { $0.id == wsGroupID })
+        XCTAssertEqual(restoredWSGroup.workspaceID, wsID)
+        XCTAssertEqual(restoredWSGroup.filePaths.count, 2)
+        XCTAssertEqual(try reopened.fetchGroupTabs(for: wsGroupID).first?.pdfPageIndex, 5)
+        XCTAssertEqual(try reopened.fetchGroupTags(for: wsGroupID)[URL(fileURLWithPath: file1).standardizedFileURL.path], .doing)
+
+        let restoredIndGroup = try XCTUnwrap(groups.first { $0.id == indGroupID })
+        XCTAssertNil(restoredIndGroup.workspaceID)
+        XCTAssertTrue(restoredIndGroup.isIndependent)
+
+        let settings = try reopened.fetchSettings()
+        XCTAssertEqual(settings.lastActiveGroupID, indGroupID)
+    }
 }

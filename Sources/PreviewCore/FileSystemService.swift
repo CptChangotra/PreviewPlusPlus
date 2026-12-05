@@ -1,8 +1,111 @@
 import Foundation
 
+public struct WorkspaceSearchResult: Identifiable, Hashable, Sendable {
+    public let id: String
+    public let url: URL
+    public let fileName: String
+    public let relativePath: String
+    public let kind: DocumentKind
+
+    public init(url: URL, relativePath: String, kind: DocumentKind) {
+        let standardized = url.standardizedFileURL
+        self.id = standardized.path
+        self.url = standardized
+        self.fileName = standardized.lastPathComponent
+        self.relativePath = relativePath
+        self.kind = kind
+    }
+}
+
 /// Lightweight, modular file tree scanner and note creator for workspace folders.
 public struct FileSystemService: Sendable {
     public init() {}
+
+    /// Searches only files within the current workspace (its folder tree + any open workspace tabs).
+    public func searchWorkspaceFiles(
+        query: String,
+        in rootURL: URL?,
+        additionalURLs: [URL] = [],
+        limit: Int = 24
+    ) -> [WorkspaceSearchResult] {
+        var seenPaths = Set<String>()
+        var candidates: [WorkspaceSearchResult] = []
+
+        if let rootURL {
+            let rootPath = rootURL.standardizedFileURL.path
+            for url in listSupportedFiles(at: rootURL) {
+                let path = url.standardizedFileURL.path
+                guard seenPaths.insert(path).inserted else { continue }
+                let rel = path.hasPrefix(rootPath + "/")
+                    ? String(path.dropFirst(rootPath.count + 1))
+                    : url.lastPathComponent
+                candidates.append(
+                    WorkspaceSearchResult(
+                        url: url,
+                        relativePath: rel,
+                        kind: DocumentKind.detect(for: url)
+                    )
+                )
+            }
+        }
+
+        for url in additionalURLs {
+            let standardized = url.standardizedFileURL
+            let kind = DocumentKind.detect(for: standardized)
+            guard kind != .unsupported, seenPaths.insert(standardized.path).inserted else { continue }
+            candidates.append(
+                WorkspaceSearchResult(
+                    url: standardized,
+                    relativePath: standardized.lastPathComponent,
+                    kind: kind
+                )
+            )
+        }
+
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if trimmed.isEmpty {
+            return Array(candidates.prefix(limit))
+        }
+
+        let scored: [(WorkspaceSearchResult, Int)] = candidates.compactMap { item in
+            let name = item.fileName.lowercased()
+            let rel = item.relativePath.lowercased()
+            if name.hasPrefix(trimmed) {
+                return (item, 300 - name.count)
+            }
+            if name.contains(trimmed) {
+                return (item, 200 - name.count)
+            }
+            if rel.contains(trimmed) {
+                return (item, 120 - rel.count)
+            }
+            if isSubsequence(trimmed, of: name) {
+                return (item, 70 - name.count)
+            }
+            if isSubsequence(trimmed, of: rel) {
+                return (item, 40 - rel.count)
+            }
+            return nil
+        }
+
+        return scored
+            .sorted { lhs, rhs in
+                if lhs.1 != rhs.1 { return lhs.1 > rhs.1 }
+                return lhs.0.fileName.localizedStandardCompare(rhs.0.fileName) == .orderedAscending
+            }
+            .prefix(limit)
+            .map(\.0)
+    }
+
+    private func isSubsequence(_ needle: String, of haystack: String) -> Bool {
+        var needleIdx = needle.startIndex
+        for ch in haystack {
+            if needleIdx < needle.endIndex && ch == needle[needleIdx] {
+                needleIdx = needle.index(after: needleIdx)
+            }
+        }
+        return needleIdx == needle.endIndex
+    }
 
     /// Builds a sorted file tree of directories and supported documents (.pdf, .md, images).
     public func buildTree(

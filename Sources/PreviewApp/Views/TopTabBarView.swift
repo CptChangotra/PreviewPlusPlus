@@ -84,8 +84,8 @@ struct TopTabBarView: View {
 
     var onRequestNewWorkspace: () -> Void
 
-    @State private var showSearchPopover = false
     @State private var hoveredTabID: UUID?
+    @State private var isHoveringTabStrip = false
 
     var body: some View {
         ZStack(alignment: .bottom) {
@@ -109,17 +109,55 @@ struct TopTabBarView: View {
                     .frame(height: 16)
                     .opacity(0.4)
 
-                // Chrome-style protruding tabs anchored to the bottom seam
+                // Chrome-style protruding tabs + quick-open '+' + hover 't.square' New Group right next to tabs
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(alignment: .bottom, spacing: -4) {
                         ForEach(Array(session.tabs.enumerated()), id: \.element.id) { index, tab in
                             chromeTabItem(tab, index: index)
                         }
+
+                        HStack(spacing: 4) {
+                            Button {
+                                session.isQuickOpenPresented = true
+                            } label: {
+                                Image(systemName: "plus")
+                                    .font(.system(size: 11.5, weight: .medium))
+                                    .foregroundStyle(.secondary)
+                                    .frame(width: 24, height: 24)
+                                    .background(Circle().fill(Color.primary.opacity(0.05)))
+                                    .contentShape(Circle())
+                            }
+                            .buttonStyle(.plain)
+                            .help("Search & Open Workspace File (⌘T)")
+
+                            if session.activeGroup == nil && isHoveringTabStrip {
+                                Button {
+                                    session.isNewGroupSheetPresented = true
+                                } label: {
+                                    Image(systemName: "t.square")
+                                        .font(.system(size: 11.5, weight: .medium))
+                                        .foregroundStyle(.secondary)
+                                        .frame(width: 24, height: 24, alignment: .center)
+                                        .background(Circle().fill(Color.primary.opacity(0.06)))
+                                        .contentShape(Circle())
+                                }
+                                .buttonStyle(.plain)
+                                .help("New Group")
+                                .transition(.opacity.combined(with: .scale(scale: 0.85)))
+                            }
+                        }
+                        .padding(.leading, session.tabs.isEmpty ? 4 : 10)
+                        .padding(.bottom, 5)
                     }
                     .padding(.horizontal, 4)
                     .frame(height: Self.barHeight, alignment: .bottom)
                 }
                 .frame(height: Self.barHeight, alignment: .bottom)
+                .onHover { hovering in
+                    withAnimation(.easeOut(duration: 0.14)) {
+                        isHoveringTabStrip = hovering
+                    }
+                }
 
                 Spacer(minLength: 8)
 
@@ -137,46 +175,16 @@ struct TopTabBarView: View {
         HStack(spacing: 4) {
             if session.activeTab?.kind == .pdf {
                 Button {
-                    showSearchPopover.toggle()
+                    session.isPDFSearchPresented.toggle()
                 } label: {
                     Image(systemName: "magnifyingglass")
                         .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(session.isPDFSearchPresented ? Color.accentColor : .secondary)
                         .frame(width: 26, height: 26)
                 }
                 .buttonStyle(.borderless)
-                .help("Find in PDF")
-                .popover(isPresented: $showSearchPopover, arrowEdge: .bottom) {
-                    HStack(spacing: 6) {
-                        Image(systemName: "magnifyingglass")
-                            .foregroundStyle(.secondary)
-                        TextField("Search PDF…", text: $session.pdfSearchQuery)
-                            .textFieldStyle(.plain)
-                            .frame(width: 190)
-                        if !session.pdfSearchQuery.isEmpty {
-                            Button {
-                                session.pdfSearchQuery = ""
-                            } label: {
-                                Image(systemName: "xmark.circle.fill")
-                                    .foregroundStyle(.secondary)
-                            }
-                            .buttonStyle(.plain)
-                        }
-                    }
-                    .padding(10)
-                }
+                .help("Find in PDF (⌘F)")
             }
-
-            Button {
-                session.presentNewDocumentPopup()
-            } label: {
-                Image(systemName: "plus")
-                    .font(.system(size: 12, weight: .medium))
-                    .frame(width: 26, height: 26)
-            }
-            .buttonStyle(.borderless)
-            .help("New Document (.md or .pdf) (⌘N)")
-
-            aiKillSwitchButton
 
             Button {
                 session.splitFocusedPane()
@@ -220,14 +228,60 @@ struct TopTabBarView: View {
 
     private var workspaceMenuPill: some View {
         Menu {
+            if session.activeGroup != nil {
+                Button("Exit Group (Back to \(session.workspace.name))", systemImage: "arrow.uturn.left") {
+                    session.exitGroup()
+                }
+                Divider()
+            } else {
+                Button("New Group…", systemImage: "t.square") {
+                    session.isNewGroupSheetPresented = true
+                }
+                Divider()
+            }
+
             Section("Workspaces") {
                 ForEach(coordinator.workspaces) { ws in
                     Button {
                         session.switchWorkspace(to: ws)
                     } label: {
                         HStack {
-                            Image(systemName: ws.id == session.workspace.id ? "checkmark.circle.fill" : "circle.fill")
-                            Text(ws.name)
+                            Text("📚 \(ws.name)")
+                            if ws.id == session.workspace.id && session.activeGroup == nil {
+                                Image(systemName: "checkmark")
+                            }
+                        }
+                    }
+                }
+            }
+
+            let workspaceGroups = coordinator.groups(in: session.workspace.id)
+            if !workspaceGroups.isEmpty {
+                Section("Groups in \(session.workspace.name)") {
+                    ForEach(workspaceGroups) { group in
+                        Button {
+                            session.switchToGroup(group)
+                        } label: {
+                            HStack {
+                                Image(systemName: session.activeGroup?.id == group.id ? "checkmark.circle.fill" : "t.square")
+                                Text("\(session.workspace.name) >> \(group.name)")
+                            }
+                        }
+                    }
+                }
+            }
+
+            let independentGroups = coordinator.independentGroups
+            if !independentGroups.isEmpty {
+                Section("Independent Groups") {
+                    ForEach(independentGroups) { group in
+                        Button {
+                            session.switchToGroup(group)
+                        } label: {
+                            HStack {
+                                Image(systemName: session.activeGroup?.id == group.id ? "checkmark.circle.fill" : "t.square")
+                                Text(group.name)
+                            }
                         }
                     }
                 }
@@ -239,16 +293,21 @@ struct TopTabBarView: View {
                 session.openFolderPanel()
             }
 
-            Menu("Workspace Color") {
+            Menu(session.activeGroup == nil ? "Workspace Color" : "Group Color") {
                 ForEach(WorkspaceColor.allCases) { color in
                     Button {
-                        var updated = session.workspace
-                        updated.color = color
-                        coordinator.updateWorkspace(updated)
+                        if var group = session.activeGroup {
+                            group.color = color
+                            coordinator.updateGroup(group)
+                        } else {
+                            var updated = session.workspace
+                            updated.color = color
+                            coordinator.updateWorkspace(updated)
+                        }
                     } label: {
                         HStack {
                             Text(color.displayName)
-                            if session.workspace.color == color {
+                            if session.headerColor == color {
                                 Image(systemName: "checkmark")
                             }
                         }
@@ -266,28 +325,38 @@ struct TopTabBarView: View {
 
             Divider()
 
-            Button("New Workspace…", systemImage: "plus.rectangle.on.folder") {
+            Button("📚 New Workspace…") {
                 onRequestNewWorkspace()
             }
         } label: {
-            HStack(spacing: 6) {
-                Circle()
-                    .fill(session.workspace.color.swiftUIColor)
-                    .frame(width: 8, height: 8)
-                Text(session.workspace.name)
+            let pillColor = session.headerColor.swiftUIColor
+            HStack(alignment: .center, spacing: 5) {
+                if session.activeGroup == nil {
+                    Text("📚")
+                        .font(.system(size: 12))
+                } else {
+                    Image(systemName: "t.square")
+                        .font(.system(size: 12.5, weight: .semibold))
+                        .frame(width: 14, height: 14, alignment: .center)
+                }
+                Text(session.headerTitle)
                     .font(.system(size: 12.5, weight: .semibold))
                     .lineLimit(1)
             }
-            .padding(.horizontal, 9)
+            .padding(.horizontal, 10)
             .padding(.vertical, 4.5)
             .background(
-                session.workspace.color.swiftUIColor.opacity(0.14),
+                pillColor.opacity(0.20),
                 in: Capsule()
+            )
+            .overlay(
+                Capsule()
+                    .strokeBorder(pillColor.opacity(0.85), lineWidth: 1.5)
             )
         }
         .menuStyle(.borderlessButton)
         .fixedSize()
-        .help("Switch Workspace, Vault, or Color")
+        .help("Switch Workspace, Group, Vault, or Color")
     }
 
     private func chromeTabItem(_ tab: TabState, index: Int) -> some View {
@@ -357,7 +426,7 @@ struct TopTabBarView: View {
 
             // Close button placed above the tab button so it never triggers tab selection
             Button {
-                session.closeTab(tab.id)
+                session.requestCloseTab(tab.id)
             } label: {
                 Image(systemName: "xmark")
                     .font(.system(size: 9, weight: .semibold))
@@ -390,33 +459,8 @@ struct TopTabBarView: View {
             }
             .disabled(!session.canAddSplitPane)
             Button("Close Tab", systemImage: "xmark") {
-                session.closeTab(tab.id)
+                session.requestCloseTab(tab.id)
             }
         }
-    }
-
-    private var aiKillSwitchButton: some View {
-        Button {
-            coordinator.toggleAIEnabled()
-        } label: {
-            HStack(spacing: 4) {
-                Image(systemName: coordinator.appSettings.isAIEnabled ? "sparkles" : "nosign")
-                    .font(.system(size: 10.5, weight: .semibold))
-                Text(coordinator.appSettings.isAIEnabled ? "AI On" : "AI Off")
-                    .font(.system(size: 11, weight: .medium))
-            }
-            .foregroundStyle(coordinator.appSettings.isAIEnabled ? Color.accentColor : Color.secondary)
-            .padding(.horizontal, 8)
-            .padding(.vertical, 3.5)
-            .background(
-                Capsule().fill(
-                    coordinator.appSettings.isAIEnabled
-                        ? Color.accentColor.opacity(0.14)
-                        : Color.secondary.opacity(0.10)
-                )
-            )
-        }
-        .buttonStyle(.plain)
-        .help(coordinator.appSettings.isAIEnabled ? "Click to disable all AI features" : "All AI features are disabled")
     }
 }

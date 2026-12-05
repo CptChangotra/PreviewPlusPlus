@@ -1,9 +1,11 @@
 import PDFKit
 import PreviewCore
+import PreviewMarkdown
 import PreviewPDF
 import SwiftUI
 
-/// Right inspector (`Cmd+Opt+B`) showing PDF editing & document actions in a compact icon list.
+/// Right inspector (`Cmd+Opt+B`) showing PDF editing & document actions with keyboard shortcuts
+/// and armed selection support (trigger tool -> select any text to apply).
 struct RightInspectorView: View {
     @Environment(AppCoordinator.self) private var coordinator
     @Bindable var session: WorkspaceSessionController
@@ -16,6 +18,7 @@ struct RightInspectorView: View {
             VStack(alignment: .leading, spacing: 14) {
                 if let tab = session.activeTab {
                     tagSection(for: tab)
+                    historyAndViewSection(for: tab)
 
                     switch tab.kind {
                     case .pdf:
@@ -42,7 +45,7 @@ struct RightInspectorView: View {
             }
             .padding(12)
         }
-        .frame(minWidth: 215, idealWidth: 238, maxWidth: 280)
+        .frame(minWidth: 225, idealWidth: 252, maxWidth: 295)
         .background(Color(nsColor: .controlBackgroundColor).opacity(0.55))
     }
 
@@ -50,13 +53,14 @@ struct RightInspectorView: View {
 
     private func tagSection(for tab: TabState) -> some View {
         let currentTag = session.tag(for: tab.filePath)
+        let shortcuts: [DocumentTag: String] = [.todo: "⌃1", .doing: "⌃2", .done: "⌃3"]
         return VStack(alignment: .leading, spacing: 6) {
             sectionHeader("Status Tag")
             HStack(spacing: 4) {
                 ForEach([DocumentTag.todo, .doing, .done]) { tag in
                     let isSelected = currentTag == tag
                     Button {
-                        session.setTag(isSelected ? .none : tag, for: tab.fileURL)
+                        session.setTagForActiveDocument(tag)
                     } label: {
                         HStack(spacing: 4) {
                             Image(systemName: tag.symbolName)
@@ -73,6 +77,62 @@ struct RightInspectorView: View {
                         .foregroundStyle(isSelected ? tag.swiftUIColor : .secondary)
                     }
                     .buttonStyle(.plain)
+                    .help("Tag as \(tag.displayName) (\(shortcuts[tag] ?? ""))")
+                }
+            }
+        }
+    }
+
+    // MARK: - Undo / Redo & Quick View Actions
+
+    private func historyAndViewSection(for tab: TabState) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            sectionHeader("History & View")
+            HStack(spacing: 4) {
+                Button {
+                    session.undoActiveDocument()
+                } label: {
+                    Label("Undo", systemImage: "arrow.uturn.backward")
+                        .font(.system(size: 11))
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 5)
+                        .background(RoundedRectangle(cornerRadius: 6).fill(Color.primary.opacity(0.05)))
+                }
+                .buttonStyle(.plain)
+                .disabled(!session.canUndoActiveDocument)
+                .help("Undo (⌘Z)")
+
+                Button {
+                    session.redoActiveDocument()
+                } label: {
+                    Label("Redo", systemImage: "arrow.uturn.forward")
+                        .font(.system(size: 11))
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 5)
+                        .background(RoundedRectangle(cornerRadius: 6).fill(Color.primary.opacity(0.05)))
+                }
+                .buttonStyle(.plain)
+                .disabled(!session.canRedoActiveDocument)
+                .help("Redo (⌘⇧Z)")
+            }
+
+            if tab.kind == .pdf {
+                compactActionRow(
+                    icon: "sidebar.squares.left",
+                    title: "Page Thumbnails",
+                    shortcut: "⌘⌥P",
+                    isActive: session.isPDFThumbnailsVisible
+                ) {
+                    session.isPDFThumbnailsVisible.toggle()
+                }
+                compactActionRow(icon: "plus.magnifyingglass", title: "Zoom In", shortcut: "⌘+") {
+                    session.zoomActiveDocument(by: 0.25)
+                }
+                compactActionRow(icon: "minus.magnifyingglass", title: "Zoom Out", shortcut: "⌘-") {
+                    session.zoomActiveDocument(by: -0.25)
+                }
+                compactActionRow(icon: "arrow.up.left.and.arrow.down.right", title: "Zoom to Fit", shortcut: "⌘9") {
+                    session.zoomActiveDocument(by: nil, fit: true)
                 }
             }
         }
@@ -103,35 +163,53 @@ struct RightInspectorView: View {
                 }
             }
 
-            compactActionRow(icon: "highlighter", title: "Highlight Selection") {
-                session.applyMarkupToSelection(.highlight)
+            compactActionRow(
+                icon: "highlighter",
+                title: "Highlight",
+                shortcut: "⌘⇧H",
+                isActive: session.pdfInteractionMode == .highlight
+            ) {
+                session.triggerPDFMarkup(.highlight)
             }
-            compactActionRow(icon: "underline", title: "Underline Selection") {
-                session.applyMarkupToSelection(.underline)
+            compactActionRow(
+                icon: "underline",
+                title: "Underline",
+                shortcut: "⌘⇧U",
+                isActive: session.pdfInteractionMode == .underline
+            ) {
+                session.triggerPDFMarkup(.underline)
             }
-            compactActionRow(icon: "strikethrough", title: "Strikethrough Selection") {
-                session.applyMarkupToSelection(.strikeOut)
+            compactActionRow(
+                icon: "strikethrough",
+                title: "Strikethrough",
+                shortcut: "⌘⇧X",
+                isActive: session.pdfInteractionMode == .strikeOut
+            ) {
+                session.triggerPDFMarkup(.strikeOut)
             }
             compactActionRow(
                 icon: "note.text",
-                title: "Add Sticky Note",
+                title: "Sticky Note",
+                shortcut: "⌘⇧N",
                 isActive: session.pdfInteractionMode == .stickyNote
             ) {
-                session.pdfInteractionMode = session.pdfInteractionMode == .stickyNote ? .browse : .stickyNote
+                session.togglePDFInteractionMode(.stickyNote)
             }
             compactActionRow(
                 icon: "textbox",
-                title: "Add Text Box",
+                title: "Text Box",
+                shortcut: "⌘⇧T",
                 isActive: session.pdfInteractionMode == .freeText
             ) {
-                session.pdfInteractionMode = session.pdfInteractionMode == .freeText ? .browse : .freeText
+                session.togglePDFInteractionMode(.freeText)
             }
             compactActionRow(
                 icon: "pencil.tip",
-                title: "Freehand Draw (Ink)",
+                title: "Freehand Draw",
+                shortcut: "⌘⇧D",
                 isActive: session.pdfInteractionMode == .ink
             ) {
-                session.pdfInteractionMode = session.pdfInteractionMode == .ink ? .browse : .ink
+                session.togglePDFInteractionMode(.ink)
             }
         }
     }
@@ -140,22 +218,22 @@ struct RightInspectorView: View {
         VStack(alignment: .leading, spacing: 4) {
             sectionHeader("Compose & Merge")
 
-            compactActionRow(icon: "photo.badge.plus", title: "Insert Image (or Drop)") {
+            compactActionRow(icon: "photo.badge.plus", title: "Insert Image", shortcut: "⌘⇧I") {
                 session.pickAndEmbedImageOnCurrentPage()
             }
-            compactActionRow(icon: "doc.badge.plus", title: "Add Blank Page") {
+            compactActionRow(icon: "doc.badge.plus", title: "Add Blank Page", shortcut: "⌘⌥1") {
                 session.addStyledPage(.blank)
             }
-            compactActionRow(icon: "text.alignleft", title: "Add Ruled Note Page") {
+            compactActionRow(icon: "text.alignleft", title: "Add Ruled Page", shortcut: "⌘⌥2") {
                 session.addStyledPage(.ruled)
             }
-            compactActionRow(icon: "squareshape.split.3x3", title: "Add Grid Page") {
+            compactActionRow(icon: "squareshape.split.3x3", title: "Add Grid Page", shortcut: "⌘⌥3") {
                 session.addStyledPage(.grid)
             }
-            compactActionRow(icon: "rectangle.stack.badge.plus", title: "Slide In Pages from PDF…") {
+            compactActionRow(icon: "rectangle.stack.badge.plus", title: "Slide In Pages…", shortcut: "⌘⌥S") {
                 onRequestSlideInSheet()
             }
-            compactActionRow(icon: "doc.on.doc", title: "Merge PDF at End…") {
+            compactActionRow(icon: "doc.on.doc", title: "Merge PDF…", shortcut: "⌘⌥M") {
                 session.mergePDFPanel()
             }
         }
@@ -177,16 +255,17 @@ struct RightInspectorView: View {
             }
 
             if coordinator.savedSignatures.isEmpty {
-                compactActionRow(icon: "signature", title: "Draw Signature…") {
+                compactActionRow(icon: "signature", title: "Draw Signature…", shortcut: "⌘⌥G") {
                     onRequestSignaturePad()
                 }
             } else {
-                ForEach(coordinator.savedSignatures) { signature in
+                ForEach(Array(coordinator.savedSignatures.enumerated()), id: \.element.id) { idx, signature in
                     let isPlacing = session.pdfInteractionMode == .placeSignature
                         && session.pendingSignatureForPlacement?.id == signature.id
                     compactActionRow(
                         icon: "signature",
-                        title: isPlacing ? "Click Page to Place “\(signature.name)”" : "Place “\(signature.name)”",
+                        title: isPlacing ? "Click Page to Sign" : "Place “\(signature.name)”",
+                        shortcut: idx == 0 ? "⌘⌥G" : nil,
                         isActive: isPlacing
                     ) {
                         if isPlacing {
@@ -211,17 +290,20 @@ struct RightInspectorView: View {
     private var pdfPageToolsSection: some View {
         VStack(alignment: .leading, spacing: 4) {
             sectionHeader("Page & File")
-            compactActionRow(icon: "rotate.left", title: "Rotate Page Left") {
+            compactActionRow(icon: "rotate.left", title: "Rotate Left", shortcut: "⌘L") {
                 session.rotateCurrentPDFPage(by: -90)
             }
-            compactActionRow(icon: "rotate.right", title: "Rotate Page Right") {
+            compactActionRow(icon: "rotate.right", title: "Rotate Right", shortcut: "⌘R") {
                 session.rotateCurrentPDFPage(by: 90)
             }
-            compactActionRow(icon: "trash", title: "Delete Current Page") {
+            compactActionRow(icon: "trash", title: "Delete Page", shortcut: "⌘⌥⌫") {
                 session.deleteCurrentPDFPage()
             }
-            compactActionRow(icon: "square.and.arrow.down", title: "Save PDF (⌘S)") {
+            compactActionRow(icon: "square.and.arrow.down", title: "Save PDF", shortcut: "⌘S") {
                 session.saveActivePDF()
+            }
+            compactActionRow(icon: "printer", title: "Print…", shortcut: "⌘P") {
+                session.printActiveDocument()
             }
         }
     }
@@ -230,7 +312,11 @@ struct RightInspectorView: View {
 
     private func markdownSection(for tab: TabState) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            sectionHeader("Markdown Mode")
+            HStack {
+                sectionHeader("Markdown Mode")
+                Spacer()
+                KeycapShortcutView(shortcut: "⌘⇧P", isActive: false)
+            }
             Picker("Mode", selection: $session.markdownViewMode) {
                 ForEach(MarkdownViewMode.allCases) { mode in
                     Text(mode.displayName).tag(mode)
@@ -242,35 +328,50 @@ struct RightInspectorView: View {
             sectionHeader("Format & Insert")
                 .padding(.top, 4)
 
-            compactActionRow(icon: "wand.and.stars", title: "Auto-Format Document") {
-                let current = session.markdownTexts[tab.id] ?? ""
-                let binding = Binding<String>(
-                    get: { session.markdownTexts[tab.id] ?? current },
-                    set: { session.updateMarkdownText($0, for: tab.id) }
-                )
-                session.markdownController.formatDocument(updating: binding)
-                session.showStatus("Formatted Markdown")
+            compactActionRow(icon: "wand.and.stars", title: "Auto-Format", shortcut: "⌘⇧F") {
+                session.autoFormatActiveMarkdown()
             }
-            compactActionRow(icon: "bold", title: "Bold (**text**)") {
-                session.markdownController.toggleBold()
+            compactActionRow(
+                icon: "bold",
+                title: "Bold",
+                shortcut: "⌘⇧B",
+                isActive: session.armedMarkdownFormat == .bold
+            ) {
+                session.triggerMarkdownFormat(.bold)
             }
-            compactActionRow(icon: "italic", title: "Italic (*text*)") {
-                session.markdownController.toggleItalic()
+            compactActionRow(
+                icon: "italic",
+                title: "Italic",
+                shortcut: "⌘I",
+                isActive: session.armedMarkdownFormat == .italic
+            ) {
+                session.triggerMarkdownFormat(.italic)
             }
-            compactActionRow(icon: "chevron.left.forwardslash.chevron.right", title: "Inline Code (`code`)") {
-                session.markdownController.toggleInlineCode()
+            compactActionRow(
+                icon: "chevron.left.forwardslash.chevron.right",
+                title: "Inline Code",
+                shortcut: "⌘⇧C",
+                isActive: session.armedMarkdownFormat == .inlineCode
+            ) {
+                session.triggerMarkdownFormat(.inlineCode)
             }
-            compactActionRow(icon: "number", title: "Heading (## )") {
+            compactActionRow(icon: "number", title: "Heading (## )", shortcut: "⌘⇧1") {
                 session.markdownController.insertPrefixAtCurrentLine("## ")
             }
-            compactActionRow(icon: "checklist", title: "Checklist (- [ ] )") {
+            compactActionRow(icon: "checklist", title: "Checklist (- [ ] )", shortcut: "⌘⇧L") {
                 session.markdownController.insertPrefixAtCurrentLine("- [ ] ")
             }
-            compactActionRow(icon: "tablecells", title: "Insert Table") {
+            compactActionRow(icon: "tablecells", title: "Insert Table", shortcut: "⌘⇧K") {
                 session.markdownController.insertSnippet("\n| Column 1 | Column 2 |\n| --- | --- |\n|  |  |\n")
             }
-            compactActionRow(icon: "square.and.arrow.down", title: "Save Note (⌘S)") {
+            compactActionRow(icon: "square.and.arrow.down", title: "Save Note", shortcut: "⌘S") {
                 session.saveMarkdown(for: tab.id)
+            }
+            compactActionRow(icon: "doc.richtext", title: "Export as PDF…", shortcut: "⌘⇧E") {
+                session.exportActiveDocumentAsPDF()
+            }
+            compactActionRow(icon: "printer", title: "Print…", shortcut: "⌘P") {
+                session.printActiveDocument()
             }
         }
     }
@@ -280,26 +381,20 @@ struct RightInspectorView: View {
     private func imageSection(for tab: TabState) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             sectionHeader("Image View")
-            compactActionRow(icon: "plus.magnifyingglass", title: "Zoom In") {
-                if let idx = session.activeTabIndex {
-                    session.tabs[idx].zoomScale = min(4.0, session.tabs[idx].zoomScale + 0.25)
-                }
+            compactActionRow(icon: "plus.magnifyingglass", title: "Zoom In", shortcut: "⌘+") {
+                session.zoomActiveImage(by: 0.25)
             }
-            compactActionRow(icon: "minus.magnifyingglass", title: "Zoom Out") {
-                if let idx = session.activeTabIndex {
-                    session.tabs[idx].zoomScale = max(0.25, session.tabs[idx].zoomScale - 0.25)
-                }
+            compactActionRow(icon: "minus.magnifyingglass", title: "Zoom Out", shortcut: "⌘-") {
+                session.zoomActiveImage(by: -0.25)
             }
-            compactActionRow(icon: "arrow.up.left.and.arrow.down.right", title: "Reset Zoom (100%)") {
-                if let idx = session.activeTabIndex {
-                    session.tabs[idx].zoomScale = 1.0
-                }
+            compactActionRow(icon: "arrow.up.left.and.arrow.down.right", title: "Reset Zoom (100%)", shortcut: "⌘0") {
+                session.zoomActiveImage(by: nil, reset: true)
             }
-            compactActionRow(icon: "rotate.left", title: "Rotate Left") {
-                session.imageRotations[tab.id, default: 0] -= 90
+            compactActionRow(icon: "rotate.left", title: "Rotate Left", shortcut: "⌘L") {
+                session.rotateActiveDocument(by: -90)
             }
-            compactActionRow(icon: "rotate.right", title: "Rotate Right") {
-                session.imageRotations[tab.id, default: 0] += 90
+            compactActionRow(icon: "rotate.right", title: "Rotate Right", shortcut: "⌘R") {
+                session.rotateActiveDocument(by: 90)
             }
         }
     }
@@ -350,6 +445,7 @@ struct RightInspectorView: View {
     private func compactActionRow(
         icon: String,
         title: String,
+        shortcut: String? = nil,
         isActive: Bool = false,
         action: @escaping () -> Void
     ) -> some View {
@@ -364,6 +460,9 @@ struct RightInspectorView: View {
                     .foregroundStyle(isActive ? Color.accentColor : .primary)
                     .lineLimit(1)
                 Spacer()
+                if let shortcut {
+                    KeycapShortcutView(shortcut: shortcut, isActive: isActive)
+                }
             }
             .padding(.horizontal, 8)
             .padding(.vertical, 5.5)
@@ -374,5 +473,66 @@ struct RightInspectorView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+    }
+}
+
+/// Renders compact Apple SF Symbol keycap tokens for modifier keys and single-character triggers.
+private struct KeycapShortcutView: View {
+    let shortcut: String
+    let isActive: Bool
+
+    private var tokens: [String] {
+        shortcut.map { String($0) }
+    }
+
+    var body: some View {
+        HStack(spacing: 2) {
+            ForEach(tokens.indices, id: \.self) { idx in
+                KeycapTokenChip(token: tokens[idx], isActive: isActive)
+            }
+        }
+    }
+}
+
+private struct KeycapTokenChip: View {
+    let token: String
+    let isActive: Bool
+
+    var body: some View {
+        let fg: Color = isActive ? Color.accentColor : Color.secondary.opacity(0.85)
+        let bg: Color = isActive ? Color.accentColor.opacity(0.16) : Color.primary.opacity(0.055)
+        let border: Color = isActive ? Color.accentColor.opacity(0.35) : Color.primary.opacity(0.08)
+
+        tokenContent
+            .foregroundStyle(fg)
+            .frame(minWidth: 14)
+            .frame(height: 15)
+            .padding(.horizontal, 2)
+            .background(RoundedRectangle(cornerRadius: 3.5, style: .continuous).fill(bg))
+            .overlay(RoundedRectangle(cornerRadius: 3.5, style: .continuous).strokeBorder(border, lineWidth: 0.5))
+    }
+
+    @ViewBuilder
+    private var tokenContent: some View {
+        switch token {
+        case "⌘":
+            Image(systemName: "command")
+                .font(.system(size: 8.5, weight: .medium))
+        case "⇧":
+            Image(systemName: "shift")
+                .font(.system(size: 8.5, weight: .medium))
+        case "⌥":
+            Image(systemName: "option")
+                .font(.system(size: 8.5, weight: .medium))
+        case "⌃":
+            Image(systemName: "control")
+                .font(.system(size: 8.5, weight: .medium))
+        case "⌫":
+            Image(systemName: "delete.left")
+                .font(.system(size: 8.5, weight: .medium))
+        default:
+            Text(token)
+                .font(.system(size: 9, weight: .semibold, design: .rounded))
+        }
     }
 }

@@ -139,6 +139,100 @@ public final class WorkspaceStore: @unchecked Sendable {
                 try db.execute("INSERT INTO schema_version (version) VALUES (2);")
             }
         }
+
+        if currentVersion < 3 {
+            try db.inTransaction {
+                try db.execute("""
+                    CREATE TABLE IF NOT EXISTS workspace_expanded_folders (
+                        workspace_id TEXT NOT NULL,
+                        folder_path TEXT NOT NULL,
+                        PRIMARY KEY (workspace_id, folder_path),
+                        FOREIGN KEY (workspace_id) REFERENCES workspaces(id) ON DELETE CASCADE
+                    );
+                    """)
+                try db.execute("INSERT INTO schema_version (version) VALUES (3);")
+            }
+        }
+
+        if currentVersion < 4 {
+            try db.inTransaction {
+                try db.execute("""
+                    CREATE TABLE IF NOT EXISTS workspace_groups (
+                        id TEXT PRIMARY KEY,
+                        name TEXT NOT NULL,
+                        workspace_id TEXT,
+                        color TEXT NOT NULL,
+                        created_at REAL NOT NULL,
+                        last_opened_at REAL NOT NULL,
+                        sort_order INTEGER NOT NULL DEFAULT 0,
+                        FOREIGN KEY (workspace_id) REFERENCES workspaces(id) ON DELETE CASCADE
+                    );
+                    """)
+
+                try db.execute("""
+                    CREATE TABLE IF NOT EXISTS group_files (
+                        group_id TEXT NOT NULL,
+                        file_path TEXT NOT NULL,
+                        order_index INTEGER NOT NULL DEFAULT 0,
+                        PRIMARY KEY (group_id, file_path),
+                        FOREIGN KEY (group_id) REFERENCES workspace_groups(id) ON DELETE CASCADE
+                    );
+                    """)
+
+                try db.execute("""
+                    CREATE TABLE IF NOT EXISTS group_tabs (
+                        id TEXT PRIMARY KEY,
+                        group_id TEXT NOT NULL,
+                        file_path TEXT NOT NULL,
+                        title TEXT NOT NULL,
+                        kind TEXT NOT NULL,
+                        pdf_page_index INTEGER NOT NULL DEFAULT 0,
+                        scroll_offset_y REAL NOT NULL DEFAULT 0,
+                        zoom_scale REAL NOT NULL DEFAULT 1.0,
+                        is_pinned INTEGER NOT NULL DEFAULT 0,
+                        order_index INTEGER NOT NULL DEFAULT 0,
+                        last_accessed_at REAL NOT NULL,
+                        FOREIGN KEY (group_id) REFERENCES workspace_groups(id) ON DELETE CASCADE
+                    );
+                    """)
+
+                try db.execute("""
+                    CREATE TABLE IF NOT EXISTS group_split_panes (
+                        id TEXT PRIMARY KEY,
+                        group_id TEXT NOT NULL,
+                        tab_id TEXT,
+                        weight REAL NOT NULL DEFAULT 1.0,
+                        order_index INTEGER NOT NULL DEFAULT 0,
+                        FOREIGN KEY (group_id) REFERENCES workspace_groups(id) ON DELETE CASCADE
+                    );
+                    """)
+
+                try db.execute("""
+                    CREATE TABLE IF NOT EXISTS group_ui_state (
+                        group_id TEXT PRIMARY KEY,
+                        active_tab_id TEXT,
+                        focused_pane_id TEXT,
+                        left_sidebar_visible INTEGER NOT NULL DEFAULT 1,
+                        right_inspector_visible INTEGER NOT NULL DEFAULT 0,
+                        active_tag_filter TEXT,
+                        FOREIGN KEY (group_id) REFERENCES workspace_groups(id) ON DELETE CASCADE
+                    );
+                    """)
+
+                try db.execute("""
+                    CREATE TABLE IF NOT EXISTS group_document_tags (
+                        group_id TEXT NOT NULL,
+                        file_path TEXT NOT NULL,
+                        tag TEXT NOT NULL,
+                        updated_at REAL NOT NULL,
+                        PRIMARY KEY (group_id, file_path),
+                        FOREIGN KEY (group_id) REFERENCES workspace_groups(id) ON DELETE CASCADE
+                    );
+                    """)
+
+                try db.execute("INSERT INTO schema_version (version) VALUES (4);")
+            }
+        }
     }
 
     // MARK: - Workspaces
@@ -260,17 +354,23 @@ public final class WorkspaceStore: @unchecked Sendable {
         scrollOffsetY: Double,
         zoomScale: Double
     ) throws {
+        let bindings: [SQLiteValue] = [
+            .integer(Int64(pdfPageIndex)),
+            .real(scrollOffsetY),
+            .real(zoomScale),
+            .real(Date().timeIntervalSince1970),
+            .text(tabID.uuidString)
+        ]
         try db.execute("""
             UPDATE workspace_tabs
             SET pdf_page_index = ?, scroll_offset_y = ?, zoom_scale = ?, last_accessed_at = ?
             WHERE id = ?;
-            """, bindings: [
-                .integer(Int64(pdfPageIndex)),
-                .real(scrollOffsetY),
-                .real(zoomScale),
-                .real(Date().timeIntervalSince1970),
-                .text(tabID.uuidString)
-            ])
+            """, bindings: bindings)
+        try db.execute("""
+            UPDATE group_tabs
+            SET pdf_page_index = ?, scroll_offset_y = ?, zoom_scale = ?, last_accessed_at = ?
+            WHERE id = ?;
+            """, bindings: bindings)
     }
 
     // MARK: - Split Panes
@@ -394,6 +494,262 @@ public final class WorkspaceStore: @unchecked Sendable {
         }
     }
 
+    // MARK: - Sidebar Expanded Folders
+
+    public func fetchExpandedFolders(for workspaceID: UUID) throws -> Set<String> {
+        let paths = try db.query("""
+            SELECT folder_path
+            FROM workspace_expanded_folders
+            WHERE workspace_id = ?;
+            """, bindings: [.text(workspaceID.uuidString)]) { row in
+            row.string(at: 0) ?? ""
+        }
+        return Set(paths.filter { !$0.isEmpty })
+    }
+
+    public func setFolderExpanded(_ expanded: Bool, folderPath: String, in workspaceID: UUID) throws {
+        let normalized = URL(fileURLWithPath: folderPath).standardizedFileURL.path
+        if expanded {
+            try db.execute("""
+                INSERT OR IGNORE INTO workspace_expanded_folders (workspace_id, folder_path)
+                VALUES (?, ?);
+                """, bindings: [.text(workspaceID.uuidString), .text(normalized)])
+        } else {
+            try db.execute("""
+                DELETE FROM workspace_expanded_folders
+                WHERE workspace_id = ? AND folder_path = ?;
+                """, bindings: [.text(workspaceID.uuidString), .text(normalized)])
+        }
+    }
+
+    // MARK: - Groups (Workspace-Scoped & Independent)
+
+    public func fetchGroups() throws -> [WorkspaceGroup] {
+        let groups = try db.query("""
+            SELECT id, name, workspace_id, color, created_at, last_opened_at, sort_order
+            FROM workspace_groups
+            ORDER BY sort_order ASC, last_opened_at DESC;
+            """) { row in
+            WorkspaceGroup(
+                id: UUID(uuidString: row.string(at: 0) ?? "") ?? UUID(),
+                name: row.string(at: 1) ?? "Group",
+                workspaceID: row.string(at: 2).flatMap(UUID.init(uuidString:)),
+                color: WorkspaceColor(rawValue: row.string(at: 3) ?? "") ?? .ocean,
+                filePaths: [],
+                createdAt: Date(timeIntervalSince1970: row.double(at: 4)),
+                lastOpenedAt: Date(timeIntervalSince1970: row.double(at: 5)),
+                sortOrder: row.int(at: 6)
+            )
+        }
+
+        return try groups.map { group in
+            var copy = group
+            copy.filePaths = try db.query("""
+                SELECT file_path FROM group_files
+                WHERE group_id = ?
+                ORDER BY order_index ASC;
+                """, bindings: [.text(group.id.uuidString)]) { $0.string(at: 0) ?? "" }
+                .filter { !$0.isEmpty }
+            return copy
+        }
+    }
+
+    public func saveGroup(_ group: WorkspaceGroup) throws {
+        try db.inTransaction {
+            try db.execute("""
+                INSERT INTO workspace_groups (id, name, workspace_id, color, created_at, last_opened_at, sort_order)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(id) DO UPDATE SET
+                    name = excluded.name,
+                    workspace_id = excluded.workspace_id,
+                    color = excluded.color,
+                    last_opened_at = excluded.last_opened_at,
+                    sort_order = excluded.sort_order;
+                """, bindings: [
+                    .text(group.id.uuidString),
+                    .text(group.name),
+                    group.workspaceID.map { .text($0.uuidString) } ?? .null,
+                    .text(group.color.rawValue),
+                    .real(group.createdAt.timeIntervalSince1970),
+                    .real(group.lastOpenedAt.timeIntervalSince1970),
+                    .integer(Int64(group.sortOrder))
+                ])
+
+            try db.execute("DELETE FROM group_files WHERE group_id = ?;", bindings: [.text(group.id.uuidString)])
+            for (idx, path) in group.filePaths.enumerated() {
+                let normalized = URL(fileURLWithPath: path).standardizedFileURL.path
+                try db.execute("""
+                    INSERT OR IGNORE INTO group_files (group_id, file_path, order_index)
+                    VALUES (?, ?, ?);
+                    """, bindings: [.text(group.id.uuidString), .text(normalized), .integer(Int64(idx))])
+            }
+        }
+    }
+
+    public func deleteGroup(id: UUID) throws {
+        try db.execute("DELETE FROM workspace_groups WHERE id = ?;", bindings: [.text(id.uuidString)])
+    }
+
+    public func fetchGroupTabs(for groupID: UUID) throws -> [TabState] {
+        try db.query("""
+            SELECT id, group_id, file_path, title, kind, pdf_page_index, scroll_offset_y,
+                   zoom_scale, is_pinned, order_index, last_accessed_at
+            FROM group_tabs
+            WHERE group_id = ?
+            ORDER BY order_index ASC, last_accessed_at DESC;
+            """, bindings: [.text(groupID.uuidString)]) { row in
+            TabState(
+                id: UUID(uuidString: row.string(at: 0) ?? "") ?? UUID(),
+                workspaceID: UUID(uuidString: row.string(at: 1) ?? "") ?? groupID,
+                filePath: row.string(at: 2) ?? "",
+                title: row.string(at: 3),
+                kind: DocumentKind(rawValue: row.string(at: 4) ?? "") ?? .unsupported,
+                pdfPageIndex: row.int(at: 5),
+                scrollOffsetY: row.double(at: 6),
+                zoomScale: row.double(at: 7),
+                isPinned: row.bool(at: 8),
+                orderIndex: row.int(at: 9),
+                lastAccessedAt: Date(timeIntervalSince1970: row.double(at: 10))
+            )
+        }
+    }
+
+    public func saveGroupTabs(_ tabs: [TabState], for groupID: UUID) throws {
+        try db.inTransaction {
+            try db.execute("DELETE FROM group_tabs WHERE group_id = ?;", bindings: [.text(groupID.uuidString)])
+            for (index, tab) in tabs.enumerated() {
+                try db.execute("""
+                    INSERT INTO group_tabs (
+                        id, group_id, file_path, title, kind, pdf_page_index,
+                        scroll_offset_y, zoom_scale, is_pinned, order_index, last_accessed_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+                    """, bindings: [
+                        .text(tab.id.uuidString),
+                        .text(groupID.uuidString),
+                        .text(tab.filePath),
+                        .text(tab.title),
+                        .text(tab.kind.rawValue),
+                        .integer(Int64(tab.pdfPageIndex)),
+                        .real(tab.scrollOffsetY),
+                        .real(tab.zoomScale),
+                        .integer(tab.isPinned ? 1 : 0),
+                        .integer(Int64(index)),
+                        .real(tab.lastAccessedAt.timeIntervalSince1970)
+                    ])
+            }
+        }
+    }
+
+    public func fetchGroupSplitPanes(for groupID: UUID) throws -> [SplitPaneState] {
+        try db.query("""
+            SELECT id, group_id, tab_id, weight, order_index
+            FROM group_split_panes
+            WHERE group_id = ?
+            ORDER BY order_index ASC;
+            """, bindings: [.text(groupID.uuidString)]) { row in
+            SplitPaneState(
+                id: UUID(uuidString: row.string(at: 0) ?? "") ?? UUID(),
+                workspaceID: UUID(uuidString: row.string(at: 1) ?? "") ?? groupID,
+                tabID: row.string(at: 2).flatMap(UUID.init(uuidString:)),
+                weight: row.double(at: 3),
+                orderIndex: row.int(at: 4)
+            )
+        }
+    }
+
+    public func saveGroupSplitPanes(_ panes: [SplitPaneState], for groupID: UUID) throws {
+        try db.inTransaction {
+            try db.execute("DELETE FROM group_split_panes WHERE group_id = ?;", bindings: [.text(groupID.uuidString)])
+            for (index, pane) in panes.enumerated() {
+                try db.execute("""
+                    INSERT INTO group_split_panes (id, group_id, tab_id, weight, order_index)
+                    VALUES (?, ?, ?, ?, ?);
+                    """, bindings: [
+                        .text(pane.id.uuidString),
+                        .text(groupID.uuidString),
+                        pane.tabID.map { .text($0.uuidString) } ?? .null,
+                        .real(pane.weight),
+                        .integer(Int64(index))
+                    ])
+            }
+        }
+    }
+
+    public func fetchGroupUIState(for groupID: UUID) throws -> WorkspaceUIState {
+        let rows = try db.query("""
+            SELECT active_tab_id, focused_pane_id, left_sidebar_visible, right_inspector_visible, active_tag_filter
+            FROM group_ui_state
+            WHERE group_id = ?;
+            """, bindings: [.text(groupID.uuidString)]) { row in
+            WorkspaceUIState(
+                workspaceID: groupID,
+                activeTabID: row.string(at: 0).flatMap(UUID.init(uuidString:)),
+                focusedPaneID: row.string(at: 1).flatMap(UUID.init(uuidString:)),
+                isLeftSidebarVisible: row.bool(at: 2),
+                isRightInspectorVisible: row.bool(at: 3),
+                activeTagFilter: row.string(at: 4).flatMap(DocumentTag.init(rawValue:))
+            )
+        }
+        return rows.first ?? WorkspaceUIState(workspaceID: groupID)
+    }
+
+    public func saveGroupUIState(_ state: WorkspaceUIState, for groupID: UUID) throws {
+        try db.execute("""
+            INSERT INTO group_ui_state (
+                group_id, active_tab_id, focused_pane_id, left_sidebar_visible,
+                right_inspector_visible, active_tag_filter
+            ) VALUES (?, ?, ?, ?, ?, ?)
+            ON CONFLICT(group_id) DO UPDATE SET
+                active_tab_id = excluded.active_tab_id,
+                focused_pane_id = excluded.focused_pane_id,
+                left_sidebar_visible = excluded.left_sidebar_visible,
+                right_inspector_visible = excluded.right_inspector_visible,
+                active_tag_filter = excluded.active_tag_filter;
+            """, bindings: [
+                .text(groupID.uuidString),
+                state.activeTabID.map { .text($0.uuidString) } ?? .null,
+                state.focusedPaneID.map { .text($0.uuidString) } ?? .null,
+                .integer(state.isLeftSidebarVisible ? 1 : 0),
+                .integer(state.isRightInspectorVisible ? 1 : 0),
+                state.activeTagFilter.map { .text($0.rawValue) } ?? .null
+            ])
+    }
+
+    public func fetchGroupTags(for groupID: UUID) throws -> [String: DocumentTag] {
+        let pairs = try db.query("""
+            SELECT file_path, tag FROM group_document_tags WHERE group_id = ?;
+            """, bindings: [.text(groupID.uuidString)]) { row in
+            (row.string(at: 0) ?? "", DocumentTag(rawValue: row.string(at: 1) ?? "") ?? .none)
+        }
+        var result: [String: DocumentTag] = [:]
+        for (path, tag) in pairs where tag != .none {
+            result[path] = tag
+        }
+        return result
+    }
+
+    public func setGroupTag(_ tag: DocumentTag, for filePath: String, in groupID: UUID) throws {
+        let normalizedPath = URL(fileURLWithPath: filePath).standardizedFileURL.path
+        if tag == .none {
+            try db.execute("""
+                DELETE FROM group_document_tags WHERE group_id = ? AND file_path = ?;
+                """, bindings: [.text(groupID.uuidString), .text(normalizedPath)])
+        } else {
+            try db.execute("""
+                INSERT INTO group_document_tags (group_id, file_path, tag, updated_at)
+                VALUES (?, ?, ?, ?)
+                ON CONFLICT(group_id, file_path) DO UPDATE SET
+                    tag = excluded.tag,
+                    updated_at = excluded.updated_at;
+                """, bindings: [
+                    .text(groupID.uuidString),
+                    .text(normalizedPath),
+                    .text(tag.rawValue),
+                    .real(Date().timeIntervalSince1970)
+                ])
+        }
+    }
+
     // MARK: - Signatures
 
     public func fetchSignatures() throws -> [SavedSignature] {
@@ -440,7 +796,8 @@ public final class WorkspaceStore: @unchecked Sendable {
         return AppSettings(
             isAIEnabled: dict["ai_enabled"] == "1",
             defaultMarkdownViewMode: dict["md_view_mode"].flatMap(MarkdownViewMode.init(rawValue:)) ?? .split,
-            lastActiveWorkspaceID: dict["last_workspace_id"].flatMap(UUID.init(uuidString:))
+            lastActiveWorkspaceID: dict["last_workspace_id"].flatMap(UUID.init(uuidString:)),
+            lastActiveGroupID: dict["last_group_id"].flatMap(UUID.init(uuidString:))
         )
     }
 
@@ -452,6 +809,11 @@ public final class WorkspaceStore: @unchecked Sendable {
                 try upsertSetting(key: "last_workspace_id", value: lastID.uuidString)
             } else {
                 try db.execute("DELETE FROM app_settings WHERE key = 'last_workspace_id';")
+            }
+            if let lastGroupID = settings.lastActiveGroupID {
+                try upsertSetting(key: "last_group_id", value: lastGroupID.uuidString)
+            } else {
+                try db.execute("DELETE FROM app_settings WHERE key = 'last_group_id';")
             }
         }
     }

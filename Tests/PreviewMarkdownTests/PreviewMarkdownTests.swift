@@ -80,4 +80,43 @@ final class PreviewMarkdownTests: XCTestCase {
         let wrapped = autocomplete.toggleWrap(in: "hello world", selectedRange: NSRange(location: 6, length: 5), marker: "**")
         XCTAssertEqual(wrapped.newText, "hello **world**")
     }
+
+    @MainActor
+    func testArmedMarkdownFormatAppliesToSelectedTextAndCollapsesCursor() {
+        let textView = NSTextView()
+        textView.string = "Select this phrase"
+        textView.setSelectedRange(NSRange(location: 7, length: 4))
+
+        let controller = MarkdownEditorController()
+        controller.textView = textView
+
+        XCTAssertTrue(controller.hasSelection)
+        controller.applyArmedFormat(.bold)
+
+        XCTAssertEqual(textView.string, "Select **this** phrase")
+        XCTAssertEqual(textView.selectedRange().length, 0)
+        XCTAssertFalse(controller.hasSelection)
+    }
+
+    @MainActor
+    func testMarkdownFormattingSupportsUndoAndRedo() {
+        let textView = NSTextView()
+        textView.allowsUndo = true
+        textView.string = "Hello world"
+        textView.setSelectedRange(NSRange(location: 6, length: 5))
+
+        let controller = MarkdownEditorController()
+        controller.textView = textView
+
+        controller.toggleBold()
+        XCTAssertEqual(textView.string, "Hello **world**")
+        XCTAssertTrue(controller.canUndo)
+
+        controller.undo()
+        XCTAssertEqual(textView.string, "Hello world")
+        XCTAssertTrue(controller.canRedo)
+
+        controller.redo()
+        XCTAssertEqual(textView.string, "Hello **world**")
+    }
 }

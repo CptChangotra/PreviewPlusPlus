@@ -6,58 +6,110 @@ import UniformTypeIdentifiers
 
 public enum PDFInteractionMode: String, Sendable {
     case browse
+    case highlight
+    case underline
+    case strikeOut
     case ink
     case stickyNote
     case freeText
     case placeSignature
+
+    public var markupSubtype: PDFAnnotationSubtype? {
+        switch self {
+        case .highlight: .highlight
+        case .underline: .underline
+        case .strikeOut: .strikeOut
+        default: nil
+        }
+    }
+
+    public var displayLabel: String {
+        switch self {
+        case .browse: "Browse"
+        case .highlight: "Highlight Armed — select text"
+        case .underline: "Underline Armed — select text"
+        case .strikeOut: "Strikethrough Armed — select text"
+        case .ink: "Freehand Ink"
+        case .stickyNote: "Sticky Note — click page"
+        case .freeText: "Text Box — click page"
+        case .placeSignature: "Signature — click page"
+        }
+    }
 }
 
 /// Native PDFKit canvas supporting Preview-style reading, ink drawing, click annotations,
-/// and direct drag-and-drop image insertion onto pages.
+/// armed text-markup selection, and direct drag-and-drop image insertion onto pages.
 public struct PDFCanvasView: NSViewRepresentable {
     public let document: PDFDocument?
     @Binding public var currentPageIndex: Int
     @Binding public var zoomScale: Double
+    public var displayMode: PDFDisplayMode
     public var interactionMode: PDFInteractionMode
     public var inkColor: NSColor
     public var searchQuery: String
+    public var activeSearchMatchIndex: Int
     public var documentRevision: Int
+    public var annotationRevision: Int
+    public var zoomRevision: Int
+    public var fitRevision: Int
 
     public var onSelectionChanged: ((PDFSelection?) -> Void)?
+    public var onMarkupSelectionCompleted: ((PDFSelection, PDFAnnotationSubtype) -> Void)?
     public var onInkStrokeCompleted: (([CGPoint], Int) -> Void)?
     public var onStickyNoteRequested: ((CGPoint, Int) -> Void)?
     public var onFreeTextRequested: ((CGPoint, Int) -> Void)?
+    public var onFreeTextAnnotationTapped: ((PDFAnnotation, Int) -> Void)?
     public var onSignaturePlacementRequested: ((CGPoint, Int) -> Void)?
     public var onImageDropped: ((NSImage, Int, CGRect) -> Void)?
+    public var onSearchMatchCountChanged: ((Int) -> Void)?
+    public var onEscapePressed: (() -> Void)?
 
     public init(
         document: PDFDocument?,
         currentPageIndex: Binding<Int>,
         zoomScale: Binding<Double>,
+        displayMode: PDFDisplayMode = .singlePageContinuous,
         interactionMode: PDFInteractionMode = .browse,
         inkColor: NSColor = .systemBlue,
         searchQuery: String = "",
+        activeSearchMatchIndex: Int = 0,
         documentRevision: Int = 0,
+        annotationRevision: Int = 0,
+        zoomRevision: Int = 0,
+        fitRevision: Int = 0,
         onSelectionChanged: ((PDFSelection?) -> Void)? = nil,
+        onMarkupSelectionCompleted: ((PDFSelection, PDFAnnotationSubtype) -> Void)? = nil,
         onInkStrokeCompleted: (([CGPoint], Int) -> Void)? = nil,
         onStickyNoteRequested: ((CGPoint, Int) -> Void)? = nil,
         onFreeTextRequested: ((CGPoint, Int) -> Void)? = nil,
+        onFreeTextAnnotationTapped: ((PDFAnnotation, Int) -> Void)? = nil,
         onSignaturePlacementRequested: ((CGPoint, Int) -> Void)? = nil,
-        onImageDropped: ((NSImage, Int, CGRect) -> Void)? = nil
+        onImageDropped: ((NSImage, Int, CGRect) -> Void)? = nil,
+        onSearchMatchCountChanged: ((Int) -> Void)? = nil,
+        onEscapePressed: (() -> Void)? = nil
     ) {
         self.document = document
         self._currentPageIndex = currentPageIndex
         self._zoomScale = zoomScale
+        self.displayMode = displayMode
         self.interactionMode = interactionMode
         self.inkColor = inkColor
         self.searchQuery = searchQuery
+        self.activeSearchMatchIndex = activeSearchMatchIndex
         self.documentRevision = documentRevision
+        self.annotationRevision = annotationRevision
+        self.zoomRevision = zoomRevision
+        self.fitRevision = fitRevision
         self.onSelectionChanged = onSelectionChanged
+        self.onMarkupSelectionCompleted = onMarkupSelectionCompleted
         self.onInkStrokeCompleted = onInkStrokeCompleted
         self.onStickyNoteRequested = onStickyNoteRequested
         self.onFreeTextRequested = onFreeTextRequested
+        self.onFreeTextAnnotationTapped = onFreeTextAnnotationTapped
         self.onSignaturePlacementRequested = onSignaturePlacementRequested
         self.onImageDropped = onImageDropped
+        self.onSearchMatchCountChanged = onSearchMatchCountChanged
+        self.onEscapePressed = onEscapePressed
     }
 
     public func makeCoordinator() -> Coordinator {
@@ -104,6 +156,9 @@ public struct PDFCanvasView: NSViewRepresentable {
         context.coordinator.parent = self
         pdfView.interactionMode = interactionMode
         pdfView.inkColor = inkColor
+        if pdfView.displayMode != displayMode {
+            pdfView.displayMode = displayMode
+        }
 
         if pdfView.document !== document || context.coordinator.lastRevision != documentRevision {
             context.coordinator.lastRevision = documentRevision
@@ -122,7 +177,21 @@ public struct PDFCanvasView: NSViewRepresentable {
             pdfView.go(to: targetPage)
         }
 
-        if abs(Double(pdfView.scaleFactor) - zoomScale) > 0.02, zoomScale > 0.1 {
+        if context.coordinator.lastAnnotationRevision != annotationRevision {
+            context.coordinator.lastAnnotationRevision = annotationRevision
+            pdfView.setNeedsDisplay(pdfView.bounds)
+            pdfView.documentView?.setNeedsDisplay(pdfView.documentView?.bounds ?? .zero)
+        }
+
+        if context.coordinator.lastFitRevision != fitRevision {
+            context.coordinator.lastFitRevision = fitRevision
+            pdfView.autoScales = true
+            let currentScale = Double(pdfView.scaleFactor)
+            DispatchQueue.main.async {
+                self.zoomScale = currentScale
+            }
+        } else if context.coordinator.lastZoomRevision != zoomRevision, zoomScale > 0.1 {
+            context.coordinator.lastZoomRevision = zoomRevision
             pdfView.autoScales = false
             pdfView.scaleFactor = CGFloat(zoomScale)
         }
@@ -131,13 +200,29 @@ public struct PDFCanvasView: NSViewRepresentable {
             context.coordinator.lastSearchQuery = searchQuery
             let trimmed = searchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
             if trimmed.isEmpty {
+                context.coordinator.cachedSearchMatches = []
                 pdfView.highlightedSelections = nil
+                DispatchQueue.main.async {
+                    self.onSearchMatchCountChanged?(0)
+                }
             } else if let doc = document {
                 let matches = doc.findString(trimmed, withOptions: .caseInsensitive)
+                context.coordinator.cachedSearchMatches = matches
                 pdfView.highlightedSelections = matches
+                DispatchQueue.main.async {
+                    self.onSearchMatchCountChanged?(matches.count)
+                }
                 if let first = matches.first {
                     pdfView.go(to: first)
                 }
+            }
+        } else if context.coordinator.lastSearchMatchIndex != activeSearchMatchIndex {
+            context.coordinator.lastSearchMatchIndex = activeSearchMatchIndex
+            let matches = context.coordinator.cachedSearchMatches
+            if activeSearchMatchIndex >= 0, activeSearchMatchIndex < matches.count {
+                let match = matches[activeSearchMatchIndex]
+                pdfView.setCurrentSelection(match, animate: true)
+                pdfView.go(to: match)
             }
         }
     }
@@ -146,7 +231,12 @@ public struct PDFCanvasView: NSViewRepresentable {
     public final class Coordinator: NSObject, PDFViewDelegate {
         var parent: PDFCanvasView
         var lastRevision: Int = -1
+        var lastAnnotationRevision: Int = -1
+        var lastZoomRevision: Int = 0
+        var lastFitRevision: Int = 0
         var lastSearchQuery: String = ""
+        var lastSearchMatchIndex: Int = 0
+        var cachedSearchMatches: [PDFSelection] = []
 
         init(parent: PDFCanvasView) {
             self.parent = parent
@@ -214,6 +304,14 @@ public final class InteractivePDFView: PDFView {
 
         switch interactionMode {
         case .browse:
+            if event.clickCount == 2,
+               let hit = page.annotation(at: pagePoint),
+               hit.type == "FreeText" {
+                coordinator?.parent.onFreeTextAnnotationTapped?(hit, pageIndex)
+                return
+            }
+            super.mouseDown(with: event)
+        case .highlight, .underline, .strikeOut:
             super.mouseDown(with: event)
         case .stickyNote:
             coordinator?.parent.onStickyNoteRequested?(pagePoint, pageIndex)
@@ -240,20 +338,32 @@ public final class InteractivePDFView: PDFView {
     }
 
     public override func mouseUp(with event: NSEvent) {
-        guard interactionMode == .ink, let page = activeInkPage, let doc = document else {
-            super.mouseUp(with: event)
+        if interactionMode == .ink, let page = activeInkPage, let doc = document {
+            let pageIndex = doc.index(for: page)
+            let points = activeStrokePoints
+            activeStrokePoints.removeAll()
+            activeInkPage = nil
+            liveStrokeLayer?.removeFromSuperlayer()
+            liveStrokeLayer = nil
+
+            if points.count >= 2 {
+                coordinator?.parent.onInkStrokeCompleted?(points, pageIndex)
+            }
             return
         }
-        let pageIndex = doc.index(for: page)
-        let points = activeStrokePoints
-        activeStrokePoints.removeAll()
-        activeInkPage = nil
-        liveStrokeLayer?.removeFromSuperlayer()
-        liveStrokeLayer = nil
 
-        if points.count >= 2 {
-            coordinator?.parent.onInkStrokeCompleted?(points, pageIndex)
+        super.mouseUp(with: event)
+
+        if let subtype = interactionMode.markupSubtype,
+           let selection = currentSelection,
+           !(selection.string ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            coordinator?.parent.onMarkupSelectionCompleted?(selection, subtype)
+            currentSelection = nil
         }
+    }
+
+    public override func cancelOperation(_ sender: Any?) {
+        coordinator?.parent.onEscapePressed?()
     }
 
     private func ensureLiveStrokeLayer(startingAt viewPoint: CGPoint) {

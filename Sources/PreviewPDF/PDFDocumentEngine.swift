@@ -53,6 +53,183 @@ public enum PDFHighlightColor: String, CaseIterable, Sendable, Identifiable {
     }
 }
 
+public enum PDFFontFamily: String, CaseIterable, Sendable, Identifiable {
+    case sans
+    case serif
+    case mono
+    case rounded
+
+    public var id: String { rawValue }
+
+    public var displayName: String {
+        switch self {
+        case .sans: "Sans"
+        case .serif: "Serif"
+        case .mono: "Mono"
+        case .rounded: "Rounded"
+        }
+    }
+}
+
+public enum PDFTextColorOption: String, CaseIterable, Sendable, Identifiable {
+    case black
+    case gray
+    case blue
+    case green
+    case red
+    case purple
+    case orange
+
+    public var id: String { rawValue }
+
+    public var displayName: String { rawValue.capitalized }
+
+    public var nsColor: NSColor {
+        switch self {
+        case .black: NSColor(calibratedRed: 0.12, green: 0.13, blue: 0.15, alpha: 1.0)
+        case .gray: NSColor(calibratedRed: 0.40, green: 0.43, blue: 0.48, alpha: 1.0)
+        case .blue: NSColor(calibratedRed: 0.16, green: 0.42, blue: 0.78, alpha: 1.0)
+        case .green: NSColor(calibratedRed: 0.16, green: 0.52, blue: 0.32, alpha: 1.0)
+        case .red: NSColor(calibratedRed: 0.76, green: 0.22, blue: 0.26, alpha: 1.0)
+        case .purple: NSColor(calibratedRed: 0.48, green: 0.28, blue: 0.72, alpha: 1.0)
+        case .orange: NSColor(calibratedRed: 0.80, green: 0.42, blue: 0.14, alpha: 1.0)
+        }
+    }
+}
+
+public struct PDFFreeTextStyle: Equatable, Sendable {
+    public var fontFamily: PDFFontFamily
+    public var fontSize: CGFloat
+    public var isBold: Bool
+    public var isItalic: Bool
+    public var alignment: NSTextAlignment
+    public var textColor: PDFTextColorOption
+    public var hasBackgroundFill: Bool
+
+    public init(
+        fontFamily: PDFFontFamily = .sans,
+        fontSize: CGFloat = 15,
+        isBold: Bool = false,
+        isItalic: Bool = false,
+        alignment: NSTextAlignment = .left,
+        textColor: PDFTextColorOption = .black,
+        hasBackgroundFill: Bool = false
+    ) {
+        self.fontFamily = fontFamily
+        self.fontSize = fontSize
+        self.isBold = isBold
+        self.isItalic = isItalic
+        self.alignment = alignment
+        self.textColor = textColor
+        self.hasBackgroundFill = hasBackgroundFill
+    }
+
+    public func buildNSFont() -> NSFont {
+        switch fontFamily {
+        case .sans:
+            let name = switch (isBold, isItalic) {
+            case (false, false): "HelveticaNeue"
+            case (true, false): "HelveticaNeue-Bold"
+            case (false, true): "HelveticaNeue-Italic"
+            case (true, true): "HelveticaNeue-BoldItalic"
+            }
+            if let font = NSFont(name: name, size: fontSize) {
+                return font
+            }
+            return NSFont.systemFont(ofSize: fontSize, weight: isBold ? .bold : .regular)
+
+        case .serif:
+            let name = switch (isBold, isItalic) {
+            case (false, false): "Georgia"
+            case (true, false): "Georgia-Bold"
+            case (false, true): "Georgia-Italic"
+            case (true, true): "Georgia-BoldItalic"
+            }
+            if let font = NSFont(name: name, size: fontSize) {
+                return font
+            }
+            return NSFont.systemFont(ofSize: fontSize, weight: isBold ? .bold : .regular)
+
+        case .mono:
+            let name = switch (isBold, isItalic) {
+            case (false, false): "Menlo-Regular"
+            case (true, false): "Menlo-Bold"
+            case (false, true): "Menlo-Italic"
+            case (true, true): "Menlo-BoldItalic"
+            }
+            if let font = NSFont(name: name, size: fontSize) {
+                return font
+            }
+            return NSFont.monospacedSystemFont(ofSize: fontSize, weight: isBold ? .bold : .regular)
+
+        case .rounded:
+            let base = NSFont.systemFont(ofSize: fontSize, weight: isBold ? .bold : .regular)
+            var descriptor = base.fontDescriptor.withDesign(.rounded) ?? base.fontDescriptor
+            if isItalic {
+                descriptor = descriptor.withMatrix(AffineTransform(m11: 1, m12: 0, m21: 0.21, m22: 1, tX: 0, tY: 0))
+            }
+            return NSFont(descriptor: descriptor, size: fontSize) ?? base
+        }
+    }
+
+    public func apply(to annotation: PDFAnnotation, text: String) {
+        let font = buildNSFont()
+        annotation.removeValue(forAnnotationKey: .appearanceDictionary)
+        annotation.contents = text
+        annotation.font = font
+        annotation.fontColor = textColor.nsColor
+        annotation.alignment = alignment
+        annotation.color = hasBackgroundFill
+            ? NSColor(calibratedRed: 0.99, green: 0.98, blue: 0.93, alpha: 0.92)
+            : NSColor.clear
+
+        // Expand height cleanly if text wraps to multiple lines
+        let lines = max(1, text.components(separatedBy: "\n").count)
+        let lineHeight = font.ascender - font.descender + font.leading + 6
+        let minHeight = max(28, CGFloat(lines) * lineHeight + 10)
+        var bounds = annotation.bounds
+        if bounds.height < minHeight {
+            let delta = minHeight - bounds.height
+            bounds.origin.y -= delta
+            bounds.size.height = minHeight
+            annotation.bounds = bounds
+        }
+
+        // Force PDFView / PDFPageView to rebuild the annotation's cached appearance stream
+        if let page = annotation.page {
+            page.removeAnnotation(annotation)
+            page.addAnnotation(annotation)
+        }
+    }
+}
+
+public struct PDFAnnotationEntry: Identifiable {
+    public let id: ObjectIdentifier
+    public let pageIndex: Int
+    public let kindLabel: String
+    public let symbolName: String
+    public let excerpt: String
+    public let color: NSColor
+    public let annotation: PDFAnnotation
+
+    public init(
+        pageIndex: Int,
+        kindLabel: String,
+        symbolName: String,
+        excerpt: String,
+        color: NSColor,
+        annotation: PDFAnnotation
+    ) {
+        self.id = ObjectIdentifier(annotation)
+        self.pageIndex = pageIndex
+        self.kindLabel = kindLabel
+        self.symbolName = symbolName
+        self.excerpt = excerpt
+        self.color = color
+        self.annotation = annotation
+    }
+}
+
 /// Pure PDFKit + CoreGraphics engine for viewing, annotating, and editing PDFs.
 public final class PDFDocumentEngine: @unchecked Sendable {
     private let thumbnailCache = NSCache<NSString, NSImage>()
@@ -102,6 +279,71 @@ public final class PDFDocumentEngine: @unchecked Sendable {
         let image = page.thumbnail(of: size, for: .cropBox)
         thumbnailCache.setObject(image, forKey: key)
         return image
+    }
+
+    // MARK: - Annotation Inspection
+
+    public func collectAnnotations(in document: PDFDocument) -> [PDFAnnotationEntry] {
+        var entries: [PDFAnnotationEntry] = []
+        for pageIndex in 0..<document.pageCount {
+            guard let page = document.page(at: pageIndex) else { continue }
+            for annotation in page.annotations {
+                let rawType = annotation.type ?? ""
+                if rawType == "Popup" { continue }
+
+                let (kindLabel, symbolName, fallbackText): (String, String, String)
+                switch rawType {
+                case "Highlight":
+                    kindLabel = "Highlight"
+                    symbolName = "highlighter"
+                    fallbackText = page.selection(for: annotation.bounds)?.string?
+                        .trimmingCharacters(in: .whitespacesAndNewlines) ?? "Highlighted text"
+                case "Underline":
+                    kindLabel = "Underline"
+                    symbolName = "underline"
+                    fallbackText = page.selection(for: annotation.bounds)?.string?
+                        .trimmingCharacters(in: .whitespacesAndNewlines) ?? "Underlined text"
+                case "StrikeOut":
+                    kindLabel = "Strikethrough"
+                    symbolName = "strikethrough"
+                    fallbackText = page.selection(for: annotation.bounds)?.string?
+                        .trimmingCharacters(in: .whitespacesAndNewlines) ?? "Struck text"
+                case "Text":
+                    kindLabel = "Sticky Note"
+                    symbolName = "note.text"
+                    fallbackText = annotation.contents?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "Note"
+                case "FreeText":
+                    kindLabel = "Text Box"
+                    symbolName = "textbox"
+                    fallbackText = annotation.contents?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "Text box"
+                case "Ink":
+                    kindLabel = "Ink Stroke"
+                    symbolName = "pencil.tip"
+                    fallbackText = "Freehand drawing"
+                default:
+                    kindLabel = rawType.isEmpty ? "Annotation" : rawType
+                    symbolName = "bookmark"
+                    fallbackText = annotation.contents?.trimmingCharacters(in: .whitespacesAndNewlines) ?? kindLabel
+                }
+
+                let excerpt = fallbackText.isEmpty ? kindLabel : fallbackText
+                entries.append(
+                    PDFAnnotationEntry(
+                        pageIndex: pageIndex,
+                        kindLabel: kindLabel,
+                        symbolName: symbolName,
+                        excerpt: excerpt,
+                        color: annotation.color,
+                        annotation: annotation
+                    )
+                )
+            }
+        }
+        return entries
+    }
+
+    public func clearThumbnailCache() {
+        thumbnailCache.removeAllObjects()
     }
 
     // MARK: - Annotations (Preview Parity)
