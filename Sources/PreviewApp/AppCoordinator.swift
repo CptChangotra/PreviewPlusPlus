@@ -25,11 +25,25 @@ public final class AppCoordinator {
     public var onRequestOpenWindow: ((UUID) -> Void)?
 
     private var sessions: [UUID: WorkspaceSessionController] = [:]
+    private var openWindowsBySessionID: [UUID: WeakWindowBox] = [:]
+    private weak var aboutWindow: NSWindow?
+    private var pendingFrontWindowID: UUID?
     private var initialLaunchWindowID: UUID?
     private var pendingWindowIDsToOpen: [UUID] = []
     private var recentFinderOpenTimestamps: [String: Date] = [:]
     private let cliQueue = CLICommandQueue()
     @ObservationIgnored nonisolated(unsafe) private var cliObserver: NSObjectProtocol?
+
+    public var hasOpenWorkspaceWindows: Bool {
+        openWindowsBySessionID.values.contains { $0.window != nil }
+    }
+
+    private final class WeakWindowBox {
+        weak var window: NSWindow?
+        init(_ window: NSWindow) {
+            self.window = window
+        }
+    }
 
     deinit {
         if let cliObserver {
@@ -112,12 +126,166 @@ public final class AppCoordinator {
 
     /// Window ID used when launching Preview++ without an explicit Finder document.
     public func startupDefaultWindowID() -> UUID {
-        if let initialLaunchWindowID, sessions[initialLaunchWindowID] != nil {
+        let pendingLinks = PreviewAppDelegate.consumePendingDeepLinkURLs()
+        if let firstLink = pendingLinks.first,
+           let linkSessionID = createSessionForDeepLink(firstLink) {
+            return linkSessionID
+        }
+
+        let pendingURLs = PreviewAppDelegate.consumePendingFinderOpenURLs()
+        if !pendingURLs.isEmpty {
+            let id = createTemporaryWindowID()
+            let independentSession = session(for: id)
+            for (idx, rawURL) in pendingURLs.enumerated() {
+                independentSession.openFile(rawURL.standardizedFileURL, inNewTab: idx > 0, allowOutsideWorkspacePrompt: false)
+            }
+            focusedSession = independentSession
+            pendingFrontWindowID = id
+            return id
+        }
+
+        if let initialLaunchWindowID,
+           openWindowsBySessionID[initialLaunchWindowID]?.window != nil,
+           let existing = sessions[initialLaunchWindowID],
+           existing.tabs.isEmpty {
             return initialLaunchWindowID
         }
         let id = createStartupWindowID()
         initialLaunchWindowID = id
+        pendingFrontWindowID = id
         return id
+    }
+
+    public func registerWindow(_ window: NSWindow, for sessionID: UUID) {
+        openWindowsBySessionID[sessionID] = WeakWindowBox(window)
+        if pendingFrontWindowID == sessionID {
+            pendingFrontWindowID = nil
+            window.makeKeyAndOrderFront(nil)
+            window.orderFrontRegardless()
+            NSRunningApplication.current.activate(options: [])
+            DispatchQueue.main.async { [weak window] in
+                guard let window else { return }
+                window.makeKeyAndOrderFront(nil)
+                window.orderFrontRegardless()
+                NSRunningApplication.current.activate(options: [])
+            }
+        }
+    }
+
+    public func unregisterWindow(for sessionID: UUID) {
+        openWindowsBySessionID.removeValue(forKey: sessionID)
+        sessions.removeValue(forKey: sessionID)
+        if initialLaunchWindowID == sessionID {
+            initialLaunchWindowID = nil
+        }
+        if pendingFrontWindowID == sessionID {
+            pendingFrontWindowID = nil
+        }
+    }
+
+    public func bringWindowToFront(_ sessionID: UUID) {
+        pendingFrontWindowID = sessionID
+        if let existingWindow = openWindowsBySessionID[sessionID]?.window {
+            pendingFrontWindowID = nil
+            existingWindow.makeKeyAndOrderFront(nil)
+            existingWindow.orderFrontRegardless()
+            NSRunningApplication.current.activate(options: [])
+        }
+    }
+
+    public func presentWindow(for sessionID: UUID) {
+        if let existing = openWindowsBySessionID[sessionID]?.window {
+            existing.makeKeyAndOrderFront(nil)
+            existing.orderFrontRegardless()
+            NSRunningApplication.current.activate(options: [])
+            return
+        }
+
+        let minimumSize = WindowPlacementCalculator.defaultMinimumSize
+        let preferredSize = WindowPlacementCalculator.defaultPreferredSize
+        let winSession = session(for: sessionID)
+        let rootView = WorkspaceWindowView(session: winSession)
+            .environment(self)
+            .preferredColorScheme(.dark)
+            .frame(minWidth: minimumSize.width, minHeight: minimumSize.height)
+        let hosting = NSHostingController(rootView: rootView)
+
+        let window = NSWindow(
+            contentRect: NSRect(origin: .zero, size: preferredSize),
+            styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
+            backing: .buffered,
+            defer: false
+        )
+        window.contentViewController = hosting
+        window.minSize = NSSize(width: minimumSize.width, height: minimumSize.height)
+        window.isReleasedWhenClosed = false
+        window.isRestorable = false
+        window.appearance = NSAppearance(named: .darkAqua)
+        window.backgroundColor = NSColor(calibratedRed: 0.094, green: 0.094, blue: 0.096, alpha: 1.0)
+        window.titleVisibility = .hidden
+        window.titlebarAppearsTransparent = true
+
+        let activeWindowSet = Set(
+            openWindowsBySessionID.values.compactMap(\.window)
+                .filter { $0.isVisible && !$0.isMiniaturized }
+                .map(ObjectIdentifier.init)
+        )
+        let orderedActiveWindows = NSApp.orderedWindows.filter { activeWindowSet.contains(ObjectIdentifier($0)) }
+        let anchorWindow = NSApp.keyWindow.flatMap { activeWindowSet.contains(ObjectIdentifier($0)) ? $0 : nil }
+            ?? orderedActiveWindows.first
+        let activeScreen = anchorWindow?.screen ?? NSApp.keyWindow?.screen ?? NSScreen.main
+        var orderedScreens: [NSScreen] = []
+        if let activeScreen {
+            orderedScreens.append(activeScreen)
+        }
+        for screen in NSScreen.screens where !orderedScreens.contains(screen) {
+            orderedScreens.append(screen)
+        }
+
+        let nextFrame = WindowPlacementCalculator.nextFrame(
+            existingFrames: orderedActiveWindows.map(\.frame),
+            anchorFrame: anchorWindow?.frame,
+            visibleScreens: orderedScreens.map(\.visibleFrame),
+            preferredSize: preferredSize
+        )
+        window.setFrame(nextFrame, display: false)
+
+        openWindowsBySessionID[sessionID] = WeakWindowBox(window)
+        pendingFrontWindowID = nil
+        focusedSession = winSession
+        window.makeKeyAndOrderFront(nil)
+        window.orderFrontRegardless()
+        NSRunningApplication.current.activate(options: [])
+    }
+
+    public func showAboutWindow() {
+        if let existing = aboutWindow {
+            existing.makeKeyAndOrderFront(nil)
+            NSRunningApplication.current.activate(options: [])
+            return
+        }
+        let aboutView = AboutPreviewSectionView()
+            .preferredColorScheme(.dark)
+            .frame(width: 400, height: 320)
+            .background(Color(nsColor: AppSurfaceColors.sidePanelBackground))
+        let hosting = NSHostingController(rootView: aboutView)
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 400, height: 320),
+            styleMask: [.titled, .closable, .fullSizeContentView],
+            backing: .buffered,
+            defer: false
+        )
+        window.title = "About Preview++"
+        window.contentViewController = hosting
+        window.isReleasedWhenClosed = false
+        window.isRestorable = false
+        window.appearance = NSAppearance(named: .darkAqua)
+        window.backgroundColor = NSColor(calibratedRed: 0.11, green: 0.112, blue: 0.12, alpha: 1.0)
+        window.titlebarAppearsTransparent = true
+        window.center()
+        aboutWindow = window
+        window.makeKeyAndOrderFront(nil)
+        NSRunningApplication.current.activate(options: [])
     }
 
     /// Opens a fresh independent window that counts down 5 seconds before defaulting to the previous workspace.
@@ -159,11 +327,56 @@ public final class AppCoordinator {
         return id
     }
 
+    public func openInNewIndependentWindow(_ url: URL, from sourceSession: WorkspaceSessionController? = nil) {
+        let standardized = url.standardizedFileURL
+        var isDirectory: ObjCBool = false
+        if FileManager.default.fileExists(atPath: standardized.path, isDirectory: &isDirectory), isDirectory.boolValue {
+            openDirectoryInNewIndependentWindow(standardized)
+            return
+        }
+        guard DocumentKind.detect(for: standardized) != .unsupported else {
+            sourceSession?.showStatus("Unsupported file type: \(standardized.lastPathComponent)")
+            return
+        }
+        let id = createTemporaryWindowID()
+        let independentSession = session(for: id)
+        independentSession.openFile(standardized, inNewTab: false, allowOutsideWorkspacePrompt: false)
+        focusedSession = independentSession
+        pendingFrontWindowID = id
+        requestOpenWindow(id)
+    }
+
+    public func openDirectoryInNewIndependentWindow(_ directoryURL: URL) {
+        let dirURL = directoryURL.standardizedFileURL
+        let id = UUID()
+        let tempWS = Workspace(
+            id: id,
+            name: dirURL.lastPathComponent,
+            rootPath: dirURL.path,
+            color: .amber,
+            sortOrder: workspaces.count
+        )
+        let tempSession = WorkspaceSessionController(workspace: tempWS, coordinator: self, isTemporaryWindow: true)
+        sessions[id] = tempSession
+        focusedSession = tempSession
+        pendingFrontWindowID = id
+        requestOpenWindow(id)
+    }
+
+    public func openGroupInNewIndependentWindow(_ group: WorkspaceGroup) {
+        let id = createTemporaryWindowID()
+        let independentSession = session(for: id)
+        independentSession.switchToGroup(group, isTemporary: true)
+        focusedSession = independentSession
+        pendingFrontWindowID = id
+        requestOpenWindow(id)
+    }
+
     public func requestOpenWindow(_ id: UUID) {
         if let onRequestOpenWindow {
             onRequestOpenWindow(id)
-        } else if !pendingWindowIDsToOpen.contains(id) {
-            pendingWindowIDsToOpen.append(id)
+        } else {
+            presentWindow(for: id)
         }
     }
 
@@ -180,36 +393,56 @@ public final class AppCoordinator {
     /// If Preview++ just cold-launched with an untouched countdown window, converts that window directly
     /// so Finder double-click doesn't leave an extra startup window behind.
     public func openFileFromFinder(_ url: URL, now: Date = Date()) {
-        let standardized = url.standardizedFileURL
-        guard standardized.isFileURL else { return }
+        openFilesFromFinder([url], now: now)
+    }
 
-        // SwiftUI WindowGroup may invoke .onOpenURL across multiple scene listeners; deduplicate rapid repeats.
-        if let last = recentFinderOpenTimestamps[standardized.path],
-           now.timeIntervalSince(last) < 0.5 {
-            return
+    public func openFilesFromFinder(_ urls: [URL], now: Date = Date()) {
+        let freshURLs: [URL] = urls.compactMap { raw in
+            let standardized = raw.standardizedFileURL
+            guard standardized.isFileURL else { return nil }
+            if let last = recentFinderOpenTimestamps[standardized.path],
+               now.timeIntervalSince(last) < 0.5 {
+                return nil
+            }
+            recentFinderOpenTimestamps[standardized.path] = now
+            return standardized
         }
-        recentFinderOpenTimestamps[standardized.path] = now
+        guard !freshURLs.isEmpty else { return }
 
         if let startupID = initialLaunchWindowID,
+           openWindowsBySessionID[startupID]?.window != nil,
            let startupSession = sessions[startupID],
            startupSession.tabs.isEmpty,
-           startupSession.isWorkspaceAutoOpenActive,
-           now.timeIntervalSince(startupSession.createdAt) < 2.5 {
+           !isPersistedWorkspace(startupSession.workspace.id),
+           now.timeIntervalSince(startupSession.createdAt) < 6.0 {
             startupSession.becomeIndependentWindow()
-            startupSession.openFile(standardized, inNewTab: false, allowOutsideWorkspacePrompt: false)
+            for (idx, fileURL) in freshURLs.enumerated() {
+                startupSession.openFile(fileURL, inNewTab: idx > 0, allowOutsideWorkspacePrompt: false)
+            }
             focusedSession = startupSession
+            bringWindowToFront(startupID)
             return
         }
 
-        openFileIndependently(standardized)
+        openFilesIndependently(freshURLs)
     }
 
     /// Leaves the active workspace and opens a single file in a new independent window.
     public func openFileIndependently(_ url: URL) {
+        openFilesIndependently([url])
+    }
+
+    /// Leaves the active workspace and opens one or more files in a single new independent window.
+    public func openFilesIndependently(_ urls: [URL]) {
+        let validURLs = urls.map(\.standardizedFileURL).filter(\.isFileURL)
+        guard !validURLs.isEmpty else { return }
         let id = createTemporaryWindowID()
         let independentSession = session(for: id)
-        independentSession.openFile(url, inNewTab: true, allowOutsideWorkspacePrompt: false)
+        for (idx, fileURL) in validURLs.enumerated() {
+            independentSession.openFile(fileURL, inNewTab: idx > 0, allowOutsideWorkspacePrompt: false)
+        }
         focusedSession = independentSession
+        pendingFrontWindowID = id
         requestOpenWindow(id)
     }
 
@@ -231,9 +464,69 @@ public final class AppCoordinator {
         if let idx = workspaces.firstIndex(where: { $0.id == workspace.id }) {
             workspaces[idx] = workspace
         }
-        if let session = sessions[workspace.id] {
+        for session in sessions.values where session.workspace.id == workspace.id {
             session.workspace = workspace
             session.refreshFileTree()
+        }
+    }
+
+    public func moveWorkspace(id: UUID, by offset: Int) {
+        guard let idx = workspaces.firstIndex(where: { $0.id == id }) else { return }
+        let target = idx + offset
+        guard workspaces.indices.contains(target) else { return }
+        let item = workspaces.remove(at: idx)
+        workspaces.insert(item, at: target)
+        for i in workspaces.indices {
+            workspaces[i].sortOrder = i
+            try? store.saveWorkspace(workspaces[i])
+        }
+    }
+
+    public func confirmAndDeleteWorkspace(_ workspace: Workspace) -> Bool {
+        let alert = NSAlert()
+        alert.messageText = "Delete workspace “\(workspace.name)”?"
+        let groupCount = groups(in: workspace.id).count
+        let groupHint = groupCount > 0
+            ? " This will also remove its \(groupCount) workspace \(groupCount == 1 ? "group" : "groups")."
+            : ""
+        alert.informativeText = "Your files and folders on disk will not be deleted.\(groupHint)"
+        alert.alertStyle = .warning
+        let deleteBtn = alert.addButton(withTitle: "Delete Workspace")
+        deleteBtn.hasDestructiveAction = true
+        alert.addButton(withTitle: "Cancel")
+        guard alert.runModal() == .alertFirstButtonReturn else { return false }
+        deleteWorkspace(id: workspace.id)
+        return true
+    }
+
+    public func deleteWorkspace(id: UUID) {
+        try? store.deleteWorkspace(id: id)
+        workspaces.removeAll { $0.id == id }
+        groups.removeAll { $0.workspaceID == id }
+
+        for i in workspaces.indices {
+            workspaces[i].sortOrder = i
+            try? store.saveWorkspace(workspaces[i])
+        }
+
+        if appSettings.lastActiveWorkspaceID == id {
+            appSettings.lastActiveWorkspaceID = workspaces.first?.id
+        }
+        if let lastGroupID = appSettings.lastActiveGroupID,
+           !groups.contains(where: { $0.id == lastGroupID }) {
+            appSettings.lastActiveGroupID = nil
+        }
+        if let first = workspaces.first {
+            defaultWorkspaceID = first.id
+        }
+        try? store.saveSettings(appSettings)
+
+        for session in sessions.values where session.workspace.id == id {
+            if let fallback = workspaces.first {
+                session.switchWorkspace(to: fallback)
+            } else {
+                session.becomeIndependentWindow()
+            }
         }
     }
 
@@ -316,6 +609,20 @@ public final class AppCoordinator {
         try? store.saveSettings(appSettings)
     }
 
+    public func updateAppSettings(_ transform: (inout AppSettings) -> Void) {
+        var next = appSettings
+        transform(&next)
+        appSettings = next
+        aiGatekeeper.setAIEnabled(next.isAIEnabled)
+        try? store.saveSettings(next)
+    }
+
+    public func applyViewDefaultsToOpenWindows() {
+        for session in sessions.values {
+            session.applySettingsDefaults(appSettings)
+        }
+    }
+
     public func saveNewSignature(name: String, pngData: Data) {
         let signature = SavedSignature(name: name, pngData: pngData)
         try? store.saveSignature(signature)
@@ -335,20 +642,31 @@ public final class AppCoordinator {
         for envelope in envelopes {
             handleCLICommand(envelope.command)
         }
-        NSApp.activate(ignoringOtherApps: true)
     }
 
     public func handleCLICommand(_ command: CLICommand) {
         switch command {
-        case .showHelp, .openApp:
+        case .showHelp:
             NSApp.activate(ignoringOtherApps: true)
+
+        case .openApp:
+            let id = createStartupWindowID()
+            bringWindowToFront(id)
+            requestOpenWindow(id)
 
         case .openFiles(let paths):
             let targetSession = activeSession ?? session(for: defaultWorkspaceID)
             for (idx, path) in paths.enumerated() {
                 targetSession.openFile(URL(fileURLWithPath: path), inNewTab: idx > 0)
             }
+            bringWindowToFront(targetSession.workspace.id)
             requestOpenWindow(targetSession.workspace.id)
+
+        case .openWorkspaceByID(let workspaceID, let newWindow):
+            openWorkspaceByID(workspaceID, newWindow: newWindow)
+
+        case .openGroupByID(let groupID, let newWindow):
+            openGroupByID(groupID, newWindow: newWindow)
 
         case .openWorkspace(let directoryPath, let temporary):
             let rawDirURL = URL(fileURLWithPath: directoryPath, isDirectory: true).standardizedFileURL
@@ -359,17 +677,7 @@ public final class AppCoordinator {
                 forcePrompt: true
             ) ?? rawDirURL
             if temporary {
-                let id = UUID()
-                let tempWS = Workspace(
-                    id: id,
-                    name: dirURL.lastPathComponent,
-                    rootPath: dirURL.path,
-                    color: .amber,
-                    sortOrder: workspaces.count
-                )
-                let tempSession = WorkspaceSessionController(workspace: tempWS, coordinator: self, isTemporaryWindow: true)
-                sessions[id] = tempSession
-                requestOpenWindow(id)
+                openDirectoryInNewIndependentWindow(dirURL)
             } else {
                 if let existing = workspaces.first(where: { $0.rootURL?.standardizedFileURL.path == dirURL.path }) {
                     markWorkspaceActive(existing.id)
@@ -450,5 +758,170 @@ public final class AppCoordinator {
             }
             requestOpenWindow(targetSession.workspace.id)
         }
+    }
+
+    // MARK: - Deep Links & ID-Based Opening (Raycast / Tinycast)
+
+    public func handleDeepLinkURL(_ url: URL) {
+        guard url.scheme?.lowercased() == "previewplusplus",
+              let parsed = parseDeepLink(url) else {
+            return
+        }
+        switch parsed {
+        case .workspace(let id, let newWindow):
+            openWorkspaceByID(id, newWindow: newWindow)
+        case .group(let id, let newWindow):
+            openGroupByID(id, newWindow: newWindow)
+        }
+    }
+
+    private enum DeepLinkTarget {
+        case workspace(UUID, newWindow: Bool)
+        case group(UUID, newWindow: Bool)
+    }
+
+    private func parseDeepLink(_ url: URL) -> DeepLinkTarget? {
+        guard let components = URLComponents(url: url, resolvingAgainstBaseURL: false) else {
+            return nil
+        }
+        let action = (components.host ?? "").lowercased()
+        let pathTrimmed = components.path.trimmingCharacters(in: CharacterSet(charactersIn: "/")).lowercased()
+        let route = action.isEmpty ? pathTrimmed : action
+        let queryItems = components.queryItems ?? []
+        let idValue = queryItems.first(where: { $0.name == "id" })?.value
+        let newWindowFlag = queryItems.first(where: { $0.name == "newWindow" })?.value
+        let newWindow = (newWindowFlag == "1" || newWindowFlag?.lowercased() == "true")
+
+        guard let idString = idValue, let uuid = UUID(uuidString: idString) else {
+            return nil
+        }
+        switch route {
+        case "open-workspace", "workspace":
+            return .workspace(uuid, newWindow: newWindow)
+        case "open-group", "group":
+            return .group(uuid, newWindow: newWindow)
+        default:
+            return nil
+        }
+    }
+
+    private func createSessionForDeepLink(_ url: URL) -> UUID? {
+        guard let parsed = parseDeepLink(url) else { return nil }
+        switch parsed {
+        case .workspace(let id, _):
+            guard let ws = resolveWorkspace(id: id) else { return nil }
+            let winID = createStartupWindowID(startWorkspaceCountdown: false)
+            let target = session(for: winID)
+            target.switchWorkspace(to: ws)
+            focusedSession = target
+            pendingFrontWindowID = winID
+            return winID
+        case .group(let id, _):
+            guard let group = resolveGroup(id: id) else { return nil }
+            let winID = createStartupWindowID(startWorkspaceCountdown: false)
+            let target = session(for: winID)
+            target.switchToGroup(group)
+            focusedSession = target
+            pendingFrontWindowID = winID
+            return winID
+        }
+    }
+
+    private func resolveWorkspace(id: UUID) -> Workspace? {
+        if let existing = workspaces.first(where: { $0.id == id }) {
+            return existing
+        }
+        if let reloaded = try? store.fetchWorkspaces() {
+            workspaces = reloaded
+            return reloaded.first(where: { $0.id == id })
+        }
+        return nil
+    }
+
+    private func resolveGroup(id: UUID) -> WorkspaceGroup? {
+        if let existing = groups.first(where: { $0.id == id }) {
+            return existing
+        }
+        if let reloaded = try? store.fetchGroups() {
+            groups = reloaded
+            return reloaded.first(where: { $0.id == id })
+        }
+        return nil
+    }
+
+    private func windowKey(for targetSession: WorkspaceSessionController) -> UUID {
+        sessions.first(where: { $0.value === targetSession })?.key ?? targetSession.workspace.id
+    }
+
+    private func firstOpenNonTemporarySession() -> (key: UUID, session: WorkspaceSessionController)? {
+        if let focused = focusedSession {
+            let key = windowKey(for: focused)
+            if openWindowsBySessionID[key]?.window != nil, !focused.isTemporaryWindow {
+                return (key, focused)
+            }
+        }
+        for (key, candidate) in sessions where openWindowsBySessionID[key]?.window != nil && !candidate.isTemporaryWindow {
+            return (key, candidate)
+        }
+        return nil
+    }
+
+    public func openWorkspaceByID(_ workspaceID: UUID, newWindow: Bool = false) {
+        guard let ws = resolveWorkspace(id: workspaceID) else { return }
+
+        if !newWindow {
+            // Focus an existing window already showing this workspace if one is open.
+            for (key, existing) in sessions where openWindowsBySessionID[key]?.window != nil
+                && existing.workspace.id == ws.id
+                && !existing.isTemporaryWindow {
+                if existing.activeGroup != nil {
+                    existing.exitGroup()
+                }
+                focusedSession = existing
+                bringWindowToFront(key)
+                return
+            }
+
+            if let openHost = firstOpenNonTemporarySession() {
+                openHost.session.switchWorkspace(to: ws)
+                focusedSession = openHost.session
+                bringWindowToFront(openHost.key)
+                return
+            }
+        }
+
+        let winID = createStartupWindowID(startWorkspaceCountdown: false)
+        let newSession = session(for: winID)
+        newSession.switchWorkspace(to: ws)
+        focusedSession = newSession
+        bringWindowToFront(winID)
+        requestOpenWindow(winID)
+    }
+
+    public func openGroupByID(_ groupID: UUID, newWindow: Bool = false) {
+        guard let group = resolveGroup(id: groupID) else { return }
+
+        if !newWindow {
+            for (key, existing) in sessions where openWindowsBySessionID[key]?.window != nil
+                && existing.activeGroup?.id == group.id {
+                focusedSession = existing
+                bringWindowToFront(key)
+                return
+            }
+
+            if let openHost = firstOpenNonTemporarySession() {
+                openHost.session.switchToGroup(group)
+                focusedSession = openHost.session
+                bringWindowToFront(openHost.key)
+                return
+            }
+        }
+
+        let winID = createStartupWindowID(startWorkspaceCountdown: false)
+        let newSession = session(for: winID)
+        newSession.switchToGroup(group)
+        focusedSession = newSession
+        bringWindowToFront(winID)
+        requestOpenWindow(winID)
     }
 }

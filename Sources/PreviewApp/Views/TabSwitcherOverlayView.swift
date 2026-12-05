@@ -1,0 +1,271 @@
+import AppKit
+import PDFKit
+import PreviewCore
+import PreviewEPUB
+import SwiftUI
+
+/// Window-scoped `Ctrl + Tab` MRU switcher HUD with a live document preview pane.
+struct TabSwitcherOverlayView: View {
+    @Bindable var session: WorkspaceSessionController
+
+    @State private var pdfThumbnails: [UUID: NSImage] = [:]
+    @State private var loadedImages: [UUID: NSImage] = [:]
+
+    private var tabs: [TabState] {
+        session.orderedTabsForSwitcher
+    }
+
+    private var selectedTab: TabState? {
+        if let selectedID = session.tabSwitcherSelectedID,
+           let match = tabs.first(where: { $0.id == selectedID }) {
+            return match
+        }
+        return tabs.first
+    }
+
+    var body: some View {
+        ZStack {
+            Color.black.opacity(0.24)
+                .ignoresSafeArea()
+                .onTapGesture {
+                    session.cancelTabSwitcher()
+                }
+
+            VStack(spacing: 0) {
+                HStack(spacing: 0) {
+                    tabListColumn
+                        .frame(width: 250)
+
+                    Divider().opacity(0.45)
+
+                    if let tab = selectedTab {
+                        previewColumn(for: tab)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    } else {
+                        ContentUnavailableView("No Tabs", systemImage: "rectangle.stack")
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    }
+                }
+                .frame(height: 330)
+
+                Divider().opacity(0.45)
+
+                HStack(spacing: 16) {
+                    hintPill(keys: "⌃Tab", label: "Next")
+                    hintPill(keys: "⌃⇧Tab", label: "Previous")
+                    hintPill(keys: "Release ⌃", label: "Open")
+                    Spacer()
+                    hintPill(keys: "Esc", label: "Cancel")
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 8)
+                .background(Color.primary.opacity(0.03))
+            }
+            .frame(width: 680)
+            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .strokeBorder(Color.primary.opacity(0.14), lineWidth: 1)
+            )
+            .shadow(color: .black.opacity(0.32), radius: 24, y: 12)
+        }
+        .onAppear {
+            if let tab = selectedTab {
+                preloadPreview(for: tab)
+            }
+        }
+        .onChange(of: session.tabSwitcherSelectedID) { _, _ in
+            if let tab = selectedTab {
+                preloadPreview(for: tab)
+            }
+        }
+    }
+
+    private var tabListColumn: some View {
+        ScrollViewReader { proxy in
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 3) {
+                    ForEach(tabs) { tab in
+                        let isSelected = tab.id == selectedTab?.id
+                        let isDirty = session.markdownDirtyTabs.contains(tab.id) || session.pdfDirtyTabs.contains(tab.id)
+                        Button {
+                            session.tabSwitcherSelectedID = tab.id
+                            session.commitTabSwitcherSelection()
+                        } label: {
+                            HStack(spacing: 8) {
+                                Image(systemName: tab.kind.systemImage)
+                                    .font(.system(size: 12))
+                                    .foregroundStyle(isSelected ? session.headerColor.swiftUIColor : .secondary)
+                                    .frame(width: 16)
+
+                                VStack(alignment: .leading, spacing: 1.5) {
+                                    HStack(spacing: 4) {
+                                        Text(tab.title)
+                                            .font(.system(size: 12.5, weight: isSelected ? .semibold : .medium))
+                                            .lineLimit(1)
+                                        if isDirty {
+                                            Circle()
+                                                .fill(session.headerColor.swiftUIColor)
+                                                .frame(width: 5, height: 5)
+                                        }
+                                    }
+                                    Text(tab.fileURL.deletingLastPathComponent().lastPathComponent)
+                                        .font(.caption2)
+                                        .foregroundStyle(.secondary)
+                                        .lineLimit(1)
+                                }
+
+                                Spacer()
+                            }
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 7)
+                            .background(
+                                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                    .fill(isSelected ? session.headerColor.swiftUIColor.opacity(0.20) : Color.clear)
+                            )
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                    .strokeBorder(isSelected ? session.headerColor.swiftUIColor.opacity(0.45) : Color.clear, lineWidth: 1)
+                            )
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .id(tab.id)
+                    }
+                }
+                .padding(8)
+            }
+            .onChange(of: session.tabSwitcherSelectedID) { _, newID in
+                if let newID {
+                    proxy.scrollTo(newID, anchor: .center)
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func previewColumn(for tab: TabState) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 8) {
+                Image(systemName: tab.kind.systemImage)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                Text(tab.title)
+                    .font(.system(size: 12.5, weight: .semibold))
+                    .lineLimit(1)
+                Spacer()
+                if tab.kind == .pdf, let doc = cachedOrOpenPDF(for: tab) {
+                    Text("Page \(tab.pdfPageIndex + 1) of \(doc.pageCount)")
+                        .font(.caption2.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 10)
+
+            Divider().opacity(0.35)
+
+            ZStack {
+                switch tab.kind {
+                case .pdf:
+                    if let thumb = pdfThumbnails[tab.id] {
+                        Image(nsImage: thumb)
+                            .resizable()
+                            .interpolation(.high)
+                            .aspectRatio(contentMode: .fit)
+                            .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                            .shadow(color: .black.opacity(0.2), radius: 8, y: 3)
+                            .padding(14)
+                    } else {
+                        ProgressView()
+                            .controlSize(.small)
+                    }
+
+                case .markdown:
+                    let excerpt = session.markdownExcerpt(for: tab)
+                    ScrollView {
+                        Text(excerpt.isEmpty ? "(Empty Markdown note)" : excerpt)
+                            .font(.system(size: 12, design: .monospaced))
+                            .foregroundStyle(excerpt.isEmpty ? .secondary : .primary)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(14)
+                    }
+                    .background(Color.primary.opacity(0.03), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    .padding(12)
+
+                case .image:
+                    if let img = loadedImages[tab.id] {
+                        Image(nsImage: img)
+                            .resizable()
+                            .aspectRatio(contentMode: .fit)
+                            .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                            .padding(14)
+                    } else {
+                        ProgressView()
+                            .controlSize(.small)
+                    }
+
+                case .epub:
+                    VStack(spacing: 8) {
+                        Image(systemName: "book.closed.fill")
+                            .font(.system(size: 32))
+                            .foregroundStyle(session.headerColor.swiftUIColor)
+                        Text(session.epubDocuments[tab.id]?.title ?? tab.title)
+                            .font(.headline)
+                        if let doc = session.epubDocuments[tab.id] {
+                            let idx = session.epubChapterIndices[tab.id, default: 0]
+                            if doc.chapters.indices.contains(idx) {
+                                Text("Chapter \(idx + 1) of \(doc.chapters.count): \(doc.chapters[idx].title)")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                    .padding(20)
+
+                case .unsupported:
+                    Text("No preview available")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+
+    private func hintPill(keys: String, label: String) -> some View {
+        HStack(spacing: 5) {
+            Text(keys)
+                .font(.system(size: 10, weight: .semibold, design: .rounded))
+                .padding(.horizontal, 6)
+                .padding(.vertical, 2)
+                .background(Color.primary.opacity(0.10), in: RoundedRectangle(cornerRadius: 4, style: .continuous))
+            Text(label)
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    private func cachedOrOpenPDF(for tab: TabState) -> PDFDocument? {
+        session.pdfDocuments[tab.id] ?? PDFDocument(url: tab.fileURL)
+    }
+
+    private func preloadPreview(for tab: TabState) {
+        switch tab.kind {
+        case .pdf:
+            guard pdfThumbnails[tab.id] == nil,
+                  let doc = cachedOrOpenPDF(for: tab) else { return }
+            let pageIdx = min(max(0, tab.pdfPageIndex), max(0, doc.pageCount - 1))
+            if let page = doc.page(at: pageIdx) {
+                pdfThumbnails[tab.id] = page.thumbnail(of: NSSize(width: 520, height: 640), for: .mediaBox)
+            }
+        case .image:
+            guard loadedImages[tab.id] == nil else { return }
+            if let img = NSImage(contentsOf: tab.fileURL) {
+                loadedImages[tab.id] = img
+            }
+        case .markdown, .epub, .unsupported:
+            break
+        }
+    }
+}

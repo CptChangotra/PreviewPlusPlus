@@ -170,4 +170,44 @@ final class PreviewPDFTests: XCTestCase {
         XCTAssertEqual(stroke.color, PDFHighlightColor.pink.solidNSColor)
         XCTAssertEqual(note.color, PDFHighlightColor.green.solidNSColor)
     }
+
+    func testZoomCrossoverSnapsToFitWidthAndFitHeight() {
+        let metrics = PDFZoomFitMetrics(fitWidthScale: 1.18, fitHeightScale: 0.84)
+
+        // Zooming in from 0.70 by +0.25 would reach 0.95, crossing fitHeight (0.84) -> snaps to 0.84
+        let snapHeight = PDFZoomSnapCalculator.nextScale(
+            currentScale: 0.70,
+            delta: 0.25,
+            fitMetrics: metrics
+        )
+        XCTAssertEqual(snapHeight.scale, 0.84, accuracy: 0.001)
+        XCTAssertEqual(snapHeight.snappedTo, .fitHeight)
+
+        // Next zoom in from 0.84 moves cleanly past (no sticky loop), reaching 1.09 without crossing 1.18
+        let pastHeight = PDFZoomSnapCalculator.nextScale(
+            currentScale: 0.84,
+            delta: 0.25,
+            fitMetrics: metrics
+        )
+        XCTAssertEqual(pastHeight.scale, 1.09, accuracy: 0.001)
+        XCTAssertNil(pastHeight.snappedTo)
+
+        // Next zoom in from 1.09 crosses fitWidth (1.18) -> snaps to 1.18
+        let snapWidth = PDFZoomSnapCalculator.nextScale(
+            currentScale: 1.09,
+            delta: 0.25,
+            fitMetrics: metrics
+        )
+        XCTAssertEqual(snapWidth.scale, 1.18, accuracy: 0.001)
+        XCTAssertEqual(snapWidth.snappedTo, .fitWidth)
+
+        // Zooming out from 1.30 by -0.25 crosses fitWidth (1.18) -> snaps back to 1.18
+        let snapWidthOut = PDFZoomSnapCalculator.nextScale(
+            currentScale: 1.30,
+            delta: -0.25,
+            fitMetrics: metrics
+        )
+        XCTAssertEqual(snapWidthOut.scale, 1.18, accuracy: 0.001)
+        XCTAssertEqual(snapWidthOut.snappedTo, .fitWidth)
+    }
 }

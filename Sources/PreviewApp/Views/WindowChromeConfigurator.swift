@@ -10,6 +10,11 @@ struct WindowChromeConfigurator: NSViewRepresentable {
     var shouldMaximizeOnDoubleClick: () -> Bool
     var onEscapePressed: () -> Bool
     var onOptionArrowStep: (Int) -> Bool
+    var onNumberKeyPressed: (Int) -> Bool
+    var onCtrlTabPressed: (Bool) -> Bool
+    var onControlReleased: () -> Void
+    var onWindowAttached: (NSWindow) -> Void
+    var onWindowClosed: () -> Void
 
     init(
         titleBarHeight: CGFloat = 42,
@@ -17,7 +22,12 @@ struct WindowChromeConfigurator: NSViewRepresentable {
         onFullScreenChanged: @escaping (Bool, CGFloat) -> Void = { _, _ in },
         shouldMaximizeOnDoubleClick: @escaping () -> Bool = { true },
         onEscapePressed: @escaping () -> Bool = { false },
-        onOptionArrowStep: @escaping (Int) -> Bool = { _ in false }
+        onOptionArrowStep: @escaping (Int) -> Bool = { _ in false },
+        onNumberKeyPressed: @escaping (Int) -> Bool = { _ in false },
+        onCtrlTabPressed: @escaping (Bool) -> Bool = { _ in false },
+        onControlReleased: @escaping () -> Void = {},
+        onWindowAttached: @escaping (NSWindow) -> Void = { _ in },
+        onWindowClosed: @escaping () -> Void = {}
     ) {
         self.titleBarHeight = titleBarHeight
         self.onBecomeKey = onBecomeKey
@@ -25,6 +35,11 @@ struct WindowChromeConfigurator: NSViewRepresentable {
         self.shouldMaximizeOnDoubleClick = shouldMaximizeOnDoubleClick
         self.onEscapePressed = onEscapePressed
         self.onOptionArrowStep = onOptionArrowStep
+        self.onNumberKeyPressed = onNumberKeyPressed
+        self.onCtrlTabPressed = onCtrlTabPressed
+        self.onControlReleased = onControlReleased
+        self.onWindowAttached = onWindowAttached
+        self.onWindowClosed = onWindowClosed
     }
 
     func makeCoordinator() -> Coordinator {
@@ -34,7 +49,12 @@ struct WindowChromeConfigurator: NSViewRepresentable {
             onFullScreenChanged: onFullScreenChanged,
             shouldMaximizeOnDoubleClick: shouldMaximizeOnDoubleClick,
             onEscapePressed: onEscapePressed,
-            onOptionArrowStep: onOptionArrowStep
+            onOptionArrowStep: onOptionArrowStep,
+            onNumberKeyPressed: onNumberKeyPressed,
+            onCtrlTabPressed: onCtrlTabPressed,
+            onControlReleased: onControlReleased,
+            onWindowAttached: onWindowAttached,
+            onWindowClosed: onWindowClosed
         )
     }
 
@@ -51,8 +71,13 @@ struct WindowChromeConfigurator: NSViewRepresentable {
         context.coordinator.shouldMaximizeOnDoubleClick = shouldMaximizeOnDoubleClick
         context.coordinator.onEscapePressed = onEscapePressed
         context.coordinator.onOptionArrowStep = onOptionArrowStep
+        context.coordinator.onNumberKeyPressed = onNumberKeyPressed
+        context.coordinator.onCtrlTabPressed = onCtrlTabPressed
+        context.coordinator.onControlReleased = onControlReleased
+        context.coordinator.onWindowAttached = onWindowAttached
+        context.coordinator.onWindowClosed = onWindowClosed
         if let window = nsView.window {
-            context.coordinator.alignTrafficLights(in: window)
+            context.coordinator.attach(to: window)
         }
     }
 
@@ -64,11 +89,17 @@ struct WindowChromeConfigurator: NSViewRepresentable {
         var shouldMaximizeOnDoubleClick: () -> Bool
         var onEscapePressed: () -> Bool
         var onOptionArrowStep: (Int) -> Bool
+        var onNumberKeyPressed: (Int) -> Bool
+        var onCtrlTabPressed: (Bool) -> Bool
+        var onControlReleased: () -> Void
+        var onWindowAttached: (NSWindow) -> Void
+        var onWindowClosed: () -> Void
         private weak var observedWindow: NSWindow?
         private var preZoomFrame: NSRect?
         nonisolated(unsafe) private var observers: [NSObjectProtocol] = []
         nonisolated(unsafe) private var mouseDownMonitor: Any?
         nonisolated(unsafe) private var keyDownMonitor: Any?
+        nonisolated(unsafe) private var flagsChangedMonitor: Any?
 
         init(
             titleBarHeight: CGFloat,
@@ -76,7 +107,12 @@ struct WindowChromeConfigurator: NSViewRepresentable {
             onFullScreenChanged: @escaping (Bool, CGFloat) -> Void,
             shouldMaximizeOnDoubleClick: @escaping () -> Bool,
             onEscapePressed: @escaping () -> Bool,
-            onOptionArrowStep: @escaping (Int) -> Bool
+            onOptionArrowStep: @escaping (Int) -> Bool,
+            onNumberKeyPressed: @escaping (Int) -> Bool,
+            onCtrlTabPressed: @escaping (Bool) -> Bool,
+            onControlReleased: @escaping () -> Void,
+            onWindowAttached: @escaping (NSWindow) -> Void,
+            onWindowClosed: @escaping () -> Void
         ) {
             self.titleBarHeight = titleBarHeight
             self.onBecomeKey = onBecomeKey
@@ -84,6 +120,11 @@ struct WindowChromeConfigurator: NSViewRepresentable {
             self.shouldMaximizeOnDoubleClick = shouldMaximizeOnDoubleClick
             self.onEscapePressed = onEscapePressed
             self.onOptionArrowStep = onOptionArrowStep
+            self.onNumberKeyPressed = onNumberKeyPressed
+            self.onCtrlTabPressed = onCtrlTabPressed
+            self.onControlReleased = onControlReleased
+            self.onWindowAttached = onWindowAttached
+            self.onWindowClosed = onWindowClosed
         }
 
         deinit {
@@ -94,6 +135,9 @@ struct WindowChromeConfigurator: NSViewRepresentable {
                 NSEvent.removeMonitor(monitor)
             }
             if let monitor = keyDownMonitor {
+                NSEvent.removeMonitor(monitor)
+            }
+            if let monitor = flagsChangedMonitor {
                 NSEvent.removeMonitor(monitor)
             }
         }
@@ -111,6 +155,7 @@ struct WindowChromeConfigurator: NSViewRepresentable {
                 window.backgroundColor = NSColor(calibratedRed: 0.094, green: 0.094, blue: 0.096, alpha: 1.0)
                 window.titleVisibility = .hidden
                 window.titlebarAppearsTransparent = true
+                window.isRestorable = false
                 window.styleMask.insert(.fullSizeContentView)
 
                 let center = NotificationCenter.default
@@ -120,7 +165,8 @@ struct WindowChromeConfigurator: NSViewRepresentable {
                     NSWindow.didChangeScreenNotification,
                     NSWindow.didEnterFullScreenNotification,
                     NSWindow.didExitFullScreenNotification,
-                    NSWindow.didBecomeKeyNotification
+                    NSWindow.didBecomeKeyNotification,
+                    NSWindow.willCloseNotification
                 ]
                 for name in names {
                     let token = center.addObserver(
@@ -133,6 +179,11 @@ struct WindowChromeConfigurator: NSViewRepresentable {
                             MainActor.assumeIsolated {
                                 self.onBecomeKey()
                             }
+                        } else if notif.name == NSWindow.willCloseNotification {
+                            MainActor.assumeIsolated {
+                                self.onWindowClosed()
+                            }
+                            return
                         } else if notif.name == NSWindow.didEnterFullScreenNotification {
                             MainActor.assumeIsolated {
                                 self.notifyFullScreenState(for: window, overrideFS: true)
@@ -152,6 +203,8 @@ struct WindowChromeConfigurator: NSViewRepresentable {
                     }
                     observers.append(token)
                 }
+
+                onWindowAttached(window)
 
                 if window.isKeyWindow {
                     onBecomeKey()
@@ -197,12 +250,32 @@ struct WindowChromeConfigurator: NSViewRepresentable {
                             .intersection(.deviceIndependentFlagsMask)
                             .intersection([.command, .option, .control, .shift])
 
-                        // Esc (keyCode 53): deselect persistent annotation tools / popups
-                        if event.keyCode == 53 && modifiers.isEmpty {
+                        // Ctrl+Tab / Ctrl+Shift+Tab: window-scoped MRU tab switcher
+                        if event.keyCode == 48 && (modifiers == .control || modifiers == [.control, .shift]) {
+                            let backward = modifiers.contains(.shift)
+                            if self.onCtrlTabPressed(backward) {
+                                return nil
+                            }
+                        }
+
+                        // Esc (keyCode 53): deselect persistent annotation tools / popups / switcher
+                        if event.keyCode == 53 && (modifiers.isEmpty || modifiers == .control) {
                             if self.onEscapePressed() {
                                 return nil
                             }
                             return event
+                        }
+
+                        // Numeric hotkeys 1..9 (when e.g. welcome countdown overlay is active)
+                        if modifiers.isEmpty,
+                           !(win.firstResponder is NSTextView),
+                           let chars = event.charactersIgnoringModifiers,
+                           chars.count == 1,
+                           let digit = Int(chars),
+                           (1...9).contains(digit) {
+                            if self.onNumberKeyPressed(digit) {
+                                return nil
+                            }
                         }
 
                         // Option + Up (126) / Option + Down (125): cycle annotation tool color
@@ -216,6 +289,19 @@ struct WindowChromeConfigurator: NSViewRepresentable {
                             }
                         }
 
+                        return event
+                    }
+                }
+                if flagsChangedMonitor == nil {
+                    flagsChangedMonitor = NSEvent.addLocalMonitorForEvents(matching: .flagsChanged) { [weak self] event in
+                        guard let self,
+                              let win = self.observedWindow,
+                              event.window === win else {
+                            return event
+                        }
+                        if !event.modifierFlags.contains(.control) {
+                            self.onControlReleased()
+                        }
                         return event
                     }
                 }

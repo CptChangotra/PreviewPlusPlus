@@ -534,8 +534,17 @@ struct NewGroupSheet: View {
     private func createGroup() {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
+        guard !session.tabs.isEmpty else {
+            dismiss()
+            session.showStatus("Tabs require atleast 1 tab", duration: 3.0)
+            return
+        }
         let targetWorkspaceID: UUID? = (scope == .inWorkspace) ? session.workspace.id : nil
         let initialFiles = includeOpenTabs ? session.tabs.map(\.filePath) : []
+        guard !initialFiles.isEmpty else {
+            session.showStatus("Tabs require atleast 1 tab", duration: 3.0)
+            return
+        }
         let created = coordinator.createGroup(
             name: trimmed,
             workspaceID: targetWorkspaceID,

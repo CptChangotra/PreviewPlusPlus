@@ -89,7 +89,6 @@ struct TopTabBarView: View {
     }
 
     @Environment(AppCoordinator.self) private var coordinator
-    @Environment(\.openWindow) private var openWindow
     @Bindable var session: WorkspaceSessionController
 
     var onRequestNewWorkspace: () -> Void
@@ -97,7 +96,6 @@ struct TopTabBarView: View {
     @State private var hoveredTabID: UUID?
     @State private var hoveredPaneID: UUID?
     @State private var isHoveringTabStrip = false
-    @State private var isWorkspacePopoverPresented = false
 
     var body: some View {
         ZStack(alignment: .bottom) {
@@ -173,7 +171,7 @@ struct TopTabBarView: View {
 
                             if session.activeGroup == nil && isHoveringTabStrip {
                                 Button {
-                                    session.isNewGroupSheetPresented = true
+                                    session.requestNewGroup()
                                 } label: {
                                     Image(systemName: "t.square")
                                         .font(.system(size: 11.5, weight: .medium))
@@ -289,7 +287,9 @@ struct TopTabBarView: View {
         let pillColor = session.headerColor.swiftUIColor
 
         return Button {
-            isWorkspacePopoverPresented.toggle()
+            withAnimation(.easeOut(duration: 0.14)) {
+                session.isWorkspaceSwitcherPresented.toggle()
+            }
         } label: {
             HStack(alignment: .center, spacing: 5) {
                 if let group = session.activeGroup {
@@ -350,21 +350,10 @@ struct TopTabBarView: View {
         .buttonStyle(.plain)
         .fixedSize()
         .help("Switch Workspace, Group, Folder, or Color")
-        .popover(isPresented: $isWorkspacePopoverPresented, arrowEdge: .bottom) {
-            WorkspaceSwitcherPopoverView(
-                session: session,
-                onRequestNewWorkspace: {
-                    isWorkspacePopoverPresented = false
-                    onRequestNewWorkspace()
-                },
-                onOpenWorkspaceInNewWindow: { ws in
-                    isWorkspacePopoverPresented = false
-                    openWindow(value: ws.id)
-                },
-                onDismiss: {
-                    isWorkspacePopoverPresented = false
-                }
-            )
+        .onGeometryChange(for: CGRect.self) { proxy in
+            proxy.frame(in: .named("workspaceWindow"))
+        } action: { newFrame in
+            session.workspacePillFrame = newFrame
         }
     }
 
@@ -622,6 +611,9 @@ struct TopTabBarView: View {
                 session.splitFocusedPane(withTabID: tab.id)
             }
             .disabled(!session.canAddSplitPane)
+            Button("Open in New Window (Independent)", systemImage: "macwindow.badge.plus") {
+                coordinator.openInNewIndependentWindow(tab.fileURL, from: session)
+            }
             Button("Close Tab", systemImage: "xmark") {
                 session.requestCloseTab(tab.id)
             }
@@ -630,7 +622,7 @@ struct TopTabBarView: View {
 }
 
 /// Nested chevron workspace switcher: click a workspace to open it, or hover over it to reveal its groups underneath.
-private struct WorkspaceSwitcherPopoverView: View {
+struct WorkspaceSwitcherPopoverView: View {
     @Environment(AppCoordinator.self) private var coordinator
     @Bindable var session: WorkspaceSessionController
 
@@ -665,9 +657,8 @@ private struct WorkspaceSwitcherPopoverView: View {
                 Divider().opacity(0.4)
             }
 
-            ScrollView {
-                VStack(alignment: .leading, spacing: 3) {
-                    sectionTitle("Workspaces")
+            VStack(alignment: .leading, spacing: 3) {
+                sectionTitle("Workspaces")
 
                     ForEach(Array(coordinator.workspaces.enumerated()), id: \.element.id) { idx, ws in
                         let wsGroups = coordinator.groups(in: ws.id)
@@ -759,6 +750,13 @@ private struct WorkspaceSwitcherPopoverView: View {
                                 Button("Open in New Window") {
                                     onOpenWorkspaceInNewWindow(ws)
                                 }
+                                Divider()
+                                Button("Delete Workspace…", role: .destructive) {
+                                    onDismiss()
+                                    DispatchQueue.main.async {
+                                        _ = coordinator.confirmAndDeleteWorkspace(ws)
+                                    }
+                                }
                             }
 
                             if isExpanded && !wsGroups.isEmpty {
@@ -791,6 +789,18 @@ private struct WorkspaceSwitcherPopoverView: View {
                                             .contentShape(Rectangle())
                                         }
                                         .buttonStyle(.plain)
+                                        .contextMenu {
+                                            Button("Open Group") {
+                                                session.switchToGroup(group)
+                                                onDismiss()
+                                            }
+                                            Button("Open in New Window (Independent)") {
+                                                onDismiss()
+                                                DispatchQueue.main.async {
+                                                    coordinator.openGroupInNewIndependentWindow(group)
+                                                }
+                                            }
+                                        }
                                     }
                                 }
                                 .padding(.leading, 18)
@@ -854,11 +864,22 @@ private struct WorkspaceSwitcherPopoverView: View {
                                 .contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)
+                            .contextMenu {
+                                Button("Open Group") {
+                                    session.switchToGroup(group)
+                                    onDismiss()
+                                }
+                                Button("Open in New Window (Independent)") {
+                                    onDismiss()
+                                    DispatchQueue.main.async {
+                                        coordinator.openGroupInNewIndependentWindow(group)
+                                    }
+                                }
+                            }
                         }
                     }
-                }
+
             }
-            .frame(maxHeight: 280)
 
             Divider().opacity(0.4)
 
@@ -899,7 +920,7 @@ private struct WorkspaceSwitcherPopoverView: View {
             HStack(spacing: 6) {
                 Button("New Group…", systemImage: "t.square") {
                     onDismiss()
-                    session.isNewGroupSheetPresented = true
+                    session.requestNewGroup()
                 }
                 .font(.caption)
                 .buttonStyle(.bordered)
@@ -925,6 +946,7 @@ private struct WorkspaceSwitcherPopoverView: View {
         }
         .padding(10)
         .frame(width: 300)
+        .fixedSize(horizontal: false, vertical: true)
     }
 
     private func sectionTitle(_ title: String) -> some View {

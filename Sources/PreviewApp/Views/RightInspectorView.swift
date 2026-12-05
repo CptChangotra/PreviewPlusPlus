@@ -44,6 +44,11 @@ struct RightInspectorView: View {
                 aiControlSection
             }
             .padding(12)
+            .persistVerticalScrollOffset(
+                contextKey: "right:\(session.workspace.id.uuidString):\(session.activeGroup?.id.uuidString ?? "ws")",
+                storedOffsetY: session.uiState.rightScrollOffsetY,
+                onScrollOffsetChanged: { session.updateRightInspectorScrollOffset($0) }
+            )
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color(nsColor: AppSurfaceColors.sidePanelBackground))
@@ -131,8 +136,14 @@ struct RightInspectorView: View {
                 compactActionRow(icon: "minus.magnifyingglass", title: "Zoom Out", shortcut: "⌘-") {
                     session.zoomActiveDocument(by: -0.25)
                 }
-                compactActionRow(icon: "arrow.up.left.and.arrow.down.right", title: "Zoom to Fit", shortcut: "⌘9") {
+                compactActionRow(icon: "arrow.up.left.and.arrow.down.right", title: "Zoom to Fit", shortcut: "⌘⌥0") {
                     session.zoomActiveDocument(by: nil, fit: true)
+                }
+                compactActionRow(icon: "arrow.left.and.right", title: "Fit Width", shortcut: "⌘⌥W") {
+                    session.zoomToFitWidth()
+                }
+                compactActionRow(icon: "arrow.up.and.down", title: "Fit Height", shortcut: "⌘⌥H") {
+                    session.zoomToFitHeight()
                 }
             }
         }
@@ -410,35 +421,34 @@ struct RightInspectorView: View {
         }
     }
 
-    // MARK: - AI Kill-Switch Section
+    // MARK: - AI Features Notice
 
     private var aiControlSection: some View {
         VStack(alignment: .leading, spacing: 6) {
-            sectionHeader("AI Controls")
-            Button {
-                coordinator.toggleAIEnabled()
-            } label: {
-                HStack(spacing: 8) {
-                    Image(systemName: coordinator.appSettings.isAIEnabled ? "sparkles" : "nosign")
-                        .font(.system(size: 12))
-                        .frame(width: 16)
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(coordinator.appSettings.isAIEnabled ? "Disable All AI Features" : "All AI Features Disabled")
-                            .font(.system(size: 12, weight: .medium))
-                        Text(coordinator.appSettings.isAIEnabled ? "Phase 2/3 integrations armed" : "Zero AI calls or background tasks")
-                            .font(.system(size: 10))
-                            .foregroundStyle(.secondary)
-                    }
-                    Spacer()
+            sectionHeader("AI Features")
+            HStack(spacing: 8) {
+                Image(systemName: "sparkles")
+                    .font(.system(size: 12))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 16)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("AI Features")
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(.secondary)
+                    Text("coming soon! let vaasu know you want it!")
+                        .font(.system(size: 10.5))
+                        .foregroundStyle(.tertiary)
                 }
-                .padding(.horizontal, 8)
-                .padding(.vertical, 6)
-                .background(
-                    RoundedRectangle(cornerRadius: 7, style: .continuous)
-                        .fill(Color.primary.opacity(0.05))
-                )
+                Spacer()
             }
-            .buttonStyle(.plain)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 6)
+            .background(
+                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                    .fill(Color.primary.opacity(0.035))
+            )
+            .opacity(0.6)
+            .allowsHitTesting(false)
         }
     }
 

@@ -6,16 +6,47 @@ import SwiftUI
 @MainActor
 final class PreviewAppDelegate: NSObject, NSApplicationDelegate {
     private nonisolated(unsafe) var themeObserver: NSObjectProtocol?
+    private static weak var coordinator: AppCoordinator?
     private static var pendingServiceURLs: [URL] = []
-    private static var onOpenServiceURLs: (([URL]) -> Void)?
+    private static var pendingFinderOpenURLs: [URL] = []
+    private static var pendingDeepLinkURLs: [URL] = []
+    private static var didHandleExternalOpen = false
+    private static var suppressUntitledUntil: Date?
 
-    static func registerServiceHandler(_ handler: @escaping ([URL]) -> Void) {
-        onOpenServiceURLs = handler
-        let queued = pendingServiceURLs
-        pendingServiceURLs.removeAll()
-        if !queued.isEmpty {
-            handler(queued)
+    static func attachCoordinator(_ coordinator: AppCoordinator) {
+        self.coordinator = coordinator
+        let queuedFiles = pendingFinderOpenURLs
+        pendingFinderOpenURLs.removeAll()
+        if !queuedFiles.isEmpty {
+            didHandleExternalOpen = true
+            coordinator.openFilesFromFinder(queuedFiles)
         }
+        let queuedLinks = pendingDeepLinkURLs
+        pendingDeepLinkURLs.removeAll()
+        if !queuedLinks.isEmpty {
+            didHandleExternalOpen = true
+            for url in queuedLinks {
+                coordinator.handleDeepLinkURL(url)
+            }
+        }
+        let queuedServices = pendingServiceURLs
+        pendingServiceURLs.removeAll()
+        if !queuedServices.isEmpty {
+            didHandleExternalOpen = true
+            coordinator.openFilesFromFinder(queuedServices)
+        }
+    }
+
+    static func consumePendingFinderOpenURLs() -> [URL] {
+        let queued = pendingFinderOpenURLs
+        pendingFinderOpenURLs.removeAll()
+        return queued
+    }
+
+    static func consumePendingDeepLinkURLs() -> [URL] {
+        let queued = pendingDeepLinkURLs
+        pendingDeepLinkURLs.removeAll()
+        return queued
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -33,7 +64,20 @@ final class PreviewAppDelegate: NSObject, NSApplicationDelegate {
             }
         }
         NSApp.appearance = NSAppearance(named: .darkAqua)
-        NSApp.activate(ignoringOtherApps: true)
+
+        if let coordinator = Self.coordinator {
+            coordinator.processPendingCLICommands()
+        }
+
+        // Open initial workspace/countdown window only if cold launch had no Finder Open With or CLI window.
+        DispatchQueue.main.async {
+            guard let coordinator = Self.coordinator else { return }
+            coordinator.processPendingCLICommands()
+            if !coordinator.hasOpenWorkspaceWindows && !Self.didHandleExternalOpen {
+                let id = coordinator.startupDefaultWindowID()
+                coordinator.presentWindow(for: id)
+            }
+        }
     }
 
     deinit {
@@ -54,7 +98,45 @@ final class PreviewAppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
+        true
+    }
+
+    func application(_ application: NSApplication, open urls: [URL]) {
+        let deepLinks = urls.filter { $0.scheme?.lowercased() == "previewplusplus" }
+        let fileURLs = urls.filter(\.isFileURL)
+        guard !deepLinks.isEmpty || !fileURLs.isEmpty else { return }
+        Self.didHandleExternalOpen = true
+        Self.suppressUntitledUntil = Date().addingTimeInterval(1.5)
+
+        if let coordinator = Self.coordinator {
+            for url in deepLinks {
+                coordinator.handleDeepLinkURL(url)
+            }
+            if !fileURLs.isEmpty {
+                coordinator.openFilesFromFinder(fileURLs)
+            }
+        } else {
+            Self.pendingDeepLinkURLs.append(contentsOf: deepLinks)
+            Self.pendingFinderOpenURLs.append(contentsOf: fileURLs)
+        }
+    }
+
+    func applicationShouldOpenUntitledFile(_ sender: NSApplication) -> Bool {
         false
+    }
+
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        if !flag {
+            if let until = Self.suppressUntitledUntil, Date() < until {
+                return false
+            }
+            if let coordinator = Self.coordinator, !coordinator.hasOpenWorkspaceWindows {
+                let id = coordinator.startupDefaultWindowID()
+                coordinator.presentWindow(for: id)
+            }
+            return false
+        }
+        return true
     }
 
     /// macOS Services handler invoked when the user right-clicks PDF / .md files in Finder -> Services -> Open in Preview++.
@@ -68,9 +150,9 @@ final class PreviewAppDelegate: NSObject, NSApplicationDelegate {
             errorString.pointee = "No supported PDF or Markdown files were provided."
             return
         }
-        NSApp.activate(ignoringOtherApps: true)
-        if let handler = Self.onOpenServiceURLs {
-            handler(urls)
+        Self.didHandleExternalOpen = true
+        if let coordinator = Self.coordinator {
+            coordinator.openFilesFromFinder(urls)
         } else {
             Self.pendingServiceURLs.append(contentsOf: urls)
         }
@@ -103,37 +185,20 @@ final class PreviewAppDelegate: NSObject, NSApplicationDelegate {
 @main
 struct PreviewPlusPlusApp: App {
     @NSApplicationDelegateAdaptor(PreviewAppDelegate.self) private var appDelegate
-    @State private var coordinator = AppCoordinator()
+    private let coordinator: AppCoordinator
 
-    @Environment(\.openWindow) private var openWindow
+    init() {
+        let coord = AppCoordinator()
+        self.coordinator = coord
+        PreviewAppDelegate.attachCoordinator(coord)
+    }
 
     var body: some Scene {
-        WindowGroup(for: UUID.self) { $workspaceID in
-            let session = coordinator.session(for: workspaceID)
-            WorkspaceWindowView(session: session)
+        Settings {
+            PreferencesSettingsView()
                 .environment(coordinator)
                 .preferredColorScheme(.dark)
-                .frame(minWidth: 860, minHeight: 560)
-                .onAppear {
-                    coordinator.markSessionFocused(session)
-                    PreviewAppDelegate.registerServiceHandler { urls in
-                        for url in urls {
-                            coordinator.openFileFromFinder(url)
-                        }
-                    }
-                    coordinator.registerWindowOpener { id in
-                        openWindow(value: id)
-                    }
-                    coordinator.processPendingCLICommands()
-                }
-                .onOpenURL { url in
-                    coordinator.openFileFromFinder(url)
-                }
-        } defaultValue: {
-            coordinator.startupDefaultWindowID()
         }
-        .windowStyle(.hiddenTitleBar)
-        .defaultSize(width: 1180, height: 760)
         .commands {
             PreviewCommands(coordinator: coordinator)
         }
@@ -141,7 +206,6 @@ struct PreviewPlusPlusApp: App {
 }
 
 struct PreviewCommands: Commands {
-    @Environment(\.openWindow) private var openWindow
     let coordinator: AppCoordinator
     @FocusedValue(\.activeWorkspaceSession) private var focusedSession
 
@@ -154,16 +218,22 @@ struct PreviewCommands: Commands {
     }
 
     var body: some Commands {
+        CommandGroup(replacing: .appInfo) {
+            Button("About Preview++") {
+                coordinator.showAboutWindow()
+            }
+        }
+
         CommandGroup(replacing: .newItem) {
             Button("New Window") {
                 let id = coordinator.createEmptyWindowID()
-                openWindow(value: id)
+                coordinator.presentWindow(for: id)
             }
             .keyboardShortcut("n", modifiers: .command)
 
             Button("New Independent Window") {
                 let id = coordinator.createTemporaryWindowID()
-                openWindow(value: id)
+                coordinator.presentWindow(for: id)
             }
             .keyboardShortcut("n", modifiers: [.command, .shift])
 
@@ -191,7 +261,7 @@ struct PreviewCommands: Commands {
 
             if activeSession?.activeGroup == nil {
                 Button("New Group…") {
-                    activeSession?.isNewGroupSheetPresented = true
+                    activeSession?.requestNewGroup()
                 }
                 .keyboardShortcut("g", modifiers: [.command, .control])
             } else {
@@ -222,13 +292,15 @@ struct PreviewCommands: Commands {
 
             Divider()
 
-            Button("Close Tab") {
+            Button(activeSession?.activeTab == nil ? "Close Window" : "Close Tab") {
                 if let tabID = activeSession?.activeTab?.id {
                     activeSession?.requestCloseTab(tabID)
+                } else if let targetWindow = NSApp.keyWindow ?? NSApp.mainWindow {
+                    targetWindow.performClose(nil)
                 }
             }
             .keyboardShortcut("w", modifiers: .command)
-            .disabled(activeSession?.activeTab == nil)
+            .disabled(activeSession?.activeTab == nil && NSApp.keyWindow == nil && NSApp.mainWindow == nil)
         }
 
         CommandGroup(replacing: .printItem) {
@@ -312,6 +384,11 @@ struct PreviewCommands: Commands {
                 activeSession?.selectSidebarSpace(.outline)
             }
             .keyboardShortcut("4", modifiers: .option)
+
+            Button("Sidebar: Vertical Tabs") {
+                activeSession?.selectSidebarSpace(.verticalTabs)
+            }
+            .keyboardShortcut("5", modifiers: .option)
 
             Divider()
 
@@ -501,6 +578,18 @@ struct PreviewCommands: Commands {
             .keyboardShortcut("0", modifiers: [.command, .option])
             .disabled(activeKind != .pdf && activeKind != .image)
 
+            Button("Fit Width") {
+                activeSession?.zoomToFitWidth()
+            }
+            .keyboardShortcut("w", modifiers: [.command, .option])
+            .disabled(activeKind != .pdf)
+
+            Button("Fit Height") {
+                activeSession?.zoomToFitHeight()
+            }
+            .keyboardShortcut("h", modifiers: [.command, .option])
+            .disabled(activeKind != .pdf)
+
             Divider()
 
             Button("Previous View Mode") {
@@ -599,9 +688,8 @@ struct PreviewCommands: Commands {
                 activeSession?.disarmAllTools()
             }
 
-            Button(coordinator.appSettings.isAIEnabled ? "Disable All AI Features" : "Enable AI Features") {
-                coordinator.toggleAIEnabled()
-            }
+            Button("AI Features (coming soon! let vaasu know you want it!)") {}
+                .disabled(true)
         }
     }
 }

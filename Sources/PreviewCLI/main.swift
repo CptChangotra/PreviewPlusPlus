@@ -34,7 +34,7 @@ private func findPreviewAppURL() -> URL? {
 
 private func launchOrActivatePreviewApp() throws {
     if let running = NSRunningApplication.runningApplications(withBundleIdentifier: "com.previewplusplus.app").first {
-        running.activate(options: [.activateAllWindows])
+        running.activate()
         return
     }
 
@@ -88,7 +88,8 @@ do {
         exit(0)
 
     case .openApp:
-        commandToEnqueue = nil
+        let isAlreadyRunning = !NSRunningApplication.runningApplications(withBundleIdentifier: "com.previewplusplus.app").isEmpty
+        commandToEnqueue = isAlreadyRunning ? .openApp : nil
 
     case .openFiles(let paths):
         guard validateExistingFiles(paths) else { exit(1) }
@@ -104,6 +105,9 @@ do {
                 exit(1)
             }
         }
+
+    case .openWorkspaceByID, .openGroupByID:
+        break
 
     case .openGroup(let paths, let workspaceName, _):
         guard validateExistingFiles(paths) else { exit(1) }

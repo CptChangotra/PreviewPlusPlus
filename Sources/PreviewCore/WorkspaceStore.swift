@@ -248,6 +248,39 @@ public final class WorkspaceStore: @unchecked Sendable {
                 try db.execute("INSERT INTO schema_version (version) VALUES (5);")
             }
         }
+
+        if currentVersion < 6 {
+            try db.inTransaction {
+                try addColumnIfMissing(
+                    table: "workspace_ui_state",
+                    column: "left_scroll_offset",
+                    definition: "REAL NOT NULL DEFAULT 0"
+                )
+                try addColumnIfMissing(
+                    table: "workspace_ui_state",
+                    column: "right_scroll_offset",
+                    definition: "REAL NOT NULL DEFAULT 0"
+                )
+                try addColumnIfMissing(
+                    table: "group_ui_state",
+                    column: "left_scroll_offset",
+                    definition: "REAL NOT NULL DEFAULT 0"
+                )
+                try addColumnIfMissing(
+                    table: "group_ui_state",
+                    column: "right_scroll_offset",
+                    definition: "REAL NOT NULL DEFAULT 0"
+                )
+                try db.execute("INSERT INTO schema_version (version) VALUES (6);")
+            }
+        }
+    }
+
+    private func addColumnIfMissing(table: String, column: String, definition: String) throws {
+        let existing = try db.query("PRAGMA table_info(\(table));") { $0.string(at: 1) ?? "" }
+        if !existing.contains(column) {
+            try db.execute("ALTER TABLE \(table) ADD COLUMN \(column) \(definition);")
+        }
     }
 
     // MARK: - Workspaces
@@ -430,9 +463,14 @@ public final class WorkspaceStore: @unchecked Sendable {
 
     // MARK: - Workspace UI State
 
-    public func fetchUIState(for workspaceID: UUID) throws -> WorkspaceUIState {
+    public func fetchUIState(
+        for workspaceID: UUID,
+        defaultLeftSidebarVisible: Bool = true,
+        defaultRightInspectorVisible: Bool = false
+    ) throws -> WorkspaceUIState {
         let rows = try db.query("""
-            SELECT active_tab_id, focused_pane_id, left_sidebar_visible, right_inspector_visible, active_tag_filter
+            SELECT active_tab_id, focused_pane_id, left_sidebar_visible, right_inspector_visible,
+                   active_tag_filter, left_scroll_offset, right_scroll_offset
             FROM workspace_ui_state
             WHERE workspace_id = ?;
             """, bindings: [.text(workspaceID.uuidString)]) { row in
@@ -442,31 +480,41 @@ public final class WorkspaceStore: @unchecked Sendable {
                 focusedPaneID: row.string(at: 1).flatMap(UUID.init(uuidString:)),
                 isLeftSidebarVisible: row.bool(at: 2),
                 isRightInspectorVisible: row.bool(at: 3),
-                activeTagFilter: row.string(at: 4).flatMap(DocumentTag.init(rawValue:))
+                activeTagFilter: row.string(at: 4).flatMap(DocumentTag.init(rawValue:)),
+                leftScrollOffsetY: row.double(at: 5),
+                rightScrollOffsetY: row.double(at: 6)
             )
         }
-        return rows.first ?? WorkspaceUIState(workspaceID: workspaceID)
+        return rows.first ?? WorkspaceUIState(
+            workspaceID: workspaceID,
+            isLeftSidebarVisible: defaultLeftSidebarVisible,
+            isRightInspectorVisible: defaultRightInspectorVisible
+        )
     }
 
     public func saveUIState(_ state: WorkspaceUIState) throws {
         try db.execute("""
             INSERT INTO workspace_ui_state (
                 workspace_id, active_tab_id, focused_pane_id, left_sidebar_visible,
-                right_inspector_visible, active_tag_filter
-            ) VALUES (?, ?, ?, ?, ?, ?)
+                right_inspector_visible, active_tag_filter, left_scroll_offset, right_scroll_offset
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(workspace_id) DO UPDATE SET
                 active_tab_id = excluded.active_tab_id,
                 focused_pane_id = excluded.focused_pane_id,
                 left_sidebar_visible = excluded.left_sidebar_visible,
                 right_inspector_visible = excluded.right_inspector_visible,
-                active_tag_filter = excluded.active_tag_filter;
+                active_tag_filter = excluded.active_tag_filter,
+                left_scroll_offset = excluded.left_scroll_offset,
+                right_scroll_offset = excluded.right_scroll_offset;
             """, bindings: [
                 .text(state.workspaceID.uuidString),
                 state.activeTabID.map { .text($0.uuidString) } ?? .null,
                 state.focusedPaneID.map { .text($0.uuidString) } ?? .null,
                 .integer(state.isLeftSidebarVisible ? 1 : 0),
                 .integer(state.isRightInspectorVisible ? 1 : 0),
-                state.activeTagFilter.map { .text($0.rawValue) } ?? .null
+                state.activeTagFilter.map { .text($0.rawValue) } ?? .null,
+                .real(state.leftScrollOffsetY),
+                .real(state.rightScrollOffsetY)
             ])
     }
 
@@ -723,9 +771,14 @@ public final class WorkspaceStore: @unchecked Sendable {
         }
     }
 
-    public func fetchGroupUIState(for groupID: UUID) throws -> WorkspaceUIState {
+    public func fetchGroupUIState(
+        for groupID: UUID,
+        defaultLeftSidebarVisible: Bool = true,
+        defaultRightInspectorVisible: Bool = false
+    ) throws -> WorkspaceUIState {
         let rows = try db.query("""
-            SELECT active_tab_id, focused_pane_id, left_sidebar_visible, right_inspector_visible, active_tag_filter
+            SELECT active_tab_id, focused_pane_id, left_sidebar_visible, right_inspector_visible,
+                   active_tag_filter, left_scroll_offset, right_scroll_offset
             FROM group_ui_state
             WHERE group_id = ?;
             """, bindings: [.text(groupID.uuidString)]) { row in
@@ -735,31 +788,41 @@ public final class WorkspaceStore: @unchecked Sendable {
                 focusedPaneID: row.string(at: 1).flatMap(UUID.init(uuidString:)),
                 isLeftSidebarVisible: row.bool(at: 2),
                 isRightInspectorVisible: row.bool(at: 3),
-                activeTagFilter: row.string(at: 4).flatMap(DocumentTag.init(rawValue:))
+                activeTagFilter: row.string(at: 4).flatMap(DocumentTag.init(rawValue:)),
+                leftScrollOffsetY: row.double(at: 5),
+                rightScrollOffsetY: row.double(at: 6)
             )
         }
-        return rows.first ?? WorkspaceUIState(workspaceID: groupID)
+        return rows.first ?? WorkspaceUIState(
+            workspaceID: groupID,
+            isLeftSidebarVisible: defaultLeftSidebarVisible,
+            isRightInspectorVisible: defaultRightInspectorVisible
+        )
     }
 
     public func saveGroupUIState(_ state: WorkspaceUIState, for groupID: UUID) throws {
         try db.execute("""
             INSERT INTO group_ui_state (
                 group_id, active_tab_id, focused_pane_id, left_sidebar_visible,
-                right_inspector_visible, active_tag_filter
-            ) VALUES (?, ?, ?, ?, ?, ?)
+                right_inspector_visible, active_tag_filter, left_scroll_offset, right_scroll_offset
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(group_id) DO UPDATE SET
                 active_tab_id = excluded.active_tab_id,
                 focused_pane_id = excluded.focused_pane_id,
                 left_sidebar_visible = excluded.left_sidebar_visible,
                 right_inspector_visible = excluded.right_inspector_visible,
-                active_tag_filter = excluded.active_tag_filter;
+                active_tag_filter = excluded.active_tag_filter,
+                left_scroll_offset = excluded.left_scroll_offset,
+                right_scroll_offset = excluded.right_scroll_offset;
             """, bindings: [
                 .text(groupID.uuidString),
                 state.activeTabID.map { .text($0.uuidString) } ?? .null,
                 state.focusedPaneID.map { .text($0.uuidString) } ?? .null,
                 .integer(state.isLeftSidebarVisible ? 1 : 0),
                 .integer(state.isRightInspectorVisible ? 1 : 0),
-                state.activeTagFilter.map { .text($0.rawValue) } ?? .null
+                state.activeTagFilter.map { .text($0.rawValue) } ?? .null,
+                .real(state.leftScrollOffsetY),
+                .real(state.rightScrollOffsetY)
             ])
     }
 
@@ -844,6 +907,12 @@ public final class WorkspaceStore: @unchecked Sendable {
         return AppSettings(
             isAIEnabled: dict["ai_enabled"] == "1",
             defaultMarkdownViewMode: dict["md_view_mode"].flatMap(MarkdownViewMode.init(rawValue:)) ?? .split,
+            defaultWorkspaceSidebarSpace: dict["default_ws_sidebar_space"].flatMap(SidebarSpace.init(rawValue:)) ?? .directory,
+            defaultIndependentSidebarSpace: dict["default_ind_sidebar_space"].flatMap(SidebarSpace.init(rawValue:)) ?? .outline,
+            defaultShowLeftSidebar: dict["default_left_sidebar_visible"].map { $0 == "1" } ?? true,
+            defaultShowRightInspector: dict["default_right_inspector_visible"] == "1",
+            defaultPDFDisplayMode: dict["default_pdf_display_mode"].flatMap(DefaultPDFDisplayMode.init(rawValue:)) ?? .singlePageContinuous,
+            defaultShowPDFThumbnails: dict["default_pdf_thumbnails"] == "1",
             lastActiveWorkspaceID: dict["last_workspace_id"].flatMap(UUID.init(uuidString:)),
             lastActiveGroupID: dict["last_group_id"].flatMap(UUID.init(uuidString:))
         )
@@ -853,6 +922,12 @@ public final class WorkspaceStore: @unchecked Sendable {
         try db.inTransaction {
             try upsertSetting(key: "ai_enabled", value: settings.isAIEnabled ? "1" : "0")
             try upsertSetting(key: "md_view_mode", value: settings.defaultMarkdownViewMode.rawValue)
+            try upsertSetting(key: "default_ws_sidebar_space", value: settings.defaultWorkspaceSidebarSpace.rawValue)
+            try upsertSetting(key: "default_ind_sidebar_space", value: settings.defaultIndependentSidebarSpace.rawValue)
+            try upsertSetting(key: "default_left_sidebar_visible", value: settings.defaultShowLeftSidebar ? "1" : "0")
+            try upsertSetting(key: "default_right_inspector_visible", value: settings.defaultShowRightInspector ? "1" : "0")
+            try upsertSetting(key: "default_pdf_display_mode", value: settings.defaultPDFDisplayMode.rawValue)
+            try upsertSetting(key: "default_pdf_thumbnails", value: settings.defaultShowPDFThumbnails ? "1" : "0")
             if let lastID = settings.lastActiveWorkspaceID {
                 try upsertSetting(key: "last_workspace_id", value: lastID.uuidString)
             } else {

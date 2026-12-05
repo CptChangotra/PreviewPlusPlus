@@ -22,6 +22,8 @@ struct LeftSidebarView: View {
                     NotesAndHighlightsSpaceView(session: session)
                 case .outline:
                     TableOfSectionsSpaceView(session: session)
+                case .verticalTabs:
+                    VerticalTabsSpaceView(session: session)
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -169,6 +171,11 @@ struct LeftSidebarView: View {
                     }
                     .padding(.vertical, 8)
                     .padding(.horizontal, 6)
+                    .persistVerticalScrollOffset(
+                        contextKey: "left:\(session.workspace.id.uuidString):\(session.activeGroup?.id.uuidString ?? "ws"):directory",
+                        storedOffsetY: session.uiState.leftScrollOffsetY,
+                        onScrollOffsetChanged: { session.updateLeftSidebarScrollOffset($0) }
+                    )
                 }
             }
         }
@@ -185,7 +192,7 @@ struct LeftSidebarView: View {
 
             if session.activeGroup == nil {
                 Button {
-                    session.isNewGroupSheetPresented = true
+                    session.requestNewGroup()
                 } label: {
                     Image(systemName: "t.square")
                         .font(.system(size: 12))
@@ -703,6 +710,15 @@ private struct FileTreeRow: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .contextMenu {
+                    Button("Open in New Window (Independent)") {
+                        coordinator.openDirectoryInNewIndependentWindow(node.url)
+                    }
+                    Divider()
+                    Button("Reveal in Finder") {
+                        NSWorkspace.shared.activateFileViewerSelecting([node.url])
+                    }
+                }
 
                 if isExpanded {
                     ForEach(node.children) { child in
@@ -759,6 +775,9 @@ private struct FileTreeRow: View {
                 Button("Open in Split Pane") {
                     session.openFileInSplitPane(node.url)
                 }
+                Button("Open in New Window (Independent)") {
+                    coordinator.openInNewIndependentWindow(node.url, from: session)
+                }
                 if session.externalFilePaths.contains(node.url.standardizedFileURL.path) {
                     Divider()
                     Button("Remove External File from Workspace") {
@@ -799,31 +818,55 @@ private struct FileTreeRow: View {
 
 private struct TableOfSectionsSpaceView: View {
     @Bindable var session: WorkspaceSessionController
+    @State private var collapsedSectionIDsByTab: [UUID: Set<String>] = [:]
 
-    private struct SectionItem: Identifiable {
-        let id = UUID()
+    private struct SectionNode: Identifiable {
+        let id: String
         let title: String
         let level: Int
         let pageIndex: Int?
         let chapterIndex: Int?
+        var children: [SectionNode] = []
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
+            let activeTab = session.activeTab
+            let roots = activeTab.map { buildSectionTree(for: $0) } ?? []
+            let hasNestedBranches = roots.contains(where: { !$0.children.isEmpty })
+
             HStack {
                 Label("Table of Sections", systemImage: "pin")
                     .font(.system(size: 11.5, weight: .semibold))
                     .foregroundStyle(.secondary)
                 Spacer()
+                if let activeTab, hasNestedBranches {
+                    let branchIDs = collectBranchIDs(roots)
+                    let collapsed = collapsedSectionIDsByTab[activeTab.id] ?? []
+                    let allCollapsed = !branchIDs.isEmpty && branchIDs.isSubset(of: collapsed)
+                    Button {
+                        if allCollapsed {
+                            collapsedSectionIDsByTab[activeTab.id] = []
+                        } else {
+                            collapsedSectionIDsByTab[activeTab.id] = branchIDs
+                        }
+                    } label: {
+                        Image(systemName: allCollapsed ? "chevron.down.square" : "chevron.up.square")
+                            .font(.system(size: 11))
+                            .foregroundStyle(.secondary)
+                            .frame(width: 20, height: 20, alignment: .center)
+                    }
+                    .buttonStyle(.borderless)
+                    .help(allCollapsed ? "Expand All Sections" : "Collapse All Sections")
+                }
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
 
             Divider().opacity(0.45)
 
-            if let tab = session.activeTab {
-                let items = buildSections(for: tab)
-                if items.isEmpty {
+            if let tab = activeTab {
+                if roots.isEmpty {
                     ContentUnavailableView(
                         "No Sections",
                         systemImage: "pin",
@@ -833,35 +876,16 @@ private struct TableOfSectionsSpaceView: View {
                 } else {
                     ScrollView {
                         LazyVStack(alignment: .leading, spacing: 2) {
-                            ForEach(items) { item in
-                                Button {
-                                    jump(to: item, in: tab)
-                                } label: {
-                                    HStack(spacing: 6) {
-                                        if item.level > 0 {
-                                            Spacer().frame(width: CGFloat(min(item.level, 4) * 10))
-                                        }
-                                        Image(systemName: item.level == 0 ? "pin.fill" : "chevron.right")
-                                            .font(.system(size: item.level == 0 ? 9 : 8.5))
-                                            .foregroundStyle(.secondary)
-                                        Text(item.title)
-                                            .font(.system(size: 12, weight: item.level == 0 ? .medium : .regular))
-                                            .lineLimit(1)
-                                        Spacer()
-                                        if let pageIndex = item.pageIndex {
-                                            Text("p.\(pageIndex + 1)")
-                                                .font(.caption2.monospacedDigit())
-                                                .foregroundStyle(.tertiary)
-                                        }
-                                    }
-                                    .padding(.horizontal, 10)
-                                    .padding(.vertical, 5)
-                                    .contentShape(Rectangle())
-                                }
-                                .buttonStyle(.plain)
+                            ForEach(roots) { node in
+                                sectionRowTree(node: node, depth: 0, in: tab)
                             }
                         }
                         .padding(6)
+                        .persistVerticalScrollOffset(
+                            contextKey: "left:\(session.workspace.id.uuidString):outline:\(tab.id.uuidString)",
+                            storedOffsetY: session.uiState.leftScrollOffsetY,
+                            onScrollOffsetChanged: { session.updateLeftSidebarScrollOffset($0) }
+                        )
                     }
                 }
             } else {
@@ -875,50 +899,142 @@ private struct TableOfSectionsSpaceView: View {
         }
     }
 
-    private func buildSections(for tab: TabState) -> [SectionItem] {
+    private func isCollapsed(_ sectionID: String, in tabID: UUID) -> Bool {
+        collapsedSectionIDsByTab[tabID]?.contains(sectionID) ?? false
+    }
+
+    private func toggleCollapsed(_ sectionID: String, in tabID: UUID) {
+        var set = collapsedSectionIDsByTab[tabID] ?? []
+        if set.contains(sectionID) {
+            set.remove(sectionID)
+        } else {
+            set.insert(sectionID)
+        }
+        collapsedSectionIDsByTab[tabID] = set
+    }
+
+    private func sectionRowTree(node: SectionNode, depth: Int, in tab: TabState) -> AnyView {
+        let hasChildren = !node.children.isEmpty
+        let collapsed = isCollapsed(node.id, in: tab.id)
+
+        return AnyView(
+            VStack(alignment: .leading, spacing: 1) {
+                HStack(spacing: 4) {
+                    if depth > 0 {
+                        Spacer().frame(width: CGFloat(min(depth, 5) * 12))
+                    }
+                    if hasChildren {
+                        Button {
+                            toggleCollapsed(node.id, in: tab.id)
+                        } label: {
+                            Image(systemName: collapsed ? "chevron.right" : "chevron.down")
+                                .font(.system(size: 9, weight: .semibold))
+                                .foregroundStyle(.secondary)
+                                .frame(width: 14, height: 18, alignment: .center)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                    } else {
+                        Spacer().frame(width: 14)
+                    }
+
+                    Button {
+                        jump(to: node, in: tab)
+                    } label: {
+                        HStack(spacing: 6) {
+                            Image(systemName: depth == 0 ? "pin.fill" : "circle.fill")
+                                .font(.system(size: depth == 0 ? 8.5 : 4.5))
+                                .foregroundStyle(.secondary)
+                            Text(node.title)
+                                .font(.system(size: 12, weight: depth == 0 ? .medium : .regular))
+                                .lineLimit(1)
+                            Spacer()
+                            if let pageIndex = node.pageIndex {
+                                Text("p.\(pageIndex + 1)")
+                                    .font(.caption2.monospacedDigit())
+                                    .foregroundStyle(.tertiary)
+                            }
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
+                .padding(.horizontal, 8)
+                .padding(.vertical, 4)
+
+                if hasChildren && !collapsed {
+                    ForEach(node.children) { child in
+                        sectionRowTree(node: child, depth: depth + 1, in: tab)
+                    }
+                }
+            }
+        )
+    }
+
+    private func collectBranchIDs(_ nodes: [SectionNode]) -> Set<String> {
+        var ids: Set<String> = []
+        for node in nodes where !node.children.isEmpty {
+            ids.insert(node.id)
+            ids.formUnion(collectBranchIDs(node.children))
+        }
+        return ids
+    }
+
+    private func buildSectionTree(for tab: TabState) -> [SectionNode] {
         switch tab.kind {
         case .pdf:
             guard let doc = session.pdfDocuments[tab.id] else { return [] }
             if let root = doc.outlineRoot, root.numberOfChildren > 0 {
-                var items: [SectionItem] = []
-                func collect(_ node: PDFOutline, level: Int) {
-                    for i in 0..<node.numberOfChildren {
-                        guard let child = node.child(at: i) else { continue }
+                func buildChildren(from outline: PDFOutline, prefix: String, level: Int) -> [SectionNode] {
+                    var result: [SectionNode] = []
+                    for i in 0..<outline.numberOfChildren {
+                        guard let child = outline.child(at: i) else { continue }
                         let pageIdx = child.destination?.page.map { doc.index(for: $0) }
                         let label = (child.label ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                        let nodePrefix = "\(prefix)/\(i)"
+                        let nested = buildChildren(from: child, prefix: nodePrefix, level: level + 1)
                         if !label.isEmpty {
-                            items.append(SectionItem(title: label, level: level, pageIndex: pageIdx, chapterIndex: nil))
+                            result.append(SectionNode(
+                                id: "\(nodePrefix):\(label)",
+                                title: label,
+                                level: level,
+                                pageIndex: pageIdx,
+                                chapterIndex: nil,
+                                children: nested
+                            ))
+                        } else {
+                            result.append(contentsOf: nested)
                         }
-                        collect(child, level: level + 1)
                     }
+                    return result
                 }
-                collect(root, level: 0)
-                if !items.isEmpty { return items }
+                let outlineNodes = buildChildren(from: root, prefix: "pdf", level: 0)
+                if !outlineNodes.isEmpty { return outlineNodes }
             }
             return (0..<doc.pageCount).map { idx in
-                SectionItem(title: "Page \(idx + 1)", level: 0, pageIndex: idx, chapterIndex: nil)
+                SectionNode(id: "page-\(idx)", title: "Page \(idx + 1)", level: 0, pageIndex: idx, chapterIndex: nil)
             }
 
         case .markdown:
             let text = session.markdownTexts[tab.id] ?? ""
-            var items: [SectionItem] = []
-            for line in text.components(separatedBy: .newlines) {
+            var flatHeadings: [(index: Int, level: Int, title: String)] = []
+            for (lineIndex, line) in text.components(separatedBy: .newlines).enumerated() {
                 let trimmed = line.trimmingCharacters(in: .whitespaces)
                 if trimmed.hasPrefix("#") {
                     let hashes = trimmed.prefix(while: { $0 == "#" })
-                    let level = max(0, hashes.count - 1)
+                    let level = max(1, min(6, hashes.count))
                     let title = String(trimmed.dropFirst(hashes.count)).trimmingCharacters(in: .whitespaces)
                     if !title.isEmpty {
-                        items.append(SectionItem(title: title, level: level, pageIndex: nil, chapterIndex: nil))
+                        flatHeadings.append((lineIndex, level, title))
                     }
                 }
             }
-            return items
+            return buildMarkdownHeadingTree(flatHeadings)
 
         case .epub:
             guard let epub = session.epubDocuments[tab.id] else { return [] }
             return epub.chapters.enumerated().map { idx, ch in
-                SectionItem(title: ch.title, level: 0, pageIndex: nil, chapterIndex: idx)
+                SectionNode(id: "epub-\(idx):\(ch.title)", title: ch.title, level: 0, pageIndex: nil, chapterIndex: idx)
             }
 
         case .image, .unsupported:
@@ -926,12 +1042,186 @@ private struct TableOfSectionsSpaceView: View {
         }
     }
 
-    private func jump(to item: SectionItem, in tab: TabState) {
+    private func buildMarkdownHeadingTree(_ headings: [(index: Int, level: Int, title: String)]) -> [SectionNode] {
+        // Recursive construction using slice ranges keeps tree building immutable and clean.
+        func buildRange(_ start: Int, _ end: Int, minLevel: Int) -> [SectionNode] {
+            var nodes: [SectionNode] = []
+            var i = start
+            while i < end {
+                let current = headings[i]
+                var childEnd = i + 1
+                while childEnd < end, headings[childEnd].level > current.level {
+                    childEnd += 1
+                }
+                let children = buildRange(i + 1, childEnd, minLevel: current.level + 1)
+                nodes.append(SectionNode(
+                    id: "md-\(current.index):\(current.level):\(current.title)",
+                    title: current.title,
+                    level: current.level,
+                    pageIndex: nil,
+                    chapterIndex: nil,
+                    children: children
+                ))
+                i = childEnd
+            }
+            return nodes
+        }
+        return buildRange(0, headings.count, minLevel: 1)
+    }
+
+    private func jump(to item: SectionNode, in tab: TabState) {
         if let pageIndex = item.pageIndex, let idx = session.tabs.firstIndex(where: { $0.id == tab.id }) {
             session.tabs[idx].pdfPageIndex = pageIndex
             session.updateTabPDFPosition(tabID: tab.id, pageIndex: pageIndex, zoomScale: session.tabs[idx].zoomScale)
         } else if let chapterIndex = item.chapterIndex {
             session.epubChapterIndices[tab.id] = chapterIndex
+        } else if tab.kind == .markdown, let textView = session.markdownController.textView {
+            let nsString = textView.string as NSString
+            let range = nsString.range(of: item.title)
+            if range.location != NSNotFound {
+                textView.setSelectedRange(range)
+                textView.scrollRangeToVisible(range)
+            }
+        }
+    }
+}
+
+private struct VerticalTabsSpaceView: View {
+    @Environment(AppCoordinator.self) private var coordinator
+    @Bindable var session: WorkspaceSessionController
+    @State private var hoveredTabID: UUID?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack {
+                Label("Open Tabs", systemImage: "rectangle.stack")
+                    .font(.system(size: 11.5, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                Spacer()
+                if session.activeGroup == nil {
+                    Button {
+                        session.requestNewGroup()
+                    } label: {
+                        Image(systemName: "t.square")
+                            .font(.system(size: 12))
+                            .foregroundStyle(.secondary)
+                            .frame(width: 20, height: 20, alignment: .center)
+                    }
+                    .buttonStyle(.borderless)
+                    .help("New Group")
+                }
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+
+            Divider().opacity(0.45)
+
+            if session.tabs.isEmpty {
+                ContentUnavailableView(
+                    "No Open Tabs",
+                    systemImage: "rectangle.stack",
+                    description: Text("Open files from the workspace or press ⌘T to start.")
+                )
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 2) {
+                        ForEach(Array(session.tabs.enumerated()), id: \.element.id) { idx, tab in
+                            verticalTabRow(tab: tab, index: idx)
+                        }
+                    }
+                    .padding(6)
+                    .persistVerticalScrollOffset(
+                        contextKey: "left:\(session.workspace.id.uuidString):\(session.activeGroup?.id.uuidString ?? "ws"):verticalTabs",
+                        storedOffsetY: session.uiState.leftScrollOffsetY,
+                        onScrollOffsetChanged: { session.updateLeftSidebarScrollOffset($0) }
+                    )
+                }
+            }
+        }
+    }
+
+    private func verticalTabRow(tab: TabState, index: Int) -> some View {
+        let isActive = session.uiState.activeTabID == tab.id
+        let isDirty = session.markdownDirtyTabs.contains(tab.id) || session.pdfDirtyTabs.contains(tab.id)
+        let isHovered = hoveredTabID == tab.id
+        let tag = session.tag(for: tab.filePath)
+
+        return HStack(spacing: 6) {
+            Image(systemName: tab.kind.systemImage)
+                .font(.system(size: 11))
+                .foregroundStyle(isActive ? session.headerColor.swiftUIColor : .secondary)
+                .frame(width: 14)
+
+            VStack(alignment: .leading, spacing: 1) {
+                HStack(spacing: 4) {
+                    Text(tab.title)
+                        .font(.system(size: 12, weight: isActive ? .semibold : .regular))
+                        .lineLimit(1)
+                    if isDirty {
+                        Circle()
+                            .fill(session.headerColor.swiftUIColor)
+                            .frame(width: 5, height: 5)
+                    }
+                }
+                Text(tab.fileURL.deletingLastPathComponent().lastPathComponent)
+                    .font(.caption2)
+                    .foregroundStyle(.tertiary)
+                    .lineLimit(1)
+            }
+
+            Spacer(minLength: 4)
+
+            if tag != .none {
+                Image(systemName: tag.symbolName)
+                    .font(.system(size: 9.5))
+                    .foregroundStyle(tag.swiftUIColor)
+            }
+
+            if index < 9 && !isHovered {
+                Text("⌘\(index + 1)")
+                    .font(.system(size: 9.5).monospacedDigit())
+                    .foregroundStyle(.quaternary)
+            }
+
+            if isHovered {
+                Button {
+                    session.requestCloseTab(tab.id)
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 9, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 16, height: 16)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help("Close Tab (⌘W)")
+            }
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 5)
+        .background(
+            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                .fill(isActive ? session.headerColor.swiftUIColor.opacity(0.16) : (isHovered ? Color.primary.opacity(0.05) : .clear))
+        )
+        .contentShape(Rectangle())
+        .onHover { hovering in
+            hoveredTabID = hovering ? tab.id : (hoveredTabID == tab.id ? nil : hoveredTabID)
+        }
+        .onTapGesture {
+            session.selectTab(tab.id)
+        }
+        .contextMenu {
+            Button("Open in Split Pane") {
+                session.splitFocusedPane(withTabID: tab.id)
+            }
+            Button("Open in New Window (Independent)") {
+                coordinator.openInNewIndependentWindow(tab.fileURL, from: session)
+            }
+            Divider()
+            Button("Close Tab") {
+                session.requestCloseTab(tab.id)
+            }
         }
     }
 }
