@@ -6,8 +6,6 @@ Built with **Swift 6**, **SwiftUI**, **AppKit**, **PDFKit**, **WebKit**, and **S
 
 ---
 
-## Showcase
-
 <table>
   <tr>
     <td align="center" width="50%">
