@@ -189,6 +189,7 @@ public final class MarkdownEditorController: ObservableObject {
 
         let inverseRange = NSRange(location: range.location, length: (replacement as NSString).length)
         fallbackUndoManager.registerUndo(withTarget: self) { target in
+            MainActor.assumeIsolated{
             target.applyDirectReplacement(
                 in: textView,
                 range: inverseRange,
@@ -196,6 +197,7 @@ public final class MarkdownEditorController: ObservableObject {
                 restoreRange: range,
                 undoPrevious: replacement
             )
+            }
         }
     }
 }

@@ -7,9 +7,12 @@ on:
 
 jobs:
   test:
-    runs-on: macos-15
+    runs-on: macos-26
     steps:
       - uses: actions/checkout@v4
+
+      - name: List Xcodes
+        run: ls /Applications | grep -i xcode
 
       - name: Toolchain version
         run: |
