@@ -1,8 +1,24 @@
 # Preview++
 
-A native, minimalist, independent-first macOS document workspace for PDFs, Markdown notes, EPUBs, and images. Built for university students and power users — calm on the eyes, fast on battery and memory, and zero third-party dependencies.
+PDF reader, annotator and Markdown notes in one native macOS window.
+Read lecture slides left, write LaTeX notes right. Swift 6, zero dependencies.
 
-Built with **Swift 6**, **SwiftUI**, **AppKit**, **PDFKit**, **WebKit**, and **SQLite3** — targeting **macOS 15.0 (Sequoia)**+ (Universal `arm64` + `x86_64`).
+[![CI](https://github.com/CptChangotra/PreviewPlusPlus/actions/workflows/ci.yml/badge.svg)](https://github.com/CptChangotra/PreviewPlusPlus/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+![macOS 15+](https://img.shields.io/badge/macOS-15%2B-lightgrey)
+![Swift 6](https://img.shields.io/badge/Swift-6-orange)
+
+## Why
+
+Preview.app annotates PDFs but has no notes. Obsidian has notes but weak PDFs.
+Preview++ puts both side by side, with workspaces per course.
+
+## Status
+
+v0.2.0, early. Tested on Apple Silicon, macOS 15. Intel build compiles, untested.
+Ad-hoc signed, not notarized. I don't wanna pay €100 to Apple.
+Will do it though if the project gains traction.
+See [Install](#install).
 
 ---
 
