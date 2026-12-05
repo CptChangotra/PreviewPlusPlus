@@ -5,6 +5,7 @@ import PreviewCore
 import PreviewMarkdown
 import PreviewPDF
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// Per-window session controller managing tabs, folder tree, tags, and active document state.
 @MainActor
@@ -40,6 +41,7 @@ public final class WorkspaceSessionController {
 
     public var imageRotations: [UUID: Double] = [:]
 
+    public var isNewDocumentSheetPresented = false
     public var statusMessage: String?
 
     public init(workspace: Workspace, coordinator: AppCoordinator) {
@@ -361,21 +363,14 @@ public final class WorkspaceSessionController {
         }
     }
 
-    public func createNewMarkdownNote(named title: String = "Untitled") {
-        let targetDir: URL
-        if let root = workspace.rootURL {
-            targetDir = root
-        } else {
-            let panel = NSOpenPanel()
-            panel.canChooseDirectories = true
-            panel.canChooseFiles = false
-            panel.canCreateDirectories = true
-            panel.message = "Choose a folder for your new Markdown note"
-            guard panel.runModal() == .OK, let chosen = panel.url else { return }
-            setWorkspaceFolder(chosen)
-            targetDir = chosen
-        }
+    public func presentNewDocumentPopup() {
+        isNewDocumentSheetPresented = true
+    }
 
+    public func createNewMarkdownNote(named title: String = "Untitled") {
+        guard let targetDir = resolveOrPromptVaultDirectory(message: "Choose a vault folder for your new Markdown note") else {
+            return
+        }
         do {
             let noteURL = try coordinator.fileSystem.createMarkdownNote(named: title, in: targetDir)
             refreshFileTree()
@@ -385,11 +380,55 @@ public final class WorkspaceSessionController {
         }
     }
 
+    public func createNewPDFDocument(named title: String = "Untitled", style: PDFBlankPageStyle = .blank) {
+        guard let targetDir = resolveOrPromptVaultDirectory(message: "Choose a vault folder for your new PDF") else {
+            return
+        }
+        do {
+            let pdfURL = coordinator.fileSystem.uniqueDocumentURL(named: title, extension: "pdf", in: targetDir)
+            let doc = PDFDocument()
+            try coordinator.pdfEngine.addPage(style: style, in: doc)
+            try coordinator.pdfEngine.save(doc, to: pdfURL)
+            refreshFileTree()
+            openFile(pdfURL)
+        } catch {
+            showStatus("Failed to create PDF: \(error.localizedDescription)")
+        }
+    }
+
+    private func resolveOrPromptVaultDirectory(message: String) -> URL? {
+        if let root = workspace.rootURL {
+            return root
+        }
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.canCreateDirectories = true
+        panel.prompt = "Select Vault"
+        panel.message = message
+        guard panel.runModal() == .OK, let chosen = panel.url else { return nil }
+        setWorkspaceFolder(chosen)
+        return chosen
+    }
+
     public func openFilePanel() {
         let panel = NSOpenPanel()
         panel.canChooseFiles = true
         panel.canChooseDirectories = false
         panel.allowsMultipleSelection = true
+        panel.prompt = "Open"
+        panel.message = "Open PDF, Markdown, or image files"
+        var types: [UTType] = [.pdf, .image, .plainText]
+        if let mdType = UTType(filenameExtension: "md") {
+            types.append(mdType)
+        }
+        if let markdownType = UTType(filenameExtension: "markdown") {
+            types.append(markdownType)
+        }
+        panel.allowedContentTypes = types
+        if let root = workspace.rootURL {
+            panel.directoryURL = root
+        }
         if panel.runModal() == .OK {
             for url in panel.urls {
                 openFile(url)
@@ -402,9 +441,14 @@ public final class WorkspaceSessionController {
         panel.canChooseFiles = false
         panel.canChooseDirectories = true
         panel.canCreateDirectories = true
-        panel.message = "Select a folder for workspace “\(workspace.name)”"
+        panel.prompt = "Select Vault"
+        panel.message = "Choose the vault folder for workspace “\(workspace.name)”"
+        if let root = workspace.rootURL {
+            panel.directoryURL = root
+        }
         if panel.runModal() == .OK, let url = panel.url {
             setWorkspaceFolder(url)
+            showStatus("Vault set to \(url.lastPathComponent)")
         }
     }
 

@@ -40,68 +40,72 @@ struct PreviewPlusPlusApp: App {
 
 struct PreviewCommands: Commands {
     let coordinator: AppCoordinator
-    @FocusedValue(\.activeWorkspaceSession) private var session
+    @FocusedValue(\.activeWorkspaceSession) private var focusedSession
+
+    private var activeSession: WorkspaceSessionController? {
+        focusedSession ?? coordinator.activeSession
+    }
 
     var body: some Commands {
         CommandGroup(replacing: .newItem) {
-            Button("New Markdown Note") {
-                session?.createNewMarkdownNote()
+            Button("New Document (.md or .pdf)…") {
+                activeSession?.presentNewDocumentPopup()
             }
             .keyboardShortcut("n", modifiers: .command)
 
             Button("Open File…") {
-                session?.openFilePanel()
+                activeSession?.openFilePanel()
             }
             .keyboardShortcut("o", modifiers: .command)
 
-            Button("Set Workspace Folder…") {
-                session?.openFolderPanel()
+            Button("Select Workspace Vault…") {
+                activeSession?.openFolderPanel()
             }
             .keyboardShortcut("o", modifiers: [.command, .shift])
         }
 
         CommandGroup(replacing: .saveItem) {
             Button("Save") {
-                session?.saveActiveDocument()
+                activeSession?.saveActiveDocument()
             }
             .keyboardShortcut("s", modifiers: .command)
-            .disabled(session?.activeTab == nil)
+            .disabled(activeSession?.activeTab == nil)
 
             Button("Close Tab") {
-                if let tabID = session?.activeTab?.id {
-                    session?.closeTab(tabID)
+                if let tabID = activeSession?.activeTab?.id {
+                    activeSession?.closeTab(tabID)
                 }
             }
             .keyboardShortcut("w", modifiers: .command)
-            .disabled(session?.activeTab == nil)
+            .disabled(activeSession?.activeTab == nil)
         }
 
         CommandGroup(after: .sidebar) {
             Button("Toggle Folder Pane") {
-                session?.toggleLeftSidebar()
+                activeSession?.toggleLeftSidebar()
             }
             .keyboardShortcut("b", modifiers: .command)
 
             Button("Toggle Tools Inspector") {
-                session?.toggleRightInspector()
+                activeSession?.toggleRightInspector()
             }
             .keyboardShortcut("b", modifiers: [.command, .option])
 
             Divider()
 
             Button("Split Pane") {
-                session?.splitFocusedPane()
+                activeSession?.splitFocusedPane()
             }
             .keyboardShortcut("\\", modifiers: .command)
-            .disabled(session?.tabs.isEmpty ?? true)
+            .disabled(activeSession?.tabs.isEmpty ?? true)
 
             Button("Close Split Pane") {
-                if let focused = session?.uiState.focusedPaneID {
-                    session?.closeSplitPane(focused)
+                if let focused = activeSession?.uiState.focusedPaneID {
+                    activeSession?.closeSplitPane(focused)
                 }
             }
             .keyboardShortcut("\\", modifiers: [.command, .shift])
-            .disabled((session?.panes.count ?? 0) <= 1)
+            .disabled((activeSession?.panes.count ?? 0) <= 1)
         }
 
         CommandMenu("Preview++") {

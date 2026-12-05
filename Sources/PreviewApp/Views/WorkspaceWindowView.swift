@@ -102,6 +102,14 @@ struct WorkspaceWindowView: View {
                 }
             }
         }
+        .sheet(isPresented: $session.isNewDocumentSheetPresented) {
+            NewDocumentSheet(session: session)
+        }
+        .background(
+            WindowChromeConfigurator(titleBarHeight: TopTabBarView.barHeight) {
+                coordinator.markWorkspaceActive(session.workspace.id)
+            }
+        )
         .onDrop(of: [.fileURL], isTargeted: nil) { providers in
             handleDroppedFileURLs(providers)
         }
@@ -393,21 +401,23 @@ struct WorkspaceWindowView: View {
                 }
                 .buttonStyle(.borderedProminent)
 
-                Button("New Note", systemImage: "square.and.pencil") {
-                    session.createNewMarkdownNote()
+                Button("New (.md / .pdf)", systemImage: "square.and.pencil") {
+                    session.presentNewDocumentPopup()
                 }
                 .buttonStyle(.bordered)
 
-                Button("Workspace Folder…", systemImage: "folder") {
+                Button("Select Vault…", systemImage: "folder") {
                     session.openFolderPanel()
                 }
                 .buttonStyle(.bordered)
             }
 
             HStack(spacing: 16) {
-                shortcutHint("⌘B", label: "Folder Pane")
-                shortcutHint("⌘⌥B", label: "PDF & Note Tools")
-                shortcutHint("⌘S", label: "Save")
+                shortcutHint("⌘N", label: "New")
+                shortcutHint("⌘O", label: "Open File")
+                shortcutHint("⌘⇧O", label: "Select Vault")
+                shortcutHint("⌘B", label: "Sidebar")
+                shortcutHint("⌘⌥B", label: "Tools")
             }
             .padding(.top, 6)
         }

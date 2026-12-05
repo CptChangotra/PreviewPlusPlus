@@ -45,9 +45,9 @@ Built with **Swift 6**, **SwiftUI**, **AppKit**, **PDFKit**, **WebKit**, and **S
 | `Cmd + Opt + B` | Toggle right tools inspector |
 | `Cmd + \` | Split active pane (if window width fits) |
 | `Cmd + Shift + \` | Close focused split pane |
-| `Cmd + N` | Create new Markdown note |
+| `Cmd + N` | New document popup (`.md` or `.pdf`) |
 | `Cmd + O` | Open file |
-| `Cmd + Shift + O` | Set workspace folder |
+| `Cmd + Shift + O` | Select workspace vault folder |
 | `Cmd + S` | Save active PDF or Markdown note |
 | `Cmd + W` | Close active tab |
 
