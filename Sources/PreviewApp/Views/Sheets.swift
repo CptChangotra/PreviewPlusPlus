@@ -1,0 +1,280 @@
+import AppKit
+import PDFKit
+import PreviewCore
+import PreviewPDF
+import SwiftUI
+import UniformTypeIdentifiers
+
+struct NewWorkspaceSheet: View {
+    @Environment(AppCoordinator.self) private var coordinator
+    @Environment(\.dismiss) private var dismiss
+
+    var onCreated: (Workspace) -> Void
+
+    @State private var name = ""
+    @State private var color: WorkspaceColor = .sage
+    @State private var folderURL: URL?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Text("New Workspace")
+                .font(.headline)
+
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Name")
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(.secondary)
+                TextField("e.g., CS201 Algorithms", text: $name)
+                    .textFieldStyle(.roundedBorder)
+            }
+
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Color")
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(.secondary)
+                HStack(spacing: 10) {
+                    ForEach(WorkspaceColor.allCases) { option in
+                        Button {
+                            color = option
+                        } label: {
+                            Circle()
+                                .fill(option.swiftUIColor)
+                                .frame(width: 22, height: 22)
+                                .overlay(
+                                    Circle()
+                                        .strokeBorder(Color.primary.opacity(color == option ? 0.85 : 0), lineWidth: 2)
+                                )
+                        }
+                        .buttonStyle(.plain)
+                        .help(option.displayName)
+                    }
+                }
+            }
+
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Folder (Optional)")
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(.secondary)
+                HStack {
+                    Text(folderURL?.path ?? "No folder selected")
+                        .font(.caption)
+                        .foregroundStyle(folderURL == nil ? .tertiary : .primary)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                    Spacer()
+                    Button("Choose…") {
+                        let panel = NSOpenPanel()
+                        panel.canChooseFiles = false
+                        panel.canChooseDirectories = true
+                        panel.canCreateDirectories = true
+                        if panel.runModal() == .OK {
+                            folderURL = panel.url
+                            if name.isEmpty, let chosen = panel.url {
+                                name = chosen.lastPathComponent
+                            }
+                        }
+                    }
+                }
+            }
+
+            HStack {
+                Spacer()
+                Button("Cancel") { dismiss() }
+                    .keyboardShortcut(.cancelAction)
+                Button("Create") {
+                    let created = coordinator.createWorkspace(name: name, color: color, rootURL: folderURL)
+                    onCreated(created)
+                    dismiss()
+                }
+                .keyboardShortcut(.defaultAction)
+                .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && folderURL == nil)
+            }
+        }
+        .padding(20)
+        .frame(width: 390)
+    }
+}
+
+struct SlideInPagesSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    @Bindable var session: WorkspaceSessionController
+
+    @State private var sourceURL: URL?
+    @State private var sourceDoc: PDFDocument?
+    @State private var selectedIndices: Set<Int> = []
+    @State private var insertAfterCurrentPage = true
+
+    private let engine = PDFDocumentEngine()
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack {
+                Text("Slide In Pages from Another PDF")
+                    .font(.headline)
+                Spacer()
+                Button("Choose PDF…") {
+                    pickSourcePDF()
+                }
+            }
+
+            if let sourceURL, let sourceDoc {
+                HStack {
+                    Text("\(sourceURL.lastPathComponent) — \(sourceDoc.pageCount) pages")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    Button("Select All") {
+                        selectedIndices = Set(0..<sourceDoc.pageCount)
+                    }
+                    .buttonStyle(.link)
+                    Button("Clear") {
+                        selectedIndices.removeAll()
+                    }
+                    .buttonStyle(.link)
+                }
+
+                ScrollView {
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 105), spacing: 12)], spacing: 12) {
+                        ForEach(0..<sourceDoc.pageCount, id: \.self) { index in
+                            pageTile(doc: sourceDoc, index: index)
+                        }
+                    }
+                    .padding(4)
+                }
+                .frame(height: 290)
+                .background(Color(nsColor: .textBackgroundColor).opacity(0.6), in: RoundedRectangle(cornerRadius: 8))
+
+                Toggle("Insert right after current page", isOn: $insertAfterCurrentPage)
+                    .font(.callout)
+            } else {
+                VStack(spacing: 10) {
+                    Image(systemName: "rectangle.stack.badge.plus")
+                        .font(.system(size: 32, weight: .light))
+                        .foregroundStyle(.secondary)
+                    Text("Pick a source PDF to preview and slide selected pages into the active document.")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                }
+                .frame(maxWidth: .infinity)
+                .frame(height: 220)
+            }
+
+            HStack {
+                Spacer()
+                Button("Cancel") { dismiss() }
+                    .keyboardShortcut(.cancelAction)
+                Button("Slide In \(selectedIndices.count) Page(s)") {
+                    if let sourceDoc {
+                        session.slideInPages(
+                            from: sourceDoc,
+                            indices: IndexSet(selectedIndices),
+                            afterCurrentPage: insertAfterCurrentPage
+                        )
+                    }
+                    dismiss()
+                }
+                .keyboardShortcut(.defaultAction)
+                .disabled(selectedIndices.isEmpty || sourceDoc == nil)
+            }
+        }
+        .padding(20)
+        .frame(width: 520)
+        .onAppear {
+            if sourceDoc == nil {
+                pickSourcePDF()
+            }
+        }
+    }
+
+    private func pageTile(doc: PDFDocument, index: Int) -> some View {
+        let isSelected = selectedIndices.contains(index)
+        let thumb = engine.thumbnail(for: doc, pageIndex: index, size: CGSize(width: 110, height: 145))
+
+        return Button {
+            if isSelected {
+                selectedIndices.remove(index)
+            } else {
+                selectedIndices.insert(index)
+            }
+        } label: {
+            VStack(spacing: 6) {
+                ZStack(alignment: .topTrailing) {
+                    if let thumb {
+                        Image(nsImage: thumb)
+                            .resizable()
+                            .aspectRatio(contentMode: .fit)
+                            .frame(height: 115)
+                            .clipShape(RoundedRectangle(cornerRadius: 5))
+                    } else {
+                        RoundedRectangle(cornerRadius: 5)
+                            .fill(Color.secondary.opacity(0.1))
+                            .frame(width: 85, height: 115)
+                    }
+
+                    Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
+                        .font(.system(size: 16))
+                        .foregroundStyle(isSelected ? Color.accentColor : Color.secondary)
+                        .background(Circle().fill(.background))
+                        .padding(4)
+                }
+                Text("Page \(index + 1)")
+                    .font(.caption)
+                    .foregroundStyle(isSelected ? .primary : .secondary)
+            }
+            .padding(6)
+            .background(
+                RoundedRectangle(cornerRadius: 8)
+                    .fill(isSelected ? Color.accentColor.opacity(0.12) : Color.clear)
+            )
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func pickSourcePDF() {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = true
+        panel.allowedContentTypes = [.pdf]
+        panel.message = "Select source PDF to slide pages from"
+        if panel.runModal() == .OK, let url = panel.url, let doc = try? engine.openDocument(at: url) {
+            sourceURL = url
+            sourceDoc = doc
+            selectedIndices = []
+        }
+    }
+}
+
+struct AnnotationTextPromptSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    let title: String
+    let placeholder: String
+    var onCommit: (String) -> Void
+
+    @State private var text = ""
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text(title)
+                .font(.headline)
+            TextField(placeholder, text: $text, axis: .vertical)
+                .textFieldStyle(.roundedBorder)
+                .lineLimit(3...6)
+            HStack {
+                Spacer()
+                Button("Cancel") { dismiss() }
+                    .keyboardShortcut(.cancelAction)
+                Button("Add") {
+                    let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+                    if !trimmed.isEmpty {
+                        onCommit(trimmed)
+                    }
+                    dismiss()
+                }
+                .keyboardShortcut(.defaultAction)
+                .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }
+        }
+        .padding(20)
+        .frame(width: 340)
+    }
+}
