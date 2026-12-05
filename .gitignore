@@ -13,6 +13,7 @@ Package.resolved
 # Xcode
 DerivedData/
 build/
+dist/
 *.pbxuser
 !default.pbxuser
 *.mode1v3
@@ -43,4 +44,5 @@ PreviewPlusPlus.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/
 *.sqlite-shm
 *.log
 spec.md
+TODO.md
 documentation/

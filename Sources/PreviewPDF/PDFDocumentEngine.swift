@@ -43,6 +43,8 @@ public enum PDFHighlightColor: String, CaseIterable, Sendable, Identifiable {
 
     public var id: String { rawValue }
 
+    public var displayName: String { rawValue.capitalized }
+
     public var nsColor: NSColor {
         switch self {
         case .yellow: NSColor(calibratedRed: 1.0, green: 0.90, blue: 0.35, alpha: 0.55)
@@ -50,6 +52,24 @@ public enum PDFHighlightColor: String, CaseIterable, Sendable, Identifiable {
         case .blue: NSColor(calibratedRed: 0.45, green: 0.74, blue: 0.98, alpha: 0.45)
         case .pink: NSColor(calibratedRed: 0.96, green: 0.55, blue: 0.68, alpha: 0.45)
         }
+    }
+
+    /// Vivid opaque color used for cursor badges, ink strokes, sticky notes, underlines, and strikethroughs.
+    public var solidNSColor: NSColor {
+        switch self {
+        case .yellow: NSColor(calibratedRed: 0.96, green: 0.82, blue: 0.16, alpha: 0.96)
+        case .green: NSColor(calibratedRed: 0.25, green: 0.76, blue: 0.40, alpha: 0.96)
+        case .blue: NSColor(calibratedRed: 0.22, green: 0.58, blue: 0.96, alpha: 0.96)
+        case .pink: NSColor(calibratedRed: 0.92, green: 0.34, blue: 0.56, alpha: 0.96)
+        }
+    }
+
+    public func stepped(by delta: Int) -> PDFHighlightColor {
+        let all = Self.allCases
+        guard let idx = all.firstIndex(of: self) else { return .yellow }
+        let count = all.count
+        let next = ((idx + delta) % count + count) % count
+        return all[next]
     }
 }
 
@@ -124,7 +144,8 @@ public struct PDFFreeTextStyle: Equatable, Sendable {
         self.hasBackgroundFill = hasBackgroundFill
     }
 
-    public func buildNSFont() -> NSFont {
+    public func buildNSFont(scale: CGFloat = 1.0) -> NSFont {
+        let effectiveSize = max(6, fontSize * scale)
         switch fontFamily {
         case .sans:
             let name = switch (isBold, isItalic) {
@@ -133,10 +154,10 @@ public struct PDFFreeTextStyle: Equatable, Sendable {
             case (false, true): "HelveticaNeue-Italic"
             case (true, true): "HelveticaNeue-BoldItalic"
             }
-            if let font = NSFont(name: name, size: fontSize) {
+            if let font = NSFont(name: name, size: effectiveSize) {
                 return font
             }
-            return NSFont.systemFont(ofSize: fontSize, weight: isBold ? .bold : .regular)
+            return NSFont.systemFont(ofSize: effectiveSize, weight: isBold ? .bold : .regular)
 
         case .serif:
             let name = switch (isBold, isItalic) {
@@ -145,10 +166,10 @@ public struct PDFFreeTextStyle: Equatable, Sendable {
             case (false, true): "Georgia-Italic"
             case (true, true): "Georgia-BoldItalic"
             }
-            if let font = NSFont(name: name, size: fontSize) {
+            if let font = NSFont(name: name, size: effectiveSize) {
                 return font
             }
-            return NSFont.systemFont(ofSize: fontSize, weight: isBold ? .bold : .regular)
+            return NSFont.systemFont(ofSize: effectiveSize, weight: isBold ? .bold : .regular)
 
         case .mono:
             let name = switch (isBold, isItalic) {
@@ -157,18 +178,18 @@ public struct PDFFreeTextStyle: Equatable, Sendable {
             case (false, true): "Menlo-Italic"
             case (true, true): "Menlo-BoldItalic"
             }
-            if let font = NSFont(name: name, size: fontSize) {
+            if let font = NSFont(name: name, size: effectiveSize) {
                 return font
             }
-            return NSFont.monospacedSystemFont(ofSize: fontSize, weight: isBold ? .bold : .regular)
+            return NSFont.monospacedSystemFont(ofSize: effectiveSize, weight: isBold ? .bold : .regular)
 
         case .rounded:
-            let base = NSFont.systemFont(ofSize: fontSize, weight: isBold ? .bold : .regular)
+            let base = NSFont.systemFont(ofSize: effectiveSize, weight: isBold ? .bold : .regular)
             var descriptor = base.fontDescriptor.withDesign(.rounded) ?? base.fontDescriptor
             if isItalic {
                 descriptor = descriptor.withMatrix(AffineTransform(m11: 1, m12: 0, m21: 0.21, m22: 1, tX: 0, tY: 0))
             }
-            return NSFont(descriptor: descriptor, size: fontSize) ?? base
+            return NSFont(descriptor: descriptor, size: effectiveSize) ?? base
         }
     }
 

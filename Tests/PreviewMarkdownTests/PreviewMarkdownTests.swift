@@ -119,4 +119,53 @@ final class PreviewMarkdownTests: XCTestCase {
         controller.redo()
         XCTAssertEqual(textView.string, "Hello **world**")
     }
+
+    func testObsidianMathLatexCalloutsHighlightsAndFootnotes() {
+        let renderer = MarkdownHTMLRenderer()
+        let md = """
+        ---
+        title: Calculus
+        ---
+        # Lecture 1
+
+        Inline math $E = mc^2$ and ==highlighted== #physics [^1]
+
+        $$
+        \\frac{\\alpha + \\beta}{\\sqrt{x^2 + 1}}
+        $$
+
+        > [!tip] Exam Tip
+        > Remember $\\sum_{i=1}^n i$.
+
+        [^1]: Einstein 1905
+        """
+        let html = renderer.renderBodyHTML(md)
+        XCTAssertTrue(html.contains("<math xmlns=\"http://www.w3.org/1998/Math/MathML\""))
+        XCTAssertTrue(html.contains("<mfrac>"))
+        XCTAssertTrue(html.contains("<msqrt>"))
+        XCTAssertTrue(html.contains("<mark>highlighted</mark>"))
+        XCTAssertTrue(html.contains("<span class=\"tag\">#physics</span>"))
+        XCTAssertTrue(html.contains("callout-tip"))
+        XCTAssertTrue(html.contains("Exam Tip"))
+        XCTAssertTrue(html.contains("fn-1"))
+        XCTAssertFalse(html.contains("title: Calculus"))
+    }
+
+    @MainActor
+    func testSyntaxHighlighterTokenizesHighlightsTagsCalloutsAndLivePreview() {
+        let highlighter = MarkdownSyntaxHighlighter()
+        let md = "> [!note] Reminder\nUse ==key formula== for #calculus and **bold**"
+        let tokens = highlighter.tokenize(md)
+        let kinds = Set(tokens.map(\.kind))
+        XCTAssertTrue(kinds.contains(.callout))
+        XCTAssertTrue(kinds.contains(.highlight))
+        XCTAssertTrue(kinds.contains(.tag))
+        XCTAssertTrue(kinds.contains(.bold))
+
+        let storage = NSTextStorage(string: "**bold** text")
+        highlighter.applyHighlighting(to: storage, cursorLocation: (md as NSString).length)
+        // Delimiter at index 0 should collapse when cursor is away
+        let fontAtZero = storage.attribute(.font, at: 0, effectiveRange: nil) as? NSFont
+        XCTAssertEqual(fontAtZero?.pointSize, 1)
+    }
 }

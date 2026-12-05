@@ -2,6 +2,7 @@ import AppKit
 import Observation
 import PDFKit
 import PreviewCore
+import PreviewEPUB
 import PreviewMarkdown
 import PreviewPDF
 import SwiftUI
@@ -61,6 +62,7 @@ public final class WorkspaceSessionController {
     public var fileTree: [FileTreeNode] = []
     public var tagsByPath: [String: DocumentTag] = [:]
     public var expandedFolderPaths: Set<String> = []
+    public var externalFilePaths: [String] = []
 
     public var availableCanvasWidth: CGFloat = 960
     public let minimumPaneWidth: CGFloat = SplitPaneLayoutCalculator.defaultMinimumPaneWidth
@@ -68,6 +70,8 @@ public final class WorkspaceSessionController {
 
     // Active document runtime state (kept light in memory)
     public var pdfDocuments: [UUID: PDFDocument] = [:]
+    public var epubDocuments: [UUID: EPUBDocument] = [:]
+    public var epubChapterIndices: [UUID: Int] = [:]
     public var pdfRevisions: [UUID: Int] = [:]
     public var pdfAnnotationRevisions: [UUID: Int] = [:]
     public var pdfZoomRevisions: [UUID: Int] = [:]
@@ -76,10 +80,24 @@ public final class WorkspaceSessionController {
     public var pdfDisplayMode: PDFDisplayMode = .singlePageContinuous
     public var sidebarSpace: SidebarSpace = .directory
     public var isPDFThumbnailsVisible = false
+    public let createdAt = Date()
+    public var isWorkspaceAutoOpenActive: Bool = false
+    public var workspaceAutoOpenSecondsRemaining: Int = 5
+    public var workspaceAutoOpenStartedAt: Date?
+    public var workspaceAutoOpenDuration: TimeInterval = 5.0
+    @ObservationIgnored private var workspaceAutoOpenTask: Task<Void, Never>?
+
+    public var isTemporaryWindow: Bool
+    public var isFullScreen: Bool = false
+    public var fullScreenTopInset: CGFloat = 24
+    public var permissionDeniedFolderURL: URL?
+    @ObservationIgnored public var hoveredTitlebarItemIDs: Set<String> = []
     public var activePDFSelection: PDFSelection?
     public var pdfInteractionMode: PDFInteractionMode = .browse
     public var pdfHighlightColor: PDFHighlightColor = .yellow
+    public var pdfFreeTextColor: PDFTextColorOption = .black
     public var pendingSignatureForPlacement: SavedSignature?
+    public var pendingImageForPlacement: NSImage?
     public var activeFreeTextSession: FreeTextEditingSession?
     public var pdfSearchQuery: String = ""
     public var isPDFSearchPresented = false
@@ -97,6 +115,9 @@ public final class WorkspaceSessionController {
     public var imageRotations: [UUID: Double] = [:]
 
     public var isNewDocumentSheetPresented = false
+    public var preferredNewDocumentType: CLINewDocumentType = .markdown
+    public var pendingNewDocumentDirectory: URL?
+    public var pendingNewDocumentName: String = ""
     public var isNewGroupSheetPresented = false
     public var isQuickOpenPresented = false
     public var isSlideInSheetPresented = false
@@ -115,12 +136,21 @@ public final class WorkspaceSessionController {
         activeGroup?.color ?? workspace.color
     }
 
-    public init(workspace: Workspace, coordinator: AppCoordinator) {
+    public init(
+        workspace: Workspace,
+        coordinator: AppCoordinator,
+        isTemporaryWindow: Bool = false,
+        startWorkspaceCountdown: Bool = false
+    ) {
         self.workspace = workspace
         self.coordinator = coordinator
+        self.isTemporaryWindow = isTemporaryWindow
         self.markdownViewMode = coordinator.appSettings.defaultMarkdownViewMode
 
-        if let lastGroupID = coordinator.appSettings.lastActiveGroupID,
+        let isPersistedWS = coordinator.isPersistedWorkspace(workspace.id)
+        if !isTemporaryWindow,
+           isPersistedWS,
+           let lastGroupID = coordinator.appSettings.lastActiveGroupID,
            let restoredGroup = coordinator.groups.first(where: {
                $0.id == lastGroupID && ($0.workspaceID == workspace.id || $0.isIndependent)
            }) {
@@ -130,19 +160,38 @@ public final class WorkspaceSessionController {
             self.tabs = (try? coordinator.store.fetchGroupTabs(for: restoredGroup.id)) ?? []
             self.panes = (try? coordinator.store.fetchGroupSplitPanes(for: restoredGroup.id)) ?? []
             self.tagsByPath = (try? coordinator.store.fetchGroupTags(for: restoredGroup.id)) ?? [:]
-        } else {
+        } else if !isTemporaryWindow, isPersistedWS {
             self.activeGroup = nil
             self.uiState = (try? coordinator.store.fetchUIState(for: workspace.id))
                 ?? WorkspaceUIState(workspaceID: workspace.id)
             self.tabs = (try? coordinator.store.fetchTabs(for: workspace.id)) ?? []
             self.panes = (try? coordinator.store.fetchSplitPanes(for: workspace.id)) ?? []
             self.tagsByPath = (try? coordinator.store.fetchTags(for: workspace.id)) ?? [:]
+        } else {
+            self.activeGroup = nil
+            self.uiState = WorkspaceUIState(workspaceID: workspace.id)
+            self.tabs = []
+            self.panes = []
+            self.tagsByPath = [:]
         }
-        self.expandedFolderPaths = (try? coordinator.store.fetchExpandedFolders(for: workspace.id)) ?? []
+        self.expandedFolderPaths = (!isTemporaryWindow && isPersistedWS)
+            ? ((try? coordinator.store.fetchExpandedFolders(for: workspace.id)) ?? [])
+            : []
+        self.externalFilePaths = (!isTemporaryWindow && isPersistedWS)
+            ? ((try? coordinator.store.fetchExternalFilePaths(for: workspace.id)) ?? [])
+            : []
 
         ensureValidPanesAndSelection()
         refreshFileTree()
         loadDocumentsForPanes()
+
+        if startWorkspaceCountdown {
+            startWorkspaceAutoOpenCountdown()
+        }
+    }
+
+    deinit {
+        workspaceAutoOpenTask?.cancel()
     }
 
     public var resolvedSplitLayout: SplitPaneLayoutResult {
@@ -184,10 +233,103 @@ public final class WorkspaceSessionController {
         return coordinator.fileSystem.listSupportedFiles(at: root).map { $0.lastPathComponent }
     }
 
+    // MARK: - Startup Workspace Countdown & Independent Mode
+
+    public func startWorkspaceAutoOpenCountdown(seconds: Int = 5) {
+        workspaceAutoOpenTask?.cancel()
+        guard !isTemporaryWindow, tabs.isEmpty, (!coordinator.workspaces.isEmpty || !coordinator.independentGroups.isEmpty) else {
+            isWorkspaceAutoOpenActive = false
+            workspaceAutoOpenStartedAt = nil
+            return
+        }
+        let clampedSeconds = max(1, seconds)
+        let duration = TimeInterval(clampedSeconds)
+        let startedAt = Date()
+        workspaceAutoOpenDuration = duration
+        workspaceAutoOpenStartedAt = startedAt
+        workspaceAutoOpenSecondsRemaining = clampedSeconds
+        isWorkspaceAutoOpenActive = true
+        workspaceAutoOpenTask = Task { @MainActor [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(50))
+                guard !Task.isCancelled, let self, self.isWorkspaceAutoOpenActive else { break }
+                let elapsed = Date().timeIntervalSince(startedAt)
+                let remaining = max(0, duration - elapsed)
+                if remaining <= 0 {
+                    self.workspaceAutoOpenSecondsRemaining = 0
+                    self.completeWorkspaceAutoOpenTimeout()
+                    break
+                } else {
+                    let whole = max(1, Int(ceil(remaining)))
+                    if self.workspaceAutoOpenSecondsRemaining != whole {
+                        self.workspaceAutoOpenSecondsRemaining = whole
+                    }
+                }
+            }
+        }
+    }
+
+    /// Advances the startup countdown by 1 second and opens the previous workspace when reaching zero.
+    public func stepWorkspaceAutoOpenCountdownTick() {
+        guard isWorkspaceAutoOpenActive else { return }
+        if workspaceAutoOpenSecondsRemaining > 1 {
+            workspaceAutoOpenSecondsRemaining -= 1
+        } else {
+            workspaceAutoOpenSecondsRemaining = 0
+            completeWorkspaceAutoOpenTimeout()
+        }
+    }
+
+    public func completeWorkspaceAutoOpenTimeout() {
+        guard isWorkspaceAutoOpenActive, tabs.isEmpty else {
+            cancelWorkspaceAutoOpen()
+            return
+        }
+        cancelWorkspaceAutoOpen()
+        if let target = coordinator.previousUsedWorkspace {
+            switchWorkspace(to: target)
+        }
+    }
+
+    public func chooseStartupWorkspace(_ target: Workspace) {
+        cancelWorkspaceAutoOpen()
+        switchWorkspace(to: target)
+    }
+
+    public func chooseStartupGroup(_ group: WorkspaceGroup) {
+        cancelWorkspaceAutoOpen()
+        switchToGroup(group)
+    }
+
+    public func cancelWorkspaceAutoOpen() {
+        workspaceAutoOpenTask?.cancel()
+        workspaceAutoOpenTask = nil
+        workspaceAutoOpenStartedAt = nil
+        isWorkspaceAutoOpenActive = false
+    }
+
+    public func becomeIndependentWindow() {
+        cancelWorkspaceAutoOpen()
+        isTemporaryWindow = true
+        activeGroup = nil
+        if !coordinator.isPersistedWorkspace(workspace.id) {
+            workspace.name = "Independent"
+            workspace.rootPath = nil
+            workspace.color = .amber
+        }
+    }
+
+    public func stayIndependentWindow() {
+        becomeIndependentWindow()
+        showStatus("Staying in independent window")
+    }
+
     // MARK: - Workspace & Group Switching
 
     public func switchWorkspace(to newWorkspace: Workspace) {
+        cancelWorkspaceAutoOpen()
         persistTabsAndUI()
+        self.isTemporaryWindow = false
         self.activeGroup = nil
         self.workspace = newWorkspace
         coordinator.markWorkspaceActive(newWorkspace.id)
@@ -196,15 +338,21 @@ public final class WorkspaceSessionController {
         reloadStateFromCurrentContext()
     }
 
-    public func switchToGroup(_ group: WorkspaceGroup) {
+    public func switchToGroup(_ group: WorkspaceGroup, isTemporary: Bool = false) {
+        cancelWorkspaceAutoOpen()
         persistTabsAndUI()
+        self.isTemporaryWindow = isTemporary
         if let parentID = group.workspaceID,
            let parentWS = coordinator.workspaces.first(where: { $0.id == parentID }) {
             self.workspace = parentWS
-            coordinator.markWorkspaceActive(parentWS.id)
+            if !isTemporary {
+                coordinator.markWorkspaceActive(parentWS.id)
+            }
         }
         self.activeGroup = group
-        coordinator.markGroupActive(group.id)
+        if !isTemporary {
+            coordinator.markGroupActive(group.id)
+        }
         reloadStateFromCurrentContext()
     }
 
@@ -260,6 +408,7 @@ public final class WorkspaceSessionController {
             self.tagsByPath = (try? coordinator.store.fetchTags(for: workspace.id)) ?? [:]
         }
         self.expandedFolderPaths = (try? coordinator.store.fetchExpandedFolders(for: workspace.id)) ?? []
+        self.externalFilePaths = (try? coordinator.store.fetchExternalFilePaths(for: workspace.id)) ?? []
         ensureValidPanesAndSelection()
 
         pdfDocuments.removeAll()
@@ -273,15 +422,44 @@ public final class WorkspaceSessionController {
     }
 
     public func setWorkspaceFolder(_ url: URL) {
+        let granted = LocationPermissionPrompter.shared.requestAccessIfNeeded(
+            for: url,
+            isDirectory: true,
+            reason: "Linking workspace folder.",
+            forcePrompt: true
+        ) ?? url.standardizedFileURL
+        LocationPermissionPrompter.shared.saveBookmark(for: granted)
+        if !coordinator.isPersistedWorkspace(workspace.id) || isTemporaryWindow {
+            if let existing = coordinator.workspaces.first(where: { $0.rootURL?.standardizedFileURL.path == granted.path }) {
+                switchWorkspace(to: existing)
+            } else {
+                let created = coordinator.createWorkspace(name: granted.lastPathComponent, color: .sage, rootURL: granted)
+                switchWorkspace(to: created)
+            }
+            return
+        }
         var updated = workspace
-        updated.rootPath = url.standardizedFileURL.path
-        if updated.name == "Study Space" || updated.name == "Workspace" {
-            updated.name = url.lastPathComponent
+        updated.rootPath = granted.path
+        if updated.name == "Study Space" || updated.name == "Workspace" || updated.name == "Independent" {
+            updated.name = granted.lastPathComponent
         }
         coordinator.updateWorkspace(updated)
     }
 
+    public func promptAccessForDeniedWorkspaceFolder() {
+        guard let root = permissionDeniedFolderURL ?? workspace.rootURL else { return }
+        if let granted = LocationPermissionPrompter.shared.promptWithOpenPanel(for: root, isDirectory: true) {
+            permissionDeniedFolderURL = nil
+            if granted.path != root.standardizedFileURL.path {
+                setWorkspaceFolder(granted)
+            } else {
+                refreshFileTree()
+            }
+        }
+    }
+
     public func refreshFileTree() {
+        permissionDeniedFolderURL = nil
         if let group = activeGroup {
             let nodes: [FileTreeNode] = group.filePaths.compactMap { path in
                 let url = URL(fileURLWithPath: path).standardizedFileURL
@@ -300,11 +478,48 @@ public final class WorkspaceSessionController {
             fileTree = []
             return
         }
-        fileTree = coordinator.fileSystem.buildTree(
+        guard coordinator.fileSystem.checkDirectoryAccess(at: root) else {
+            permissionDeniedFolderURL = root
+            fileTree = []
+            if let granted = LocationPermissionPrompter.shared.requestAccessIfNeeded(
+                for: root,
+                isDirectory: true,
+                reason: "Preview++ needs access to display files in this workspace folder."
+            ) {
+                permissionDeniedFolderURL = nil
+                fileTree = coordinator.fileSystem.buildTree(
+                    at: granted,
+                    tagMap: tagsByPath,
+                    filterTag: uiState.activeTagFilter
+                )
+            }
+            return
+        }
+        var tree = coordinator.fileSystem.buildTree(
             at: root,
             tagMap: tagsByPath,
             filterTag: uiState.activeTagFilter
         )
+        // Include persistently added external files in the workspace file tree
+        for extPath in externalFilePaths {
+            let extURL = URL(fileURLWithPath: extPath).standardizedFileURL
+            let kind = DocumentKind.detect(for: extURL)
+            guard kind != .unsupported else { continue }
+            if let filter = uiState.activeTagFilter, filter != .none {
+                guard tagsByPath[extURL.path] == filter else { continue }
+            }
+            if !tree.contains(where: { !$0.isDirectory && $0.url.path == extURL.path }) {
+                tree.append(FileTreeNode(url: extURL, isDirectory: false, kind: kind))
+            }
+        }
+        fileTree = tree
+    }
+
+    public func removeExternalFile(_ url: URL) {
+        let stdPath = url.standardizedFileURL.path
+        externalFilePaths.removeAll { $0 == stdPath }
+        try? coordinator.store.removeExternalFilePath(stdPath, from: workspace.id)
+        refreshFileTree()
     }
 
     // MARK: - Sidebars & Layout
@@ -345,6 +560,14 @@ public final class WorkspaceSessionController {
         try? coordinator.store.setFolderExpanded(nextExpanded, folderPath: path, in: workspace.id)
     }
 
+    public func selectSidebarSpace(_ space: SidebarSpace) {
+        sidebarSpace = space
+        if !uiState.isLeftSidebarVisible {
+            uiState.isLeftSidebarVisible = true
+            persistTabsAndUI()
+        }
+    }
+
     public func searchCurrentWorkspaceFiles(query: String) -> [WorkspaceSearchResult] {
         if let group = activeGroup {
             let groupURLs = group.filePaths.map { URL(fileURLWithPath: $0) }
@@ -357,13 +580,14 @@ public final class WorkspaceSessionController {
         return coordinator.fileSystem.searchWorkspaceFiles(
             query: query,
             in: workspace.rootURL,
-            additionalURLs: tabs.map(\.fileURL)
+            additionalURLs: tabs.map(\.fileURL) + externalFilePaths.map { URL(fileURLWithPath: $0) }
         )
     }
 
     // MARK: - Split Panes
 
     public func focusPane(_ paneID: UUID) {
+        guard uiState.focusedPaneID != paneID else { return }
         guard let pane = panes.first(where: { $0.id == paneID }) else { return }
         uiState.focusedPaneID = paneID
         if let tabID = pane.tabID {
@@ -371,7 +595,6 @@ public final class WorkspaceSessionController {
             loadDocumentIfNeeded(for: tabID)
         }
         activePDFSelection = nil
-        pdfInteractionMode = .browse
         saveUIState()
     }
 
@@ -488,16 +711,65 @@ public final class WorkspaceSessionController {
 
     // MARK: - Tabs & Document Lifecycle
 
-    public func openFile(_ url: URL) {
-        let standardized = url.standardizedFileURL
+    public func openFile(_ url: URL, inNewTab: Bool = false, allowOutsideWorkspacePrompt: Bool = true) {
+        if isWorkspaceAutoOpenActive {
+            becomeIndependentWindow()
+        }
+        var standardized = url.standardizedFileURL
+        if FileManager.default.fileExists(atPath: standardized.path),
+           !coordinator.fileSystem.checkFileReadAccess(at: standardized) {
+            guard let granted = LocationPermissionPrompter.shared.requestAccessIfNeeded(
+                for: standardized,
+                isDirectory: false,
+                reason: "Opening “\(standardized.lastPathComponent)”",
+                forcePrompt: true
+            ) else {
+                showStatus("Permission denied for \(standardized.lastPathComponent)")
+                return
+            }
+            standardized = granted
+        }
         let kind = DocumentKind.detect(for: standardized)
         guard kind != .unsupported else {
             showStatus("Unsupported file type: \(standardized.lastPathComponent)")
             return
         }
 
-        if activeGroup != nil {
-            addFileToActiveGroup(standardized)
+        // If inside a persistent folder workspace (not a group or temporary window),
+        // opening a file outside that folder prompts whether to leave or add persistently.
+        if allowOutsideWorkspacePrompt,
+           activeGroup == nil,
+           !isTemporaryWindow,
+           let rootURL = workspace.rootURL,
+           !isURLInsideWorkspaceFolder(standardized, rootURL: rootURL),
+           !externalFilePaths.contains(standardized.path) {
+            let alert = NSAlert()
+            alert.alertStyle = .informational
+            alert.messageText = "“\(standardized.lastPathComponent)” is outside “\(workspace.name)”"
+            alert.informativeText = """
+            This file is outside the current workspace folder:
+            \(standardized.path)
+
+            Would you like to leave this workspace and open it independently, or add it persistently to “\(workspace.name)”?
+            """
+            alert.addButton(withTitle: "Leave workspace and open this independently")
+            alert.addButton(withTitle: "Add this persistently to workspace")
+            alert.addButton(withTitle: "Cancel")
+
+            switch alert.runModal() {
+            case .alertFirstButtonReturn:
+                coordinator.openFileIndependently(standardized)
+                return
+            case .alertSecondButtonReturn:
+                try? coordinator.store.addExternalFilePath(standardized.path, to: workspace.id)
+                if !externalFilePaths.contains(standardized.path) {
+                    externalFilePaths.append(standardized.path)
+                }
+                LocationPermissionPrompter.shared.saveBookmark(for: standardized)
+                refreshFileTree()
+            default:
+                return
+            }
         }
 
         if activeGroup != nil {
@@ -507,6 +779,31 @@ public final class WorkspaceSessionController {
         if let existing = tabs.first(where: { $0.filePath == standardized.path }) {
             selectTab(existing.id)
             return
+        }
+
+        // Default click overwrites the active clean tab; Cmd+click (or explicit new-tab open) adds a new tab.
+        if !inNewTab,
+           let activeIdx = activeTabIndex {
+            let oldTab = tabs[activeIdx]
+            let isDirty = pdfDirtyTabs.contains(oldTab.id) || markdownDirtyTabs.contains(oldTab.id)
+            if !isDirty {
+                unloadCachedResources(for: oldTab.id)
+                let replacement = TabState(
+                    workspaceID: workspace.id,
+                    filePath: standardized.path,
+                    title: standardized.lastPathComponent,
+                    kind: kind,
+                    orderIndex: oldTab.orderIndex
+                )
+                tabs[activeIdx] = replacement
+                for i in panes.indices where panes[i].tabID == oldTab.id {
+                    panes[i].tabID = replacement.id
+                }
+                assignTabToFocusedPane(replacement.id)
+                loadDocumentIfNeeded(for: replacement.id)
+                persistTabsAndUI()
+                return
+            }
         }
 
         let tab = TabState(
@@ -522,6 +819,25 @@ public final class WorkspaceSessionController {
         persistTabsAndUI()
     }
 
+    private func isURLInsideWorkspaceFolder(_ fileURL: URL, rootURL: URL) -> Bool {
+        let rootPath = rootURL.standardizedFileURL.path
+        let filePath = fileURL.standardizedFileURL.path
+        let prefix = rootPath.hasSuffix("/") ? rootPath : rootPath + "/"
+        return filePath == rootPath || filePath.hasPrefix(prefix)
+    }
+
+    private func unloadCachedResources(for tabID: UUID) {
+        pdfDocuments.removeValue(forKey: tabID)
+        epubDocuments.removeValue(forKey: tabID)
+        epubChapterIndices.removeValue(forKey: tabID)
+        pdfRevisions.removeValue(forKey: tabID)
+        pdfZoomRevisions.removeValue(forKey: tabID)
+        pdfFitRevisions.removeValue(forKey: tabID)
+        pdfUndoManagers.removeValue(forKey: tabID)
+        markdownTexts.removeValue(forKey: tabID)
+        imageRotations.removeValue(forKey: tabID)
+    }
+
     public func selectTab(_ tabID: UUID) {
         guard tabs.contains(where: { $0.id == tabID }) else { return }
         if panes.count > 1,
@@ -531,7 +847,6 @@ public final class WorkspaceSessionController {
         }
         assignTabToFocusedPane(tabID)
         activePDFSelection = nil
-        pdfInteractionMode = .browse
         loadDocumentIfNeeded(for: tabID)
         persistTabsAndUI()
     }
@@ -583,7 +898,7 @@ public final class WorkspaceSessionController {
             }
         case .markdown:
             saveMarkdown(for: tab.id)
-        case .image, .unsupported:
+        case .epub, .image, .unsupported:
             break
         }
         closeTab(tab.id)
@@ -599,6 +914,8 @@ public final class WorkspaceSessionController {
         guard let index = tabs.firstIndex(where: { $0.id == tabID }) else { return }
         tabs.remove(at: index)
         pdfDocuments.removeValue(forKey: tabID)
+        epubDocuments.removeValue(forKey: tabID)
+        epubChapterIndices.removeValue(forKey: tabID)
         pdfRevisions.removeValue(forKey: tabID)
         pdfZoomRevisions.removeValue(forKey: tabID)
         pdfFitRevisions.removeValue(forKey: tabID)
@@ -620,6 +937,10 @@ public final class WorkspaceSessionController {
             }
         }
         persistTabsAndUI()
+
+        if tabs.isEmpty, let group = activeGroup {
+            coordinator.deleteGroup(id: group.id)
+        }
     }
 
     public func loadDocumentIfNeeded(for tabID: UUID) {
@@ -637,30 +958,60 @@ public final class WorkspaceSessionController {
                 let content = (try? String(contentsOf: tab.fileURL, encoding: .utf8)) ?? ""
                 markdownTexts[tabID] = content
             }
+        case .epub:
+            if epubDocuments[tabID] == nil {
+                do {
+                    epubDocuments[tabID] = try coordinator.epubEngine.openEPUB(at: tab.fileURL)
+                } catch {
+                    showStatus(error.localizedDescription)
+                }
+            }
         case .image, .unsupported:
             break
         }
     }
 
     public func presentNewDocumentPopup() {
+        if isWorkspaceAutoOpenActive {
+            becomeIndependentWindow()
+        }
+        preferredNewDocumentType = .markdown
+        pendingNewDocumentDirectory = nil
+        pendingNewDocumentName = ""
         isNewDocumentSheetPresented = true
     }
 
     public func createNewMarkdownNote(named title: String = "Untitled") {
-        guard let targetDir = resolveOrPromptVaultDirectory(message: "Choose a vault folder for your new Markdown note") else {
+        let overrideDir = pendingNewDocumentDirectory
+        pendingNewDocumentDirectory = nil
+        guard let targetDir = overrideDir ?? resolveOrPromptSaveDirectory(message: "Choose a folder to save your new Markdown note") else {
             return
         }
         do {
             let noteURL = try coordinator.fileSystem.createMarkdownNote(named: title, in: targetDir)
             refreshFileTree()
-            openFile(noteURL)
+            openFile(noteURL, inNewTab: true, allowOutsideWorkspacePrompt: workspace.rootURL != nil)
         } catch {
+            if FileSystemService.isPermissionDenied(error),
+               let grantedDir = LocationPermissionPrompter.shared.requestAccessIfNeeded(
+                for: targetDir,
+                isDirectory: true,
+                reason: "Saving new Markdown note in “\(targetDir.lastPathComponent)”",
+                forcePrompt: true
+               ),
+               let noteURL = try? coordinator.fileSystem.createMarkdownNote(named: title, in: grantedDir) {
+                refreshFileTree()
+                openFile(noteURL, inNewTab: true, allowOutsideWorkspacePrompt: workspace.rootURL != nil)
+                return
+            }
             showStatus("Failed to create note: \(error.localizedDescription)")
         }
     }
 
     public func createNewPDFDocument(named title: String = "Untitled", style: PDFBlankPageStyle = .blank) {
-        guard let targetDir = resolveOrPromptVaultDirectory(message: "Choose a vault folder for your new PDF") else {
+        let overrideDir = pendingNewDocumentDirectory
+        pendingNewDocumentDirectory = nil
+        guard let targetDir = overrideDir ?? resolveOrPromptSaveDirectory(message: "Choose a folder to save your new PDF") else {
             return
         }
         do {
@@ -669,13 +1020,29 @@ public final class WorkspaceSessionController {
             try coordinator.pdfEngine.addPage(style: style, in: doc)
             try coordinator.pdfEngine.save(doc, to: pdfURL)
             refreshFileTree()
-            openFile(pdfURL)
+            openFile(pdfURL, inNewTab: true, allowOutsideWorkspacePrompt: workspace.rootURL != nil)
         } catch {
+            if FileSystemService.isPermissionDenied(error),
+               let grantedDir = LocationPermissionPrompter.shared.requestAccessIfNeeded(
+                for: targetDir,
+                isDirectory: true,
+                reason: "Saving new PDF in “\(targetDir.lastPathComponent)”",
+                forcePrompt: true
+               ) {
+                let pdfURL = coordinator.fileSystem.uniqueDocumentURL(named: title, extension: "pdf", in: grantedDir)
+                let doc = PDFDocument()
+                if (try? coordinator.pdfEngine.addPage(style: style, in: doc)) != nil,
+                   (try? coordinator.pdfEngine.save(doc, to: pdfURL)) != nil {
+                    refreshFileTree()
+                    openFile(pdfURL, inNewTab: true, allowOutsideWorkspacePrompt: workspace.rootURL != nil)
+                    return
+                }
+            }
             showStatus("Failed to create PDF: \(error.localizedDescription)")
         }
     }
 
-    private func resolveOrPromptVaultDirectory(message: String) -> URL? {
+    private func resolveOrPromptSaveDirectory(message: String) -> URL? {
         if let root = workspace.rootURL {
             return root
         }
@@ -683,14 +1050,16 @@ public final class WorkspaceSessionController {
         panel.canChooseDirectories = true
         panel.canChooseFiles = false
         panel.canCreateDirectories = true
-        panel.prompt = "Select Vault"
+        panel.prompt = "Choose Folder"
         panel.message = message
         guard panel.runModal() == .OK, let chosen = panel.url else { return nil }
-        setWorkspaceFolder(chosen)
         return chosen
     }
 
     public func openFilePanel() {
+        if isWorkspaceAutoOpenActive {
+            becomeIndependentWindow()
+        }
         let panel = NSOpenPanel()
         panel.canChooseFiles = true
         panel.canChooseDirectories = false
@@ -704,30 +1073,36 @@ public final class WorkspaceSessionController {
         if let markdownType = UTType(filenameExtension: "markdown") {
             types.append(markdownType)
         }
+        if let epubType = UTType(filenameExtension: "epub") {
+            types.append(epubType)
+        }
         panel.allowedContentTypes = types
         if let root = workspace.rootURL {
             panel.directoryURL = root
         }
         if panel.runModal() == .OK {
-            for url in panel.urls {
-                openFile(url)
+            for (idx, url) in panel.urls.enumerated() {
+                openFile(url, inNewTab: idx > 0)
             }
         }
     }
 
     public func openFolderPanel() {
+        cancelWorkspaceAutoOpen()
         let panel = NSOpenPanel()
         panel.canChooseFiles = false
         panel.canChooseDirectories = true
         panel.canCreateDirectories = true
-        panel.prompt = "Select Vault"
-        panel.message = "Choose the vault folder for workspace “\(workspace.name)”"
+        panel.prompt = "Open Workspace"
+        panel.message = (!coordinator.isPersistedWorkspace(workspace.id) || isTemporaryWindow)
+            ? "Choose a folder to open as an optional workspace"
+            : "Choose the folder for workspace “\(workspace.name)”"
         if let root = workspace.rootURL {
             panel.directoryURL = root
         }
         if panel.runModal() == .OK, let url = panel.url {
             setWorkspaceFolder(url)
-            showStatus("Vault set to \(url.lastPathComponent)")
+            showStatus("Workspace folder set to \(url.lastPathComponent)")
         }
     }
 
@@ -780,7 +1155,7 @@ public final class WorkspaceSessionController {
             saveActivePDF()
         case .markdown:
             saveMarkdown(for: tab.id)
-        case .image, .unsupported:
+        case .epub, .image, .unsupported:
             break
         }
     }
@@ -793,6 +1168,18 @@ public final class WorkspaceSessionController {
             markdownDirtyTabs.remove(tabID)
             showStatus("Saved \(tab.title)")
         } catch {
+            if FileSystemService.isPermissionDenied(error),
+               let granted = LocationPermissionPrompter.shared.requestAccessIfNeeded(
+                for: tab.fileURL,
+                isDirectory: false,
+                reason: "Saving changes to “\(tab.title)”",
+                forcePrompt: true
+               ),
+               (try? content.write(to: granted, atomically: true, encoding: .utf8)) != nil {
+                markdownDirtyTabs.remove(tabID)
+                showStatus("Saved \(tab.title)")
+                return
+            }
             showStatus("Failed to save note: \(error.localizedDescription)")
         }
     }
@@ -800,7 +1187,8 @@ public final class WorkspaceSessionController {
     public func disarmAllTools() {
         pdfInteractionMode = .browse
         pendingSignatureForPlacement = nil
-        activeFreeTextSession = nil
+        pendingImageForPlacement = nil
+        finishFreeTextEditing()
         armedMarkdownFormat = nil
     }
 
@@ -850,7 +1238,7 @@ public final class WorkspaceSessionController {
             rotateCurrentPDFPage(by: degrees)
         case .image:
             imageRotations[tab.id, default: 0] += Double(degrees)
-        case .markdown, .unsupported:
+        case .markdown, .epub, .unsupported:
             break
         }
     }
@@ -865,7 +1253,7 @@ public final class WorkspaceSessionController {
             return pdfUndoManagers[tab.id]?.canUndo ?? false
         case .markdown:
             return markdownController.canUndo
-        case .image, .unsupported:
+        case .epub, .image, .unsupported:
             return false
         }
     }
@@ -878,7 +1266,7 @@ public final class WorkspaceSessionController {
             return pdfUndoManagers[tab.id]?.canRedo ?? false
         case .markdown:
             return markdownController.canRedo
-        case .image, .unsupported:
+        case .epub, .image, .unsupported:
             return false
         }
     }
@@ -894,7 +1282,7 @@ public final class WorkspaceSessionController {
             showStatus("Undid \(manager.undoActionName.isEmpty ? "action" : manager.undoActionName)")
         case .markdown:
             markdownController.undo()
-        case .image, .unsupported:
+        case .epub, .image, .unsupported:
             break
         }
     }
@@ -910,7 +1298,7 @@ public final class WorkspaceSessionController {
             showStatus("Redid \(manager.redoActionName.isEmpty ? "action" : manager.redoActionName)")
         case .markdown:
             markdownController.redo()
-        case .image, .unsupported:
+        case .epub, .image, .unsupported:
             break
         }
     }
@@ -934,7 +1322,7 @@ public final class WorkspaceSessionController {
             } else if let delta {
                 tabs[idx].zoomScale = min(4.0, max(0.25, tabs[idx].zoomScale + delta))
             }
-        case .markdown, .unsupported:
+        case .markdown, .epub, .unsupported:
             break
         }
     }
@@ -960,7 +1348,7 @@ public final class WorkspaceSessionController {
             isPDFSearchPresented = true
         case .markdown:
             markdownController.openFindBar()
-        case .image, .unsupported:
+        case .epub, .image, .unsupported:
             break
         }
     }
@@ -976,7 +1364,7 @@ public final class WorkspaceSessionController {
             pdfActiveSearchMatchIndex = (pdfActiveSearchMatchIndex + 1) % pdfSearchMatchCount
         case .markdown:
             markdownController.findNext()
-        case .image, .unsupported:
+        case .epub, .image, .unsupported:
             break
         }
     }
@@ -992,7 +1380,7 @@ public final class WorkspaceSessionController {
             pdfActiveSearchMatchIndex = (pdfActiveSearchMatchIndex - 1 + pdfSearchMatchCount) % pdfSearchMatchCount
         case .markdown:
             markdownController.findPrevious()
-        case .image, .unsupported:
+        case .epub, .image, .unsupported:
             break
         }
     }
@@ -1016,7 +1404,7 @@ public final class WorkspaceSessionController {
                 imageView.image = image
                 NSPrintOperation(view: imageView).run()
             }
-        case .unsupported:
+        case .epub, .unsupported:
             break
         }
     }
@@ -1052,7 +1440,7 @@ public final class WorkspaceSessionController {
             } catch {
                 showStatus("Save As failed: \(error.localizedDescription)")
             }
-        case .image, .unsupported:
+        case .epub, .image, .unsupported:
             break
         }
     }
@@ -1085,7 +1473,7 @@ public final class WorkspaceSessionController {
                     showStatus("Export PDF failed: \(error.localizedDescription)")
                 }
             }
-        case .image, .unsupported:
+        case .epub, .image, .unsupported:
             break
         }
     }
@@ -1097,17 +1485,17 @@ public final class WorkspaceSessionController {
     public func toggleSignatureTool() {
         guard activeTab?.kind == .pdf else { return }
         if let first = coordinator.savedSignatures.first {
-            if pdfInteractionMode == .placeSignature && pendingSignatureForPlacement?.id == first.id {
-                pdfInteractionMode = .browse
-                pendingSignatureForPlacement = nil
-            } else {
-                pendingSignatureForPlacement = first
-                pdfInteractionMode = .placeSignature
-                showStatus("Click anywhere on the PDF page to sign")
-            }
+            armSignaturePlacement(first)
         } else {
             isSignaturePadPresented = true
         }
+    }
+
+    public func armSignaturePlacement(_ signature: SavedSignature) {
+        pendingSignatureForPlacement = signature
+        pendingImageForPlacement = nil
+        pdfInteractionMode = .placeSignature
+        showStatus("Click anywhere on the PDF page to sign (Esc to exit)")
     }
 
     // MARK: - PDF Annotation & Editing Actions
@@ -1118,7 +1506,7 @@ public final class WorkspaceSessionController {
     }
 
     /// Triggers Highlight / Underline / Strikethrough:
-    /// applies immediately if text is selected, or arms the tool so selecting any text reflects the effect.
+    /// applies immediately if text is selected, and keeps the tool persistently armed until Esc.
     public func triggerPDFMarkup(_ mode: PDFInteractionMode) {
         guard let subtype = mode.markupSubtype else { return }
         if let (tab, doc) = activePDFDocument(),
@@ -1135,14 +1523,9 @@ public final class WorkspaceSessionController {
                 markPDFDirty(tab.id)
                 activePDFSelection = nil
             }
-            pdfInteractionMode = .browse
-        } else if pdfInteractionMode == mode {
-            pdfInteractionMode = .browse
-            showStatus("Returned to Browse mode")
-        } else {
-            pdfInteractionMode = mode
-            showStatus("\(mode.displayLabel) (Esc to exit)")
         }
+        pdfInteractionMode = mode
+        showStatus("\(mode.displayLabel) (Esc to exit • ⌥↑/↓ color)")
     }
 
     public func applyArmedPDFMarkup(_ selection: PDFSelection, subtype: PDFAnnotationSubtype) {
@@ -1161,19 +1544,35 @@ public final class WorkspaceSessionController {
     }
 
     public func togglePDFInteractionMode(_ mode: PDFInteractionMode) {
-        pdfInteractionMode = pdfInteractionMode == mode ? .browse : mode
-        if pdfInteractionMode != .placeSignature {
+        armPDFInteractionMode(mode)
+    }
+
+    /// Arms a PDF annotation mode persistently; only pressing Esc returns to Browse mode.
+    public func armPDFInteractionMode(_ mode: PDFInteractionMode) {
+        pdfInteractionMode = mode
+        if mode != .placeSignature {
             pendingSignatureForPlacement = nil
+        }
+        if mode != .placeImage {
+            pendingImageForPlacement = nil
+        }
+        if mode != .browse {
+            showStatus("\(mode.displayLabel) (Esc to exit • ⌥↑/↓ color)")
         }
     }
 
     public func addStickyNote(text: String, at point: CGPoint, onPageAt pageIndex: Int) {
         guard let (tab, doc) = activePDFDocument() else { return }
         do {
-            let note = try coordinator.pdfEngine.addStickyNote(text: text, at: point, onPageAt: pageIndex, in: doc)
+            let note = try coordinator.pdfEngine.addStickyNote(
+                text: text,
+                at: point,
+                onPageAt: pageIndex,
+                in: doc,
+                color: pdfHighlightColor.solidNSColor
+            )
             registerAnnotationsUndo([note], actionName: "Sticky Note", tabID: tab.id)
             markPDFDirty(tab.id)
-            pdfInteractionMode = .browse
         } catch {
             showStatus(error.localizedDescription)
         }
@@ -1181,7 +1580,7 @@ public final class WorkspaceSessionController {
 
     public func startFreeTextBox(at point: CGPoint, onPageAt pageIndex: Int) {
         guard let (tab, doc) = activePDFDocument() else { return }
-        let style = PDFFreeTextStyle()
+        let style = PDFFreeTextStyle(textColor: pdfFreeTextColor)
         let initialText = "Text"
         let bounds = CGRect(x: point.x, y: point.y - 20, width: 220, height: 34)
         do {
@@ -1195,7 +1594,6 @@ public final class WorkspaceSessionController {
                 text: initialText,
                 style: style
             )
-            pdfInteractionMode = .browse
             markPDFDirty(tab.id)
         } catch {
             showStatus(error.localizedDescription)
@@ -1249,6 +1647,55 @@ public final class WorkspaceSessionController {
             let rDist = pow(rgb.redComponent - rc.redComponent, 2) + pow(rgb.greenComponent - rc.greenComponent, 2) + pow(rgb.blueComponent - rc.blueComponent, 2)
             return lDist < rDist
         } ?? .black
+    }
+
+    /// Cycles the active annotation tool's color when Option+Up / Option+Down is pressed.
+    @discardableResult
+    public func cycleActiveAnnotationColor(by delta: Int) -> Bool {
+        guard activeTab?.kind == .pdf, pdfInteractionMode != .browse else { return false }
+        switch pdfInteractionMode {
+        case .browse, .placeSignature, .placeImage:
+            return false
+        case .freeText:
+            let all = PDFTextColorOption.allCases
+            let current = activeFreeTextSession?.style.textColor ?? pdfFreeTextColor
+            let idx = all.firstIndex(of: current) ?? 0
+            let next = all[((idx + delta) % all.count + all.count) % all.count]
+            pdfFreeTextColor = next
+            if var fts = activeFreeTextSession {
+                fts.style.textColor = next
+                fts.style.apply(to: fts.annotation, text: fts.text)
+                activeFreeTextSession = fts
+                markPDFDirty(fts.tabID)
+            }
+            showStatus("Text Color: \(next.displayName)")
+            return true
+        case .highlight, .underline, .strikeOut, .ink, .stickyNote:
+            pdfHighlightColor = pdfHighlightColor.stepped(by: delta)
+            showStatus("\(pdfInteractionMode.displayLabel) • Color: \(pdfHighlightColor.displayName)")
+            return true
+        }
+    }
+
+    public var activeAnnotationCursorColor: NSColor {
+        switch pdfInteractionMode {
+        case .browse:
+            return .clear
+        case .highlight, .underline, .strikeOut, .ink, .stickyNote:
+            return pdfHighlightColor.solidNSColor
+        case .freeText:
+            return (activeFreeTextSession?.style.textColor ?? pdfFreeTextColor).nsColor
+        case .placeSignature, .placeImage:
+            return .systemBlue
+        }
+    }
+
+    public func finishFreeTextEditing() {
+        guard let session = activeFreeTextSession else { return }
+        session.annotation.shouldDisplay = true
+        session.style.apply(to: session.annotation, text: session.text)
+        activeFreeTextSession = nil
+        markPDFDirty(session.tabID)
     }
 
     public func updateActiveFreeText(text: String? = nil, style: PDFFreeTextStyle? = nil) {
@@ -1354,10 +1801,15 @@ public final class WorkspaceSessionController {
         guard let (tab, doc) = activePDFDocument() else { return }
         let bounds = CGRect(x: point.x, y: point.y - 16, width: 220, height: 32)
         do {
-            let annotation = try coordinator.pdfEngine.addFreeText(text, bounds: bounds, onPageAt: pageIndex, in: doc)
+            let annotation = try coordinator.pdfEngine.addFreeText(
+                text,
+                bounds: bounds,
+                onPageAt: pageIndex,
+                in: doc,
+                textColor: pdfFreeTextColor.nsColor
+            )
             registerAnnotationsUndo([annotation], actionName: "Text Box", tabID: tab.id)
             markPDFDirty(tab.id)
-            pdfInteractionMode = .browse
         } catch {
             showStatus(error.localizedDescription)
         }
@@ -1366,7 +1818,12 @@ public final class WorkspaceSessionController {
     public func addInkStroke(_ points: [CGPoint], onPageAt pageIndex: Int) {
         guard let (tab, doc) = activePDFDocument() else { return }
         do {
-            let stroke = try coordinator.pdfEngine.addInkStroke(points: points, onPageAt: pageIndex, in: doc)
+            let stroke = try coordinator.pdfEngine.addInkStroke(
+                points: points,
+                onPageAt: pageIndex,
+                in: doc,
+                color: pdfHighlightColor.solidNSColor
+            )
             registerAnnotationsUndo([stroke], actionName: "Ink Stroke", tabID: tab.id)
             markPDFDirty(tab.id)
         } catch {
@@ -1436,24 +1893,30 @@ public final class WorkspaceSessionController {
     }
 
     public func pickAndEmbedImageOnCurrentPage() {
-        guard let (tab, doc) = activePDFDocument(),
-              let page = doc.page(at: tab.pdfPageIndex) else { return }
+        guard activePDFDocument() != nil else { return }
         let panel = NSOpenPanel()
         panel.canChooseFiles = true
         panel.canChooseDirectories = false
         panel.allowedContentTypes = [.image]
         guard panel.runModal() == .OK, let url = panel.url, let image = NSImage(contentsOf: url) else { return }
-        let bounds = page.bounds(for: .cropBox)
-        let width: CGFloat = min(220, bounds.width * 0.45)
+        pendingImageForPlacement = image
+        pendingSignatureForPlacement = nil
+        pdfInteractionMode = .placeImage
+        showStatus("Click on PDF page to place image (Esc to cancel)")
+    }
+
+    public func placePendingImage(at point: CGPoint, onPageAt pageIndex: Int) {
+        guard let image = pendingImageForPlacement else { return }
+        let width: CGFloat = min(220, max(80, image.size.width))
         let aspect = image.size.width > 0 ? image.size.height / image.size.width : 1
         let height = width * aspect
         let rect = CGRect(
-            x: bounds.midX - width / 2,
-            y: bounds.midY - height / 2,
+            x: point.x - width / 2,
+            y: point.y - height / 2,
             width: width,
             height: height
         )
-        embedImage(image, onPageAt: tab.pdfPageIndex, rect: rect)
+        embedImage(image, onPageAt: pageIndex, rect: rect)
     }
 
     public func placeSignature(_ signature: SavedSignature, at point: CGPoint, onPageAt pageIndex: Int) {
@@ -1464,9 +1927,7 @@ public final class WorkspaceSessionController {
             let newPage = try coordinator.pdfEngine.embedSignature(signature, onPageAt: pageIndex, pageRect: rect, in: doc)
             registerPageReplacementUndo(oldPage: previousPage, newPage: newPage, at: pageIndex, actionName: "Sign PDF", doc: doc, tabID: tab.id)
             markPDFDirty(tab.id, reloadView: true)
-            pdfInteractionMode = .browse
-            pendingSignatureForPlacement = nil
-            showStatus("Signed page \(pageIndex + 1)")
+            showStatus("Signed page \(pageIndex + 1) (Esc to exit)")
         } catch {
             showStatus(error.localizedDescription)
         }
@@ -1513,6 +1974,18 @@ public final class WorkspaceSessionController {
             pdfDirtyTabs.remove(tab.id)
             showStatus("Saved \(tab.title)")
         } catch {
+            if FileSystemService.isPermissionDenied(error),
+               let granted = LocationPermissionPrompter.shared.requestAccessIfNeeded(
+                for: tab.fileURL,
+                isDirectory: false,
+                reason: "Saving changes to “\(tab.title)”",
+                forcePrompt: true
+               ),
+               (try? coordinator.pdfEngine.save(doc, to: granted)) != nil {
+                pdfDirtyTabs.remove(tab.id)
+                showStatus("Saved \(tab.title)")
+                return
+            }
             showStatus("Failed to save PDF: \(error.localizedDescription)")
         }
     }
@@ -1700,10 +2173,13 @@ public final class WorkspaceSessionController {
     }
 
     private func persistTabsAndUI() {
+        guard !isTemporaryWindow else { return }
         if let group = activeGroup {
+            guard coordinator.groups.contains(where: { $0.id == group.id }) else { return }
             try? coordinator.store.saveGroupTabs(tabs, for: group.id)
             try? coordinator.store.saveGroupSplitPanes(panes, for: group.id)
         } else {
+            guard coordinator.isPersistedWorkspace(workspace.id) else { return }
             try? coordinator.store.saveTabs(tabs, for: workspace.id)
             try? coordinator.store.saveSplitPanes(panes, for: workspace.id)
         }
@@ -1711,9 +2187,12 @@ public final class WorkspaceSessionController {
     }
 
     private func saveUIState() {
+        guard !isTemporaryWindow else { return }
         if let group = activeGroup {
+            guard coordinator.groups.contains(where: { $0.id == group.id }) else { return }
             try? coordinator.store.saveGroupUIState(uiState, for: group.id)
         } else {
+            guard coordinator.isPersistedWorkspace(workspace.id) else { return }
             try? coordinator.store.saveUIState(uiState)
         }
     }

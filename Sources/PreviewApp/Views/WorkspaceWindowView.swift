@@ -1,6 +1,7 @@
 import AppKit
 import PDFKit
 import PreviewCore
+import PreviewEPUB
 import PreviewImage
 import PreviewMarkdown
 import PreviewPDF
@@ -9,55 +10,195 @@ import UniformTypeIdentifiers
 
 struct WorkspaceWindowView: View {
     @Environment(AppCoordinator.self) private var coordinator
+    @Environment(\.openWindow) private var openWindow
     @Bindable var session: WorkspaceSessionController
 
     @State private var showNewWorkspaceSheet = false
+    @State private var isHoveringFullScreenTop = false
+    @State private var isHoveringLeftBuffer = false
+    @State private var isHoveringRightBuffer = false
+    @State private var leftSidebarWidth: CGFloat = 244
+    @State private var rightInspectorWidth: CGFloat = 252
+    @State private var dragStartLeftWidth: CGFloat?
+    @State private var dragStartRightWidth: CGFloat?
     @State private var pendingNotePlacement: (point: CGPoint, pageIndex: Int, isFreeText: Bool)?
 
-    var body: some View {
-        VStack(spacing: 0) {
-            TopTabBarView(session: session) {
-                showNewWorkspaceSheet = true
-            }
+    private var isShowingCountdownOverlay: Bool {
+        session.isWorkspaceAutoOpenActive
+            && session.tabs.isEmpty
+            && (!coordinator.workspaces.isEmpty || !coordinator.independentGroups.isEmpty)
+            && !session.isQuickOpenPresented
+    }
 
-            HStack(spacing: 0) {
-                if session.uiState.isLeftSidebarVisible {
-                    LeftSidebarView(session: session)
-                    Divider().opacity(0.45)
+    var body: some View {
+        ZStack(alignment: .top) {
+            VStack(spacing: 0) {
+                if !session.isFullScreen {
+                    TopTabBarView(session: session) {
+                        showNewWorkspaceSheet = true
+                    }
                 }
 
-                GeometryReader { geo in
-                    ZStack(alignment: .topTrailing) {
-                        splitPanesCanvas(availableWidth: geo.size.width)
-                            .onAppear {
-                                session.availableCanvasWidth = geo.size.width
-                            }
-                            .onChange(of: geo.size.width) { _, newWidth in
-                                session.availableCanvasWidth = newWidth
-                            }
+                GeometryReader { windowGeo in
+                    let maxPaneWidth = max(220, floor(windowGeo.size.width / 3.0))
+                    let effectiveLeftWidth = min(max(180, leftSidebarWidth), maxPaneWidth)
+                    let effectiveRightWidth = min(max(180, rightInspectorWidth), maxPaneWidth)
 
-                        // Live FreeText mini-pane bulging out from the right pane edge
-                        if session.activeFreeTextSession != nil {
-                            FreeTextInspectorMiniPane(session: session)
-                                .padding(.top, 52)
-                                .padding(.trailing, 8)
-                                .transition(.move(edge: .trailing).combined(with: .opacity))
+                    HStack(spacing: 0) {
+                        if session.uiState.isLeftSidebarVisible {
+                            LeftSidebarView(session: session)
+                                .frame(width: effectiveLeftWidth)
+                            PaneResizeDivider(isLeading: true) { delta in
+                                if dragStartLeftWidth == nil {
+                                    dragStartLeftWidth = effectiveLeftWidth
+                                }
+                                let base = dragStartLeftWidth ?? effectiveLeftWidth
+                                leftSidebarWidth = min(max(180, base + delta), maxPaneWidth)
+                            } onEnded: {
+                                dragStartLeftWidth = nil
+                            }
+                        }
+
+                        GeometryReader { geo in
+                            ZStack(alignment: .topTrailing) {
+                                splitPanesCanvas(availableWidth: geo.size.width)
+                                    .onAppear {
+                                        session.availableCanvasWidth = geo.size.width
+                                    }
+                                    .onChange(of: geo.size.width) { _, newWidth in
+                                        session.availableCanvasWidth = newWidth
+                                    }
+
+                                // Live FreeText mini-pane bulging out from the right pane edge
+                                if session.activeFreeTextSession != nil {
+                                    FreeTextInspectorMiniPane(session: session)
+                                        .padding(.top, 52)
+                                        .padding(.trailing, 8)
+                                        .transition(.move(edge: .trailing).combined(with: .opacity))
+                                }
+                            }
+                            .animation(.easeOut(duration: 0.16), value: session.activeFreeTextSession != nil)
+                        }
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .background(Color(nsColor: AppSurfaceColors.middleCanvasBackground))
+
+                        if session.uiState.isRightInspectorVisible {
+                            PaneResizeDivider(isLeading: false) { delta in
+                                if dragStartRightWidth == nil {
+                                    dragStartRightWidth = effectiveRightWidth
+                                }
+                                let base = dragStartRightWidth ?? effectiveRightWidth
+                                rightInspectorWidth = min(max(180, base - delta), maxPaneWidth)
+                            } onEnded: {
+                                dragStartRightWidth = nil
+                            }
+                            RightInspectorView(
+                                session: session,
+                                onRequestSlideInSheet: { session.isSlideInSheetPresented = true },
+                                onRequestSignaturePad: { session.isSignaturePadPresented = true }
+                            )
+                            .frame(width: effectiveRightWidth)
                         }
                     }
-                    .animation(.easeOut(duration: 0.16), value: session.activeFreeTextSession != nil)
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-
-                if session.uiState.isRightInspectorVisible {
-                    Divider().opacity(0.45)
-                    RightInspectorView(
-                        session: session,
-                        onRequestSlideInSheet: { session.isSlideInSheetPresented = true },
-                        onRequestSignaturePad: { session.isSignaturePadPresented = true }
-                    )
+                    .overlay(alignment: .leading) {
+                        if !session.uiState.isLeftSidebarVisible {
+                            HStack(spacing: 0) {
+                                if isHoveringLeftBuffer {
+                                    LeftSidebarView(session: session)
+                                        .frame(width: effectiveLeftWidth)
+                                        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                                        .overlay(
+                                            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                                .strokeBorder(Color.primary.opacity(0.09), lineWidth: 1)
+                                        )
+                                        .shadow(color: .black.opacity(0.10), radius: 12, x: 4)
+                                        .padding(.vertical, 6)
+                                        .padding(.leading, 4)
+                                        .transition(.move(edge: .leading).combined(with: .opacity))
+                                } else {
+                                    Color.clear
+                                        .frame(width: 14)
+                                        .contentShape(Rectangle())
+                                }
+                            }
+                            .frame(maxHeight: .infinity)
+                            .onHover { hovering in
+                                withAnimation(.easeOut(duration: 0.16)) {
+                                    isHoveringLeftBuffer = hovering
+                                }
+                            }
+                        }
+                    }
+                    .overlay(alignment: .trailing) {
+                        if !session.uiState.isRightInspectorVisible {
+                            HStack(spacing: 0) {
+                                if isHoveringRightBuffer {
+                                    RightInspectorView(
+                                        session: session,
+                                        onRequestSlideInSheet: { session.isSlideInSheetPresented = true },
+                                        onRequestSignaturePad: { session.isSignaturePadPresented = true }
+                                    )
+                                    .frame(width: effectiveRightWidth)
+                                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                            .strokeBorder(Color.primary.opacity(0.09), lineWidth: 1)
+                                    )
+                                    .shadow(color: .black.opacity(0.10), radius: 12, x: -4)
+                                    .padding(.vertical, 6)
+                                    .padding(.trailing, 4)
+                                    .transition(.move(edge: .trailing).combined(with: .opacity))
+                                } else {
+                                    Color.clear
+                                        .frame(width: 14)
+                                        .contentShape(Rectangle())
+                                }
+                            }
+                            .frame(maxHeight: .infinity)
+                            .onHover { hovering in
+                                withAnimation(.easeOut(duration: 0.16)) {
+                                    isHoveringRightBuffer = hovering
+                                }
+                            }
+                        }
+                    }
                 }
             }
+
+            if session.isFullScreen {
+                VStack(spacing: 0) {
+                    Color.clear
+                        .frame(height: 10)
+                        .contentShape(Rectangle())
+                        .onHover { hovering in
+                            withAnimation(.easeOut(duration: 0.16)) {
+                                if hovering {
+                                    isHoveringFullScreenTop = true
+                                }
+                            }
+                        }
+
+                    if isHoveringFullScreenTop {
+                        TopTabBarView(session: session) {
+                            showNewWorkspaceSheet = true
+                        }
+                        .padding(.top, session.fullScreenTopInset)
+                        .background(Color(nsColor: AppSurfaceColors.middleCanvasBackground))
+                        .shadow(color: .black.opacity(0.18), radius: 10, y: 4)
+                        .transition(.move(edge: .top).combined(with: .opacity))
+                        .onHover { hovering in
+                            withAnimation(.easeOut(duration: 0.18)) {
+                                isHoveringFullScreenTop = hovering
+                            }
+                        }
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .top)
+            }
         }
+        .blur(radius: isShowingCountdownOverlay ? 4.5 : 0)
+        .allowsHitTesting(!isShowingCountdownOverlay)
+        .animation(.easeOut(duration: 0.22), value: isShowingCountdownOverlay)
         .ignoresSafeArea(.container, edges: .top)
         .overlay(alignment: .bottom) {
             if let message = session.statusMessage {
@@ -73,13 +214,22 @@ struct WorkspaceWindowView: View {
             }
         }
         .overlay {
+            if isShowingCountdownOverlay {
+                workspaceCountdownOverlay
+                    .transition(.opacity.combined(with: .scale(scale: 0.98)))
+                    .zIndex(15)
+            }
+        }
+        .overlay {
             if session.isQuickOpenPresented {
                 QuickOpenAddressBar(session: session) {
                     session.isQuickOpenPresented = false
                 }
                 .transition(.opacity)
+                .zIndex(20)
             }
         }
+        .animation(.easeOut(duration: 0.2), value: isShowingCountdownOverlay)
         .animation(.easeOut(duration: 0.14), value: session.isQuickOpenPresented)
         .animation(.easeOut(duration: 0.16), value: session.uiState.isLeftSidebarVisible)
         .animation(.easeOut(duration: 0.16), value: session.uiState.isRightInspectorVisible)
@@ -147,9 +297,40 @@ struct WorkspaceWindowView: View {
             Text("Your changes will be lost if you close this tab without saving.")
         }
         .background(
-            WindowChromeConfigurator(titleBarHeight: TopTabBarView.barHeight) {
-                coordinator.markWorkspaceActive(session.workspace.id)
-            }
+            WindowChromeConfigurator(
+                titleBarHeight: TopTabBarView.barHeight,
+                onBecomeKey: {
+                    coordinator.markSessionFocused(session)
+                },
+                onFullScreenChanged: { isFS, topInset in
+                    session.isFullScreen = isFS
+                    session.fullScreenTopInset = topInset
+                    if !isFS { isHoveringFullScreenTop = false }
+                },
+                shouldMaximizeOnDoubleClick: {
+                    session.hoveredTitlebarItemIDs.isEmpty
+                },
+                onEscapePressed: {
+                    if session.isQuickOpenPresented {
+                        session.isQuickOpenPresented = false
+                        return true
+                    }
+                    if session.isWorkspaceAutoOpenActive {
+                        session.stayIndependentWindow()
+                        return true
+                    }
+                    if session.pdfInteractionMode != .browse
+                        || session.armedMarkdownFormat != nil
+                        || session.activeFreeTextSession != nil {
+                        session.disarmAllTools()
+                        return true
+                    }
+                    return false
+                },
+                onOptionArrowStep: { delta in
+                    session.cycleActiveAnnotationColor(by: delta)
+                }
+            )
         )
         .onDrop(of: [.fileURL], isTargeted: nil) { providers in
             handleDroppedFileURLs(providers)
@@ -336,13 +517,22 @@ struct WorkspaceWindowView: View {
                             zoomScale: zoomBinding,
                             displayMode: session.pdfDisplayMode,
                             interactionMode: isFocusedPane ? session.pdfInteractionMode : .browse,
-                            inkColor: NSColor.systemBlue,
+                            inkColor: session.pdfHighlightColor.solidNSColor,
+                            cursorColor: isFocusedPane ? session.activeAnnotationCursorColor : .clear,
+                            canvasBackgroundColor: AppSurfaceColors.middleCanvasBackground,
                             searchQuery: isFocusedPane ? session.pdfSearchQuery : "",
                             activeSearchMatchIndex: isFocusedPane ? session.pdfActiveSearchMatchIndex : 0,
                             documentRevision: session.pdfRevisions[tab.id, default: 0],
                             annotationRevision: session.pdfAnnotationRevisions[tab.id, default: 0],
                             zoomRevision: session.pdfZoomRevisions[tab.id, default: 0],
                             fitRevision: session.pdfFitRevisions[tab.id, default: 0],
+                            activeFreeTextAnnotation: session.activeFreeTextSession?.tabID == tab.id ? session.activeFreeTextSession?.annotation : nil,
+                            activeFreeTextPageIndex: session.activeFreeTextSession?.tabID == tab.id ? session.activeFreeTextSession?.pageIndex : nil,
+                            activeFreeTextText: session.activeFreeTextSession?.tabID == tab.id ? (session.activeFreeTextSession?.text ?? "") : "",
+                            activeFreeTextStyle: session.activeFreeTextSession?.tabID == tab.id ? session.activeFreeTextSession?.style : nil,
+                            pendingPlacementImage: isFocusedPane
+                                ? (session.pendingImageForPlacement ?? session.pendingSignatureForPlacement.flatMap { NSImage(data: $0.pngData) })
+                                : nil,
                             onSelectionChanged: { selection in
                                 if isFocusedPane {
                                     session.activePDFSelection = selection
@@ -368,11 +558,21 @@ struct WorkspaceWindowView: View {
                                 session.focusPane(pane.id)
                                 session.editExistingFreeText(annotation, onPageAt: pageIndex)
                             },
+                            onFreeTextTextChanged: { newText in
+                                session.updateActiveFreeText(text: newText)
+                            },
+                            onFreeTextEditingEnded: {
+                                session.finishFreeTextEditing()
+                            },
                             onSignaturePlacementRequested: { point, pageIndex in
                                 session.focusPane(pane.id)
                                 if let sig = session.pendingSignatureForPlacement {
                                     session.placeSignature(sig, at: point, onPageAt: pageIndex)
                                 }
+                            },
+                            onImagePlacementRequested: { point, pageIndex in
+                                session.focusPane(pane.id)
+                                session.placePendingImage(at: point, onPageAt: pageIndex)
                             },
                             onImageDropped: { image, pageIndex, rect in
                                 session.focusPane(pane.id)
@@ -442,6 +642,19 @@ struct WorkspaceWindowView: View {
                     zoomScale: zoomBinding,
                     rotationDegrees: rotationBinding
                 )
+
+            case .epub:
+                if let epub = session.epubDocuments[tab.id] {
+                    let chapterBinding = Binding<Int>(
+                        get: { session.epubChapterIndices[tab.id, default: 0] },
+                        set: { session.epubChapterIndices[tab.id] = $0 }
+                    )
+                    EPUBReaderView(document: epub, chapterIndex: chapterBinding)
+                } else {
+                    ProgressView("Opening EPUB…")
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .onAppear { session.loadDocumentIfNeeded(for: tab.id) }
+                }
 
             case .unsupported:
                 ContentUnavailableView("Unsupported File", systemImage: "doc", description: Text(tab.title))
@@ -575,14 +788,16 @@ struct WorkspaceWindowView: View {
                 .foregroundStyle(.tertiary)
 
             if session.pdfInteractionMode != .browse {
+                Circle()
+                    .fill(Color(nsColor: session.activeAnnotationCursorColor))
+                    .frame(width: 8, height: 8)
+                    .overlay(Circle().strokeBorder(Color.white.opacity(0.65), lineWidth: 0.75))
                 Text("• \(session.pdfInteractionMode.displayLabel)")
                     .font(.caption.weight(.medium))
                     .foregroundStyle(Color.accentColor)
-                Button("Done") {
-                    session.disarmAllTools()
-                }
-                .font(.caption)
-                .buttonStyle(.link)
+                Text("• Esc exit • ⌥↑/↓ color")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
             }
         }
         .padding(.horizontal, 10)
@@ -599,7 +814,7 @@ struct WorkspaceWindowView: View {
             VStack(spacing: 5) {
                 Text("Preview++")
                     .font(.title2.weight(.semibold))
-                Text("Minimal PDF reading, editing, and Markdown notes.")
+                Text("Independent PDF reading, editing, and Markdown notes. Workspaces are optional.")
                     .font(.callout)
                     .foregroundStyle(.secondary)
             }
@@ -615,36 +830,222 @@ struct WorkspaceWindowView: View {
                 }
                 .buttonStyle(.bordered)
 
-                Button("Select Vault…", systemImage: "folder") {
+                Button("Open Workspace…", systemImage: "folder") {
                     session.openFolderPanel()
                 }
                 .buttonStyle(.bordered)
             }
 
-            HStack(spacing: 16) {
-                shortcutHint("⌘N", label: "New")
-                shortcutHint("⌘O", label: "Open File")
-                shortcutHint("⌘⇧O", label: "Select Vault")
-                shortcutHint("⌘B", label: "Sidebar")
-                shortcutHint("⌘⌥B", label: "Tools")
+            HStack(spacing: 8) {
+                shortcutHint("⌘N", label: "New Window") {
+                    let id = coordinator.createEmptyWindowID()
+                    openWindow(value: id)
+                }
+                shortcutHint("⌘O", label: "Open File") {
+                    session.openFilePanel()
+                }
+                shortcutHint("⌘⇧O", label: "Open Workspace") {
+                    session.openFolderPanel()
+                }
+                shortcutHint("⌘B", label: "Sidebar") {
+                    session.toggleLeftSidebar()
+                }
+                shortcutHint("⌘⌥B", label: "Tools") {
+                    session.toggleRightInspector()
+                }
             }
             .padding(.top, 6)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color(nsColor: .windowBackgroundColor))
+        .background(Color(nsColor: AppSurfaceColors.middleCanvasBackground))
     }
 
-    private func shortcutHint(_ keys: String, label: String) -> some View {
-        HStack(spacing: 5) {
-            Text(keys)
-                .font(.caption2.monospaced().weight(.medium))
-                .padding(.horizontal, 5)
-                .padding(.vertical, 2)
-                .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 4))
-            Text(label)
-                .font(.caption)
-                .foregroundStyle(.secondary)
+    private var workspaceCountdownOverlay: some View {
+        let defaultWS = coordinator.previousUsedWorkspace
+        let defaultName = defaultWS?.name ?? "Previous Workspace"
+        let defaultColor = defaultWS?.color.swiftUIColor ?? Color.accentColor
+
+        return ZStack {
+            Rectangle()
+                .fill(.ultraThinMaterial.opacity(0.32))
+                .overlay(Color.black.opacity(0.20))
+                .ignoresSafeArea()
+                .onTapGesture {
+                    session.stayIndependentWindow()
+                }
+
+            TimelineView(.animation) { timeline in
+                let duration = max(0.1, session.workspaceAutoOpenDuration)
+                let startedAt = session.workspaceAutoOpenStartedAt ?? timeline.date
+                let elapsed = max(0, timeline.date.timeIntervalSince(startedAt))
+                let remaining = max(0, duration - elapsed)
+                let progress = max(0, min(1, remaining / duration))
+                let displaySec = max(1, Int(ceil(remaining)))
+
+                VStack(alignment: .leading, spacing: 14) {
+                    HStack(spacing: 12) {
+                        ZStack {
+                            Circle()
+                                .stroke(Color.primary.opacity(0.12), lineWidth: 3)
+                            Circle()
+                                .trim(from: 0, to: progress)
+                                .stroke(defaultColor, style: StrokeStyle(lineWidth: 3, lineCap: .round))
+                                .rotationEffect(.degrees(-90))
+                            Text("\(displaySec)")
+                                .font(.system(size: 13, weight: .semibold, design: .rounded))
+                                .monospacedDigit()
+                                .foregroundStyle(.primary)
+                        }
+                        .frame(width: 34, height: 34)
+
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Opening “\(defaultName)” in \(displaySec)s")
+                                .font(.system(size: 13.5, weight: .semibold))
+                                .monospacedDigit()
+                            Text("Pick a workspace below, or stay independent (Esc)")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+
+                        Spacer(minLength: 8)
+
+                        Button("Stay Independent") {
+                            session.stayIndependentWindow()
+                        }
+                        .font(.caption.weight(.medium))
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                    }
+
+                    GeometryReader { barGeo in
+                        ZStack(alignment: .leading) {
+                            Capsule()
+                                .fill(Color.primary.opacity(0.10))
+                            Capsule()
+                                .fill(defaultColor)
+                                .frame(width: max(0, barGeo.size.width * progress))
+                        }
+                    }
+                    .frame(height: 3.5)
+
+                    let ordered = coordinator.previousWorkspacesForSelection
+                    let independentGroups = coordinator.independentGroups
+
+                    VStack(spacing: 5) {
+                        ForEach(ordered.prefix(5)) { ws in
+                            let isDefault = ws.id == defaultWS?.id
+                            let number = coordinator.workspaceNumber(for: ws.id)
+                            Button {
+                                session.chooseStartupWorkspace(ws)
+                            } label: {
+                                HStack(spacing: 8) {
+                                    if let number {
+                                        Text("\(number)")
+                                            .font(.system(size: 10, weight: .bold, design: .rounded))
+                                            .monospacedDigit()
+                                            .foregroundStyle(.secondary)
+                                            .frame(minWidth: 16, minHeight: 16)
+                                            .background(
+                                                RoundedRectangle(cornerRadius: 4, style: .continuous)
+                                                    .fill(Color.primary.opacity(0.08))
+                                            )
+                                    }
+                                    Circle()
+                                        .fill(ws.color.swiftUIColor)
+                                        .frame(width: 8, height: 8)
+                                    Text(ws.name)
+                                        .font(.system(size: 12.5, weight: isDefault ? .semibold : .medium))
+                                        .foregroundStyle(.primary)
+                                        .lineLimit(1)
+                                    if let folderName = ws.rootURL?.lastPathComponent {
+                                        Text(folderName)
+                                            .font(.caption2)
+                                            .foregroundStyle(.tertiary)
+                                            .lineLimit(1)
+                                    }
+                                    Spacer()
+                                    if isDefault {
+                                        Text("Last used")
+                                            .font(.caption2.weight(.medium))
+                                            .foregroundStyle(.secondary)
+                                    }
+                                    Image(systemName: "chevron.right")
+                                        .font(.system(size: 10, weight: .semibold))
+                                        .foregroundStyle(.tertiary)
+                                }
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 7)
+                                .background(
+                                    RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                        .fill(isDefault ? Color.primary.opacity(0.08) : Color.primary.opacity(0.035))
+                                )
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                        }
+
+                        if !independentGroups.isEmpty {
+                            HStack {
+                                Text("INDEPENDENT GROUPS")
+                                    .font(.system(size: 9.5, weight: .semibold))
+                                    .tracking(0.5)
+                                    .foregroundStyle(.tertiary)
+                                Spacer()
+                            }
+                            .padding(.top, 6)
+                            .padding(.horizontal, 2)
+
+                            ForEach(independentGroups.prefix(4)) { group in
+                                Button {
+                                    session.chooseStartupGroup(group)
+                                } label: {
+                                    HStack(spacing: 8) {
+                                        Image(systemName: "t.square")
+                                            .font(.system(size: 11, weight: .semibold))
+                                            .foregroundStyle(group.color.swiftUIColor)
+                                            .frame(width: 16)
+                                        Text(group.name)
+                                            .font(.system(size: 12.5, weight: .medium))
+                                            .foregroundStyle(.primary)
+                                            .lineLimit(1)
+                                        Spacer()
+                                        Text("\(group.filePaths.count) \(group.filePaths.count == 1 ? "file" : "files")")
+                                            .font(.caption2)
+                                            .foregroundStyle(.tertiary)
+                                        Image(systemName: "chevron.right")
+                                            .font(.system(size: 10, weight: .semibold))
+                                            .foregroundStyle(.tertiary)
+                                    }
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 6.5)
+                                    .background(
+                                        RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                            .fill(Color.primary.opacity(0.035))
+                                    )
+                                    .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                    }
+                }
+                .padding(18)
+                .frame(maxWidth: 460)
+                .background(
+                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        .fill(Color(nsColor: AppSurfaceColors.sidePanelBackground).opacity(0.95))
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        .strokeBorder(Color.primary.opacity(0.12), lineWidth: 1)
+                )
+                .shadow(color: .black.opacity(0.35), radius: 28, y: 12)
+            }
         }
+    }
+
+    private func shortcutHint(_ keys: String, label: String, action: @escaping () -> Void) -> some View {
+        WelcomeShortcutButton(keys: keys, label: label, action: action)
     }
 
     private func handleDroppedFileURLs(_ providers: [NSItemProvider]) -> Bool {
@@ -666,43 +1067,189 @@ struct WorkspaceWindowView: View {
 struct SplitPaneResizeDivider: View {
     var onDragDelta: (CGFloat) -> Void
 
-    @State private var isHovering = false
+    @State private var isActive = false
     @State private var lastTranslationX: CGFloat = 0
 
     var body: some View {
         ZStack {
             Rectangle()
-                .fill(isHovering ? Color.accentColor.opacity(0.6) : Color.primary.opacity(0.10))
-                .frame(width: isHovering ? 2 : 1)
-        }
-        .frame(width: 7)
-        .frame(maxHeight: .infinity)
-        .contentShape(Rectangle())
-        .onHover { hovering in
-            isHovering = hovering
-            if hovering {
-                NSCursor.resizeLeftRight.push()
-            } else {
-                NSCursor.pop()
-            }
-        }
-        .gesture(
-            DragGesture(minimumDistance: 1, coordinateSpace: .global)
-                .onChanged { value in
-                    let delta = value.translation.width - lastTranslationX
-                    lastTranslationX = value.translation.width
-                    onDragDelta(delta)
-                }
-                .onEnded { _ in
+                .fill(isActive ? Color.accentColor.opacity(0.60) : Color.primary.opacity(0.08))
+                .frame(width: isActive ? 2 : 1)
+                .allowsHitTesting(false)
+            ResizeCursorDragHandle(
+                onActiveChanged: { isActive = $0 },
+                onDrag: { totalDelta in
+                    let step = totalDelta - lastTranslationX
+                    lastTranslationX = totalDelta
+                    onDragDelta(step)
+                },
+                onEnded: {
                     lastTranslationX = 0
                 }
-        )
-        .frame(width: 1)
+            )
+            .frame(width: 6)
+            .frame(maxHeight: .infinity)
+        }
+        .frame(width: 5)
+        .frame(maxHeight: .infinity)
+        .zIndex(50)
+    }
+}
+
+struct PaneResizeDivider: View {
+    let isLeading: Bool
+    var onDrag: (CGFloat) -> Void
+    var onEnded: () -> Void
+
+    @State private var isActive = false
+
+    var body: some View {
+        ZStack {
+            Rectangle()
+                .fill(isActive ? Color.accentColor.opacity(0.60) : Color.primary.opacity(0.09))
+                .frame(width: isActive ? 2 : 1)
+                .allowsHitTesting(false)
+            ResizeCursorDragHandle(
+                onActiveChanged: { isActive = $0 },
+                onDrag: onDrag,
+                onEnded: onEnded
+            )
+            .frame(width: 6)
+            .frame(maxHeight: .infinity)
+        }
+        .frame(width: 5)
+        .frame(maxHeight: .infinity)
+        .zIndex(50)
+    }
+}
+
+/// Native AppKit drag handle that registers real cursor rects on hover and disables
+/// competing window cursor rects while dragging so `NSCursor.resizeLeftRight` stays locked.
+private struct ResizeCursorDragHandle: NSViewRepresentable {
+    var onActiveChanged: (Bool) -> Void
+    var onDrag: (CGFloat) -> Void
+    var onEnded: () -> Void
+
+    func makeNSView(context: Context) -> ResizeDragNSView {
+        let view = ResizeDragNSView()
+        view.onActiveChanged = onActiveChanged
+        view.onDrag = onDrag
+        view.onEnded = onEnded
+        return view
+    }
+
+    func updateNSView(_ nsView: ResizeDragNSView, context: Context) {
+        nsView.onActiveChanged = onActiveChanged
+        nsView.onDrag = onDrag
+        nsView.onEnded = onEnded
+        nsView.window?.invalidateCursorRects(for: nsView)
+    }
+
+    final class ResizeDragNSView: NSView {
+        var onActiveChanged: ((Bool) -> Void)?
+        var onDrag: ((CGFloat) -> Void)?
+        var onEnded: (() -> Void)?
+        private var trackingArea: NSTrackingArea?
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            window?.invalidateCursorRects(for: self)
+        }
+
+        override func resetCursorRects() {
+            addCursorRect(bounds, cursor: .resizeLeftRight)
+        }
+
+        override func updateTrackingAreas() {
+            super.updateTrackingAreas()
+            if let existing = trackingArea {
+                removeTrackingArea(existing)
+            }
+            let area = NSTrackingArea(
+                rect: bounds,
+                options: [.mouseEnteredAndExited, .mouseMoved, .cursorUpdate, .activeInKeyWindow, .inVisibleRect],
+                owner: self,
+                userInfo: nil
+            )
+            addTrackingArea(area)
+            trackingArea = area
+        }
+
+        override func cursorUpdate(with event: NSEvent) {
+            NSCursor.resizeLeftRight.set()
+        }
+
+        override func mouseEntered(with event: NSEvent) {
+            NSCursor.resizeLeftRight.set()
+            onActiveChanged?(true)
+        }
+
+        override func mouseMoved(with event: NSEvent) {
+            NSCursor.resizeLeftRight.set()
+        }
+
+        override func mouseExited(with event: NSEvent) {
+            onActiveChanged?(false)
+        }
+
+        override func mouseDown(with event: NSEvent) {
+            guard let window else { return }
+            let startX = NSEvent.mouseLocation.x
+            onActiveChanged?(true)
+            window.disableCursorRects()
+            NSCursor.resizeLeftRight.push()
+            NSCursor.resizeLeftRight.set()
+
+            while let nextEvent = window.nextEvent(matching: [.leftMouseDragged, .leftMouseUp]) {
+                NSCursor.resizeLeftRight.set()
+                let delta = NSEvent.mouseLocation.x - startX
+                if nextEvent.type == .leftMouseDragged {
+                    onDrag?(delta)
+                } else if nextEvent.type == .leftMouseUp {
+                    onDrag?(delta)
+                    break
+                }
+            }
+
+            NSCursor.pop()
+            window.enableCursorRects()
+            window.resetCursorRects()
+            onActiveChanged?(false)
+            onEnded?()
+        }
     }
 }
 
 struct ActiveWorkspaceSessionKey: FocusedValueKey {
     typealias Value = WorkspaceSessionController
+}
+
+private struct WelcomeShortcutButton: View {
+    let keys: String
+    let label: String
+    let action: () -> Void
+
+    @State private var isHovered = false
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 6) {
+                KeycapShortcutView(shortcut: keys, isActive: isHovered)
+                Text(label)
+                    .font(.caption)
+                    .foregroundStyle(isHovered ? .primary : .secondary)
+            }
+            .padding(.horizontal, 8)
+            .padding(.vertical, 5)
+            .background(
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .fill(isHovered ? Color.primary.opacity(0.06) : Color.clear)
+            )
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { isHovered = $0 }
+    }
 }
 
 extension FocusedValues {

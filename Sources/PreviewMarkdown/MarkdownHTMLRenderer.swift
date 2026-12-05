@@ -117,6 +117,58 @@ public struct MarkdownHTMLRenderer: Sendable {
             border-radius: 4px;
             font-weight: 500;
         }
+        mark {
+            background: rgba(255, 224, 102, 0.45);
+            color: inherit;
+            padding: 0.05em 0.22em;
+            border-radius: 3px;
+        }
+        .tag {
+            color: var(--accent);
+            background: rgba(61, 107, 130, 0.12);
+            padding: 0.08em 0.45em;
+            border-radius: 999px;
+            font-size: 0.85em;
+            font-weight: 500;
+        }
+        .math-display {
+            display: block;
+            text-align: center;
+            margin: 1.1em 0;
+            padding: 10px 14px;
+            overflow-x: auto;
+            font-size: 1.14em;
+        }
+        .math-inline {
+            font-size: 1.04em;
+            padding: 0 2px;
+        }
+        .callout {
+            margin: 1em 0;
+            padding: 12px 14px;
+            border-radius: 8px;
+            border-left: 4px solid var(--callout-color, var(--accent));
+            background: var(--surface);
+        }
+        .callout-title {
+            font-weight: 600;
+            margin-bottom: 6px;
+            color: var(--callout-color, var(--accent));
+            display: flex;
+            align-items: center;
+            gap: 6px;
+        }
+        .callout-tip { --callout-color: #2f9e73; }
+        .callout-warning, .callout-caution { --callout-color: #d97724; }
+        .callout-important { --callout-color: #8b5cf6; }
+        .callout-note, .callout-info { --callout-color: #3b82f6; }
+        .footnotes {
+            margin-top: 2em;
+            padding-top: 1em;
+            border-top: 1px solid var(--border);
+            font-size: 0.9em;
+            color: var(--muted);
+        }
         </style>
         </head>
         <body>
@@ -132,7 +184,29 @@ public struct MarkdownHTMLRenderer: Sendable {
         let normalized = markdown
             .replacingOccurrences(of: "\r\n", with: "\n")
             .replacingOccurrences(of: "\r", with: "\n")
-        let lines = normalized.components(separatedBy: "\n")
+        var lines = normalized.components(separatedBy: "\n")
+
+        // Strip YAML frontmatter if present at top of file
+        if lines.first?.trimmingCharacters(in: .whitespaces) == "---",
+           let endIdx = lines.dropFirst().firstIndex(where: { $0.trimmingCharacters(in: .whitespaces) == "---" }) {
+            lines = Array(lines.dropFirst(endIdx + 1))
+        }
+
+        // Collect footnote definitions [^id]: text
+        var footnotes: [(String, String)] = []
+        var filteredLines: [String] = []
+        for line in lines {
+            let t = line.trimmingCharacters(in: .whitespaces)
+            if t.hasPrefix("[^"),
+               let colonRange = t.range(of: "]: ") {
+                let id = String(t[t.index(t.startIndex, offsetBy: 2)..<colonRange.lowerBound])
+                let body = String(t[colonRange.upperBound...])
+                footnotes.append((id, body))
+            } else {
+                filteredLines.append(line)
+            }
+        }
+        lines = filteredLines
 
         var html: [String] = []
         var i = 0
@@ -144,6 +218,34 @@ public struct MarkdownHTMLRenderer: Sendable {
             // Blank line
             if trimmed.isEmpty {
                 i += 1
+                continue
+            }
+
+            // Display math block $$...$$
+            if trimmed.hasPrefix("$$") {
+                if trimmed.count > 4 && trimmed.hasSuffix("$$") {
+                    let inner = String(trimmed.dropFirst(2).dropLast(2)).trimmingCharacters(in: .whitespaces)
+                    html.append("<div class=\"math-display\">\(TeXMathMLRenderer.render(inner, display: true))</div>")
+                    i += 1
+                    continue
+                }
+                var mathLines: [String] = []
+                let afterOpen = String(trimmed.dropFirst(2))
+                if !afterOpen.isEmpty { mathLines.append(afterOpen) }
+                i += 1
+                while i < lines.count {
+                    let mt = lines[i].trimmingCharacters(in: .whitespaces)
+                    if mt.hasSuffix("$$") {
+                        let beforeClose = String(mt.dropLast(2))
+                        if !beforeClose.isEmpty { mathLines.append(beforeClose) }
+                        i += 1
+                        break
+                    }
+                    mathLines.append(lines[i])
+                    i += 1
+                }
+                let tex = mathLines.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
+                html.append("<div class=\"math-display\">\(TeXMathMLRenderer.render(tex, display: true))</div>")
                 continue
             }
 
@@ -205,7 +307,7 @@ public struct MarkdownHTMLRenderer: Sendable {
                 continue
             }
 
-            // Blockquote
+            // Blockquote & Obsidian Callouts (> [!note] Title)
             if trimmed.hasPrefix(">") {
                 var quoteLines: [String] = []
                 while i < lines.count {
@@ -215,7 +317,22 @@ public struct MarkdownHTMLRenderer: Sendable {
                     quoteLines.append(stripped)
                     i += 1
                 }
-                html.append("<blockquote>\(renderBodyHTML(quoteLines.joined(separator: "\n")))</blockquote>")
+                if let first = quoteLines.first,
+                   first.hasPrefix("[!"),
+                   let closeBracket = first.firstIndex(of: "]") {
+                    let kind = String(first[first.index(first.startIndex, offsetBy: 2)..<closeBracket]).lowercased()
+                    let customTitle = String(first[first.index(after: closeBracket)...]).trimmingCharacters(in: .whitespaces)
+                    let title = customTitle.isEmpty ? kind.capitalized : customTitle
+                    let bodyContent = Array(quoteLines.dropFirst()).joined(separator: "\n")
+                    html.append("""
+                    <div class="callout callout-\(escapeHTML(kind))">
+                        <div class="callout-title">\(escapeHTML(title))</div>
+                        <div class="callout-body">\(renderBodyHTML(bodyContent))</div>
+                    </div>
+                    """)
+                } else {
+                    html.append("<blockquote>\(renderBodyHTML(quoteLines.joined(separator: "\n")))</blockquote>")
+                }
                 continue
             }
 
@@ -270,6 +387,15 @@ public struct MarkdownHTMLRenderer: Sendable {
             html.append("<p>\(renderInline(paraLines.joined(separator: " ")))</p>")
         }
 
+        if !footnotes.isEmpty {
+            var fnHTML = "<div class=\"footnotes\"><ol>"
+            for (id, body) in footnotes {
+                fnHTML += "<li id=\"fn-\(escapeHTML(id))\">\(renderInline(body))</li>"
+            }
+            fnHTML += "</ol></div>"
+            html.append(fnHTML)
+        }
+
         return html.joined(separator: "\n")
     }
 
@@ -279,11 +405,19 @@ public struct MarkdownHTMLRenderer: Sendable {
         var result = escapeHTML(text)
 
         // Inline code first using placeholder tokens so inner symbols aren't formatted
-        var codeSpans: [String] = []
+        var protectedSpans: [String] = []
         result = replacingRegex(#"`([^`]+)`"#, in: result) { groups in
-            let idx = codeSpans.count
-            codeSpans.append("<code>\(groups[1])</code>")
-            return "\u{0007}CODE\(idx)\u{0007}"
+            let idx = protectedSpans.count
+            protectedSpans.append("<code>\(groups[1])</code>")
+            return "\u{0007}SPAN\(idx)\u{0007}"
+        }
+
+        // Inline math $...$
+        result = replacingRegex(#"\$([^\s\$][^$\n]*?[^\s\$]|[^\s\$])\$"#, in: result) { groups in
+            let idx = protectedSpans.count
+            let rendered = TeXMathMLRenderer.render(groups[1], display: false)
+            protectedSpans.append("<span class=\"math-inline\">\(rendered)</span>")
+            return "\u{0007}SPAN\(idx)\u{0007}"
         }
 
         // Images ![alt](url)
@@ -296,9 +430,26 @@ public struct MarkdownHTMLRenderer: Sendable {
             "<a href=\"\(groups[2])\">\(groups[1])</a>"
         }
 
-        // Wikilinks [[Note Name]]
+        // Footnote references [^1]
+        result = replacingRegex(#"\[\^([^\]]+)\]"#, in: result) { groups in
+            "<sup><a href=\"#fn-\(groups[1])\">[\(groups[1])]</a></sup>"
+        }
+
+        // Wikilinks [[Note|Alias]] or [[Note]]
         result = replacingRegex(#"\[\[([^\]]+)\]\]"#, in: result) { groups in
-            "<span class=\"wikilink\">\(groups[1])</span>"
+            let parts = groups[1].components(separatedBy: "|")
+            let label = parts.count > 1 ? parts[1] : parts[0]
+            return "<span class=\"wikilink\">\(label)</span>"
+        }
+
+        // Highlight ==text==
+        result = replacingRegex(#"==([^=]+)=="#, in: result) { groups in
+            "<mark>\(groups[1])</mark>"
+        }
+
+        // Obsidian tags #tag
+        result = replacingRegex(#"(?<!\S)#([A-Za-z][A-Za-z0-9_/-]*)"#, in: result) { groups in
+            "<span class=\"tag\">#\(groups[1])</span>"
         }
 
         // Bold **text** or __text__
@@ -319,8 +470,8 @@ public struct MarkdownHTMLRenderer: Sendable {
             "<del>\(groups[1])</del>"
         }
 
-        for (idx, span) in codeSpans.enumerated() {
-            result = result.replacingOccurrences(of: "\u{0007}CODE\(idx)\u{0007}", with: span)
+        for (idx, span) in protectedSpans.enumerated() {
+            result = result.replacingOccurrences(of: "\u{0007}SPAN\(idx)\u{0007}", with: span)
         }
         return result
     }
@@ -406,5 +557,220 @@ public struct MarkdownHTMLRenderer: Sendable {
             mutable.replaceCharacters(in: match.range, with: transform(groups))
         }
         return mutable as String
+    }
+}
+
+/// Pure-Swift offline TeX-to-MathML converter for WebKit's native MathML engine.
+enum TeXMathMLRenderer {
+    private static let symbols: [String: String] = [
+        "alpha": "α", "beta": "β", "gamma": "γ", "delta": "δ", "epsilon": "ϵ", "varepsilon": "ε",
+        "zeta": "ζ", "eta": "η", "theta": "θ", "iota": "ι", "kappa": "κ", "lambda": "λ",
+        "mu": "μ", "nu": "ν", "xi": "ξ", "pi": "π", "rho": "ρ", "sigma": "σ", "tau": "τ",
+        "upsilon": "υ", "phi": "ϕ", "varphi": "φ", "chi": "χ", "psi": "ψ", "omega": "ω",
+        "Gamma": "Γ", "Delta": "Δ", "Theta": "Θ", "Lambda": "Λ", "Xi": "Ξ", "Pi": "Π",
+        "Sigma": "Σ", "Phi": "Φ", "Psi": "Ψ", "Omega": "Ω",
+        "pm": "±", "mp": "∓", "times": "×", "div": "÷", "cdot": "·", "ast": "∗",
+        "le": "≤", "leq": "≤", "ge": "≥", "geq": "≥", "ne": "≠", "neq": "≠",
+        "approx": "≈", "equiv": "≡", "sim": "∼", "propto": "∝",
+        "infty": "∞", "partial": "∂", "nabla": "∇", "sum": "∑", "prod": "∏", "int": "∫",
+        "in": "∈", "notin": "∉", "subset": "⊂", "subseteq": "⊆", "cup": "∪", "cap": "∩",
+        "forall": "∀", "exists": "∃", "neg": "¬", "land": "∧", "lor": "∨",
+        "to": "→", "rightarrow": "→", "leftarrow": "←", "leftrightarrow": "↔",
+        "Rightarrow": "⇒", "Leftarrow": "⇐", "Leftrightarrow": "⇔", "mapsto": "↦",
+        "lim": "lim", "sin": "sin", "cos": "cos", "tan": "tan", "log": "log", "ln": "ln", "exp": "exp"
+    ]
+
+    static func render(_ tex: String, display: Bool) -> String {
+        var scanner = Scanner(tex)
+        let inner = scanner.parseSequence(stopAt: nil)
+        let dispAttr = display ? " display=\"block\"" : ""
+        return "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"\(dispAttr)><mrow>\(inner)</mrow></math>"
+    }
+
+    private struct Scanner {
+        let chars: [Character]
+        var idx: Int = 0
+
+        init(_ s: String) {
+            self.chars = Array(s)
+        }
+
+        mutating func skipSpaces() {
+            while idx < chars.count && chars[idx].isWhitespace {
+                idx += 1
+            }
+        }
+
+        mutating func parseSequence(stopAt stop: Character?) -> String {
+            var out = ""
+            while idx < chars.count {
+                skipSpaces()
+                if idx >= chars.count { break }
+                let ch = chars[idx]
+                if let stop, ch == stop {
+                    idx += 1
+                    break
+                }
+                if ch == "}" { break }
+                out += parseAtomWithScripts()
+            }
+            return out
+        }
+
+        mutating func parseAtomWithScripts() -> String {
+            var base = parseAtom()
+            var sub: String?
+            var sup: String?
+            while true {
+                skipSpaces()
+                guard idx < chars.count else { break }
+                if chars[idx] == "_" && sub == nil {
+                    idx += 1
+                    sub = parseAtom()
+                } else if chars[idx] == "^" && sup == nil {
+                    idx += 1
+                    sup = parseAtom()
+                } else {
+                    break
+                }
+            }
+            if let sub, let sup {
+                base = "<msubsup>\(base)\(sub)\(sup)</msubsup>"
+            } else if let sub {
+                base = "<msub>\(base)\(sub)</msub>"
+            } else if let sup {
+                base = "<msup>\(base)\(sup)</msup>"
+            }
+            return base
+        }
+
+        mutating func parseAtom() -> String {
+            skipSpaces()
+            guard idx < chars.count else { return "<mrow></mrow>" }
+            let ch = chars[idx]
+
+            if ch == "{" {
+                idx += 1
+                return "<mrow>\(parseSequence(stopAt: "}"))</mrow>"
+            }
+
+            if ch == "\\" {
+                idx += 1
+                var cmd = ""
+                while idx < chars.count && chars[idx].isLetter {
+                    cmd.append(chars[idx])
+                    idx += 1
+                }
+                if cmd.isEmpty && idx < chars.count {
+                    let sym = String(chars[idx])
+                    idx += 1
+                    return "<mo>\(escape(sym))</mo>"
+                }
+                switch cmd {
+                case "frac":
+                    let num = parseAtom()
+                    let den = parseAtom()
+                    return "<mfrac>\(num)\(den)</mfrac>"
+                case "sqrt":
+                    skipSpaces()
+                    if idx < chars.count && chars[idx] == "[" {
+                        idx += 1
+                        let root = parseSequence(stopAt: "]")
+                        let body = parseAtom()
+                        return "<mroot>\(body)<mrow>\(root)</mrow></mroot>"
+                    }
+                    let body = parseAtom()
+                    return "<msqrt>\(body)</msqrt>"
+                case "text", "mathrm":
+                    let txt = parseRawBraced()
+                    return "<mtext>\(escape(txt))</mtext>"
+                case "mathbf", "mathbb":
+                    let inner = parseAtom()
+                    return "<mstyle fontweight=\"bold\">\(inner)</mstyle>"
+                case "left", "right":
+                    skipSpaces()
+                    if idx < chars.count {
+                        let delim = chars[idx]
+                        idx += 1
+                        if delim == "." { return "" }
+                        return "<mo>\(escape(String(delim)))</mo>"
+                    }
+                    return ""
+                case "begin":
+                    let env = parseRawBraced()
+                    return parseMatrix(env: env)
+                default:
+                    if let sym = TeXMathMLRenderer.symbols[cmd] {
+                        let isFunction = ["lim", "sin", "cos", "tan", "log", "ln", "exp"].contains(cmd)
+                        return isFunction ? "<mi>\(sym)</mi>" : "<mo>\(sym)</mo>"
+                    }
+                    return "<mi>\(escape(cmd))</mi>"
+                }
+            }
+
+            idx += 1
+            if ch.isNumber {
+                var num = String(ch)
+                while idx < chars.count && (chars[idx].isNumber || chars[idx] == ".") {
+                    num.append(chars[idx])
+                    idx += 1
+                }
+                return "<mn>\(num)</mn>"
+            }
+            if ch.isLetter {
+                return "<mi>\(ch)</mi>"
+            }
+            return "<mo>\(escape(String(ch)))</mo>"
+        }
+
+        mutating func parseRawBraced() -> String {
+            skipSpaces()
+            guard idx < chars.count && chars[idx] == "{" else { return "" }
+            idx += 1
+            var depth = 1
+            var out = ""
+            while idx < chars.count && depth > 0 {
+                let c = chars[idx]
+                idx += 1
+                if c == "{" { depth += 1; out.append(c) }
+                else if c == "}" { depth -= 1; if depth > 0 { out.append(c) } }
+                else { out.append(c) }
+            }
+            return out
+        }
+
+        mutating func parseMatrix(env: String) -> String {
+            let endToken = "\\end{\(env)}"
+            var content = ""
+            while idx < chars.count {
+                let remaining = String(chars[idx...])
+                if remaining.hasPrefix(endToken) {
+                    idx += endToken.count
+                    break
+                }
+                content.append(chars[idx])
+                idx += 1
+            }
+            let rows = content.components(separatedBy: "\\\\").map { row in
+                row.components(separatedBy: "&").map { cell in
+                    var sub = Scanner(cell)
+                    return "<mtd><mrow>\(sub.parseSequence(stopAt: nil))</mrow></mtd>"
+                }.joined()
+            }.map { "<mtr>\($0)</mtr>" }.joined()
+
+            let table = "<mtable>\(rows)</mtable>"
+            if env == "bmatrix" {
+                return "<mrow><mo>[</mo>\(table)<mo>]</mo></mrow>"
+            } else if env == "pmatrix" {
+                return "<mrow><mo>(</mo>\(table)<mo>)</mo></mrow>"
+            }
+            return table
+        }
+
+        private func escape(_ s: String) -> String {
+            s.replacingOccurrences(of: "&", with: "&amp;")
+                .replacingOccurrences(of: "<", with: "&lt;")
+                .replacingOccurrences(of: ">", with: "&gt;")
+        }
     }
 }

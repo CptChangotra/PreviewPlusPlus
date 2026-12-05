@@ -30,7 +30,7 @@ struct RightInspectorView: View {
                         markdownSection(for: tab)
                     case .image:
                         imageSection(for: tab)
-                    case .unsupported:
+                    case .epub, .unsupported:
                         EmptyView()
                     }
                 } else {
@@ -45,8 +45,8 @@ struct RightInspectorView: View {
             }
             .padding(12)
         }
-        .frame(minWidth: 225, idealWidth: 252, maxWidth: 295)
-        .background(Color(nsColor: .controlBackgroundColor).opacity(0.55))
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color(nsColor: AppSurfaceColors.sidePanelBackground))
     }
 
     // MARK: - Document Tagging (todo, doing, done)
@@ -151,14 +151,15 @@ struct RightInspectorView: View {
                             session.pdfHighlightColor = color
                         } label: {
                             Circle()
-                                .fill(Color(nsColor: color.nsColor.withAlphaComponent(0.95)))
+                                .fill(Color(nsColor: color.solidNSColor))
                                 .frame(width: 11, height: 11)
                                 .overlay(
                                     Circle()
-                                        .strokeBorder(Color.primary.opacity(session.pdfHighlightColor == color ? 0.8 : 0), lineWidth: 1.5)
+                                        .strokeBorder(Color.primary.opacity(session.pdfHighlightColor == color ? 0.85 : 0), lineWidth: 1.5)
                                 )
                         }
                         .buttonStyle(.plain)
+                        .help("\(color.displayName) (⌥↑ / ⌥↓)")
                     }
                 }
             }
@@ -215,21 +216,38 @@ struct RightInspectorView: View {
     }
 
     private var pdfInsertAndMergeSection: some View {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: 6) {
             sectionHeader("Compose & Merge")
 
             compactActionRow(icon: "photo.badge.plus", title: "Insert Image", shortcut: "⌘⇧I") {
                 session.pickAndEmbedImageOnCurrentPage()
             }
-            compactActionRow(icon: "doc.badge.plus", title: "Add Blank Page", shortcut: "⌘⌥1") {
-                session.addStyledPage(.blank)
+
+            // Live visual paper style cards for inserting Blank, Ruled, or Grid pages
+            HStack(spacing: 6) {
+                ForEach(PDFBlankPageStyle.allCases) { style in
+                    Button {
+                        session.addStyledPage(style)
+                    } label: {
+                        VStack(spacing: 3) {
+                            MiniPageStylePreview(style: style)
+                                .frame(height: 36)
+                            Text(style.rawValue.capitalized)
+                                .font(.system(size: 10, weight: .medium))
+                                .foregroundStyle(.secondary)
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding(4)
+                        .background(
+                            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                .fill(Color.primary.opacity(0.04))
+                        )
+                    }
+                    .buttonStyle(.plain)
+                    .help("Insert \(style.displayName)")
+                }
             }
-            compactActionRow(icon: "text.alignleft", title: "Add Ruled Page", shortcut: "⌘⌥2") {
-                session.addStyledPage(.ruled)
-            }
-            compactActionRow(icon: "squareshape.split.3x3", title: "Add Grid Page", shortcut: "⌘⌥3") {
-                session.addStyledPage(.grid)
-            }
+
             compactActionRow(icon: "rectangle.stack.badge.plus", title: "Slide In Pages…", shortcut: "⌘⌥S") {
                 onRequestSlideInSheet()
             }
@@ -268,14 +286,7 @@ struct RightInspectorView: View {
                         shortcut: idx == 0 ? "⌘⌥G" : nil,
                         isActive: isPlacing
                     ) {
-                        if isPlacing {
-                            session.pdfInteractionMode = .browse
-                            session.pendingSignatureForPlacement = nil
-                        } else {
-                            session.pendingSignatureForPlacement = signature
-                            session.pdfInteractionMode = .placeSignature
-                            session.showStatus("Click anywhere on the PDF page to sign")
-                        }
+                        session.armSignaturePlacement(signature)
                     }
                     .contextMenu {
                         Button("Delete Signature", role: .destructive) {
@@ -476,63 +487,52 @@ struct RightInspectorView: View {
     }
 }
 
-/// Renders compact Apple SF Symbol keycap tokens for modifier keys and single-character triggers.
-private struct KeycapShortcutView: View {
-    let shortcut: String
-    let isActive: Bool
-
-    private var tokens: [String] {
-        shortcut.map { String($0) }
-    }
+private struct MiniPageStylePreview: View {
+    let style: PDFBlankPageStyle
 
     var body: some View {
-        HStack(spacing: 2) {
-            ForEach(tokens.indices, id: \.self) { idx in
-                KeycapTokenChip(token: tokens[idx], isActive: isActive)
+        ZStack {
+            RoundedRectangle(cornerRadius: 4, style: .continuous)
+                .fill(Color(red: 0.99, green: 0.985, blue: 0.96))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 4, style: .continuous)
+                        .strokeBorder(Color.primary.opacity(0.14), lineWidth: 0.75)
+                )
+
+            Canvas { ctx, size in
+                let lineColor = Color(red: 0.65, green: 0.74, blue: 0.85, opacity: 0.5)
+                switch style {
+                case .blank:
+                    break
+                case .ruled:
+                    var y: CGFloat = 7
+                    while y < size.height - 4 {
+                        var path = Path()
+                        path.move(to: CGPoint(x: 4, y: y))
+                        path.addLine(to: CGPoint(x: size.width - 4, y: y))
+                        ctx.stroke(path, with: .color(lineColor), lineWidth: 0.6)
+                        y += 6
+                    }
+                case .grid:
+                    var y: CGFloat = 6
+                    while y < size.height - 3 {
+                        var path = Path()
+                        path.move(to: CGPoint(x: 3, y: y))
+                        path.addLine(to: CGPoint(x: size.width - 3, y: y))
+                        ctx.stroke(path, with: .color(lineColor), lineWidth: 0.5)
+                        y += 6
+                    }
+                    var x: CGFloat = 6
+                    while x < size.width - 3 {
+                        var path = Path()
+                        path.move(to: CGPoint(x: x, y: 3))
+                        path.addLine(to: CGPoint(x: x, y: size.height - 3))
+                        ctx.stroke(path, with: .color(lineColor), lineWidth: 0.5)
+                        x += 6
+                    }
+                }
             }
-        }
-    }
-}
-
-private struct KeycapTokenChip: View {
-    let token: String
-    let isActive: Bool
-
-    var body: some View {
-        let fg: Color = isActive ? Color.accentColor : Color.secondary.opacity(0.85)
-        let bg: Color = isActive ? Color.accentColor.opacity(0.16) : Color.primary.opacity(0.055)
-        let border: Color = isActive ? Color.accentColor.opacity(0.35) : Color.primary.opacity(0.08)
-
-        tokenContent
-            .foregroundStyle(fg)
-            .frame(minWidth: 14)
-            .frame(height: 15)
-            .padding(.horizontal, 2)
-            .background(RoundedRectangle(cornerRadius: 3.5, style: .continuous).fill(bg))
-            .overlay(RoundedRectangle(cornerRadius: 3.5, style: .continuous).strokeBorder(border, lineWidth: 0.5))
-    }
-
-    @ViewBuilder
-    private var tokenContent: some View {
-        switch token {
-        case "⌘":
-            Image(systemName: "command")
-                .font(.system(size: 8.5, weight: .medium))
-        case "⇧":
-            Image(systemName: "shift")
-                .font(.system(size: 8.5, weight: .medium))
-        case "⌥":
-            Image(systemName: "option")
-                .font(.system(size: 8.5, weight: .medium))
-        case "⌃":
-            Image(systemName: "control")
-                .font(.system(size: 8.5, weight: .medium))
-        case "⌫":
-            Image(systemName: "delete.left")
-                .font(.system(size: 8.5, weight: .medium))
-        default:
-            Text(token)
-                .font(.system(size: 9, weight: .semibold, design: .rounded))
+            .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
         }
     }
 }

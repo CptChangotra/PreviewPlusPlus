@@ -7,10 +7,12 @@ let package = Package(
         .macOS(.v15)
     ],
     products: [
-        .executable(name: "PreviewPlusPlus", targets: ["PreviewApp"]),
+        .executable(name: "Preview++", targets: ["PreviewApp"]),
+        .executable(name: "ppp", targets: ["PreviewCLI"]),
         .library(name: "PreviewCore", targets: ["PreviewCore"]),
         .library(name: "PreviewPDF", targets: ["PreviewPDF"]),
         .library(name: "PreviewMarkdown", targets: ["PreviewMarkdown"]),
+        .library(name: "PreviewEPUB", targets: ["PreviewEPUB"]),
         .library(name: "PreviewImage", targets: ["PreviewImage"]),
         .library(name: "PreviewAI", targets: ["PreviewAI"])
     ],
@@ -31,6 +33,10 @@ let package = Package(
             dependencies: ["PreviewCore"]
         ),
         .target(
+            name: "PreviewEPUB",
+            dependencies: ["PreviewCore"]
+        ),
+        .target(
             name: "PreviewImage",
             dependencies: ["PreviewCore"]
         ),
@@ -44,10 +50,15 @@ let package = Package(
                 "PreviewCore",
                 "PreviewPDF",
                 "PreviewMarkdown",
+                "PreviewEPUB",
                 "PreviewImage",
                 "PreviewAI"
             ],
             exclude: ["Resources"]
+        ),
+        .executableTarget(
+            name: "PreviewCLI",
+            dependencies: ["PreviewCore"]
         ),
         .testTarget(
             name: "PreviewCoreTests",
@@ -62,6 +73,10 @@ let package = Package(
             dependencies: ["PreviewMarkdown", "PreviewCore"]
         ),
         .testTarget(
+            name: "PreviewEPUBTests",
+            dependencies: ["PreviewEPUB", "PreviewCore"]
+        ),
+        .testTarget(
             name: "PreviewAITests",
             dependencies: ["PreviewAI", "PreviewCore"]
         ),
@@ -71,6 +86,7 @@ let package = Package(
                 "PreviewCore",
                 "PreviewPDF",
                 "PreviewMarkdown",
+                "PreviewEPUB",
                 "PreviewImage",
                 "PreviewAI"
             ]

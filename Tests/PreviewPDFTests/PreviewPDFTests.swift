@@ -142,4 +142,32 @@ final class PreviewPDFTests: XCTestCase {
         XCTAssertTrue(collected.contains { $0.kindLabel == "Text Box" && $0.excerpt.contains("Line 1") })
         XCTAssertTrue(collected.contains { $0.kindLabel == "Sticky Note" && $0.excerpt == "Remember proof" })
     }
+
+    func testHighlightColorSteppingWrapsAndAppliesToInkAndStickyNotes() throws {
+        // Stepping forward wraps cleanly across all highlight colors (Option+Down)
+        XCTAssertEqual(PDFHighlightColor.yellow.stepped(by: 1), .green)
+        XCTAssertEqual(PDFHighlightColor.pink.stepped(by: 1), .yellow)
+        // Stepping backward wraps cleanly (Option+Up)
+        XCTAssertEqual(PDFHighlightColor.yellow.stepped(by: -1), .pink)
+        XCTAssertEqual(PDFHighlightColor.blue.stepped(by: -1), .green)
+
+        let doc = PDFDocument()
+        try engine.addPage(style: .blank, in: doc)
+
+        let stroke = try engine.addInkStroke(
+            points: [CGPoint(x: 50, y: 50), CGPoint(x: 120, y: 90)],
+            onPageAt: 0,
+            in: doc,
+            color: PDFHighlightColor.pink.solidNSColor
+        )
+        let note = try engine.addStickyNote(
+            text: "Pink note",
+            at: CGPoint(x: 140, y: 200),
+            onPageAt: 0,
+            in: doc,
+            color: PDFHighlightColor.green.solidNSColor
+        )
+        XCTAssertEqual(stroke.color, PDFHighlightColor.pink.solidNSColor)
+        XCTAssertEqual(note.color, PDFHighlightColor.green.solidNSColor)
+    }
 }

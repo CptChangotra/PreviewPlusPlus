@@ -21,6 +21,50 @@ public struct WorkspaceSearchResult: Identifiable, Hashable, Sendable {
 public struct FileSystemService: Sendable {
     public init() {}
 
+    /// Returns `true` when an error indicates macOS TCC / filesystem permission denial (`EACCES`, `EPERM`, or Cocoa read/write no-permission).
+    public static func isPermissionDenied(_ error: Error) -> Bool {
+        let nsError = error as NSError
+        if nsError.domain == NSCocoaErrorDomain {
+            if nsError.code == NSFileReadNoPermissionError || nsError.code == NSFileWriteNoPermissionError {
+                return true
+            }
+        }
+        if nsError.domain == NSPOSIXErrorDomain {
+            if nsError.code == Int(EACCES) || nsError.code == Int(EPERM) {
+                return true
+            }
+        }
+        if let underlying = nsError.userInfo[NSUnderlyingErrorKey] as? Error {
+            return isPermissionDenied(underlying)
+        }
+        return false
+    }
+
+    /// Probes whether `directoryURL` can be listed under current macOS permissions.
+    public func checkDirectoryAccess(at directoryURL: URL) -> Bool {
+        do {
+            _ = try FileManager.default.contentsOfDirectory(
+                at: directoryURL,
+                includingPropertiesForKeys: nil,
+                options: [.skipsHiddenFiles]
+            )
+            return true
+        } catch {
+            return !Self.isPermissionDenied(error)
+        }
+    }
+
+    /// Probes whether `fileURL` can be opened for reading under current macOS permissions.
+    public func checkFileReadAccess(at fileURL: URL) -> Bool {
+        do {
+            let handle = try FileHandle(forReadingFrom: fileURL)
+            try? handle.close()
+            return true
+        } catch {
+            return !Self.isPermissionDenied(error)
+        }
+    }
+
     /// Searches only files within the current workspace (its folder tree + any open workspace tabs).
     public func searchWorkspaceFiles(
         query: String,
@@ -95,6 +139,68 @@ public struct FileSystemService: Sendable {
             }
             .prefix(limit)
             .map(\.0)
+    }
+
+    /// Searches PDF and Markdown files across a list of root directories (used as a fast Mac-wide search & fallback).
+    public func searchPDFAndMarkdownFiles(
+        query: String,
+        in roots: [URL],
+        limit: Int = 36
+    ) -> [WorkspaceSearchResult] {
+        var seen = Set<String>()
+        var candidates: [WorkspaceSearchResult] = []
+        let fm = FileManager.default
+        let skippedNames: Set<String> = ["node_modules", ".git", ".build", "DerivedData", "Library"]
+
+        for root in roots {
+            let stdRoot = root.standardizedFileURL
+            guard let enumerator = fm.enumerator(
+                at: stdRoot,
+                includingPropertiesForKeys: [.isDirectoryKey],
+                options: [.skipsHiddenFiles, .skipsPackageDescendants]
+            ) else { continue }
+
+            for case let url as URL in enumerator {
+                if skippedNames.contains(url.lastPathComponent) {
+                    enumerator.skipDescendants()
+                    continue
+                }
+                let kind = DocumentKind.detect(for: url)
+                guard kind == .pdf || kind == .markdown else { continue }
+                let path = url.standardizedFileURL.path
+                guard seen.insert(path).inserted else { continue }
+                candidates.append(
+                    WorkspaceSearchResult(
+                        url: url,
+                        relativePath: url.deletingLastPathComponent().lastPathComponent + "/" + url.lastPathComponent,
+                        kind: kind
+                    )
+                )
+                if candidates.count >= 400 { break }
+            }
+            if candidates.count >= 400 { break }
+        }
+
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if trimmed.isEmpty {
+            return Array(candidates.prefix(limit))
+        }
+
+        return candidates.compactMap { item -> (WorkspaceSearchResult, Int)? in
+            let name = item.fileName.lowercased()
+            let rel = item.relativePath.lowercased()
+            if name.hasPrefix(trimmed) { return (item, 300 - name.count) }
+            if name.contains(trimmed) { return (item, 200 - name.count) }
+            if rel.contains(trimmed) { return (item, 120 - rel.count) }
+            if isSubsequence(trimmed, of: name) { return (item, 70 - name.count) }
+            return nil
+        }
+        .sorted { lhs, rhs in
+            if lhs.1 != rhs.1 { return lhs.1 > rhs.1 }
+            return lhs.0.fileName.localizedStandardCompare(rhs.0.fileName) == .orderedAscending
+        }
+        .prefix(limit)
+        .map(\.0)
     }
 
     private func isSubsequence(_ needle: String, of haystack: String) -> Bool {

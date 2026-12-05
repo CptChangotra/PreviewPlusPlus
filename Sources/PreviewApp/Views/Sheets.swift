@@ -329,12 +329,17 @@ struct NewDocumentSheet: View {
             }
 
             if selectedType == .pdf {
-                Picker("Page Style", selection: $pdfStyle) {
-                    ForEach(PDFBlankPageStyle.allCases) { style in
-                        Text(style.displayName).tag(style)
+                VStack(spacing: 8) {
+                    Picker("Page Style", selection: $pdfStyle) {
+                        ForEach(PDFBlankPageStyle.allCases) { style in
+                            Text(style.displayName).tag(style)
+                        }
                     }
+                    .pickerStyle(.segmented)
+
+                    PDFPageStyleLivePreview(style: pdfStyle)
+                        .frame(height: 86)
                 }
-                .pickerStyle(.segmented)
             }
 
             TextField(
@@ -360,7 +365,15 @@ struct NewDocumentSheet: View {
         .padding(18)
         .frame(width: 350)
         .onAppear {
+            selectedType = (session.preferredNewDocumentType == .pdf) ? .pdf : .markdown
+            if !session.pendingNewDocumentName.isEmpty {
+                fileName = session.pendingNewDocumentName
+            }
             isNameFocused = true
+        }
+        .onDisappear {
+            session.preferredNewDocumentType = .markdown
+            session.pendingNewDocumentName = ""
         }
     }
 
@@ -531,5 +544,64 @@ struct NewGroupSheet: View {
         )
         dismiss()
         session.switchToGroup(created)
+    }
+}
+
+private struct PDFPageStyleLivePreview: View {
+    let style: PDFBlankPageStyle
+
+    var body: some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .fill(Color(red: 0.99, green: 0.985, blue: 0.96))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .strokeBorder(Color.primary.opacity(0.14), lineWidth: 1)
+                )
+
+            GeometryReader { geo in
+                Canvas { ctx, size in
+                    let lineColor = Color(red: 0.65, green: 0.74, blue: 0.85, opacity: 0.45)
+                    switch style {
+                    case .blank:
+                        break
+                    case .ruled:
+                        var y: CGFloat = 14
+                        while y < size.height - 8 {
+                            var path = Path()
+                            path.move(to: CGPoint(x: 10, y: y))
+                            path.addLine(to: CGPoint(x: size.width - 10, y: y))
+                            ctx.stroke(path, with: .color(lineColor), lineWidth: 0.75)
+                            y += 12
+                        }
+                    case .grid:
+                        var y: CGFloat = 10
+                        while y < size.height - 6 {
+                            var path = Path()
+                            path.move(to: CGPoint(x: 8, y: y))
+                            path.addLine(to: CGPoint(x: size.width - 8, y: y))
+                            ctx.stroke(path, with: .color(lineColor), lineWidth: 0.6)
+                            y += 12
+                        }
+                        var x: CGFloat = 10
+                        while x < size.width - 6 {
+                            var path = Path()
+                            path.move(to: CGPoint(x: x, y: 6))
+                            path.addLine(to: CGPoint(x: x, y: size.height - 6))
+                            ctx.stroke(path, with: .color(lineColor), lineWidth: 0.6)
+                            x += 12
+                        }
+                    }
+                }
+                .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+            }
+
+            Text(style.displayName)
+                .font(.caption2.weight(.medium))
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 3)
+                .background(.thinMaterial, in: Capsule())
+        }
     }
 }

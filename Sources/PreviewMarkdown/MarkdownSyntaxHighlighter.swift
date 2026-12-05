@@ -15,6 +15,9 @@ public enum MarkdownTokenKind: String, Sendable {
     case checkbox
     case link
     case wikilink
+    case highlight
+    case tag
+    case callout
     case horizontalRule
     case math
 }
@@ -46,13 +49,16 @@ public final class MarkdownSyntaxHighlighter: @unchecked Sendable {
             (.heading3OrMore, #"^#{3,6}\s+.*$"#, [.anchorsMatchLines]),
             (.horizontalRule, #"^([-*_]){3,}\s*$"#, [.anchorsMatchLines]),
             (.blockquote, #"^>\s?.*$"#, [.anchorsMatchLines]),
+            (.callout, #"^>\s?\[![A-Za-z]+\].*$"#, [.anchorsMatchLines]),
             (.checkbox, #"^\s*[-*]\s+\[[ xX]\]"#, [.anchorsMatchLines]),
             (.listMarker, #"^\s*(?:[-*]|\d+\.)\s+"#, [.anchorsMatchLines]),
             (.inlineCode, #"`[^`\n]+`"#, []),
             (.bold, #"\*\*[^*\n]+\*\*|__[^_\n]+__"#, []),
             (.italic, #"(?<!\*)\*(?!\*)[^*\n]+(?<!\*)\*(?!\*)"#, []),
+            (.highlight, "==[^=\\n]+==", []),
             (.strikethrough, #"~~[^~\n]+~~"#, []),
             (.wikilink, #"\[\[[^\]\n]+\]\]"#, []),
+            (.tag, #"(?<!\S)#[A-Za-z][A-Za-z0-9_/-]*"#, []),
             (.link, #"\[[^\]\n]+\]\([^\)\n]+\)"#, []),
             (.math, #"\$\$[\s\S]*?\$\$|\$[^$\n]+\$"#, [])
         ]
@@ -90,7 +96,11 @@ public final class MarkdownSyntaxHighlighter: @unchecked Sendable {
     }
 
     @MainActor
-    public func applyHighlighting(to textStorage: NSTextStorage, baseFont: NSFont = .monospacedSystemFont(ofSize: 14, weight: .regular)) {
+    public func applyHighlighting(
+        to textStorage: NSTextStorage,
+        baseFont: NSFont = .monospacedSystemFont(ofSize: 14, weight: .regular),
+        cursorLocation: Int? = nil
+    ) {
         let text = textStorage.string
         let fullRange = NSRange(location: 0, length: (text as NSString).length)
         guard fullRange.length > 0 else { return }
@@ -104,6 +114,7 @@ public final class MarkdownSyntaxHighlighter: @unchecked Sendable {
         let sageGreen = NSColor(calibratedRed: 0.32, green: 0.58, blue: 0.44, alpha: 1.0)
         let warmAmber = NSColor(calibratedRed: 0.75, green: 0.52, blue: 0.24, alpha: 1.0)
         let codeBackground = NSColor.quaternaryLabelColor.withAlphaComponent(0.14)
+        let highlightBackground = NSColor.systemYellow.withAlphaComponent(0.30)
 
         textStorage.beginEditing()
         textStorage.setAttributes([
@@ -113,9 +124,14 @@ public final class MarkdownSyntaxHighlighter: @unchecked Sendable {
         ], range: fullRange)
 
         let monoFont = NSFont.monospacedSystemFont(ofSize: max(12, baseFont.pointSize - 0.5), weight: .regular)
+        let hiddenSyntaxFont = NSFont.systemFont(ofSize: 1)
         let tokens = tokenize(text)
 
         for token in tokens {
+            let cursorInside = cursorLocation.map { loc in
+                loc >= token.range.location && loc <= token.range.upperBound
+            } ?? true
+
             switch token.kind {
             case .heading1:
                 textStorage.addAttributes([
@@ -134,16 +150,39 @@ public final class MarkdownSyntaxHighlighter: @unchecked Sendable {
                 ], range: token.range)
             case .bold:
                 textStorage.addAttribute(.font, value: NSFont.monospacedSystemFont(ofSize: baseFont.pointSize, weight: .bold), range: token.range)
+                if !cursorInside {
+                    dimDelimiters(in: textStorage, range: token.range, markerLength: 2, font: hiddenSyntaxFont)
+                }
             case .italic:
                 let italicDescriptor = baseFont.fontDescriptor.withSymbolicTraits(.italic)
                 let italicFont = NSFont(descriptor: italicDescriptor, size: baseFont.pointSize) ?? baseFont
                 textStorage.addAttribute(.font, value: italicFont, range: token.range)
+                if !cursorInside {
+                    dimDelimiters(in: textStorage, range: token.range, markerLength: 1, font: hiddenSyntaxFont)
+                }
+            case .highlight:
+                textStorage.addAttribute(.backgroundColor, value: highlightBackground, range: token.range)
+                if !cursorInside {
+                    dimDelimiters(in: textStorage, range: token.range, markerLength: 2, font: hiddenSyntaxFont)
+                }
             case .strikethrough:
                 textStorage.addAttributes([
                     .strikethroughStyle: NSUnderlineStyle.single.rawValue,
                     .foregroundColor: mutedColor
                 ], range: token.range)
-            case .inlineCode, .fencedCodeBlock:
+                if !cursorInside {
+                    dimDelimiters(in: textStorage, range: token.range, markerLength: 2, font: hiddenSyntaxFont)
+                }
+            case .inlineCode:
+                textStorage.addAttributes([
+                    .font: monoFont,
+                    .backgroundColor: codeBackground,
+                    .foregroundColor: sageGreen
+                ], range: token.range)
+                if !cursorInside {
+                    dimDelimiters(in: textStorage, range: token.range, markerLength: 1, font: hiddenSyntaxFont)
+                }
+            case .fencedCodeBlock:
                 textStorage.addAttributes([
                     .font: monoFont,
                     .backgroundColor: codeBackground,
@@ -153,18 +192,48 @@ public final class MarkdownSyntaxHighlighter: @unchecked Sendable {
                 textStorage.addAttributes([
                     .foregroundColor: mutedColor
                 ], range: token.range)
+            case .callout:
+                textStorage.addAttributes([
+                    .foregroundColor: accentBlue,
+                    .font: NSFont.monospacedSystemFont(ofSize: baseFont.pointSize, weight: .semibold),
+                    .backgroundColor: accentBlue.withAlphaComponent(0.08)
+                ], range: token.range)
             case .listMarker, .checkbox, .horizontalRule:
                 textStorage.addAttribute(.foregroundColor, value: warmAmber, range: token.range)
+            case .tag:
+                textStorage.addAttributes([
+                    .foregroundColor: accentBlue,
+                    .backgroundColor: accentBlue.withAlphaComponent(0.10)
+                ], range: token.range)
             case .link, .wikilink:
                 textStorage.addAttributes([
                     .foregroundColor: accentBlue,
                     .underlineStyle: NSUnderlineStyle.single.rawValue
                 ], range: token.range)
+                if token.kind == .wikilink && !cursorInside {
+                    dimDelimiters(in: textStorage, range: token.range, markerLength: 2, font: hiddenSyntaxFont)
+                }
             case .math:
-                textStorage.addAttribute(.foregroundColor, value: NSColor.systemPurple, range: token.range)
+                textStorage.addAttributes([
+                    .foregroundColor: NSColor.systemPurple,
+                    .backgroundColor: NSColor.systemPurple.withAlphaComponent(0.07)
+                ], range: token.range)
             }
         }
 
         textStorage.endEditing()
+    }
+
+    @MainActor
+    private func dimDelimiters(in textStorage: NSTextStorage, range: NSRange, markerLength: Int, font: NSFont) {
+        guard range.length > markerLength * 2 else { return }
+        let leading = NSRange(location: range.location, length: markerLength)
+        let trailing = NSRange(location: range.upperBound - markerLength, length: markerLength)
+        let attrs: [NSAttributedString.Key: Any] = [
+            .font: font,
+            .foregroundColor: NSColor.clear
+        ]
+        textStorage.addAttributes(attrs, range: leading)
+        textStorage.addAttributes(attrs, range: trailing)
     }
 }
