@@ -1,80 +1,67 @@
 # Preview++
 
-A native, minimalist macOS document workspace built for power users and university students. Designed to feel calm on the eyes, fast on battery and memory, and free of external dependencies.
+A native, minimalist, independent-first macOS document workspace for PDFs, Markdown notes, EPUBs, and images. Built for university students and power users — calm on the eyes, fast on battery and memory, and zero third-party dependencies.
 
-Built with **Swift 6**, **SwiftUI**, **AppKit**, **PDFKit**, **WebKit**, and **SQLite3** — targeting **macOS 15.0 (Sequoia)** and newer.
+Built with **Swift 6**, **SwiftUI**, **AppKit**, **PDFKit**, **WebKit**, and **SQLite3** — targeting **macOS 15.0 (Sequoia)**+ (Universal `arm64` + `x86_64`).
+
+---
+
+## Showcase
+
+<table>
+  <tr>
+    <td align="center" width="50%">
+      <img src="resources/readme/workspace_view.png" alt="Workspace & PDF Study View" width="100%" /><br />
+      <sub><strong>Workspace View</strong> — Numbered workspaces, file &amp; status filters, PDF reader, and right tools inspector</sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="resources/readme/pdf_viewer.png" alt="Independent Window & PDF Annotation" width="100%" /><br />
+      <sub><strong>Independent PDF Viewer</strong> — Standalone window with Table of Sections, freehand ink, and markup tools</sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="50%">
+      <img src="resources/readme/md_viewer.png" alt="Markdown Split Editor & Live LaTeX Preview" width="100%" /><br />
+      <sub><strong>Markdown &amp; Live LaTeX Preview</strong> — Syntax highlighting alongside native WebKit math &amp; GFM rendering</sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="resources/readme/split_panes.png" alt="Side-by-Side Split Panes & Subdivided Tabs" width="100%" /><br />
+      <sub><strong>Dynamic Split Panes</strong> — Subdivided split tabs in the title bar, draggable dividers, and side-by-side notes</sub>
+    </td>
+  </tr>
+</table>
 
 ---
 
 ## Features
 
-### Workspaces, Tabs & Dynamic Split Panes
-- **Colored Workspaces & Multi-Window**: Organize courses or projects into color-coded workspaces, switch inline or open separate workspaces in independent windows.
-- **Session Persistence**: SQLite-backed persistence restores your open tabs, active PDF page, zoom scale, split-pane layout, sidebar visibility, and workflow tags right where you left off.
-- **Dynamic Split Panes**: View and work across multiple PDFs, Markdown notes, or images side-by-side. Enforces a **340 pt minimum pane width**, dynamically fits as many panes as your current window width allows, preserves custom dragged ratios, and parks overflow panes automatically when resizing narrower.
+### Independent Windows First, Optional Workspaces
+- **Finder & Independent Windows**: Double-clicking a file in Finder — or right-clicking any PDF / `.md` file → **Services → Open in Preview++** — opens it cleanly in its own independent window without forcing you into a workspace.
+- **5-Second Startup Switcher**: Launching Preview++ or pressing `⌘N` opens a foremost blurred countdown overlay listing your numbered workspaces and independent groups — pick one immediately, wait 5 seconds to resume your last workspace, or press `Esc` / **Stay Independent** (`⌘⇧N` skips straight to an independent window).
+- **Nested Workspace & Group Switcher**: Top-left numbered workspace pill (`1`, `2`, …) with hover/chevron expansion showing nested groups underneath each workspace, plus independent groups (`Workspace >> Group`) and SQLite persistence.
+- **Tabs & Dynamic Split Panes**: VS Code Dark 2026–inspired dark surfaces, Chrome-style tabs, `⌘T` / `+` Quick Open in a new tab (press `⌫` on an empty query to search all PDFs & Markdown files across your Mac), and dynamic split panes (`340 pt` min width with automatic overflow parking).
 
-### PDF Viewer & Editor
-- **Annotate**: Highlight, underline, strikethrough, sticky notes, text boxes, freehand ink strokes, and full-document search.
+### PDF Viewer & Persistent Editor
+- **Persistent Tools (`Esc` to Exit)**: Arm **Highlight**, **Underline**, **Strikethrough**, **Sticky Note**, **Text Box**, **Freehand Ink**, or **Signature** once and annotate continuously until you press `Esc`.
+- **Live Color Cycling (`⌥↑` / `⌥↓`)**: Cycle annotation colors (`Yellow`, `Green`, `Blue`, `Pink`, or Text Box colors) directly from the keyboard while a tool is armed, reflected immediately on the cursor badge and HUD pill.
 - **Compose & Edit**:
+  - Inline Text Box styling mini-pane (font family, size, bold/italic, alignment, color, paper card fill)
+  - Draw & save trackpad/mouse signatures and stamp them onto pages
   - Drag and drop (or pick) images directly onto PDF pages
-  - Draw and save signatures via trackpad/mouse and sign PDFs
-  - Insert **Blank**, **Ruled**, or **Grid** study pages
-  - **Slide in** selected pages from another PDF into the active document
-  - **Merge** PDFs, rotate pages, delete pages, and save atomically
+  - Insert **Blank**, **Ruled**, or **Grid** study pages, **Slide In** pages from another PDF, **Merge** PDFs, rotate/delete pages, search (`⌘F`), and save atomically.
 
-### Markdown Writing & WebKit Preview
-- **Live Syntax Highlighting**: Low-contrast, appearance-adaptive styling in a native `NSTextView`.
-- **Smart Autocomplete & Continuation**:
-  - Slash commands (`/h1`, `/h2`, `/h3`, `/todo`, `/bullet`, `/code`, `/quote`, `/table`, `/hr`)
-  - Workspace file wikilinks (`[[`) and checklist completions (`- [`)
-  - Automatic list/checklist/blockquote continuation on Enter and inline delimiter pairing (`*`, `` ` ``, `[`, `(`, `$`)
-- **Auto-Format & View Modes**: One-click document formatting plus **Edit**, **Split**, and native **WKWebView Preview** modes (with GFM tables, task lists, code blocks, and light/dark system themes).
-
-### Organization, Images & AI Controls
-- **Workflow Tags**: Tag documents per workspace as `todo`, `doing`, or `done` and filter the folder tree by status.
-- **Image Viewer**: Open PNG, JPEG, HEIC, TIFF, GIF, and WebP images with zoom, rotation, and resolution/size readout.
-- **Global AI Kill-Switch**: A dedicated **AI Off / AI On** button (and menu command) disables all AI capabilities with zero background tasks or network calls.
+### Markdown Notes, EPUB & Image Viewer
+- **Live Markdown Editor**: Obsidian-inspired syntax highlighting (`NSTextView`) for headings, highlights (`==text==`), tags, LaTeX math, callouts, footnotes, and wikilinks (`[[`), plus slash commands (`/h1`–`/hr`), smart list/checklist continuation, auto-format (`⌘⇧F`), and **Edit / Split / WebKit Preview** + **Export as PDF** (`⌘⇧E`).
+- **EPUB Reader & Image Viewer**: Built-in EPUB reader with ordered spine/chapter navigation, plus PNG, JPEG, HEIC, TIFF, GIF, and WebP viewing with zoom and rotation.
+- **Workflow Tags, CLI & AI Kill-Switch**: Per-workspace `todo` / `doing` / `done` status tags, automatic macOS permission prompts when folders require access, live System Light/Dark Mode Dock icon sync, full `ppp` CLI control, and a dedicated **AI Off / On** kill-switch.
 
 ---
 
-## Keyboard Shortcuts
+## Install
 
-| Shortcut | Action |
-| --- | --- |
-| `Cmd + B` | Toggle left folder & tag sidebar |
-| `Cmd + Opt + B` | Toggle right tools inspector |
-| `Cmd + \` | Split active pane (if window width fits) |
-| `Cmd + Shift + \` | Close focused split pane |
-| `Cmd + N` | New document popup (`.md` or `.pdf`) |
-| `Cmd + O` | Open file |
-| `Cmd + Shift + O` | Select workspace vault folder |
-| `Cmd + S` | Save active PDF or Markdown note |
-| `Cmd + W` | Close active tab |
+### Option 1: Homebrew Tap (Recommended)
 
----
-
-## Architecture
-
-Preview++ is structured as isolated Swift Package modules with strict dependency boundaries:
-
-```text
-Sources/
-├── PreviewCore/       # Models, FileSystemService, SplitPaneLayoutCalculator, SQLiteDatabase, WorkspaceStore
-├── PreviewPDF/        # PDFKit + CoreGraphics viewer/editor engine & signature pad
-├── PreviewMarkdown/   # NSTextView syntax highlighter, autocomplete/formatter & WKWebView preview
-├── PreviewImage/      # Native image loader & viewer
-├── PreviewAI/         # AIGatekeeper & Phase 2/3 provider protocols
-└── PreviewApp/        # SwiftUI macOS multi-window shell & Views
-```
-
----
-
-## Install & Run
-
-### Requirements
-- macOS 15.0 (Sequoia) or newer
-
-### Option 1: Install via Homebrew Tap (Recommended for Users)
+Requires **macOS 15.0 (Sequoia)** or newer (Apple Silicon & Intel Universal):
 
 ```zsh
 brew install --cask cptchangotra/tap/previewplusplus
@@ -87,7 +74,7 @@ brew tap cptchangotra/tap
 brew install --cask previewplusplus
 ```
 
-> Preview++ is unsigned (ad-hoc signed). The Cask automatically clears macOS Gatekeeper quarantine attributes (`com.apple.quarantine`) in `postflight`, links the `ppp` CLI tool, and registers the **Services → Open in Preview++** Finder context action for PDF and Markdown files.
+> Preview++ is ad-hoc signed. The Cask automatically clears `com.apple.quarantine` during `postflight`, installs `/Applications/Preview++.app`, links the `ppp` CLI tool, and registers **Services → Open in Preview++** in Finder.
 
 ### Option 2: Build & Install from Source
 
@@ -97,9 +84,7 @@ Requires Xcode (or Swift 6.0+ toolchain):
 ./scripts/install.sh
 ```
 
-This compiles `Preview++` and `ppp` in Release mode, bundles `build/Preview++.app`, installs it to `/Applications/Preview++.app` (or `~/Applications/Preview++.app` if `/Applications` is not writable), symlinks `ppp`, refreshes LaunchServices & Finder Services, and launches it.
-
-To build a distributable GitHub Release `.zip` + Homebrew Cask (`v0.1.0`):
+To build a universal release archive (`dist/PreviewPlusPlus-v0.1.0-macos.zip`) and update `Casks/previewplusplus.rb` + `dist/homebrew-tap/`:
 
 ```zsh
 ./scripts/release.sh 0.1.0 --universal
@@ -111,37 +96,87 @@ To build a distributable GitHub Release `.zip` + Homebrew Cask (`v0.1.0`):
 open PreviewPlusPlus.xcodeproj
 ```
 
-Select the **PreviewPlusPlus** scheme and press **`Cmd + R`**.
+Select the **PreviewPlusPlus** scheme and press `⌘R`.
+
+---
+
+## Keyboard Shortcuts
+
+| Shortcut | Action |
+| --- | --- |
+| `⌘N` | New Window (with 5s workspace switcher) |
+| `⌘⇧N` | New Independent Window (or Sticky Note in PDF) |
+| `⌘⌥N` | New Document (`.md` or `.pdf`) |
+| `⌘O` | Open File |
+| `⌘⇧O` | Open Workspace Folder |
+| `⌘T` | Quick Open in New Tab (`⌫` for Mac-wide search) |
+| `⌘W` | Close Active Tab |
+| `⌘S` / `⌘⇧S` | Save / Save As |
+| `⌘B` / `⌘⌥B` | Toggle Left Sidebar / Right Tools Pane |
+| `⌘\` / `⌘⇧\` | Split Pane / Close Focused Pane |
+| `⌘⇧H` / `⌘⇧U` / `⌘⇧X` | Highlight / Underline / Strikethrough |
+| `⌘⇧T` / `⌘⇧D` / `⌘⌥G` | Text Box / Freehand Ink / Sign PDF |
+| `⌥↑` / `⌥↓` | Cycle Active Annotation Color |
+| `Esc` | Deselect Annotation Tool / Stay Independent |
+
+---
+
+## `ppp` CLI
+
+`ppp` is bundled inside `Preview++.app` and symlinked on install:
+
+```zsh
+ppp                                     # Open Preview++
+ppp notes.md paper.pdf                  # Open files
+ppp a.pdf b.md -g                       # Open as an independent group
+ppp a.pdf b.md -g -StudySpace           # Open as a group inside a workspace
+ppp . -w                                # Open current directory as a persistent workspace
+ppp . -w -t                             # Open directory as a temporary workspace
+ppp -n md LectureNotes                  # Create a new Markdown note here
+ppp -n pdf Scratchpad                   # Create a new PDF here
+```
+
+---
+
+## Architecture
+
+Preview++ is organized as modular Swift Package targets with strict dependency boundaries:
+
+```text
+Sources/
+├── PreviewCore/       # Models, FileSystemService, SplitPaneLayoutCalculator, SQLiteStore, CLICommand
+├── PreviewPDF/        # PDFKit + CoreGraphics viewer, persistent annotation canvas & signature pad
+├── PreviewMarkdown/   # NSTextView syntax highlighter, autocomplete/formatter & WKWebView preview
+├── PreviewEPUB/       # Native EPUB container parser & chapter reader
+├── PreviewImage/      # Native image loader & viewer
+├── PreviewAI/         # AIGatekeeper & provider protocols
+├── PreviewApp/        # SwiftUI + AppKit multi-window shell, menus, Finder Services & icon sync
+└── PreviewCLI/        # `ppp` terminal companion binary
+```
 
 ---
 
 ## Testing
 
-Run the full unit, integration, and stress test suite:
+Run all unit, integration, and stress suites:
 
 ```zsh
 swift test
 ```
 
-> If `xcode-select` points to Command Line Tools instead of Xcode, run with `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer swift test`.
+> If `xcode-select` points to Command Line Tools instead of Xcode, run:
+> `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer swift test`
 
-Test suites under `Tests/`:
-- `PreviewCoreTests`: SQLite v1/v2 persistence, workspace & tab restoration, per-workspace tags, folder scanning, and split-pane layout/clamping math.
-- `PreviewPDFTests`: Page creation/rotation/deletion, PDF merge & slide-in pages, annotations, and image/signature embedding.
-- `PreviewMarkdownTests`: HTML rendering, syntax tokenization, autocomplete/continuation, and auto-formatting.
+Test targets under `Tests/`:
+- `PreviewCoreTests`: SQLite persistence, workspace/tab/group state, CLI parser, permission-denied detection, tags, and split-pane layout clamping.
+- `PreviewPDFTests`: Page creation/rotation/deletion, PDF merge & slide-in pages, markup colors, image/signature embedding, and annotations.
+- `PreviewMarkdownTests`: HTML rendering, syntax highlighting, slash/wikilink autocomplete, and formatting undo/redo.
+- `PreviewEPUBTests`: EPUB archive parsing and spine ordering.
 - `PreviewAITests`: Global AI kill-switch enforcement.
-- `PreviewIntegrationTests`: Multi-workspace student workflow and multi-file / 40-page PDF batch stress checks.
-
----
-
-## Roadmap
-
-- **Phase 1 (Current Foundation)**: Native workspace/tab/split-pane shell, PDF viewer & editor, Markdown editor & WebKit preview, image viewer, workflow tags, and AI kill-switch.
-- **Phase 2**: Integrate Microsoft's Markitdown MCP behind `MarkitdownConversionProvider`.
-- **Phase 3**: Optional API key or local CLI LLM integration behind `LLMAssistanceProvider` for PDF and note assistance.
+- `PreviewIntegrationTests`: Multi-workspace student workflows and multi-file PDF batch performance checks.
 
 ---
 
 ## Contributing
 
-Preview++ is an open-source project built to make studying and document workflows calmer and faster for students. Contributions, bug reports, and pull requests are welcome.
+Contributions, bug reports, and pull requests are welcome.

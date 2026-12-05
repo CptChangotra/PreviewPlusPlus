@@ -141,16 +141,45 @@ public struct FileSystemService: Sendable {
             .map(\.0)
     }
 
-    /// Searches PDF and Markdown files across a list of root directories (used as a fast Mac-wide search & fallback).
+    public static let skippedSearchFolderNames: Set<String> = [
+        "node_modules", ".git", ".svn", ".hg", ".build", ".swiftpm",
+        "DerivedData", "Library", "Applications", "Movies", "Music",
+        "Pictures", "Public", "Sites", ".Trash", "Trash",
+        "venv", ".venv", "__pycache__", "Pods", "Carthage", "target", "vendor",
+        "Caches", "Cache", "dist", "build"
+    ]
+
+    /// Returns true if a URL should be skipped during Mac-wide search (hidden/system/build folders or deeper than `maxDepth`).
+    public static func shouldSkipSearchPath(_ url: URL, relativeTo root: URL, maxDepth: Int = 4) -> Bool {
+        let stdRoot = root.standardizedFileURL.pathComponents
+        let stdPath = url.standardizedFileURL.pathComponents
+        guard stdPath.starts(with: stdRoot) else { return true }
+        let relative = Array(stdPath.dropFirst(stdRoot.count))
+        guard !relative.isEmpty else { return true }
+        // relative includes directories + filename; cap nested folder depth cleanly
+        if relative.count > maxDepth + 1 {
+            return true
+        }
+        for component in relative {
+            if component.hasPrefix(".") || skippedSearchFolderNames.contains(component) {
+                return true
+            }
+        }
+        return false
+    }
+
+    /// Searches PDF and Markdown files across a list of root directories with strict depth bounds.
     public func searchPDFAndMarkdownFiles(
         query: String,
         in roots: [URL],
-        limit: Int = 36
+        limit: Int = 36,
+        maxDepth: Int = 4
     ) -> [WorkspaceSearchResult] {
         var seen = Set<String>()
-        var candidates: [WorkspaceSearchResult] = []
+        var scored: [(WorkspaceSearchResult, Int)] = []
+        var unqueried: [WorkspaceSearchResult] = []
         let fm = FileManager.default
-        let skippedNames: Set<String> = ["node_modules", ".git", ".build", "DerivedData", "Library"]
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
 
         for root in roots {
             let stdRoot = root.standardizedFileURL
@@ -160,47 +189,69 @@ public struct FileSystemService: Sendable {
                 options: [.skipsHiddenFiles, .skipsPackageDescendants]
             ) else { continue }
 
+            var scannedInRoot = 0
             for case let url as URL in enumerator {
-                if skippedNames.contains(url.lastPathComponent) {
+                scannedInRoot += 1
+                if scannedInRoot > 3000 { break }
+
+                let isDirectory = (try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) ?? false
+                let name = url.lastPathComponent
+                if Self.skippedSearchFolderNames.contains(name) || name.hasPrefix(".") {
+                    if isDirectory { enumerator.skipDescendants() }
+                    continue
+                }
+                if isDirectory && enumerator.level >= maxDepth {
                     enumerator.skipDescendants()
                     continue
                 }
+                if enumerator.level > maxDepth {
+                    continue
+                }
+                if isDirectory { continue }
+
                 let kind = DocumentKind.detect(for: url)
                 guard kind == .pdf || kind == .markdown else { continue }
                 let path = url.standardizedFileURL.path
                 guard seen.insert(path).inserted else { continue }
-                candidates.append(
-                    WorkspaceSearchResult(
-                        url: url,
-                        relativePath: url.deletingLastPathComponent().lastPathComponent + "/" + url.lastPathComponent,
-                        kind: kind
-                    )
+
+                let item = WorkspaceSearchResult(
+                    url: url,
+                    relativePath: url.deletingLastPathComponent().lastPathComponent + "/" + url.lastPathComponent,
+                    kind: kind
                 )
-                if candidates.count >= 400 { break }
+
+                if trimmed.isEmpty {
+                    unqueried.append(item)
+                    if unqueried.count >= limit { break }
+                } else {
+                    let lowerName = item.fileName.lowercased()
+                    let lowerRel = item.relativePath.lowercased()
+                    if lowerName.hasPrefix(trimmed) {
+                        scored.append((item, 300 - lowerName.count))
+                    } else if lowerName.contains(trimmed) {
+                        scored.append((item, 200 - lowerName.count))
+                    } else if lowerRel.contains(trimmed) {
+                        scored.append((item, 120 - lowerRel.count))
+                    } else if isSubsequence(trimmed, of: lowerName) {
+                        scored.append((item, 70 - lowerName.count))
+                    }
+                    if scored.count >= 240 { break }
+                }
             }
-            if candidates.count >= 400 { break }
+            if trimmed.isEmpty && unqueried.count >= limit { break }
         }
 
-        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         if trimmed.isEmpty {
-            return Array(candidates.prefix(limit))
+            return Array(unqueried.prefix(limit))
         }
 
-        return candidates.compactMap { item -> (WorkspaceSearchResult, Int)? in
-            let name = item.fileName.lowercased()
-            let rel = item.relativePath.lowercased()
-            if name.hasPrefix(trimmed) { return (item, 300 - name.count) }
-            if name.contains(trimmed) { return (item, 200 - name.count) }
-            if rel.contains(trimmed) { return (item, 120 - rel.count) }
-            if isSubsequence(trimmed, of: name) { return (item, 70 - name.count) }
-            return nil
-        }
-        .sorted { lhs, rhs in
-            if lhs.1 != rhs.1 { return lhs.1 > rhs.1 }
-            return lhs.0.fileName.localizedStandardCompare(rhs.0.fileName) == .orderedAscending
-        }
-        .prefix(limit)
-        .map(\.0)
+        return scored
+            .sorted { lhs, rhs in
+                if lhs.1 != rhs.1 { return lhs.1 > rhs.1 }
+                return lhs.0.fileName.localizedStandardCompare(rhs.0.fileName) == .orderedAscending
+            }
+            .prefix(limit)
+            .map(\.0)
     }
 
     private func isSubsequence(_ needle: String, of haystack: String) -> Bool {
