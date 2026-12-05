@@ -76,6 +76,9 @@ public final class WorkspaceSessionController {
     public var pdfAnnotationRevisions: [UUID: Int] = [:]
     public var pdfZoomRevisions: [UUID: Int] = [:]
     public var pdfFitRevisions: [UUID: Int] = [:]
+    public var pdfFitWidthRevisions: [UUID: Int] = [:]
+    public var pdfFitHeightRevisions: [UUID: Int] = [:]
+    public var pdfFitMetricsByTab: [UUID: PDFZoomFitMetrics] = [:]
     public var pdfDirtyTabs: Set<UUID> = []
     public var pdfDisplayMode: PDFDisplayMode = .singlePageContinuous
     public var sidebarSpace: SidebarSpace = .directory
@@ -86,6 +89,11 @@ public final class WorkspaceSessionController {
     public var workspaceAutoOpenStartedAt: Date?
     public var workspaceAutoOpenDuration: TimeInterval = 5.0
     @ObservationIgnored private var workspaceAutoOpenTask: Task<Void, Never>?
+    @ObservationIgnored private var scrollSaveTask: Task<Void, Never>?
+
+    public var recentTabIDs: [UUID] = []
+    public var isTabSwitcherPresented = false
+    public var tabSwitcherSelectedID: UUID? = nil
 
     public var isTemporaryWindow: Bool
     public var isFullScreen: Bool = false
@@ -120,6 +128,8 @@ public final class WorkspaceSessionController {
     public var pendingNewDocumentName: String = ""
     public var isNewGroupSheetPresented = false
     public var isQuickOpenPresented = false
+    public var isWorkspaceSwitcherPresented = false
+    public var workspacePillFrame: CGRect = .zero
     public var isSlideInSheetPresented = false
     public var isSignaturePadPresented = false
     public var tabPendingUnsavedClose: TabState?
@@ -145,31 +155,52 @@ public final class WorkspaceSessionController {
         self.workspace = workspace
         self.coordinator = coordinator
         self.isTemporaryWindow = isTemporaryWindow
-        self.markdownViewMode = coordinator.appSettings.defaultMarkdownViewMode
+        let settings = coordinator.appSettings
+        self.markdownViewMode = settings.defaultMarkdownViewMode
+        self.pdfDisplayMode = Self.mapPDFDisplayMode(settings.defaultPDFDisplayMode)
+        self.isPDFThumbnailsVisible = settings.defaultShowPDFThumbnails
 
         let isPersistedWS = coordinator.isPersistedWorkspace(workspace.id)
         if !isTemporaryWindow,
            isPersistedWS,
-           let lastGroupID = coordinator.appSettings.lastActiveGroupID,
+           let lastGroupID = settings.lastActiveGroupID,
            let restoredGroup = coordinator.groups.first(where: {
                $0.id == lastGroupID && ($0.workspaceID == workspace.id || $0.isIndependent)
            }) {
             self.activeGroup = restoredGroup
-            self.uiState = (try? coordinator.store.fetchGroupUIState(for: restoredGroup.id))
-                ?? WorkspaceUIState(workspaceID: restoredGroup.id)
+            self.uiState = (try? coordinator.store.fetchGroupUIState(
+                for: restoredGroup.id,
+                defaultLeftSidebarVisible: settings.defaultShowLeftSidebar,
+                defaultRightInspectorVisible: settings.defaultShowRightInspector
+            )) ?? WorkspaceUIState(
+                workspaceID: restoredGroup.id,
+                isLeftSidebarVisible: settings.defaultShowLeftSidebar,
+                isRightInspectorVisible: settings.defaultShowRightInspector
+            )
             self.tabs = (try? coordinator.store.fetchGroupTabs(for: restoredGroup.id)) ?? []
             self.panes = (try? coordinator.store.fetchGroupSplitPanes(for: restoredGroup.id)) ?? []
             self.tagsByPath = (try? coordinator.store.fetchGroupTags(for: restoredGroup.id)) ?? [:]
         } else if !isTemporaryWindow, isPersistedWS {
             self.activeGroup = nil
-            self.uiState = (try? coordinator.store.fetchUIState(for: workspace.id))
-                ?? WorkspaceUIState(workspaceID: workspace.id)
+            self.uiState = (try? coordinator.store.fetchUIState(
+                for: workspace.id,
+                defaultLeftSidebarVisible: settings.defaultShowLeftSidebar,
+                defaultRightInspectorVisible: settings.defaultShowRightInspector
+            )) ?? WorkspaceUIState(
+                workspaceID: workspace.id,
+                isLeftSidebarVisible: settings.defaultShowLeftSidebar,
+                isRightInspectorVisible: settings.defaultShowRightInspector
+            )
             self.tabs = (try? coordinator.store.fetchTabs(for: workspace.id)) ?? []
             self.panes = (try? coordinator.store.fetchSplitPanes(for: workspace.id)) ?? []
             self.tagsByPath = (try? coordinator.store.fetchTags(for: workspace.id)) ?? [:]
         } else {
             self.activeGroup = nil
-            self.uiState = WorkspaceUIState(workspaceID: workspace.id)
+            self.uiState = WorkspaceUIState(
+                workspaceID: workspace.id,
+                isLeftSidebarVisible: settings.defaultShowLeftSidebar,
+                isRightInspectorVisible: settings.defaultShowRightInspector
+            )
             self.tabs = []
             self.panes = []
             self.tagsByPath = [:]
@@ -180,6 +211,9 @@ public final class WorkspaceSessionController {
         self.externalFilePaths = (!isTemporaryWindow && isPersistedWS)
             ? ((try? coordinator.store.fetchExternalFilePaths(for: workspace.id)) ?? [])
             : []
+        self.sidebarSpace = (isTemporaryWindow || !isPersistedWS)
+            ? settings.defaultIndependentSidebarSpace
+            : settings.defaultWorkspaceSidebarSpace
 
         ensureValidPanesAndSelection()
         refreshFileTree()
@@ -192,6 +226,7 @@ public final class WorkspaceSessionController {
 
     deinit {
         workspaceAutoOpenTask?.cancel()
+        scrollSaveTask?.cancel()
     }
 
     public var resolvedSplitLayout: SplitPaneLayoutResult {
@@ -312,6 +347,7 @@ public final class WorkspaceSessionController {
         cancelWorkspaceAutoOpen()
         isTemporaryWindow = true
         activeGroup = nil
+        sidebarSpace = coordinator.appSettings.defaultIndependentSidebarSpace
         if !coordinator.isPersistedWorkspace(workspace.id) {
             workspace.name = "Independent"
             workspace.rootPath = nil
@@ -331,6 +367,7 @@ public final class WorkspaceSessionController {
         persistTabsAndUI()
         self.isTemporaryWindow = false
         self.activeGroup = nil
+        self.sidebarSpace = coordinator.appSettings.defaultWorkspaceSidebarSpace
         self.workspace = newWorkspace
         coordinator.markWorkspaceActive(newWorkspace.id)
         coordinator.markGroupActive(nil)
@@ -342,6 +379,9 @@ public final class WorkspaceSessionController {
         cancelWorkspaceAutoOpen()
         persistTabsAndUI()
         self.isTemporaryWindow = isTemporary
+        self.sidebarSpace = isTemporary
+            ? coordinator.appSettings.defaultIndependentSidebarSpace
+            : coordinator.appSettings.defaultWorkspaceSidebarSpace
         if let parentID = group.workspaceID,
            let parentWS = coordinator.workspaces.first(where: { $0.id == parentID }) {
             self.workspace = parentWS
@@ -394,15 +434,30 @@ public final class WorkspaceSessionController {
     }
 
     private func reloadStateFromCurrentContext() {
+        let settings = coordinator.appSettings
         if let group = activeGroup {
-            self.uiState = (try? coordinator.store.fetchGroupUIState(for: group.id))
-                ?? WorkspaceUIState(workspaceID: group.id)
+            self.uiState = (try? coordinator.store.fetchGroupUIState(
+                for: group.id,
+                defaultLeftSidebarVisible: settings.defaultShowLeftSidebar,
+                defaultRightInspectorVisible: settings.defaultShowRightInspector
+            )) ?? WorkspaceUIState(
+                workspaceID: group.id,
+                isLeftSidebarVisible: settings.defaultShowLeftSidebar,
+                isRightInspectorVisible: settings.defaultShowRightInspector
+            )
             self.tabs = (try? coordinator.store.fetchGroupTabs(for: group.id)) ?? []
             self.panes = (try? coordinator.store.fetchGroupSplitPanes(for: group.id)) ?? []
             self.tagsByPath = (try? coordinator.store.fetchGroupTags(for: group.id)) ?? [:]
         } else {
-            self.uiState = (try? coordinator.store.fetchUIState(for: workspace.id))
-                ?? WorkspaceUIState(workspaceID: workspace.id)
+            self.uiState = (try? coordinator.store.fetchUIState(
+                for: workspace.id,
+                defaultLeftSidebarVisible: settings.defaultShowLeftSidebar,
+                defaultRightInspectorVisible: settings.defaultShowRightInspector
+            )) ?? WorkspaceUIState(
+                workspaceID: workspace.id,
+                isLeftSidebarVisible: settings.defaultShowLeftSidebar,
+                isRightInspectorVisible: settings.defaultShowRightInspector
+            )
             self.tabs = (try? coordinator.store.fetchTabs(for: workspace.id)) ?? []
             self.panes = (try? coordinator.store.fetchSplitPanes(for: workspace.id)) ?? []
             self.tagsByPath = (try? coordinator.store.fetchTags(for: workspace.id)) ?? [:]
@@ -592,6 +647,7 @@ public final class WorkspaceSessionController {
         uiState.focusedPaneID = paneID
         if let tabID = pane.tabID {
             uiState.activeTabID = tabID
+            recordRecentTab(tabID)
             loadDocumentIfNeeded(for: tabID)
         }
         activePDFSelection = nil
@@ -647,6 +703,7 @@ public final class WorkspaceSessionController {
         panes[idx].tabID = tabID
         uiState.focusedPaneID = paneID
         uiState.activeTabID = tabID
+        recordRecentTab(tabID)
         loadDocumentIfNeeded(for: tabID)
         persistTabsAndUI()
     }
@@ -833,6 +890,10 @@ public final class WorkspaceSessionController {
         pdfRevisions.removeValue(forKey: tabID)
         pdfZoomRevisions.removeValue(forKey: tabID)
         pdfFitRevisions.removeValue(forKey: tabID)
+        pdfFitWidthRevisions.removeValue(forKey: tabID)
+        pdfFitHeightRevisions.removeValue(forKey: tabID)
+        pdfFitMetricsByTab.removeValue(forKey: tabID)
+        recentTabIDs.removeAll { $0 == tabID }
         pdfUndoManagers.removeValue(forKey: tabID)
         markdownTexts.removeValue(forKey: tabID)
         imageRotations.removeValue(forKey: tabID)
@@ -916,9 +977,12 @@ public final class WorkspaceSessionController {
         pdfDocuments.removeValue(forKey: tabID)
         epubDocuments.removeValue(forKey: tabID)
         epubChapterIndices.removeValue(forKey: tabID)
-        pdfRevisions.removeValue(forKey: tabID)
         pdfZoomRevisions.removeValue(forKey: tabID)
         pdfFitRevisions.removeValue(forKey: tabID)
+        pdfFitWidthRevisions.removeValue(forKey: tabID)
+        pdfFitHeightRevisions.removeValue(forKey: tabID)
+        pdfFitMetricsByTab.removeValue(forKey: tabID)
+        recentTabIDs.removeAll { $0 == tabID }
         pdfUndoManagers.removeValue(forKey: tabID)
         pdfDirtyTabs.remove(tabID)
         markdownTexts.removeValue(forKey: tabID)
@@ -932,6 +996,7 @@ public final class WorkspaceSessionController {
 
         if uiState.activeTabID == tabID {
             uiState.activeTabID = fallbackTabID
+            recordRecentTab(fallbackTabID)
             if let fallbackTabID {
                 loadDocumentIfNeeded(for: fallbackTabID)
             }
@@ -1303,6 +1368,32 @@ public final class WorkspaceSessionController {
         }
     }
 
+    public func updatePDFFitMetrics(_ metrics: PDFZoomFitMetrics, for tabID: UUID) {
+        pdfFitMetricsByTab[tabID] = metrics
+    }
+
+    public func zoomToFitWidth() {
+        guard let idx = activeTabIndex, tabs[idx].kind == .pdf else { return }
+        let tabID = tabs[idx].id
+        pdfFitWidthRevisions[tabID, default: 0] += 1
+        if let metrics = pdfFitMetricsByTab[tabID] {
+            showStatus("Fit Width (\(Int((metrics.fitWidthScale * 100).rounded()))%)")
+        } else {
+            showStatus("Fit Width")
+        }
+    }
+
+    public func zoomToFitHeight() {
+        guard let idx = activeTabIndex, tabs[idx].kind == .pdf else { return }
+        let tabID = tabs[idx].id
+        pdfFitHeightRevisions[tabID, default: 0] += 1
+        if let metrics = pdfFitMetricsByTab[tabID] {
+            showStatus("Fit Height (\(Int((metrics.fitHeightScale * 100).rounded()))%)")
+        } else {
+            showStatus("Fit Height")
+        }
+    }
+
     public func zoomActiveDocument(by delta: Double?, reset: Bool = false, fit: Bool = false) {
         guard let idx = activeTabIndex else { return }
         let tab = tabs[idx]
@@ -1310,11 +1401,21 @@ public final class WorkspaceSessionController {
         case .pdf:
             if fit {
                 pdfFitRevisions[tab.id, default: 0] += 1
+            } else if reset {
+                tabs[idx].zoomScale = 1.0
+                pdfZoomRevisions[tab.id, default: 0] += 1
             } else {
                 let current = tab.zoomScale > 0.1 ? tab.zoomScale : 1.0
-                let next = reset ? 1.0 : min(5.0, max(0.25, current + (delta ?? 0)))
-                tabs[idx].zoomScale = next
+                let result = PDFZoomSnapCalculator.nextScale(
+                    currentScale: current,
+                    delta: delta ?? 0,
+                    fitMetrics: pdfFitMetricsByTab[tab.id]
+                )
+                tabs[idx].zoomScale = result.scale
                 pdfZoomRevisions[tab.id, default: 0] += 1
+                if let snapped = result.snappedTo {
+                    showStatus("\(snapped.rawValue) (\(Int((result.scale * 100).rounded()))%)")
+                }
             }
         case .image:
             if reset || fit {
@@ -1464,9 +1565,19 @@ public final class WorkspaceSessionController {
                 showStatus("Export failed: \(error.localizedDescription)")
             }
         case .markdown:
+            let rawMarkdown = markdownTexts[tab.id]
+                ?? (try? String(contentsOf: tab.fileURL, encoding: .utf8))
+                ?? ""
+            let baseDir = tab.fileURL.deletingLastPathComponent()
+            let title = tab.title
             Task {
                 do {
-                    try await markdownController.exportPDF(to: dest)
+                    try await markdownController.exportPDF(
+                        markdown: rawMarkdown,
+                        title: title,
+                        baseDirectoryURL: baseDir,
+                        to: dest
+                    )
                     refreshFileTree()
                     showStatus("Exported \(dest.lastPathComponent)")
                 } catch {
@@ -2145,6 +2256,104 @@ public final class WorkspaceSessionController {
                 uiState.activeTabID = focusedTabID
             }
         }
+        recordRecentTab(uiState.activeTabID)
+    }
+
+    public func recordRecentTab(_ tabID: UUID?) {
+        let validIDs = Set(tabs.map(\.id))
+        recentTabIDs = recentTabIDs.filter { validIDs.contains($0) }
+        if let tabID, validIDs.contains(tabID) {
+            recentTabIDs.removeAll { $0 == tabID }
+            recentTabIDs.insert(tabID, at: 0)
+        }
+        for tab in tabs where !recentTabIDs.contains(tab.id) {
+            recentTabIDs.append(tab.id)
+        }
+    }
+
+    public var orderedTabsForSwitcher: [TabState] {
+        let byID = Dictionary(uniqueKeysWithValues: tabs.map { ($0.id, $0) })
+        var ordered: [TabState] = []
+        var seen: Set<UUID> = []
+        for id in recentTabIDs {
+            if let tab = byID[id], seen.insert(id).inserted {
+                ordered.append(tab)
+            }
+        }
+        for tab in tabs where seen.insert(tab.id).inserted {
+            ordered.append(tab)
+        }
+        return ordered
+    }
+
+    public func stepTabSwitcher(backward: Bool) {
+        let ordered = orderedTabsForSwitcher
+        guard ordered.count >= 2 else { return }
+        if !isTabSwitcherPresented {
+            isTabSwitcherPresented = true
+            let initialIdx = backward ? (ordered.count - 1) : 1
+            tabSwitcherSelectedID = ordered[initialIdx].id
+        } else {
+            let currentIdx = ordered.firstIndex(where: { $0.id == tabSwitcherSelectedID }) ?? 0
+            let nextIdx = (currentIdx + (backward ? -1 : 1) + ordered.count) % ordered.count
+            tabSwitcherSelectedID = ordered[nextIdx].id
+        }
+    }
+
+    public func commitTabSwitcherSelection() {
+        guard isTabSwitcherPresented else { return }
+        let targetID = tabSwitcherSelectedID
+        isTabSwitcherPresented = false
+        tabSwitcherSelectedID = nil
+        if let targetID {
+            selectTab(targetID)
+        }
+    }
+
+    public func cancelTabSwitcher() {
+        isTabSwitcherPresented = false
+        tabSwitcherSelectedID = nil
+    }
+
+    public func markdownExcerpt(for tab: TabState) -> String {
+        if let cached = markdownTexts[tab.id], !cached.isEmpty {
+            return String(cached.prefix(2400))
+        }
+        if let disk = try? String(contentsOf: tab.fileURL, encoding: .utf8) {
+            return String(disk.prefix(2400))
+        }
+        return ""
+    }
+
+    public func requestNewGroup() {
+        guard !tabs.isEmpty else {
+            showStatus("Tabs require atleast 1 tab", duration: 3.0)
+            return
+        }
+        isNewGroupSheetPresented = true
+    }
+
+    public func updateLeftSidebarScrollOffset(_ offsetY: Double) {
+        let clamped = max(0, offsetY)
+        guard abs(uiState.leftScrollOffsetY - clamped) > 1.0 else { return }
+        uiState.leftScrollOffsetY = clamped
+        scheduleUIStateSave()
+    }
+
+    public func updateRightInspectorScrollOffset(_ offsetY: Double) {
+        let clamped = max(0, offsetY)
+        guard abs(uiState.rightScrollOffsetY - clamped) > 1.0 else { return }
+        uiState.rightScrollOffsetY = clamped
+        scheduleUIStateSave()
+    }
+
+    private func scheduleUIStateSave() {
+        scrollSaveTask?.cancel()
+        scrollSaveTask = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(250))
+            guard !Task.isCancelled else { return }
+            self?.saveUIState()
+        }
     }
 
     private func loadDocumentsForPanes() {
@@ -2160,6 +2369,7 @@ public final class WorkspaceSessionController {
 
     private func assignTabToFocusedPane(_ tabID: UUID) {
         uiState.activeTabID = tabID
+        recordRecentTab(tabID)
         if panes.isEmpty {
             let pane = SplitPaneState(workspaceID: workspace.id, tabID: tabID, weight: 1.0, orderIndex: 0)
             panes = [pane]
@@ -2197,10 +2407,31 @@ public final class WorkspaceSessionController {
         }
     }
 
-    public func showStatus(_ message: String) {
+    public static func mapPDFDisplayMode(_ mode: DefaultPDFDisplayMode) -> PDFDisplayMode {
+        switch mode {
+        case .singlePage: return .singlePage
+        case .singlePageContinuous: return .singlePageContinuous
+        case .twoUp: return .twoUp
+        case .twoUpContinuous: return .twoUpContinuous
+        }
+    }
+
+    public func applySettingsDefaults(_ settings: AppSettings) {
+        markdownViewMode = settings.defaultMarkdownViewMode
+        pdfDisplayMode = Self.mapPDFDisplayMode(settings.defaultPDFDisplayMode)
+        isPDFThumbnailsVisible = settings.defaultShowPDFThumbnails
+        uiState.isLeftSidebarVisible = settings.defaultShowLeftSidebar
+        uiState.isRightInspectorVisible = settings.defaultShowRightInspector
+        sidebarSpace = isTemporaryWindow
+            ? settings.defaultIndependentSidebarSpace
+            : settings.defaultWorkspaceSidebarSpace
+        saveUIState()
+    }
+
+    public func showStatus(_ message: String, duration: TimeInterval = 2.8) {
         statusMessage = message
         Task {
-            try? await Task.sleep(for: .seconds(2.8))
+            try? await Task.sleep(for: .seconds(duration))
             if self.statusMessage == message {
                 self.statusMessage = nil
             }

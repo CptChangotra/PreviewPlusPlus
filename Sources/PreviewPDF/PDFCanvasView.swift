@@ -39,6 +39,60 @@ public enum PDFInteractionMode: String, Sendable {
     }
 }
 
+public struct PDFZoomFitMetrics: Equatable, Sendable {
+    public let fitWidthScale: Double
+    public let fitHeightScale: Double
+
+    public init(fitWidthScale: Double, fitHeightScale: Double) {
+        self.fitWidthScale = fitWidthScale
+        self.fitHeightScale = fitHeightScale
+    }
+}
+
+public enum PDFZoomSnapTarget: String, Equatable, Sendable {
+    case fitWidth = "Fit Width"
+    case fitHeight = "Fit Height"
+}
+
+public enum PDFZoomSnapCalculator {
+    public static func nextScale(
+        currentScale: Double,
+        delta: Double,
+        fitMetrics: PDFZoomFitMetrics?,
+        minScale: Double = 0.25,
+        maxScale: Double = 5.0
+    ) -> (scale: Double, snappedTo: PDFZoomSnapTarget?) {
+        let clampedCurrent = min(maxScale, max(minScale, currentScale))
+        let rawNext = min(maxScale, max(minScale, clampedCurrent + delta))
+        guard let fitMetrics, abs(delta) > 0.0001 else {
+            return (rawNext, nil)
+        }
+
+        let eps = 0.004
+        let candidates: [(target: PDFZoomSnapTarget, scale: Double)] = [
+            (.fitWidth, min(maxScale, max(minScale, fitMetrics.fitWidthScale))),
+            (.fitHeight, min(maxScale, max(minScale, fitMetrics.fitHeightScale)))
+        ]
+
+        if delta > 0 {
+            let crossed = candidates
+                .filter { $0.scale > clampedCurrent + eps && $0.scale <= rawNext + eps }
+                .min { $0.scale < $1.scale }
+            if let hit = crossed {
+                return (hit.scale, hit.target)
+            }
+        } else {
+            let crossed = candidates
+                .filter { $0.scale < clampedCurrent - eps && $0.scale >= rawNext - eps }
+                .max { $0.scale < $1.scale }
+            if let hit = crossed {
+                return (hit.scale, hit.target)
+            }
+        }
+        return (rawNext, nil)
+    }
+}
+
 /// Native PDFKit canvas supporting Preview-style reading, ink drawing, click annotations,
 /// armed text-markup selection, and direct drag-and-drop image insertion onto pages.
 public struct PDFCanvasView: NSViewRepresentable {
@@ -56,6 +110,8 @@ public struct PDFCanvasView: NSViewRepresentable {
     public var annotationRevision: Int
     public var zoomRevision: Int
     public var fitRevision: Int
+    public var fitWidthRevision: Int
+    public var fitHeightRevision: Int
 
     public var activeFreeTextAnnotation: PDFAnnotation?
     public var activeFreeTextPageIndex: Int?
@@ -76,6 +132,7 @@ public struct PDFCanvasView: NSViewRepresentable {
     public var onImageDropped: ((NSImage, Int, CGRect) -> Void)?
     public var onSearchMatchCountChanged: ((Int) -> Void)?
     public var onEscapePressed: (() -> Void)?
+    public var onFitMetricsChanged: ((PDFZoomFitMetrics) -> Void)?
 
     public init(
         document: PDFDocument?,
@@ -92,6 +149,8 @@ public struct PDFCanvasView: NSViewRepresentable {
         annotationRevision: Int = 0,
         zoomRevision: Int = 0,
         fitRevision: Int = 0,
+        fitWidthRevision: Int = 0,
+        fitHeightRevision: Int = 0,
         activeFreeTextAnnotation: PDFAnnotation? = nil,
         activeFreeTextPageIndex: Int? = nil,
         activeFreeTextText: String = "",
@@ -109,7 +168,8 @@ public struct PDFCanvasView: NSViewRepresentable {
         onImagePlacementRequested: ((CGPoint, Int) -> Void)? = nil,
         onImageDropped: ((NSImage, Int, CGRect) -> Void)? = nil,
         onSearchMatchCountChanged: ((Int) -> Void)? = nil,
-        onEscapePressed: (() -> Void)? = nil
+        onEscapePressed: (() -> Void)? = nil,
+        onFitMetricsChanged: ((PDFZoomFitMetrics) -> Void)? = nil
     ) {
         self.document = document
         self._currentPageIndex = currentPageIndex
@@ -125,6 +185,8 @@ public struct PDFCanvasView: NSViewRepresentable {
         self.annotationRevision = annotationRevision
         self.zoomRevision = zoomRevision
         self.fitRevision = fitRevision
+        self.fitWidthRevision = fitWidthRevision
+        self.fitHeightRevision = fitHeightRevision
         self.activeFreeTextAnnotation = activeFreeTextAnnotation
         self.activeFreeTextPageIndex = activeFreeTextPageIndex
         self.activeFreeTextText = activeFreeTextText
@@ -143,6 +205,7 @@ public struct PDFCanvasView: NSViewRepresentable {
         self.onImageDropped = onImageDropped
         self.onSearchMatchCountChanged = onSearchMatchCountChanged
         self.onEscapePressed = onEscapePressed
+        self.onFitMetricsChanged = onFitMetricsChanged
     }
 
     public func makeCoordinator() -> Coordinator {
@@ -179,6 +242,13 @@ public struct PDFCanvasView: NSViewRepresentable {
             context.coordinator,
             selector: #selector(Coordinator.handleScaleChange(_:)),
             name: .PDFViewScaleChanged,
+            object: pdfView
+        )
+        pdfView.postsFrameChangedNotifications = true
+        NotificationCenter.default.addObserver(
+            context.coordinator,
+            selector: #selector(Coordinator.handleFrameChange(_:)),
+            name: NSView.frameDidChangeNotification,
             object: pdfView
         )
 
@@ -223,12 +293,32 @@ public struct PDFCanvasView: NSViewRepresentable {
             pdfView.documentView?.setNeedsDisplay(pdfView.documentView?.bounds ?? .zero)
         }
 
+        context.coordinator.reportFitMetricsIfNeeded(from: pdfView)
+
         if context.coordinator.lastFitRevision != fitRevision {
             context.coordinator.lastFitRevision = fitRevision
             pdfView.autoScales = true
             let currentScale = Double(pdfView.scaleFactor)
             DispatchQueue.main.async {
                 self.zoomScale = currentScale
+            }
+        } else if context.coordinator.lastFitWidthRevision != fitWidthRevision {
+            context.coordinator.lastFitWidthRevision = fitWidthRevision
+            if let metrics = context.coordinator.computeFitMetrics(for: pdfView) {
+                pdfView.autoScales = false
+                pdfView.scaleFactor = CGFloat(metrics.fitWidthScale)
+                DispatchQueue.main.async {
+                    self.zoomScale = metrics.fitWidthScale
+                }
+            }
+        } else if context.coordinator.lastFitHeightRevision != fitHeightRevision {
+            context.coordinator.lastFitHeightRevision = fitHeightRevision
+            if let metrics = context.coordinator.computeFitMetrics(for: pdfView) {
+                pdfView.autoScales = false
+                pdfView.scaleFactor = CGFloat(metrics.fitHeightScale)
+                DispatchQueue.main.async {
+                    self.zoomScale = metrics.fitHeightScale
+                }
             }
         } else if context.coordinator.lastZoomRevision != zoomRevision, zoomScale > 0.1 {
             context.coordinator.lastZoomRevision = zoomRevision
@@ -281,6 +371,9 @@ public struct PDFCanvasView: NSViewRepresentable {
         var lastAnnotationRevision: Int = -1
         var lastZoomRevision: Int = 0
         var lastFitRevision: Int = 0
+        var lastFitWidthRevision: Int = 0
+        var lastFitHeightRevision: Int = 0
+        var lastReportedMetrics: PDFZoomFitMetrics?
         var lastSearchQuery: String = ""
         var lastSearchMatchIndex: Int = 0
         var cachedSearchMatches: [PDFSelection] = []
@@ -288,6 +381,38 @@ public struct PDFCanvasView: NSViewRepresentable {
 
         init(parent: PDFCanvasView) {
             self.parent = parent
+        }
+
+        func computeFitMetrics(for pdfView: PDFView) -> PDFZoomFitMetrics? {
+            guard let page = pdfView.currentPage ?? pdfView.document?.page(at: 0) else { return nil }
+            let bounds = page.bounds(for: pdfView.displayBox)
+            let isQuarterTurn = abs(page.rotation) % 180 == 90
+            let pageWidth = max(1.0, Double(isQuarterTurn ? bounds.height : bounds.width))
+            let pageHeight = max(1.0, Double(isQuarterTurn ? bounds.width : bounds.height))
+
+            let scrollViewport = pdfView.documentView?.enclosingScrollView?.contentView.bounds.size ?? pdfView.bounds.size
+            let viewportWidth = max(80.0, Double(scrollViewport.width) - 16.0)
+            let viewportHeight = max(80.0, Double(scrollViewport.height) - 16.0)
+            guard viewportWidth > 80.0, viewportHeight > 80.0 else { return nil }
+
+            let twoUp = (pdfView.displayMode == .twoUp || pdfView.displayMode == .twoUpContinuous)
+            let effectivePageWidth = twoUp ? (pageWidth * 2.0 + 12.0) : pageWidth
+            let fitWidth = min(5.0, max(0.25, viewportWidth / effectivePageWidth))
+            let fitHeight = min(5.0, max(0.25, viewportHeight / pageHeight))
+            return PDFZoomFitMetrics(fitWidthScale: fitWidth, fitHeightScale: fitHeight)
+        }
+
+        func reportFitMetricsIfNeeded(from pdfView: PDFView) {
+            guard let metrics = computeFitMetrics(for: pdfView) else { return }
+            if let prev = lastReportedMetrics,
+               abs(prev.fitWidthScale - metrics.fitWidthScale) < 0.003,
+               abs(prev.fitHeightScale - metrics.fitHeightScale) < 0.003 {
+                return
+            }
+            lastReportedMetrics = metrics
+            DispatchQueue.main.async {
+                self.parent.onFitMetricsChanged?(metrics)
+            }
         }
 
         public func textDidChange(_ notification: Notification) {
@@ -300,12 +425,18 @@ public struct PDFCanvasView: NSViewRepresentable {
             guard let pdfView = notification.object as? PDFView,
                   let doc = pdfView.document,
                   let page = pdfView.currentPage else { return }
+            reportFitMetricsIfNeeded(from: pdfView)
             let index = doc.index(for: page)
             if parent.currentPageIndex != index {
                 DispatchQueue.main.async {
                     self.parent.currentPageIndex = index
                 }
             }
+        }
+
+        @objc func handleFrameChange(_ notification: Notification) {
+            guard let pdfView = notification.object as? PDFView else { return }
+            reportFitMetricsIfNeeded(from: pdfView)
         }
 
         @objc func handleSelectionChange(_ notification: Notification) {

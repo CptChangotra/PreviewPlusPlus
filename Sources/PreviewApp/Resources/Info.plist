@@ -21,7 +21,7 @@
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
-	<string>0.1.0</string>
+	<string>0.3.0</string>
 	<key>CFBundleVersion</key>
 	<string>1</string>
 	<key>LSMinimumSystemVersion</key>
@@ -124,6 +124,17 @@
 					<string>mkd</string>
 				</array>
 			</dict>
+		</dict>
+	</array>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>com.previewplusplus.app.url</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>previewplusplus</string>
+			</array>
 		</dict>
 	</array>
 </dict>

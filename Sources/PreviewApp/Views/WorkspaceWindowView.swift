@@ -10,7 +10,6 @@ import UniformTypeIdentifiers
 
 struct WorkspaceWindowView: View {
     @Environment(AppCoordinator.self) private var coordinator
-    @Environment(\.openWindow) private var openWindow
     @Bindable var session: WorkspaceSessionController
 
     @State private var showNewWorkspaceSheet = false
@@ -166,29 +165,35 @@ struct WorkspaceWindowView: View {
             }
 
             if session.isFullScreen {
+                let topZoneOffset = max(38, session.fullScreenTopInset + 14)
                 VStack(spacing: 0) {
                     Color.clear
-                        .frame(height: 10)
-                        .contentShape(Rectangle())
-                        .onHover { hovering in
-                            withAnimation(.easeOut(duration: 0.16)) {
+                        .frame(height: topZoneOffset)
+                        .allowsHitTesting(false)
+
+                    if !isHoveringFullScreenTop && !session.isWorkspaceSwitcherPresented {
+                        Color.clear
+                            .frame(height: 16)
+                            .contentShape(Rectangle())
+                            .onHover { hovering in
                                 if hovering {
-                                    isHoveringFullScreenTop = true
+                                    withAnimation(.easeOut(duration: 0.16)) {
+                                        isHoveringFullScreenTop = true
+                                    }
                                 }
                             }
-                        }
-
-                    if isHoveringFullScreenTop {
+                    } else {
                         TopTabBarView(session: session) {
                             showNewWorkspaceSheet = true
                         }
-                        .padding(.top, session.fullScreenTopInset)
                         .background(Color(nsColor: AppSurfaceColors.middleCanvasBackground))
                         .shadow(color: .black.opacity(0.18), radius: 10, y: 4)
                         .transition(.move(edge: .top).combined(with: .opacity))
                         .onHover { hovering in
-                            withAnimation(.easeOut(duration: 0.18)) {
-                                isHoveringFullScreenTop = hovering
+                            if !session.isWorkspaceSwitcherPresented {
+                                withAnimation(.easeOut(duration: 0.18)) {
+                                    isHoveringFullScreenTop = hovering
+                                }
                             }
                         }
                     }
@@ -198,6 +203,7 @@ struct WorkspaceWindowView: View {
         }
         .blur(radius: isShowingCountdownOverlay ? 4.5 : 0)
         .allowsHitTesting(!isShowingCountdownOverlay)
+        .coordinateSpace(name: "workspaceWindow")
         .animation(.easeOut(duration: 0.22), value: isShowingCountdownOverlay)
         .ignoresSafeArea(.container, edges: .top)
         .overlay(alignment: .bottom) {
@@ -229,7 +235,65 @@ struct WorkspaceWindowView: View {
                 .zIndex(20)
             }
         }
+        .overlay(alignment: .topLeading) {
+            if session.isWorkspaceSwitcherPresented {
+                ZStack(alignment: .topLeading) {
+                    Color.black.opacity(0.001)
+                        .ignoresSafeArea()
+                        .onTapGesture {
+                            withAnimation(.easeOut(duration: 0.12)) {
+                                session.isWorkspaceSwitcherPresented = false
+                            }
+                        }
+
+                    let anchor = session.workspacePillFrame
+                    let xOffset = max(12, anchor.width > 0 ? anchor.minX : 82)
+                    let yOffset = max(TopTabBarView.barHeight + 4, anchor.height > 0 ? anchor.maxY + 6 : TopTabBarView.barHeight + 6)
+
+                    WorkspaceSwitcherPopoverView(
+                        session: session,
+                        onRequestNewWorkspace: {
+                            session.isWorkspaceSwitcherPresented = false
+                            showNewWorkspaceSheet = true
+                        },
+                        onOpenWorkspaceInNewWindow: { ws in
+                            session.isWorkspaceSwitcherPresented = false
+                            coordinator.openWorkspaceByID(ws.id, newWindow: true)
+                        },
+                        onDismiss: {
+                            session.isWorkspaceSwitcherPresented = false
+                        }
+                    )
+                    .background(
+                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            .fill(.ultraThinMaterial)
+                    )
+                    .background(
+                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            .fill(Color(nsColor: AppSurfaceColors.sidePanelBackground).opacity(0.88))
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            .strokeBorder(Color.primary.opacity(0.14), lineWidth: 1)
+                    )
+                    .shadow(color: .black.opacity(0.32), radius: 22, y: 10)
+                    .padding(.leading, xOffset)
+                    .padding(.top, yOffset)
+                }
+                .transition(.opacity.combined(with: .scale(scale: 0.98, anchor: .topLeading)))
+                .zIndex(22)
+            }
+        }
+        .overlay {
+            if session.isTabSwitcherPresented {
+                TabSwitcherOverlayView(session: session)
+                    .transition(.opacity.combined(with: .scale(scale: 0.98)))
+                    .zIndex(25)
+            }
+        }
         .animation(.easeOut(duration: 0.2), value: isShowingCountdownOverlay)
+        .animation(.easeOut(duration: 0.12), value: session.isTabSwitcherPresented)
+        .animation(.easeOut(duration: 0.14), value: session.isWorkspaceSwitcherPresented)
         .animation(.easeOut(duration: 0.14), value: session.isQuickOpenPresented)
         .animation(.easeOut(duration: 0.16), value: session.uiState.isLeftSidebarVisible)
         .animation(.easeOut(duration: 0.16), value: session.uiState.isRightInspectorVisible)
@@ -311,6 +375,14 @@ struct WorkspaceWindowView: View {
                     session.hoveredTitlebarItemIDs.isEmpty
                 },
                 onEscapePressed: {
+                    if session.isTabSwitcherPresented {
+                        session.cancelTabSwitcher()
+                        return true
+                    }
+                    if session.isWorkspaceSwitcherPresented {
+                        session.isWorkspaceSwitcherPresented = false
+                        return true
+                    }
                     if session.isQuickOpenPresented {
                         session.isQuickOpenPresented = false
                         return true
@@ -329,6 +401,30 @@ struct WorkspaceWindowView: View {
                 },
                 onOptionArrowStep: { delta in
                     session.cycleActiveAnnotationColor(by: delta)
+                },
+                onNumberKeyPressed: { number in
+                    guard session.isWorkspaceAutoOpenActive,
+                          let ws = coordinator.workspaces.first(where: {
+                              coordinator.workspaceNumber(for: $0.id) == number
+                          }) else {
+                        return false
+                    }
+                    session.chooseStartupWorkspace(ws)
+                    return true
+                },
+                onCtrlTabPressed: { backward in
+                    guard session.tabs.count >= 2 else { return false }
+                    session.stepTabSwitcher(backward: backward)
+                    return true
+                },
+                onControlReleased: {
+                    session.commitTabSwitcherSelection()
+                },
+                onWindowAttached: { window in
+                    coordinator.registerWindow(window, for: session.workspace.id)
+                },
+                onWindowClosed: {
+                    coordinator.unregisterWindow(for: session.workspace.id)
                 }
             )
         )
@@ -336,7 +432,9 @@ struct WorkspaceWindowView: View {
             handleDroppedFileURLs(providers)
         }
         .onExitCommand {
-            if session.isQuickOpenPresented {
+            if session.isWorkspaceSwitcherPresented {
+                session.isWorkspaceSwitcherPresented = false
+            } else if session.isQuickOpenPresented {
                 session.isQuickOpenPresented = false
             } else {
                 session.disarmAllTools()
@@ -526,6 +624,8 @@ struct WorkspaceWindowView: View {
                             annotationRevision: session.pdfAnnotationRevisions[tab.id, default: 0],
                             zoomRevision: session.pdfZoomRevisions[tab.id, default: 0],
                             fitRevision: session.pdfFitRevisions[tab.id, default: 0],
+                            fitWidthRevision: session.pdfFitWidthRevisions[tab.id, default: 0],
+                            fitHeightRevision: session.pdfFitHeightRevisions[tab.id, default: 0],
                             activeFreeTextAnnotation: session.activeFreeTextSession?.tabID == tab.id ? session.activeFreeTextSession?.annotation : nil,
                             activeFreeTextPageIndex: session.activeFreeTextSession?.tabID == tab.id ? session.activeFreeTextSession?.pageIndex : nil,
                             activeFreeTextText: session.activeFreeTextSession?.tabID == tab.id ? (session.activeFreeTextSession?.text ?? "") : "",
@@ -586,6 +686,9 @@ struct WorkspaceWindowView: View {
                             },
                             onEscapePressed: {
                                 session.disarmAllTools()
+                            },
+                            onFitMetricsChanged: { metrics in
+                                session.updatePDFFitMetrics(metrics, for: tab.id)
                             }
                         )
 
@@ -839,7 +942,7 @@ struct WorkspaceWindowView: View {
             HStack(spacing: 8) {
                 shortcutHint("⌘N", label: "New Window") {
                     let id = coordinator.createEmptyWindowID()
-                    openWindow(value: id)
+                    coordinator.presentWindow(for: id)
                 }
                 shortcutHint("⌘O", label: "Open File") {
                     session.openFilePanel()
@@ -902,7 +1005,7 @@ struct WorkspaceWindowView: View {
                             Text("Opening “\(defaultName)” in \(displaySec)s")
                                 .font(.system(size: 13.5, weight: .semibold))
                                 .monospacedDigit()
-                            Text("Pick a workspace below, or stay independent (Esc)")
+                            Text("Pick a workspace below, press 1–9, or stay independent (Esc)")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                         }
@@ -932,7 +1035,7 @@ struct WorkspaceWindowView: View {
                     let independentGroups = coordinator.independentGroups
 
                     VStack(spacing: 5) {
-                        ForEach(ordered.prefix(5)) { ws in
+                        ForEach(ordered.prefix(9)) { ws in
                             let isDefault = ws.id == defaultWS?.id
                             let number = coordinator.workspaceNumber(for: ws.id)
                             Button {

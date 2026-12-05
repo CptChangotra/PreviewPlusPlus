@@ -92,8 +92,33 @@ public final class MarkdownEditorController: ObservableObject {
     }
 
     public func exportPDF(to url: URL) async throws {
-        guard let webView else { return }
-        let data = try await webView.pdf()
+        if let webView {
+            let data = try await webView.pdf()
+            try data.write(to: url, options: .atomic)
+            return
+        }
+        let fallbackMarkdown = textView?.string ?? ""
+        try await exportPDF(markdown: fallbackMarkdown, title: url.deletingPathExtension().lastPathComponent, baseDirectoryURL: url.deletingLastPathComponent(), to: url)
+    }
+
+    public func exportPDF(
+        markdown: String,
+        title: String,
+        baseDirectoryURL: URL?,
+        to url: URL
+    ) async throws {
+        let config = WKWebViewConfiguration()
+        config.websiteDataStore = .nonPersistent()
+        let offscreen = WKWebView(frame: NSRect(x: 0, y: 0, width: 794, height: 1123), configuration: config)
+        offscreen.appearance = NSAppearance(named: .aqua)
+
+        let html = MarkdownHTMLRenderer().renderDocument(markdown, title: title)
+        let loader = OffscreenWebViewLoadDelegate()
+        offscreen.navigationDelegate = loader
+        try await loader.load(html: html, baseURL: baseDirectoryURL, in: offscreen)
+        try? await Task.sleep(for: .milliseconds(60))
+
+        let data = try await offscreen.pdf()
         try data.write(to: url, options: .atomic)
     }
 
@@ -452,6 +477,33 @@ public struct MarkdownWebPreviewView: NSViewRepresentable {
             }
             decisionHandler(.allow)
         }
+    }
+}
+
+@MainActor
+private final class OffscreenWebViewLoadDelegate: NSObject, WKNavigationDelegate {
+    private var continuation: CheckedContinuation<Void, Error>?
+
+    func load(html: String, baseURL: URL?, in webView: WKWebView) async throws {
+        try await withCheckedThrowingContinuation { continuation in
+            self.continuation = continuation
+            webView.loadHTMLString(html, baseURL: baseURL)
+        }
+    }
+
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        continuation?.resume()
+        continuation = nil
+    }
+
+    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+        continuation?.resume(throwing: error)
+        continuation = nil
+    }
+
+    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+        continuation?.resume(throwing: error)
+        continuation = nil
     }
 }
 

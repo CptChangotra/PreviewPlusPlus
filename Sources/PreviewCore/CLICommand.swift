@@ -11,6 +11,8 @@ public enum CLICommand: Codable, Equatable, Sendable {
     case openFiles(paths: [String])
     case openGroup(paths: [String], workspaceName: String?, temporary: Bool)
     case openWorkspace(directoryPath: String, temporary: Bool)
+    case openWorkspaceByID(workspaceID: UUID, newWindow: Bool)
+    case openGroupByID(groupID: UUID, newWindow: Bool)
     case newDocument(kind: CLINewDocumentType, directoryPath: String, fileName: String?)
 }
 
@@ -19,6 +21,8 @@ public enum CLIParseError: Error, LocalizedError, Equatable, Sendable {
     case conflictingModes
     case missingNewDocumentType
     case unsupportedNewDocumentType(String)
+    case missingIdentifierValue(String)
+    case invalidUUID(String)
     case tooManyDirectoriesForWorkspace
     case unexpectedFlag(String)
 
@@ -27,11 +31,15 @@ public enum CLIParseError: Error, LocalizedError, Equatable, Sendable {
         case .missingFilesForGroup:
             "Expected at least one file path with -g."
         case .conflictingModes:
-            "Cannot combine -w (workspace), -g (group), and -n (new document)."
+            "Cannot combine -w (workspace), -g (group), -n (new document), --workspace-id, or --group-id."
         case .missingNewDocumentType:
             "Expected document type after -n (use 'pdf' or 'md')."
         case .unsupportedNewDocumentType(let type):
             "Unsupported document type '\(type)' for -n. Use 'pdf' or 'md'."
+        case .missingIdentifierValue(let flag):
+            "Expected a UUID value after \(flag)."
+        case .invalidUUID(let raw):
+            "Invalid UUID '\(raw)'."
         case .tooManyDirectoriesForWorkspace:
             "Expected at most one directory path with -w."
         case .unexpectedFlag(let flag):
@@ -54,6 +62,8 @@ public struct CLIArgumentParser: Sendable {
       ppp -w                                  Open current directory as a persistent workspace
       ppp -w -t                               Open current directory as a temporary workspace
       ppp <dir> -w [-t]                       Open directory as a persistent or temporary workspace
+      ppp --workspace-id <uuid> [--new-window] Open an existing saved workspace by ID
+      ppp --group-id <uuid> [--new-window]    Open an existing saved group by ID
       ppp -n pdf [name]                       Create a new PDF here (opens background picker)
       ppp -n md [name]                        Create a new Markdown file here
       ppp -h | --help                         Show this help message
@@ -78,7 +88,10 @@ public struct CLIArgumentParser: Sendable {
         var hasGroupFlag = false
         var hasWorkspaceFlag = false
         var hasTempFlag = false
+        var hasNewWindowFlag = false
         var newTypeString: String?
+        var workspaceIDString: String?
+        var groupIDString: String?
         var explicitWorkspaceName: String?
         var positionalPaths: [String] = []
 
@@ -93,6 +106,20 @@ public struct CLIArgumentParser: Sendable {
                 hasWorkspaceFlag = true
             case "-t", "--temp", "--temporary":
                 hasTempFlag = true
+            case "--new-window":
+                hasNewWindowFlag = true
+            case "--workspace-id":
+                guard idx + 1 < args.count else {
+                    throw CLIParseError.missingIdentifierValue("--workspace-id")
+                }
+                idx += 1
+                workspaceIDString = args[idx]
+            case "--group-id":
+                guard idx + 1 < args.count else {
+                    throw CLIParseError.missingIdentifierValue("--group-id")
+                }
+                idx += 1
+                groupIDString = args[idx]
             case "-n", "--new":
                 guard idx + 1 < args.count else {
                     throw CLIParseError.missingNewDocumentType
@@ -117,9 +144,27 @@ public struct CLIArgumentParser: Sendable {
             idx += 1
         }
 
-        let modeCount = (hasGroupFlag ? 1 : 0) + (hasWorkspaceFlag ? 1 : 0) + (newTypeString != nil ? 1 : 0)
+        let modeCount = (hasGroupFlag ? 1 : 0)
+            + (hasWorkspaceFlag ? 1 : 0)
+            + (newTypeString != nil ? 1 : 0)
+            + (workspaceIDString != nil ? 1 : 0)
+            + (groupIDString != nil ? 1 : 0)
         if modeCount > 1 {
             throw CLIParseError.conflictingModes
+        }
+
+        if let rawID = workspaceIDString {
+            guard let id = UUID(uuidString: rawID) else {
+                throw CLIParseError.invalidUUID(rawID)
+            }
+            return .openWorkspaceByID(workspaceID: id, newWindow: hasNewWindowFlag)
+        }
+
+        if let rawID = groupIDString {
+            guard let id = UUID(uuidString: rawID) else {
+                throw CLIParseError.invalidUUID(rawID)
+            }
+            return .openGroupByID(groupID: id, newWindow: hasNewWindowFlag)
         }
 
         if let rawType = newTypeString {

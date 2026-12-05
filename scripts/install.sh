@@ -6,7 +6,7 @@ APP_NAME="Preview++"
 EXECUTABLE_NAME="Preview++"
 BUNDLE_ID="com.previewplusplus.app"
 MIN_MACOS="15.0"
-APP_VERSION="${PREVIEW_VERSION:-0.1.0}"
+APP_VERSION="${PREVIEW_VERSION:-0.3.0}"
 BUILD_NUMBER="${PREVIEW_BUILD_NUMBER:-1}"
 
 BUILD_ONLY=false
@@ -51,8 +51,17 @@ if [[ -f "${CLI_BIN_PATH}" ]]; then
     chmod +x "${MACOS_DIR}/ppp"
 fi
 
+ICON_BUNDLE="${ROOT_DIR}/Sources/PreviewApp/Resources/AppIcon.icon"
 ASSETS_DIR="${ROOT_DIR}/Sources/PreviewApp/Resources/Assets.xcassets"
-if [[ -d "${ASSETS_DIR}" ]] && command -v xcrun >/dev/null 2>&1; then
+if [[ -d "${ICON_BUNDLE}" ]] && command -v xcrun >/dev/null 2>&1; then
+    xcrun actool "${ICON_BUNDLE}" \
+        --compile "${RESOURCES_DIR}" \
+        --platform macosx \
+        --minimum-deployment-target "${MIN_MACOS}" \
+        --app-icon AppIcon \
+        --output-partial-info-plist /tmp/preview-actool-info.plist >/dev/null 2>&1 || true
+fi
+if [[ ! -f "${RESOURCES_DIR}/Assets.car" && -d "${ASSETS_DIR}" ]] && command -v xcrun >/dev/null 2>&1; then
     xcrun actool "${ASSETS_DIR}" \
         --compile "${RESOURCES_DIR}" \
         --platform macosx \
@@ -74,7 +83,7 @@ sed \
     -e "s/\$(EXECUTABLE_NAME)/${EXECUTABLE_NAME}/g" \
     -e "s/\$(PRODUCT_BUNDLE_IDENTIFIER)/${BUNDLE_ID}/g" \
     -e "s/\$(MACOSX_DEPLOYMENT_TARGET)/${MIN_MACOS}/g" \
-    -e "s/<string>0.1.0<\/string>/<string>${APP_VERSION}<\/string>/g" \
+    -e "s/<string>0\.3\.0<\/string>/<string>${APP_VERSION}<\/string>/g" \
     -e "s/<string>1<\/string>/<string>${BUILD_NUMBER}<\/string>/g" \
     "${ROOT_DIR}/Sources/PreviewApp/Resources/Info.plist" > "${CONTENTS_DIR}/Info.plist"
 

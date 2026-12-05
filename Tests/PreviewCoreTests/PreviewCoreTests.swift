@@ -503,4 +503,155 @@ final class PreviewCoreTests: XCTestCase {
         XCTAssertTrue(FileSystemService.shouldSkipSearchPath(deepMD, relativeTo: root, maxDepth: 4))
         XCTAssertTrue(FileSystemService.shouldSkipSearchPath(hiddenPackageMD, relativeTo: root, maxDepth: 4))
     }
+
+    func testSidebarScrollPositionsPersistInSQLite() throws {
+        let dbURL = tempDir.appendingPathComponent("scroll-state.sqlite")
+        let wsID = UUID()
+        let groupID = UUID()
+
+        do {
+            let store = try WorkspaceStore(databaseURL: dbURL)
+            try store.saveWorkspace(Workspace(id: wsID, name: "ScrollWS", color: .ocean))
+            try store.saveGroup(WorkspaceGroup(id: groupID, name: "ScrollGroup", workspaceID: wsID, color: .sage))
+
+            try store.saveUIState(
+                WorkspaceUIState(
+                    workspaceID: wsID,
+                    leftScrollOffsetY: 312.5,
+                    rightScrollOffsetY: 148.25
+                )
+            )
+            try store.saveGroupUIState(
+                WorkspaceUIState(
+                    workspaceID: groupID,
+                    leftScrollOffsetY: 84.0,
+                    rightScrollOffsetY: 229.75
+                ),
+                for: groupID
+            )
+        }
+
+        let reopened = try WorkspaceStore(databaseURL: dbURL)
+        let wsState = try reopened.fetchUIState(for: wsID)
+        XCTAssertEqual(wsState.leftScrollOffsetY, 312.5, accuracy: 0.01)
+        XCTAssertEqual(wsState.rightScrollOffsetY, 148.25, accuracy: 0.01)
+
+        let groupState = try reopened.fetchGroupUIState(for: groupID)
+        XCTAssertEqual(groupState.leftScrollOffsetY, 84.0, accuracy: 0.01)
+        XCTAssertEqual(groupState.rightScrollOffsetY, 229.75, accuracy: 0.01)
+    }
+
+    func testVerticalTabsSidebarSpaceMetadata() {
+        XCTAssertTrue(SidebarSpace.allCases.contains(.verticalTabs))
+        XCTAssertEqual(SidebarSpace.verticalTabs.title, "Tabs")
+        XCTAssertEqual(SidebarSpace.verticalTabs.symbolName, "rectangle.stack")
+    }
+
+    func testCLIWorkspaceAndGroupIDParsing() throws {
+        let wsID = UUID()
+        let grpID = UUID()
+
+        let wsCmd = try CLIArgumentParser.parse(arguments: ["--workspace-id", wsID.uuidString])
+        XCTAssertEqual(wsCmd, .openWorkspaceByID(workspaceID: wsID, newWindow: false))
+
+        let wsNewWin = try CLIArgumentParser.parse(arguments: ["--workspace-id", wsID.uuidString, "--new-window"])
+        XCTAssertEqual(wsNewWin, .openWorkspaceByID(workspaceID: wsID, newWindow: true))
+
+        let grpCmd = try CLIArgumentParser.parse(arguments: ["--group-id", grpID.uuidString])
+        XCTAssertEqual(grpCmd, .openGroupByID(groupID: grpID, newWindow: false))
+
+        XCTAssertThrowsError(try CLIArgumentParser.parse(arguments: ["--workspace-id", "not-a-uuid"])) { err in
+            XCTAssertEqual(err as? CLIParseError, .invalidUUID("not-a-uuid"))
+        }
+    }
+
+    func testDefaultPanelSettingsPersistence() throws {
+        let dbURL = tempDir.appendingPathComponent("panel-settings.sqlite")
+        do {
+            let store = try WorkspaceStore(databaseURL: dbURL)
+            try store.saveSettings(
+                AppSettings(
+                    isAIEnabled: true,
+                    defaultMarkdownViewMode: .preview,
+                    defaultWorkspaceSidebarSpace: .verticalTabs,
+                    defaultIndependentSidebarSpace: .notes,
+                    defaultShowLeftSidebar: false,
+                    defaultShowRightInspector: true,
+                    defaultPDFDisplayMode: .twoUpContinuous,
+                    defaultShowPDFThumbnails: true
+                )
+            )
+        }
+
+        let reopened = try WorkspaceStore(databaseURL: dbURL)
+        let restored = try reopened.fetchSettings()
+        XCTAssertTrue(restored.isAIEnabled)
+        XCTAssertEqual(restored.defaultMarkdownViewMode, .preview)
+        XCTAssertEqual(restored.defaultWorkspaceSidebarSpace, .verticalTabs)
+        XCTAssertEqual(restored.defaultIndependentSidebarSpace, .notes)
+        XCTAssertFalse(restored.defaultShowLeftSidebar)
+        XCTAssertTrue(restored.defaultShowRightInspector)
+        XCTAssertEqual(restored.defaultPDFDisplayMode, .twoUpContinuous)
+        XCTAssertTrue(restored.defaultShowPDFThumbnails)
+    }
+
+    func testWindowPlacementStaggersNoticeablyWithoutMovingExistingWindows() {
+        let wideScreen = CGRect(x: 0, y: 0, width: 2560, height: 1440)
+        let firstWide = WindowPlacementCalculator.nextFrame(existingFrames: [], visibleScreens: [wideScreen])
+        XCTAssertEqual(firstWide.size, WindowPlacementCalculator.defaultPreferredSize)
+
+        let secondWide = WindowPlacementCalculator.nextFrame(
+            existingFrames: [firstWide],
+            anchorFrame: firstWide,
+            visibleScreens: [wideScreen]
+        )
+        XCTAssertEqual(secondWide.size, WindowPlacementCalculator.defaultPreferredSize)
+        XCTAssertTrue(wideScreen.contains(secondWide))
+        XCTAssertGreaterThanOrEqual(secondWide.minX - firstWide.minX, 60)
+        XCTAssertGreaterThanOrEqual(firstWide.maxY - secondWide.maxY, 40)
+
+        let thirdWide = WindowPlacementCalculator.nextFrame(
+            existingFrames: [firstWide, secondWide],
+            anchorFrame: secondWide,
+            visibleScreens: [wideScreen]
+        )
+        XCTAssertTrue(wideScreen.contains(thirdWide))
+        XCTAssertGreaterThanOrEqual(hypot(thirdWide.minX - firstWide.minX, thirdWide.maxY - firstWide.maxY), 48)
+        XCTAssertGreaterThanOrEqual(hypot(thirdWide.minX - secondWide.minX, thirdWide.maxY - secondWide.maxY), 48)
+
+        // Laptop display (1512x906 visibleFrame): multiple windows stagger noticeably inside screen bounds
+        // without overlapping identically or moving previous windows.
+        let laptopScreen = CGRect(x: 0, y: 39, width: 1512, height: 906)
+        let firstLaptop = WindowPlacementCalculator.nextFrame(existingFrames: [], visibleScreens: [laptopScreen])
+        var laptopFrames = [firstLaptop]
+        for _ in 0..<4 {
+            let next = WindowPlacementCalculator.nextFrame(
+                existingFrames: laptopFrames,
+                anchorFrame: laptopFrames.last,
+                visibleScreens: [laptopScreen]
+            )
+            XCTAssertTrue(laptopScreen.contains(next))
+            XCTAssertEqual(next.size, WindowPlacementCalculator.defaultPreferredSize)
+            for existing in laptopFrames {
+                let topLeftSeparation = hypot(next.minX - existing.minX, next.maxY - existing.maxY)
+                XCTAssertGreaterThanOrEqual(topLeftSeparation, WindowPlacementCalculator.minimumNoticeableSeparation)
+            }
+            laptopFrames.append(next)
+        }
+
+        // Window already docked in bottom-right corner still staggers cleanly up-left without colliding.
+        let cornerWindow = CGRect(
+            x: laptopScreen.maxX - 1180,
+            y: laptopScreen.minY,
+            width: 1180,
+            height: 760
+        )
+        let afterCorner = WindowPlacementCalculator.nextFrame(
+            existingFrames: [cornerWindow],
+            anchorFrame: cornerWindow,
+            visibleScreens: [laptopScreen]
+        )
+        XCTAssertTrue(laptopScreen.contains(afterCorner))
+        XCTAssertGreaterThanOrEqual(hypot(afterCorner.minX - cornerWindow.minX, afterCorner.maxY - cornerWindow.maxY), 48)
+    }
 }

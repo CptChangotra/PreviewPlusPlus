@@ -234,6 +234,8 @@ public struct WorkspaceUIState: Codable, Hashable, Sendable {
     public var isLeftSidebarVisible: Bool
     public var isRightInspectorVisible: Bool
     public var activeTagFilter: DocumentTag?
+    public var leftScrollOffsetY: Double
+    public var rightScrollOffsetY: Double
 
     public init(
         workspaceID: UUID,
@@ -241,7 +243,9 @@ public struct WorkspaceUIState: Codable, Hashable, Sendable {
         focusedPaneID: UUID? = nil,
         isLeftSidebarVisible: Bool = true,
         isRightInspectorVisible: Bool = false,
-        activeTagFilter: DocumentTag? = nil
+        activeTagFilter: DocumentTag? = nil,
+        leftScrollOffsetY: Double = 0,
+        rightScrollOffsetY: Double = 0
     ) {
         self.workspaceID = workspaceID
         self.activeTabID = activeTabID
@@ -249,6 +253,8 @@ public struct WorkspaceUIState: Codable, Hashable, Sendable {
         self.isLeftSidebarVisible = isLeftSidebarVisible
         self.isRightInspectorVisible = isRightInspectorVisible
         self.activeTagFilter = activeTagFilter
+        self.leftScrollOffsetY = leftScrollOffsetY
+        self.rightScrollOffsetY = rightScrollOffsetY
     }
 }
 
@@ -333,6 +339,26 @@ public struct WorkspaceGroup: Identifiable, Codable, Hashable, Sendable {
     }
 }
 
+// MARK: - Default PDF Display Mode
+
+public enum DefaultPDFDisplayMode: String, CaseIterable, Codable, Sendable, Identifiable {
+    case singlePage
+    case singlePageContinuous
+    case twoUp
+    case twoUpContinuous
+
+    public var id: String { rawValue }
+
+    public var displayName: String {
+        switch self {
+        case .singlePage: "Single Page"
+        case .singlePageContinuous: "Continuous Scroll"
+        case .twoUp: "Two Pages"
+        case .twoUpContinuous: "Two Pages Continuous"
+        }
+    }
+}
+
 // MARK: - App Settings
 
 /// Global application preferences persisted in SQLite.
@@ -340,17 +366,35 @@ public struct AppSettings: Codable, Hashable, Sendable {
     /// Global kill-switch to disable all AI features (Phase 2 Markitdown MCP & Phase 3 LLM).
     public var isAIEnabled: Bool
     public var defaultMarkdownViewMode: MarkdownViewMode
+    public var defaultWorkspaceSidebarSpace: SidebarSpace
+    public var defaultIndependentSidebarSpace: SidebarSpace
+    public var defaultShowLeftSidebar: Bool
+    public var defaultShowRightInspector: Bool
+    public var defaultPDFDisplayMode: DefaultPDFDisplayMode
+    public var defaultShowPDFThumbnails: Bool
     public var lastActiveWorkspaceID: UUID?
     public var lastActiveGroupID: UUID?
 
     public init(
         isAIEnabled: Bool = false,
         defaultMarkdownViewMode: MarkdownViewMode = .split,
+        defaultWorkspaceSidebarSpace: SidebarSpace = .directory,
+        defaultIndependentSidebarSpace: SidebarSpace = .outline,
+        defaultShowLeftSidebar: Bool = true,
+        defaultShowRightInspector: Bool = false,
+        defaultPDFDisplayMode: DefaultPDFDisplayMode = .singlePageContinuous,
+        defaultShowPDFThumbnails: Bool = false,
         lastActiveWorkspaceID: UUID? = nil,
         lastActiveGroupID: UUID? = nil
     ) {
         self.isAIEnabled = isAIEnabled
         self.defaultMarkdownViewMode = defaultMarkdownViewMode
+        self.defaultWorkspaceSidebarSpace = defaultWorkspaceSidebarSpace
+        self.defaultIndependentSidebarSpace = defaultIndependentSidebarSpace
+        self.defaultShowLeftSidebar = defaultShowLeftSidebar
+        self.defaultShowRightInspector = defaultShowRightInspector
+        self.defaultPDFDisplayMode = defaultPDFDisplayMode
+        self.defaultShowPDFThumbnails = defaultShowPDFThumbnails
         self.lastActiveWorkspaceID = lastActiveWorkspaceID
         self.lastActiveGroupID = lastActiveGroupID
     }
@@ -389,6 +433,7 @@ public enum SidebarSpace: String, CaseIterable, Codable, Sendable, Identifiable 
     case pdfPages
     case notes
     case outline
+    case verticalTabs
 
     public var id: String { rawValue }
 
@@ -398,6 +443,7 @@ public enum SidebarSpace: String, CaseIterable, Codable, Sendable, Identifiable 
         case .pdfPages: "Pages"
         case .notes: "Notes"
         case .outline: "Sections"
+        case .verticalTabs: "Tabs"
         }
     }
 
@@ -407,6 +453,7 @@ public enum SidebarSpace: String, CaseIterable, Codable, Sendable, Identifiable 
         case .pdfPages: "pencil"
         case .notes: "brain"
         case .outline: "pin"
+        case .verticalTabs: "rectangle.stack"
         }
     }
 }

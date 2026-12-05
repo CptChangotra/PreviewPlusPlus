@@ -1,0 +1,419 @@
+import AppKit
+import PreviewCore
+import SwiftUI
+
+struct PreferencesSettingsView: View {
+    @Environment(AppCoordinator.self) private var coordinator
+
+    var body: some View {
+        TabView {
+            WorkspacesSettingsTab()
+                .tabItem {
+                    Label("Workspaces", systemImage: "folder.badge.gearshape")
+                }
+
+            PanelsAndViewsSettingsTab()
+                .tabItem {
+                    Label("Panels & Views", systemImage: "sidebar.squares.left")
+                }
+
+            AboutPreviewSectionView()
+                .tabItem {
+                    Label("About", systemImage: "info.circle")
+                }
+        }
+        .frame(width: 620, height: 460)
+        .background(Color(nsColor: AppSurfaceColors.sidePanelBackground))
+    }
+}
+
+private struct WorkspacesSettingsTab: View {
+    @Environment(AppCoordinator.self) private var coordinator
+
+    @State private var selectedWorkspaceID: UUID?
+    @State private var draftName: String = ""
+    @State private var isNewWorkspaceSheetPresented = false
+
+    private var selectedWorkspace: Workspace? {
+        if let id = selectedWorkspaceID,
+           let match = coordinator.workspaces.first(where: { $0.id == id }) {
+            return match
+        }
+        return coordinator.workspaces.first
+    }
+
+    var body: some View {
+        HStack(spacing: 0) {
+            VStack(alignment: .leading, spacing: 0) {
+                List(selection: Binding(
+                    get: { selectedWorkspace?.id },
+                    set: { selectedWorkspaceID = $0 }
+                )) {
+                    ForEach(Array(coordinator.workspaces.enumerated()), id: \.element.id) { idx, ws in
+                        HStack(spacing: 8) {
+                            Text("\(idx + 1)")
+                                .font(.system(size: 10, weight: .bold, design: .rounded))
+                                .monospacedDigit()
+                                .foregroundStyle(.secondary)
+                                .frame(width: 16, height: 16)
+                                .background(Color.primary.opacity(0.08), in: RoundedRectangle(cornerRadius: 4, style: .continuous))
+
+                            Circle()
+                                .fill(ws.color.swiftUIColor)
+                                .frame(width: 8, height: 8)
+
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(ws.name)
+                                    .font(.system(size: 12.5, weight: .medium))
+                                    .lineLimit(1)
+                                Text(ws.rootURL?.lastPathComponent ?? "No folder")
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
+                            }
+                        }
+                        .tag(ws.id)
+                    }
+                }
+                .listStyle(.sidebar)
+
+                Divider().opacity(0.45)
+
+                HStack(spacing: 6) {
+                    Button {
+                        isNewWorkspaceSheetPresented = true
+                    } label: {
+                        Image(systemName: "plus")
+                            .frame(width: 20, height: 18)
+                    }
+                    .buttonStyle(.borderless)
+                    .help("New Workspace")
+
+                    if let ws = selectedWorkspace {
+                        Button {
+                            coordinator.moveWorkspace(id: ws.id, by: -1)
+                        } label: {
+                            Image(systemName: "chevron.up")
+                                .frame(width: 20, height: 18)
+                        }
+                        .buttonStyle(.borderless)
+                        .disabled(coordinator.workspaces.first?.id == ws.id)
+                        .help("Move Up")
+
+                        Button {
+                            coordinator.moveWorkspace(id: ws.id, by: 1)
+                        } label: {
+                            Image(systemName: "chevron.down")
+                                .frame(width: 20, height: 18)
+                        }
+                        .buttonStyle(.borderless)
+                        .disabled(coordinator.workspaces.last?.id == ws.id)
+                        .help("Move Down")
+                    }
+
+                    Spacer()
+
+                    if let ws = selectedWorkspace {
+                        Button {
+                            if coordinator.confirmAndDeleteWorkspace(ws) {
+                                selectedWorkspaceID = coordinator.workspaces.first?.id
+                            }
+                        } label: {
+                            Image(systemName: "trash")
+                                .foregroundStyle(.red)
+                                .frame(width: 20, height: 18)
+                        }
+                        .buttonStyle(.borderless)
+                        .help("Delete Workspace")
+                    }
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+            }
+            .frame(width: 220)
+
+            Divider().opacity(0.45)
+
+            if let ws = selectedWorkspace {
+                workspaceEditor(for: ws)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            } else {
+                ContentUnavailableView(
+                    "No Workspaces",
+                    systemImage: "folder",
+                    description: Text("Click + below to create a workspace.")
+                )
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        }
+        .onAppear {
+            selectedWorkspaceID = coordinator.appSettings.lastActiveWorkspaceID ?? coordinator.workspaces.first?.id
+            draftName = selectedWorkspace?.name ?? ""
+        }
+        .onChange(of: selectedWorkspace?.id) { _, _ in
+            draftName = selectedWorkspace?.name ?? ""
+        }
+        .sheet(isPresented: $isNewWorkspaceSheetPresented) {
+            NewWorkspaceSheet { created in
+                selectedWorkspaceID = created.id
+                draftName = created.name
+            }
+        }
+    }
+
+    private func workspaceEditor(for ws: Workspace) -> some View {
+        let groupCount = coordinator.groups(in: ws.id).count
+        return Form {
+            Section("Identity") {
+                HStack {
+                    TextField("Name", text: $draftName)
+                        .textFieldStyle(.roundedBorder)
+                        .onSubmit { saveName(for: ws) }
+                    Button("Save") {
+                        saveName(for: ws)
+                    }
+                    .disabled(
+                        draftName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                            || draftName.trimmingCharacters(in: .whitespacesAndNewlines) == ws.name
+                    )
+                }
+
+                LabeledContent("Color") {
+                    HStack(spacing: 8) {
+                        ForEach(WorkspaceColor.allCases) { color in
+                            Button {
+                                var updated = ws
+                                updated.color = color
+                                coordinator.updateWorkspace(updated)
+                            } label: {
+                                Circle()
+                                    .fill(color.swiftUIColor)
+                                    .frame(width: 16, height: 16)
+                                    .overlay(
+                                        Circle()
+                                            .strokeBorder(Color.primary.opacity(ws.color == color ? 0.9 : 0), lineWidth: 2)
+                                    )
+                            }
+                            .buttonStyle(.plain)
+                            .help(color.displayName)
+                        }
+                    }
+                }
+            }
+
+            Section("Folder & Contents") {
+                LabeledContent("Linked Folder") {
+                    Text(ws.rootPath ?? "None")
+                        .font(.caption)
+                        .foregroundStyle(ws.rootPath == nil ? .tertiary : .secondary)
+                        .lineLimit(2)
+                        .truncationMode(.middle)
+                }
+
+                HStack(spacing: 8) {
+                    Button(ws.rootPath == nil ? "Link Folder…" : "Change Folder…") {
+                        chooseFolder(for: ws)
+                    }
+                    if let url = ws.rootURL {
+                        Button("Reveal in Finder") {
+                            NSWorkspace.shared.activateFileViewerSelecting([url])
+                        }
+                        Button("Unlink") {
+                            var updated = ws
+                            updated.rootPath = nil
+                            coordinator.updateWorkspace(updated)
+                        }
+                    }
+                }
+
+                LabeledContent("Groups") {
+                    Text("\(groupCount) workspace \(groupCount == 1 ? "group" : "groups")")
+                        .foregroundStyle(.secondary)
+                }
+            }
+
+            Section {
+                HStack {
+                    Button("Open Workspace") {
+                        coordinator.openWorkspaceByID(ws.id, newWindow: false)
+                    }
+                    Button("Open in New Window") {
+                        coordinator.openWorkspaceByID(ws.id, newWindow: true)
+                    }
+                    Spacer()
+                    Button("Delete Workspace…", role: .destructive) {
+                        if coordinator.confirmAndDeleteWorkspace(ws) {
+                            selectedWorkspaceID = coordinator.workspaces.first?.id
+                        }
+                    }
+                }
+            }
+        }
+        .formStyle(.grouped)
+        .scrollContentBackground(.hidden)
+    }
+
+    private func saveName(for ws: Workspace) {
+        let trimmed = draftName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, trimmed != ws.name else { return }
+        var updated = ws
+        updated.name = trimmed
+        coordinator.updateWorkspace(updated)
+    }
+
+    private func chooseFolder(for ws: Workspace) {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.allowsMultipleSelection = false
+        panel.prompt = "Link Folder"
+        if panel.runModal() == .OK, let url = panel.url {
+            var updated = ws
+            updated.rootPath = url.standardizedFileURL.path
+            coordinator.updateWorkspace(updated)
+        }
+    }
+}
+
+private struct PanelsAndViewsSettingsTab: View {
+    @Environment(AppCoordinator.self) private var coordinator
+    @State private var appliedBanner = false
+
+    private var settingsBinding: AppSettings {
+        coordinator.appSettings
+    }
+
+    var body: some View {
+        Form {
+            Section("Default Pane Visibility") {
+                Toggle("Show Left Pane by Default", isOn: binding(\.defaultShowLeftSidebar))
+                Toggle("Show Right Tools Inspector by Default", isOn: binding(\.defaultShowRightInspector))
+            }
+
+            Section("Default Left Pane Space") {
+                Picker("Workspaces", selection: binding(\.defaultWorkspaceSidebarSpace)) {
+                    ForEach(SidebarSpace.allCases) { space in
+                        Label(space.title, systemImage: space.symbolName).tag(space)
+                    }
+                }
+                Picker("Independent Windows", selection: binding(\.defaultIndependentSidebarSpace)) {
+                    ForEach(SidebarSpace.allCases) { space in
+                        Label(space.title, systemImage: space.symbolName).tag(space)
+                    }
+                }
+            }
+
+            Section("Default Document Views") {
+                Picker("Markdown View Mode", selection: binding(\.defaultMarkdownViewMode)) {
+                    ForEach(MarkdownViewMode.allCases) { mode in
+                        Text(mode.displayName).tag(mode)
+                    }
+                }
+
+                Picker("PDF Page Layout", selection: binding(\.defaultPDFDisplayMode)) {
+                    ForEach(DefaultPDFDisplayMode.allCases) { mode in
+                        Text(mode.displayName).tag(mode)
+                    }
+                }
+
+                Toggle("Show PDF Page Thumbnails Rail by Default", isOn: binding(\.defaultShowPDFThumbnails))
+            }
+
+            Section("AI Features") {
+                VStack(alignment: .leading, spacing: 4) {
+                    Toggle("Enable AI Features", isOn: .constant(false))
+                        .disabled(true)
+                        .foregroundStyle(.secondary)
+                    Text("coming soon! let vaasu know you want it!")
+                        .font(.caption)
+                        .foregroundStyle(.tertiary)
+                }
+                .opacity(0.65)
+            }
+
+            Section {
+                HStack {
+                    Button("Apply Defaults to Open Windows") {
+                        coordinator.applyViewDefaultsToOpenWindows()
+                        appliedBanner = true
+                        Task {
+                            try? await Task.sleep(for: .seconds(2))
+                            appliedBanner = false
+                        }
+                    }
+                    if appliedBanner {
+                        Text("Applied")
+                            .font(.caption)
+                            .foregroundStyle(.green)
+                    }
+                }
+            }
+        }
+        .formStyle(.grouped)
+        .scrollContentBackground(.hidden)
+    }
+
+    private func binding<Value>(_ keyPath: WritableKeyPath<AppSettings, Value>) -> Binding<Value> {
+        Binding(
+            get: { settingsBinding[keyPath: keyPath] },
+            set: { newValue in
+                coordinator.updateAppSettings { $0[keyPath: keyPath] = newValue }
+            }
+        )
+    }
+}
+
+struct AboutPreviewSectionView: View {
+    private var appVersion: String {
+        (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "0.3.0"
+    }
+
+    private var buildNumber: String {
+        (Bundle.main.infoDictionary?["CFBundleVersion"] as? String) ?? "1"
+    }
+
+    var body: some View {
+        VStack(spacing: 14) {
+            Spacer(minLength: 4)
+
+            if let icon = NSApp.applicationIconImage {
+                Image(nsImage: icon)
+                    .resizable()
+                    .interpolation(.high)
+                    .frame(width: 92, height: 92)
+                    .shadow(color: .black.opacity(0.32), radius: 14, y: 6)
+            }
+
+            VStack(spacing: 4) {
+                Text("Preview++")
+                    .font(.system(size: 22, weight: .bold, design: .rounded))
+
+                Text("v\(appVersion) (Build \(buildNumber))")
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 3)
+                    .background(Color.primary.opacity(0.07), in: Capsule())
+            }
+
+            Text("Built by Vaasu Changotra")
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(.primary)
+
+            Text("Minimal, independent-first macOS workspace for PDFs, Markdown notes, EPUBs, and images.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: 340)
+
+            if let repoURL = URL(string: "https://github.com/CptChangotra/PreviewPlusPlus") {
+                Link("github.com/CptChangotra/PreviewPlusPlus", destination: repoURL)
+                    .font(.caption)
+            }
+
+            Spacer(minLength: 4)
+        }
+        .padding(24)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
