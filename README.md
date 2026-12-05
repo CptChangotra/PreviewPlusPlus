@@ -1,8 +1,10 @@
 # Preview++
 
+What if Preview and Obsidian had a kid together? **Preview++**  
 PDF reader, annotator and Markdown notes in one native macOS window.  
-Read lecture slides left, write LaTeX notes right.  
-Swift 6, zero dependencies.
+Read lecture slides left, write .md/LaTeX notes right.  
+Less context/app switches -> more focus study sessions.  
+Swift 6, zero dependencies. App size approx. 25MB on install.
   
 [![CI](https://github.com/CptChangotra/PreviewPlusPlus/actions/workflows/ci.yml/badge.svg)](https://github.com/CptChangotra/PreviewPlusPlus/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
