@@ -57,6 +57,10 @@ public final class AppCoordinator {
         }
     }
 
+    public var activeSession: WorkspaceSessionController? {
+        sessions[defaultWorkspaceID] ?? sessions.values.first
+    }
+
     public func session(for workspaceID: UUID) -> WorkspaceSessionController {
         if let existing = sessions[workspaceID] {
             return existing

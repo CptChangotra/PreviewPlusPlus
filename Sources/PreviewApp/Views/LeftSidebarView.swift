@@ -50,13 +50,13 @@ struct LeftSidebarView: View {
             Spacer()
 
             Button {
-                session.createNewMarkdownNote()
+                session.presentNewDocumentPopup()
             } label: {
                 Image(systemName: "square.and.pencil")
                     .font(.system(size: 12))
             }
             .buttonStyle(.borderless)
-            .help("New Markdown Note")
+            .help("New Document (.md or .pdf) (⌘N)")
 
             Button {
                 session.refreshFileTree()

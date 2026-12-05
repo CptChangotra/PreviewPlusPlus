@@ -95,23 +95,36 @@ public struct FileSystemService: Sendable {
         }
     }
 
-    /// Creates a new Markdown note in the given directory without overwriting existing files.
-    public func createMarkdownNote(named baseName: String = "Untitled", in directoryURL: URL) throws -> URL {
+    /// Returns a collision-free file URL with the given extension inside `directoryURL`.
+    public func uniqueDocumentURL(
+        named baseName: String = "Untitled",
+        extension fileExtension: String,
+        in directoryURL: URL
+    ) -> URL {
         let sanitized = baseName
             .trimmingCharacters(in: .whitespacesAndNewlines)
             .replacingOccurrences(of: "/", with: "-")
         let stem = sanitized.isEmpty ? "Untitled" : sanitized
-        let cleanStem = stem.hasSuffix(".md") ? String(stem.dropLast(3)) : stem
+        let extSuffix = ".\(fileExtension.lowercased())"
+        let cleanStem = stem.lowercased().hasSuffix(extSuffix)
+            ? String(stem.dropLast(extSuffix.count))
+            : stem
 
-        var candidate = directoryURL.appendingPathComponent("\(cleanStem).md")
+        var candidate = directoryURL.appendingPathComponent("\(cleanStem).\(fileExtension)")
         var suffix = 2
         while FileManager.default.fileExists(atPath: candidate.path) {
-            candidate = directoryURL.appendingPathComponent("\(cleanStem) \(suffix).md")
+            candidate = directoryURL.appendingPathComponent("\(cleanStem) \(suffix).\(fileExtension)")
             suffix += 1
         }
-
-        let initialContent = "# \(cleanStem)\n\n"
-        try initialContent.write(to: candidate, atomically: true, encoding: .utf8)
         return candidate.standardizedFileURL
+    }
+
+    /// Creates a new Markdown note in the given directory without overwriting existing files.
+    public func createMarkdownNote(named baseName: String = "Untitled", in directoryURL: URL) throws -> URL {
+        let candidate = uniqueDocumentURL(named: baseName, extension: "md", in: directoryURL)
+        let stem = candidate.deletingPathExtension().lastPathComponent
+        let initialContent = "# \(stem)\n\n"
+        try initialContent.write(to: candidate, atomically: true, encoding: .utf8)
+        return candidate
     }
 }

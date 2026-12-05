@@ -278,3 +278,134 @@ struct AnnotationTextPromptSheet: View {
         .frame(width: 340)
     }
 }
+
+enum NewDocumentType: String, CaseIterable, Identifiable {
+    case markdown = "md"
+    case pdf = "pdf"
+
+    var id: String { rawValue }
+}
+
+struct NewDocumentSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    @Bindable var session: WorkspaceSessionController
+
+    @State private var selectedType: NewDocumentType = .markdown
+    @State private var fileName: String = ""
+    @State private var pdfStyle: PDFBlankPageStyle = .ruled
+    @FocusState private var isNameFocused: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack {
+                Text("New Document")
+                    .font(.headline)
+                Spacer()
+                if let vaultName = session.workspace.rootURL?.lastPathComponent {
+                    Label(vaultName, systemImage: "folder")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+            }
+
+            HStack(spacing: 10) {
+                documentTypeCard(
+                    type: .markdown,
+                    extensionLabel: ".md",
+                    title: "Markdown Note",
+                    icon: "doc.text"
+                )
+                documentTypeCard(
+                    type: .pdf,
+                    extensionLabel: ".pdf",
+                    title: "PDF Document",
+                    icon: "doc.richtext"
+                )
+            }
+
+            if selectedType == .pdf {
+                Picker("Page Style", selection: $pdfStyle) {
+                    ForEach(PDFBlankPageStyle.allCases) { style in
+                        Text(style.displayName).tag(style)
+                    }
+                }
+                .pickerStyle(.segmented)
+            }
+
+            TextField(
+                selectedType == .markdown ? "Note name (e.g., Lecture 5)" : "PDF name (e.g., Scratchpad)",
+                text: $fileName
+            )
+            .textFieldStyle(.roundedBorder)
+            .focused($isNameFocused)
+            .onSubmit {
+                createAndDismiss()
+            }
+
+            HStack {
+                Spacer()
+                Button("Cancel") { dismiss() }
+                    .keyboardShortcut(.cancelAction)
+                Button("Create .\(selectedType.rawValue)") {
+                    createAndDismiss()
+                }
+                .keyboardShortcut(.defaultAction)
+            }
+        }
+        .padding(18)
+        .frame(width: 350)
+        .onAppear {
+            isNameFocused = true
+        }
+    }
+
+    private func documentTypeCard(
+        type: NewDocumentType,
+        extensionLabel: String,
+        title: String,
+        icon: String
+    ) -> some View {
+        let isSelected = selectedType == type
+        return Button {
+            selectedType = type
+        } label: {
+            VStack(spacing: 6) {
+                Image(systemName: icon)
+                    .font(.system(size: 20, weight: .light))
+                    .foregroundStyle(isSelected ? session.workspace.color.swiftUIColor : .secondary)
+                Text(extensionLabel)
+                    .font(.system(size: 13, weight: .semibold, design: .monospaced))
+                Text(title)
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 12)
+            .background(
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .fill(isSelected ? session.workspace.color.swiftUIColor.opacity(0.14) : Color.primary.opacity(0.04))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .strokeBorder(
+                        isSelected ? session.workspace.color.swiftUIColor.opacity(0.7) : Color.primary.opacity(0.08),
+                        lineWidth: isSelected ? 1.5 : 1
+                    )
+            )
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func createAndDismiss() {
+        let targetName = fileName.trimmingCharacters(in: .whitespacesAndNewlines)
+        let resolvedName = targetName.isEmpty ? "Untitled" : targetName
+        dismiss()
+        switch selectedType {
+        case .markdown:
+            session.createNewMarkdownNote(named: resolvedName)
+        case .pdf:
+            session.createNewPDFDocument(named: resolvedName, style: pdfStyle)
+        }
+    }
+}
