@@ -77,6 +77,16 @@ struct ChromeTabOutlineShape: Shape {
 /// Top title bar with vertically centered traffic lights & workspace pill and Chrome-style protruding tabs.
 struct TopTabBarView: View {
     static let barHeight: CGFloat = 42
+    static let standardTabWidth: CGFloat = 216
+    static let splitSlotInnerPadding: CGFloat = 8
+    static let splitSlotInnerGap: CGFloat = 3
+
+    static func splitSubTabWidth(forPaneCount count: Int) -> CGFloat {
+        guard count > 1 else { return standardTabWidth }
+        let n = CGFloat(count)
+        let totalBuffer = (splitSlotInnerPadding * 2) + (splitSlotInnerGap * (n - 1))
+        return max(44, (standardTabWidth - totalBuffer) / n)
+    }
 
     @Environment(AppCoordinator.self) private var coordinator
     @Environment(\.openWindow) private var openWindow
@@ -85,6 +95,7 @@ struct TopTabBarView: View {
     var onRequestNewWorkspace: () -> Void
 
     @State private var hoveredTabID: UUID?
+    @State private var hoveredPaneID: UUID?
     @State private var isHoveringTabStrip = false
     @State private var isWorkspacePopoverPresented = false
 
@@ -113,17 +124,37 @@ struct TopTabBarView: View {
                     .frame(height: 16)
                     .opacity(0.4)
 
-                // Chrome-style protruding tabs + quick-open '+' + hover 't.square' New Group right next to tabs
+                // Chrome-style protruding tabs (or subdivided split-pane group) + quick-open '+' + hover 't.square'
+                let entries = buildTabBarEntries()
                 ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(alignment: .bottom, spacing: -9) {
-                        ForEach(Array(session.tabs.enumerated()), id: \.element.id) { index, tab in
-                            chromeTabItem(tab, index: index)
-                                .transition(
-                                    .asymmetric(
-                                        insertion: .opacity.combined(with: .scale(scale: 0.94, anchor: .leading)),
-                                        removal: .opacity.combined(with: .scale(scale: 0.85, anchor: .leading))
-                                    )
-                                )
+                    HStack(alignment: .bottom, spacing: entries.isEmpty ? 0 : 1) {
+                        if !entries.isEmpty {
+                            HStack(alignment: .bottom, spacing: -9) {
+                                ForEach(Array(entries.enumerated()), id: \.element.id) { index, entry in
+                                    switch entry {
+                                    case .singleTab(let tab):
+                                        let nextSingleTab: TabState? = {
+                                            guard index + 1 < entries.count, case .singleTab(let next) = entries[index + 1] else { return nil }
+                                            return next
+                                        }()
+                                        chromeTabItem(tab, nextSingleTab: nextSingleTab)
+                                            .transition(
+                                                .asymmetric(
+                                                    insertion: .opacity.combined(with: .scale(scale: 0.94, anchor: .leading)),
+                                                    removal: .opacity.combined(with: .scale(scale: 0.85, anchor: .leading))
+                                                )
+                                            )
+                                    case .splitCluster(let visiblePanes):
+                                        splitClusterTabItem(visiblePanes: visiblePanes)
+                                            .transition(
+                                                .asymmetric(
+                                                    insertion: .opacity.combined(with: .scale(scale: 0.94, anchor: .leading)),
+                                                    removal: .opacity.combined(with: .scale(scale: 0.85, anchor: .leading))
+                                                )
+                                            )
+                                    }
+                                }
+                            }
                         }
 
                         HStack(alignment: .center, spacing: 5) {
@@ -156,13 +187,15 @@ struct TopTabBarView: View {
                                 .transition(.opacity.combined(with: .scale(scale: 0.85)))
                             }
                         }
-                        .frame(height: Self.barHeight, alignment: .center)
-                        .padding(.leading, session.tabs.isEmpty ? 4 : 6)
+                        .frame(height: session.tabs.isEmpty ? Self.barHeight : 34, alignment: .center)
+                        .offset(y: session.tabs.isEmpty ? 0 : -1.5)
+                        .padding(.leading, session.tabs.isEmpty ? 4 : 0)
                         .onHover { hovering in
                             setTitlebarHover("tab-actions", hovering: hovering)
                         }
                     }
                     .animation(.easeInOut(duration: 0.18), value: session.tabs.map(\.id))
+                    .animation(.easeInOut(duration: 0.18), value: session.panes.map(\.id))
                     .padding(.horizontal, 4)
                     .frame(height: Self.barHeight, alignment: .bottom)
                 }
@@ -335,16 +368,158 @@ struct TopTabBarView: View {
         }
     }
 
-    private func chromeTabItem(_ tab: TabState, index: Int) -> some View {
+    private enum TabBarEntry: Identifiable {
+        case singleTab(TabState)
+        case splitCluster([ResolvedSplitPane])
+
+        var id: String {
+            switch self {
+            case .singleTab(let tab): "tab-\(tab.id.uuidString)"
+            case .splitCluster(let panes): "split-\(panes.map(\.id.uuidString).joined(separator: "-"))"
+            }
+        }
+    }
+
+    private func buildTabBarEntries() -> [TabBarEntry] {
+        guard !session.tabs.isEmpty else { return [] }
+        let visiblePanes = session.resolvedSplitLayout.visiblePanes
+        guard visiblePanes.count > 1 else {
+            return session.tabs.map { .singleTab($0) }
+        }
+
+        let visibleTabIDs = Set(visiblePanes.compactMap { $0.pane.tabID })
+        var entries: [TabBarEntry] = []
+        var insertedSplitCluster = false
+
+        for tab in session.tabs {
+            if visibleTabIDs.contains(tab.id) {
+                if !insertedSplitCluster {
+                    entries.append(.splitCluster(visiblePanes))
+                    insertedSplitCluster = true
+                }
+            } else {
+                entries.append(.singleTab(tab))
+            }
+        }
+
+        if !insertedSplitCluster {
+            entries.insert(.splitCluster(visiblePanes), at: 0)
+        }
+        return entries
+    }
+
+    private func splitClusterTabItem(visiblePanes: [ResolvedSplitPane]) -> some View {
+        let subWidth = Self.splitSubTabWidth(forPaneCount: visiblePanes.count)
+
+        return ZStack {
+            ChromeTabShape()
+                .fill(Color.primary.opacity(0.05))
+                .overlay(
+                    ChromeTabOutlineShape()
+                        .stroke(Color.primary.opacity(0.11), lineWidth: 1)
+                )
+
+            HStack(spacing: Self.splitSlotInnerGap) {
+                ForEach(visiblePanes) { resolved in
+                    let paneTab = resolved.pane.tabID.flatMap { id in
+                        session.tabs.first(where: { $0.id == id })
+                    }
+                    let isFocused = session.uiState.focusedPaneID == resolved.id
+                    let isHovered = hoveredPaneID == resolved.id
+                    let isDirty = paneTab.map { session.pdfDirtyTabs.contains($0.id) || session.markdownDirtyTabs.contains($0.id) } ?? false
+
+                    ZStack(alignment: .trailing) {
+                        Button {
+                            session.focusPane(resolved.id)
+                        } label: {
+                            HStack(spacing: 4) {
+                                if let paneTab {
+                                    FileTypeIconView(
+                                        kind: paneTab.kind,
+                                        url: paneTab.fileURL,
+                                        size: 10.5,
+                                        isDimmed: !isFocused
+                                    )
+                                }
+                                Text(paneTab?.title ?? "Empty")
+                                    .font(.system(size: visiblePanes.count >= 3 ? 10.5 : 11.5, weight: isFocused ? .semibold : .regular))
+                                    .foregroundStyle(isFocused ? .primary : .secondary)
+                                    .lineLimit(1)
+                                Spacer(minLength: 0)
+                                if isDirty {
+                                    Circle()
+                                        .fill(Color.secondary.opacity(0.75))
+                                        .frame(width: 4, height: 4)
+                                }
+                                if visiblePanes.count <= 2 || isFocused || isHovered {
+                                    Spacer().frame(width: 11)
+                                }
+                            }
+                            .padding(.leading, visiblePanes.count >= 3 ? 5 : 7)
+                            .padding(.trailing, visiblePanes.count >= 3 ? 4 : 6)
+                            .frame(width: subWidth, height: 26)
+                            .background(
+                                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                    .fill(
+                                        isFocused
+                                            ? Color(nsColor: AppSurfaceColors.sidePanelBackground)
+                                            : (isHovered ? Color.primary.opacity(0.07) : Color.clear)
+                                    )
+                            )
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                    .strokeBorder(
+                                        isFocused ? session.workspace.color.swiftUIColor.opacity(0.55) : Color.primary.opacity(0.06),
+                                        lineWidth: isFocused ? 1 : 0.5
+                                    )
+                            )
+                            .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                        }
+                        .buttonStyle(.plain)
+
+                        if visiblePanes.count <= 2 || isFocused || isHovered {
+                            Button {
+                                session.closeSplitPane(resolved.id)
+                            } label: {
+                                Image(systemName: "xmark")
+                                    .font(.system(size: 8, weight: .semibold))
+                                    .foregroundStyle(.secondary)
+                                    .frame(width: 13, height: 13)
+                                    .contentShape(Circle())
+                            }
+                            .buttonStyle(.plain)
+                            .padding(.trailing, 3)
+                            .opacity(isFocused || isHovered ? 0.85 : 0.45)
+                            .help("Close Split Pane")
+                        }
+                    }
+                    .frame(width: subWidth, height: 26)
+                    .onHover { hovering in
+                        hoveredPaneID = hovering ? resolved.id : (hoveredPaneID == resolved.id ? nil : hoveredPaneID)
+                        setTitlebarHover("split-pane-\(resolved.id.uuidString)", hovering: hovering)
+                    }
+                    .onDisappear {
+                        hoveredPaneID = (hoveredPaneID == resolved.id) ? nil : hoveredPaneID
+                        session.hoveredTitlebarItemIDs.remove("split-pane-\(resolved.id.uuidString)")
+                    }
+                }
+            }
+            .padding(.horizontal, Self.splitSlotInnerPadding)
+            .offset(y: -1.5)
+        }
+        .frame(width: Self.standardTabWidth, height: 34)
+        .zIndex(2)
+    }
+
+    private func chromeTabItem(_ tab: TabState, nextSingleTab: TabState?) -> some View {
         let isActive = session.uiState.activeTabID == tab.id
         let isHovered = hoveredTabID == tab.id
         let isDirty = session.pdfDirtyTabs.contains(tab.id) || session.markdownDirtyTabs.contains(tab.id)
         let tag = session.tag(for: tab.filePath)
 
-        let nextTab = index + 1 < session.tabs.count ? session.tabs[index + 1] : nil
-        let nextIsActive = nextTab?.id == session.uiState.activeTabID
-        let nextIsHovered = nextTab?.id == hoveredTabID
-        let showTrailingSeparator = !isActive && !isHovered && !nextIsActive && !nextIsHovered && nextTab != nil
+        let nextIsActive = nextSingleTab?.id == session.uiState.activeTabID
+        let nextIsHovered = nextSingleTab?.id == hoveredTabID
+        let showTrailingSeparator = !isActive && !isHovered && !nextIsActive && !nextIsHovered && nextSingleTab != nil
 
         return ZStack(alignment: .trailing) {
             Button {
@@ -362,7 +537,8 @@ struct TopTabBarView: View {
                         .font(.system(size: 12, weight: isActive ? .medium : .regular))
                         .foregroundStyle(isActive ? .primary : .secondary)
                         .lineLimit(1)
-                        .frame(maxWidth: 155, alignment: .leading)
+
+                    Spacer(minLength: 2)
 
                     if tag != .none {
                         Circle()
@@ -384,7 +560,7 @@ struct TopTabBarView: View {
                 .padding(.leading, 13)
                 .padding(.trailing, 10)
                 .offset(y: -1.5)
-                .frame(height: 34)
+                .frame(width: Self.standardTabWidth, height: 34)
                 .background(
                     Group {
                         if isActive {

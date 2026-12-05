@@ -9,14 +9,16 @@ struct QuickOpenAddressBar: View {
     @State private var query: String = ""
     @State private var selectedIndex: Int = 0
     @State private var isMacWideSearch: Bool = false
-    @State private var macSearchResults: [WorkspaceSearchResult] = []
-    @State private var blockedMacFolders: [URL] = []
-    @State private var activeMetadataQuery: NSMetadataQuery?
+    @State private var macRunner = MacSpotlightSearchRunner()
     @FocusState private var isSearchFocused: Bool
+
+    private var hasWorkspaceScope: Bool {
+        session.workspace.rootURL != nil || session.activeGroup != nil
+    }
 
     private var results: [WorkspaceSearchResult] {
         if isMacWideSearch {
-            return macSearchResults
+            return macRunner.results
         }
         return session.searchCurrentWorkspaceFiles(query: query)
     }
@@ -34,8 +36,7 @@ struct QuickOpenAddressBar: View {
                     let wsColor = session.headerColor.swiftUIColor
                     if isMacWideSearch {
                         Button {
-                            isMacWideSearch = false
-                            stopMacSpotlightQuery()
+                            toggleMacWideSearch()
                         } label: {
                             HStack(alignment: .center, spacing: 5) {
                                 Image(systemName: "laptopcomputer")
@@ -55,26 +56,32 @@ struct QuickOpenAddressBar: View {
                         .buttonStyle(.plain)
                         .help("Press ⌫ on empty query or click to return to workspace search")
                     } else {
-                        HStack(alignment: .center, spacing: 5) {
-                            if session.activeGroup == nil {
-                                Text("📚")
-                                    .font(.system(size: 11))
-                            } else {
-                                Image(systemName: "t.square")
-                                    .font(.system(size: 11.5, weight: .semibold))
-                                    .frame(width: 13, height: 13, alignment: .center)
+                        Button {
+                            toggleMacWideSearch()
+                        } label: {
+                            HStack(alignment: .center, spacing: 5) {
+                                if session.activeGroup == nil {
+                                    Text("📚")
+                                        .font(.system(size: 11))
+                                } else {
+                                    Image(systemName: "t.square")
+                                        .font(.system(size: 11.5, weight: .semibold))
+                                        .frame(width: 13, height: 13, alignment: .center)
+                                }
+                                Text(session.headerTitle)
+                                    .font(.caption.weight(.semibold))
+                                    .lineLimit(1)
                             }
-                            Text(session.headerTitle)
-                                .font(.caption.weight(.semibold))
-                                .lineLimit(1)
+                            .padding(.horizontal, 9)
+                            .padding(.vertical, 4)
+                            .background(wsColor.opacity(0.20), in: Capsule())
+                            .overlay(
+                                Capsule()
+                                    .strokeBorder(wsColor.opacity(0.85), lineWidth: 1.25)
+                            )
                         }
-                        .padding(.horizontal, 9)
-                        .padding(.vertical, 4)
-                        .background(wsColor.opacity(0.20), in: Capsule())
-                        .overlay(
-                            Capsule()
-                                .strokeBorder(wsColor.opacity(0.85), lineWidth: 1.25)
-                        )
+                        .buttonStyle(.plain)
+                        .help("Press ⌫ on empty query or click to search PDFs & Markdown on Mac")
                     }
 
                     TextField(
@@ -105,20 +112,20 @@ struct QuickOpenAddressBar: View {
 
                 Divider().opacity(0.45)
 
-                if isMacWideSearch && !blockedMacFolders.isEmpty {
+                if isMacWideSearch && !macRunner.blockedFolders.isEmpty {
                     HStack(spacing: 8) {
                         Image(systemName: "lock.shield")
                             .font(.caption)
                             .foregroundStyle(.orange)
-                        Text("Access needed for \(blockedMacFolders.map(\.lastPathComponent).joined(separator: ", "))")
+                        Text("Access needed for \(macRunner.blockedFolders.map(\.lastPathComponent).joined(separator: ", "))")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
                         Spacer()
                         Button("Grant Access…") {
-                            if let first = blockedMacFolders.first {
+                            if let first = macRunner.blockedFolders.first {
                                 _ = LocationPermissionPrompter.shared.promptWithOpenPanel(for: first, isDirectory: true)
-                                runMacSearch()
+                                macRunner.search(query: query)
                             }
                         }
                         .buttonStyle(.bordered)
@@ -136,9 +143,11 @@ struct QuickOpenAddressBar: View {
                             .font(.title3)
                             .foregroundStyle(.tertiary)
                         Text(
-                            session.workspace.rootURL == nil && session.tabs.isEmpty && session.activeGroup == nil
-                                ? "Open files or link an optional workspace folder (⌘⇧O) to search."
-                                : "No matching files in \(session.headerTitle)"
+                            isMacWideSearch
+                                ? "No matching PDF or Markdown files found."
+                                : (session.workspace.rootURL == nil && session.tabs.isEmpty && session.activeGroup == nil
+                                    ? "Open files or link an optional workspace folder (⌘⇧O) to search."
+                                    : "No matching files in \(session.headerTitle)")
                         )
                         .font(.callout)
                         .foregroundStyle(.secondary)
@@ -150,10 +159,10 @@ struct QuickOpenAddressBar: View {
                 } else {
                     ScrollViewReader { proxy in
                         ScrollView {
-                            LazyVStack(spacing: 2) {
+                            VStack(spacing: 2) {
                                 ForEach(Array(results.enumerated()), id: \.element.id) { index, item in
                                     resultRow(item, isSelected: index == selectedIndex)
-                                        .id(index)
+                                        .id(item.id)
                                         .onTapGesture {
                                             selectedIndex = index
                                             openSelected(inSplit: false, inNewTab: true)
@@ -164,15 +173,19 @@ struct QuickOpenAddressBar: View {
                         }
                         .frame(maxHeight: 320)
                         .onChange(of: selectedIndex) { _, newIdx in
+                            let list = results
+                            guard list.indices.contains(newIdx) else { return }
                             withAnimation(.easeOut(duration: 0.1)) {
-                                proxy.scrollTo(newIdx, anchor: .center)
+                                proxy.scrollTo(list[newIdx].id, anchor: .center)
                             }
                         }
                     }
+                }
 
-                    Divider().opacity(0.45)
+                Divider().opacity(0.45)
 
-                    HStack(spacing: 14) {
+                HStack(spacing: 14) {
+                    if !results.isEmpty {
                         hint("↑↓", "Select")
                         hint("↩", "New Tab")
                         Button {
@@ -182,13 +195,20 @@ struct QuickOpenAddressBar: View {
                         }
                         .buttonStyle(.plain)
                         .keyboardShortcut(.return, modifiers: .command)
-                        hint("⌫", isMacWideSearch ? "Workspace" : "Search Mac")
-                        Spacer()
-                        hint("⎋", "Close")
                     }
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 7)
+                    if hasWorkspaceScope || !session.tabs.isEmpty {
+                        Button {
+                            toggleMacWideSearch()
+                        } label: {
+                            hint("⌫", isMacWideSearch ? (hasWorkspaceScope ? "Workspace" : "Open Tabs") : "Search Mac")
+                        }
+                        .buttonStyle(.plain)
+                    }
+                    Spacer()
+                    hint("⎋", "Close")
                 }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 7)
             }
             .frame(width: 560)
             .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
@@ -199,29 +219,31 @@ struct QuickOpenAddressBar: View {
             .shadow(color: .black.opacity(0.24), radius: 28, y: 12)
             .padding(.top, 76)
         }
+        .background(
+            QuickOpenKeyMonitor(
+                canToggleMacSearch: { query.isEmpty },
+                onBackspaceOnEmpty: {
+                    toggleMacWideSearch()
+                }
+            )
+            .frame(width: 0, height: 0)
+        )
         .onAppear {
             selectedIndex = 0
             isSearchFocused = true
+            if !hasWorkspaceScope {
+                isMacWideSearch = true
+                macRunner.search(query: query)
+            }
         }
         .onDisappear {
-            stopMacSpotlightQuery()
+            macRunner.stop()
         }
-        .onChange(of: query) { _, _ in
+        .onChange(of: query) { _, newValue in
             selectedIndex = 0
             if isMacWideSearch {
-                runMacSearch()
+                macRunner.search(query: newValue)
             }
-        }
-        .onKeyPress(.delete) {
-            guard query.isEmpty else { return .ignored }
-            isMacWideSearch.toggle()
-            selectedIndex = 0
-            if isMacWideSearch {
-                runMacSearch()
-            } else {
-                stopMacSpotlightQuery()
-            }
-            return .handled
         }
         .onKeyPress(.downArrow) {
             if !results.isEmpty {
@@ -306,26 +328,161 @@ struct QuickOpenAddressBar: View {
         }
     }
 
-    private func runMacSearch() {
-        stopMacSpotlightQuery()
+    private func toggleMacWideSearch() {
+        isMacWideSearch.toggle()
+        selectedIndex = 0
+        if isMacWideSearch {
+            macRunner.search(query: query)
+        } else {
+            macRunner.stop()
+        }
+    }
+}
+
+/// Intercepts Backspace (`keyCode 51`) when the Quick Open text field is empty, before `NSTextView` consumes it.
+private struct QuickOpenKeyMonitor: NSViewRepresentable {
+    var canToggleMacSearch: () -> Bool
+    var onBackspaceOnEmpty: () -> Void
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(canToggleMacSearch: canToggleMacSearch, onBackspaceOnEmpty: onBackspaceOnEmpty)
+    }
+
+    func makeNSView(context: Context) -> MonitorView {
+        let view = MonitorView()
+        view.coordinator = context.coordinator
+        return view
+    }
+
+    func updateNSView(_ nsView: MonitorView, context: Context) {
+        context.coordinator.canToggleMacSearch = canToggleMacSearch
+        context.coordinator.onBackspaceOnEmpty = onBackspaceOnEmpty
+        context.coordinator.attach(to: nsView.window)
+    }
+
+    final class MonitorView: NSView {
+        weak var coordinator: Coordinator?
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            coordinator?.attach(to: window)
+        }
+    }
+
+    @MainActor
+    final class Coordinator {
+        var canToggleMacSearch: () -> Bool
+        var onBackspaceOnEmpty: () -> Void
+        private weak var observedWindow: NSWindow?
+        nonisolated(unsafe) private var monitor: Any?
+
+        init(canToggleMacSearch: @escaping () -> Bool, onBackspaceOnEmpty: @escaping () -> Void) {
+            self.canToggleMacSearch = canToggleMacSearch
+            self.onBackspaceOnEmpty = onBackspaceOnEmpty
+        }
+
+        deinit {
+            if let monitor {
+                NSEvent.removeMonitor(monitor)
+            }
+        }
+
+        func attach(to window: NSWindow?) {
+            guard let window, observedWindow !== window else { return }
+            observedWindow = window
+            if monitor == nil {
+                monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+                    guard let self,
+                          let win = self.observedWindow,
+                          event.window === win else {
+                        return event
+                    }
+                    let modifiers = event.modifierFlags
+                        .intersection(.deviceIndependentFlagsMask)
+                        .intersection([.command, .option, .control, .shift])
+                    if event.keyCode == 51 && modifiers.isEmpty && self.canToggleMacSearch() {
+                        self.onBackspaceOnEmpty()
+                        return nil
+                    }
+                    return event
+                }
+            }
+        }
+    }
+}
+
+/// Searches user folders shallowly and pairs with a home-scoped Spotlight query that never crawls deep system trees.
+@MainActor
+@Observable
+private final class MacSpotlightSearchRunner {
+    var results: [WorkspaceSearchResult] = []
+    var blockedFolders: [URL] = []
+
+    @ObservationIgnored nonisolated(unsafe) private var activeQuery: NSMetadataQuery?
+    @ObservationIgnored nonisolated(unsafe) private var observerTokens: [NSObjectProtocol] = []
+    @ObservationIgnored private var localResults: [WorkspaceSearchResult] = []
+
+    deinit {
+        for token in observerTokens {
+            NotificationCenter.default.removeObserver(token)
+        }
+        activeQuery?.stop()
+    }
+
+    func stop() {
+        for token in observerTokens {
+            NotificationCenter.default.removeObserver(token)
+        }
+        observerTokens.removeAll()
+        activeQuery?.stop()
+        activeQuery = nil
+    }
+
+    func search(query: String) {
+        stop()
 
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        let home = FileManager.default.homeDirectoryForCurrentUser
-        let defaultRoots = [
+        let home = FileManager.default.homeDirectoryForCurrentUser.standardizedFileURL
+        let primaryRoots = [
             home.appendingPathComponent("Documents", isDirectory: true),
             home.appendingPathComponent("Desktop", isDirectory: true),
             home.appendingPathComponent("Downloads", isDirectory: true)
         ]
+
         let fs = FileSystemService()
-        blockedMacFolders = defaultRoots.filter { url in
+        blockedFolders = primaryRoots.filter { url in
             FileManager.default.fileExists(atPath: url.path) && !fs.checkDirectoryAccess(at: url)
         }
-        // Immediate local fallback results so the UI is instant
-        macSearchResults = fs.searchPDFAndMarkdownFiles(query: trimmed, in: defaultRoots, limit: 36)
 
-        // Native Spotlight query across the entire Mac
+        // Also include accessible top-level user folders (e.g. ~/Projects, ~/Study) skipping Library/hidden/build dirs.
+        var searchRoots = primaryRoots
+        if let topChildren = try? FileManager.default.contentsOfDirectory(
+            at: home,
+            includingPropertiesForKeys: [.isDirectoryKey],
+            options: [.skipsHiddenFiles, .skipsPackageDescendants]
+        ) {
+            for child in topChildren {
+                let isDir = (try? child.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) ?? false
+                guard isDir else { continue }
+                let name = child.lastPathComponent
+                guard !FileSystemService.skippedSearchFolderNames.contains(name),
+                      !searchRoots.contains(where: { $0.standardizedFileURL.path == child.standardizedFileURL.path }) else {
+                    continue
+                }
+                searchRoots.append(child)
+            }
+        }
+
+        let accessibleRoots = searchRoots.filter {
+            FileManager.default.fileExists(atPath: $0.path) && fs.checkDirectoryAccess(at: $0)
+        }
+
+        localResults = fs.searchPDFAndMarkdownFiles(query: trimmed, in: accessibleRoots, limit: 36, maxDepth: 4)
+        results = localResults
+
+        guard !accessibleRoots.isEmpty else { return }
         let mdQuery = NSMetadataQuery()
-        mdQuery.searchScopes = [NSMetadataQueryLocalComputerScope]
+        mdQuery.searchScopes = accessibleRoots.map(\.path)
         let typePredicate = NSPredicate(
             format: "(kMDItemContentType == %@ OR kMDItemFSName ENDSWITH[cd] %@ OR kMDItemFSName ENDSWITH[cd] %@ OR kMDItemFSName ENDSWITH[cd] %@ OR kMDItemFSName ENDSWITH[cd] %@)",
             "com.adobe.pdf", ".pdf", ".md", ".markdown", ".mdown"
@@ -338,45 +495,50 @@ struct QuickOpenAddressBar: View {
         }
         mdQuery.sortDescriptors = [NSSortDescriptor(key: kMDItemContentModificationDate as String, ascending: false)]
 
-        NotificationCenter.default.addObserver(
+        let finishToken = NotificationCenter.default.addObserver(
             forName: .NSMetadataQueryDidFinishGathering,
             object: mdQuery,
             queue: .main
-        ) { _ in
+        ) { [weak self] _ in
             MainActor.assumeIsolated {
-                applySpotlightResults()
+                self?.applySpotlightResults(home: home, query: trimmed)
             }
         }
-        NotificationCenter.default.addObserver(
+        let updateToken = NotificationCenter.default.addObserver(
             forName: .NSMetadataQueryDidUpdate,
             object: mdQuery,
             queue: .main
-        ) { _ in
+        ) { [weak self] _ in
             MainActor.assumeIsolated {
-                applySpotlightResults()
+                self?.applySpotlightResults(home: home, query: trimmed)
             }
         }
-        activeMetadataQuery = mdQuery
+        observerTokens = [finishToken, updateToken]
+        activeQuery = mdQuery
         mdQuery.start()
     }
 
-    private func applySpotlightResults() {
-        guard isMacWideSearch, let mdQuery = activeMetadataQuery else { return }
+    private func applySpotlightResults(home: URL, query trimmed: String) {
+        guard let mdQuery = activeQuery else { return }
         mdQuery.disableUpdates()
         defer { mdQuery.enableUpdates() }
 
-        var collected: [WorkspaceSearchResult] = []
-        var seen = Set<String>()
-        let maxCount = min(mdQuery.resultCount, 40)
-        for idx in 0..<maxCount {
+        var merged: [WorkspaceSearchResult] = localResults
+        var seen = Set(localResults.map { $0.url.standardizedFileURL.path })
+        let scanCap = min(mdQuery.resultCount, 500)
+
+        for idx in 0..<scanCap {
+            guard merged.count < 60 else { break }
             guard let item = mdQuery.result(at: idx) as? NSMetadataItem,
                   let path = item.value(forAttribute: kMDItemPath as String) as? String else { continue }
             let url = URL(fileURLWithPath: path).standardizedFileURL
             let kind = DocumentKind.detect(for: url)
             guard kind == .pdf || kind == .markdown else { continue }
+            guard !FileSystemService.shouldSkipSearchPath(url, relativeTo: home, maxDepth: 4) else { continue }
             guard seen.insert(url.path).inserted else { continue }
+
             let parent = url.deletingLastPathComponent().lastPathComponent
-            collected.append(
+            merged.append(
                 WorkspaceSearchResult(
                     url: url,
                     relativePath: parent + "/" + url.lastPathComponent,
@@ -384,16 +546,29 @@ struct QuickOpenAddressBar: View {
                 )
             )
         }
-        if !collected.isEmpty {
-            macSearchResults = collected
+
+        if trimmed.isEmpty {
+            results = Array(merged.prefix(36))
+        } else {
+            let lowerQ = trimmed.lowercased()
+            results = Array(
+                merged.sorted { lhs, rhs in
+                    let lScore = relevanceScore(for: lhs, query: lowerQ)
+                    let rScore = relevanceScore(for: rhs, query: lowerQ)
+                    if lScore != rScore { return lScore > rScore }
+                    return lhs.fileName.localizedStandardCompare(rhs.fileName) == .orderedAscending
+                }
+                .prefix(36)
+            )
         }
     }
 
-    private func stopMacSpotlightQuery() {
-        if let q = activeMetadataQuery {
-            q.stop()
-            NotificationCenter.default.removeObserver(self, name: nil, object: q)
-            activeMetadataQuery = nil
-        }
+    private func relevanceScore(for item: WorkspaceSearchResult, query lowerQ: String) -> Int {
+        let name = item.fileName.lowercased()
+        let rel = item.relativePath.lowercased()
+        if name.hasPrefix(lowerQ) { return 300 - name.count }
+        if name.contains(lowerQ) { return 200 - name.count }
+        if rel.contains(lowerQ) { return 120 - rel.count }
+        return 50 - name.count
     }
 }

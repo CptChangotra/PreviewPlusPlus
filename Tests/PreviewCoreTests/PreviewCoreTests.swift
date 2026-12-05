@@ -467,4 +467,40 @@ final class PreviewCoreTests: XCTestCase {
         let remaining = try reopened.fetchExternalFilePaths(for: wsID)
         XCTAssertEqual(remaining, [URL(fileURLWithPath: extPath2).standardizedFileURL.path])
     }
+
+    func testMacSearchRespectsMaxDepthAndSkippedFolders() throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("PreviewMacSearchDepth-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let shallowDir = root.appendingPathComponent("Courses/Math", isDirectory: true) // level 2
+        let edgeDir = root.appendingPathComponent("A/B/C", isDirectory: true) // level 3 (files at level 4)
+        let tooDeepDir = root.appendingPathComponent("A/B/C/D/E", isDirectory: true) // level 5 -> deeper than maxDepth 4
+        let skippedDir = root.appendingPathComponent("node_modules/pkg", isDirectory: true)
+        for dir in [shallowDir, edgeDir, tooDeepDir, skippedDir] {
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        }
+
+        let shallowMD = shallowDir.appendingPathComponent("notes.md")
+        let edgeMD = edgeDir.appendingPathComponent("edge.md")
+        let deepMD = tooDeepDir.appendingPathComponent("deep.md")
+        let hiddenPackageMD = skippedDir.appendingPathComponent("ignored.md")
+        for file in [shallowMD, edgeMD, deepMD, hiddenPackageMD] {
+            try "# doc".write(to: file, atomically: true, encoding: .utf8)
+        }
+
+        let fs = FileSystemService()
+        let results = fs.searchPDFAndMarkdownFiles(query: "", in: [root], limit: 20, maxDepth: 4)
+        let names = Set(results.map(\.fileName))
+
+        XCTAssertTrue(names.contains("notes.md"))
+        XCTAssertTrue(names.contains("edge.md"))
+        XCTAssertFalse(names.contains("deep.md"))
+        XCTAssertFalse(names.contains("ignored.md"))
+
+        XCTAssertFalse(FileSystemService.shouldSkipSearchPath(shallowMD, relativeTo: root, maxDepth: 4))
+        XCTAssertTrue(FileSystemService.shouldSkipSearchPath(deepMD, relativeTo: root, maxDepth: 4))
+        XCTAssertTrue(FileSystemService.shouldSkipSearchPath(hiddenPackageMD, relativeTo: root, maxDepth: 4))
+    }
 }
