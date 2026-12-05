@@ -15,6 +15,7 @@ public final class AppCoordinator {
     public let aiGatekeeper: AIGatekeeper
 
     public var workspaces: [Workspace] = []
+    public var groups: [WorkspaceGroup] = []
     public var appSettings: AppSettings
     public var savedSignatures: [SavedSignature] = []
     public var defaultWorkspaceID: UUID
@@ -31,6 +32,7 @@ public final class AppCoordinator {
                 loadedWorkspaces = [created]
             }
             let signatures = (try? loadedStore.fetchSignatures()) ?? []
+            let loadedGroups = (try? loadedStore.fetchGroups()) ?? []
             let resolvedDefaultID: UUID
             if let lastID = settings.lastActiveWorkspaceID,
                loadedWorkspaces.contains(where: { $0.id == lastID }) {
@@ -43,6 +45,7 @@ public final class AppCoordinator {
             self.appSettings = settings
             self.aiGatekeeper = AIGatekeeper(isAIEnabled: settings.isAIEnabled)
             self.workspaces = loadedWorkspaces
+            self.groups = loadedGroups
             self.savedSignatures = signatures
             self.defaultWorkspaceID = resolvedDefaultID
         } catch {
@@ -97,9 +100,60 @@ public final class AppCoordinator {
         }
     }
 
+    public var independentGroups: [WorkspaceGroup] {
+        groups.filter { $0.isIndependent }
+    }
+
+    public func groups(in workspaceID: UUID) -> [WorkspaceGroup] {
+        groups.filter { $0.workspaceID == workspaceID }
+    }
+
+    public func createGroup(
+        name: String,
+        workspaceID: UUID?,
+        color: WorkspaceColor,
+        filePaths: [String] = []
+    ) -> WorkspaceGroup {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let group = WorkspaceGroup(
+            name: trimmed.isEmpty ? "Group" : trimmed,
+            workspaceID: workspaceID,
+            color: color,
+            filePaths: filePaths,
+            sortOrder: groups.count
+        )
+        try? store.saveGroup(group)
+        groups.append(group)
+        return group
+    }
+
+    public func updateGroup(_ group: WorkspaceGroup) {
+        try? store.saveGroup(group)
+        if let idx = groups.firstIndex(where: { $0.id == group.id }) {
+            groups[idx] = group
+        }
+        for session in sessions.values where session.activeGroup?.id == group.id {
+            session.activeGroup = group
+            session.refreshFileTree()
+        }
+    }
+
+    public func deleteGroup(id: UUID) {
+        try? store.deleteGroup(id: id)
+        groups.removeAll { $0.id == id }
+        for session in sessions.values where session.activeGroup?.id == id {
+            session.exitGroup()
+        }
+    }
+
     public func markWorkspaceActive(_ id: UUID) {
         defaultWorkspaceID = id
         appSettings.lastActiveWorkspaceID = id
+        try? store.saveSettings(appSettings)
+    }
+
+    public func markGroupActive(_ groupID: UUID?) {
+        appSettings.lastActiveGroupID = groupID
         try? store.saveSettings(appSettings)
     }
 

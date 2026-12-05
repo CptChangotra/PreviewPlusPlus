@@ -3,61 +3,217 @@ import PreviewCore
 import SwiftUI
 import WebKit
 
+public enum MarkdownArmedFormat: String, Sendable {
+    case bold
+    case italic
+    case inlineCode
+
+    public var marker: String {
+        switch self {
+        case .bold: "**"
+        case .italic: "*"
+        case .inlineCode: "`"
+        }
+    }
+
+    public var displayName: String {
+        switch self {
+        case .bold: "Bold"
+        case .italic: "Italic"
+        case .inlineCode: "Inline Code"
+        }
+    }
+}
+
 /// Controller bridge so the right inspector or menu commands can trigger Markdown formatting actions.
 @MainActor
 public final class MarkdownEditorController: ObservableObject {
-    weak var textView: NSTextView?
+    public weak var textView: NSTextView?
+    public weak var webView: WKWebView?
     private let autocompleteEngine = MarkdownAutocompleteEngine()
     private let highlighter = MarkdownSyntaxHighlighter()
+    private let fallbackUndoManager = UndoManager()
 
     public init() {}
+
+    public var hasSelection: Bool {
+        (textView?.selectedRange().length ?? 0) > 0
+    }
+
+    private var activeUndoManager: UndoManager {
+        textView?.undoManager ?? fallbackUndoManager
+    }
+
+    public var canUndo: Bool {
+        activeUndoManager.canUndo
+    }
+
+    public var canRedo: Bool {
+        activeUndoManager.canRedo
+    }
+
+    public func undo() {
+        activeUndoManager.undo()
+    }
+
+    public func redo() {
+        activeUndoManager.redo()
+    }
+
+    public func openFindBar() {
+        performFindAction(.showFindInterface)
+    }
+
+    public func findNext() {
+        performFindAction(.nextMatch)
+    }
+
+    public func findPrevious() {
+        performFindAction(.previousMatch)
+    }
+
+    private func performFindAction(_ action: NSTextFinder.Action) {
+        guard let textView else { return }
+        textView.window?.makeFirstResponder(textView)
+        let menuItem = NSMenuItem()
+        menuItem.tag = action.rawValue
+        textView.performFindPanelAction(menuItem)
+    }
+
+    public func printDocument() {
+        if let webView {
+            let op = webView.printOperation(with: NSPrintInfo.shared)
+            op.showsPrintPanel = true
+            op.showsProgressPanel = true
+            op.run()
+        } else if let textView {
+            textView.printView(nil)
+        }
+    }
+
+    public func exportPDF(to url: URL) async throws {
+        guard let webView else { return }
+        let data = try await webView.pdf()
+        try data.write(to: url, options: .atomic)
+    }
 
     public func toggleBold() { applyWrap("**") }
     public func toggleItalic() { applyWrap("*") }
     public func toggleInlineCode() { applyWrap("`") }
+
+    public func applyArmedFormat(_ format: MarkdownArmedFormat) {
+        applyWrap(format.marker, collapseSelectionToEnd: true)
+    }
 
     public func insertPrefixAtCurrentLine(_ prefix: String) {
         guard let textView else { return }
         let ns = textView.string as NSString
         let sel = textView.selectedRange()
         let lineRange = ns.lineRange(for: NSRange(location: sel.location, length: 0))
-        textView.insertText(prefix, replacementRange: NSRange(location: lineRange.location, length: 0))
-        if let storage = textView.textStorage {
-            highlighter.applyHighlighting(to: storage)
-        }
+        replaceTextUndoably(in: textView, range: NSRange(location: lineRange.location, length: 0), with: prefix)
     }
 
     public func insertSnippet(_ snippet: String) {
         guard let textView else { return }
-        textView.insertText(snippet, replacementRange: textView.selectedRange())
-        if let storage = textView.textStorage {
-            highlighter.applyHighlighting(to: storage)
-        }
+        replaceTextUndoably(in: textView, range: textView.selectedRange(), with: snippet)
     }
 
     public func formatDocument(updating textBinding: Binding<String>) {
-        let formatted = autocompleteEngine.formatDocument(textBinding.wrappedValue)
-        textBinding.wrappedValue = formatted
+        let current = textView?.string ?? textBinding.wrappedValue
+        let formatted = autocompleteEngine.formatDocument(current)
         if let textView, textView.string != formatted {
             let previousLoc = min(textView.selectedRange().location, (formatted as NSString).length)
-            textView.string = formatted
-            if let storage = textView.textStorage {
-                highlighter.applyHighlighting(to: storage)
-            }
+            let fullRange = NSRange(location: 0, length: (textView.string as NSString).length)
+            replaceTextUndoably(in: textView, range: fullRange, with: formatted)
             textView.setSelectedRange(NSRange(location: previousLoc, length: 0))
+        }
+        textBinding.wrappedValue = formatted
+    }
+
+    private func applyWrap(_ marker: String, collapseSelectionToEnd: Bool = false) {
+        guard let textView else { return }
+        let sel = textView.selectedRange()
+        let selected = (textView.string as NSString).substring(with: sel)
+        let replacement: String
+        let targetRange: NSRange
+
+        if selected.hasPrefix(marker) && selected.hasSuffix(marker) && selected.count >= marker.count * 2 {
+            let inner = String(selected.dropFirst(marker.count).dropLast(marker.count))
+            replacement = inner
+            targetRange = NSRange(location: sel.location, length: (inner as NSString).length)
+        } else {
+            replacement = "\(marker)\(selected)\(marker)"
+            if selected.isEmpty {
+                targetRange = NSRange(location: sel.location + (marker as NSString).length, length: 0)
+            } else {
+                targetRange = NSRange(location: sel.location, length: (replacement as NSString).length)
+            }
+        }
+
+        replaceTextUndoably(in: textView, range: sel, with: replacement)
+        if collapseSelectionToEnd {
+            textView.setSelectedRange(NSRange(location: targetRange.upperBound, length: 0))
+        } else {
+            textView.setSelectedRange(targetRange)
         }
     }
 
-    private func applyWrap(_ marker: String) {
-        guard let textView else { return }
-        let sel = textView.selectedRange()
-        let result = autocompleteEngine.toggleWrap(in: textView.string, selectedRange: sel, marker: marker)
-        textView.string = result.newText
-        textView.setSelectedRange(result.newSelection)
+    private func replaceTextUndoably(in textView: NSTextView, range: NSRange, with replacement: String) {
+        if let nativeUndo = textView.undoManager, nativeUndo !== fallbackUndoManager {
+            textView.breakUndoCoalescing()
+            textView.insertText(replacement, replacementRange: range)
+            if let storage = textView.textStorage {
+                highlighter.applyHighlighting(to: storage)
+            }
+        } else {
+            let nsText = textView.string as NSString
+            let previousSubstring = nsText.substring(with: range)
+            let newRange = NSRange(location: range.location, length: (replacement as NSString).length)
+            applyDirectReplacement(in: textView, range: range, with: replacement, restoreRange: newRange, undoPrevious: previousSubstring)
+        }
+    }
+
+    private func applyDirectReplacement(
+        in textView: NSTextView,
+        range: NSRange,
+        with replacement: String,
+        restoreRange: NSRange,
+        undoPrevious: String
+    ) {
+        textView.textStorage?.replaceCharacters(in: range, with: replacement)
         if let storage = textView.textStorage {
             highlighter.applyHighlighting(to: storage)
         }
+        textView.setSelectedRange(restoreRange)
         textView.didChangeText()
+
+        let inverseRange = NSRange(location: range.location, length: (replacement as NSString).length)
+        fallbackUndoManager.registerUndo(withTarget: self) { target in
+            target.applyDirectReplacement(
+                in: textView,
+                range: inverseRange,
+                with: undoPrevious,
+                restoreRange: range,
+                undoPrevious: replacement
+            )
+        }
+    }
+}
+
+final class MarkdownNSTextView: NSTextView {
+    var onMouseUpWithSelection: (() -> Void)?
+    var onEscapePressed: (() -> Void)?
+    let isolatedUndoManager = UndoManager()
+
+    override func mouseUp(with event: NSEvent) {
+        super.mouseUp(with: event)
+        if selectedRange().length > 0 {
+            onMouseUpWithSelection?()
+        }
+    }
+
+    override func cancelOperation(_ sender: Any?) {
+        onEscapePressed?()
     }
 }
 
@@ -65,18 +221,24 @@ public struct MarkdownEditorView: NSViewRepresentable {
     @Binding public var text: String
     public var workspaceFileNames: [String]
     public var controller: MarkdownEditorController?
+    public var armedFormat: MarkdownArmedFormat?
     public var onCompletionMatchChanged: ((MarkdownCompletionMatch?) -> Void)?
+    public var onEscapePressed: (() -> Void)?
 
     public init(
         text: Binding<String>,
         workspaceFileNames: [String] = [],
         controller: MarkdownEditorController? = nil,
-        onCompletionMatchChanged: ((MarkdownCompletionMatch?) -> Void)? = nil
+        armedFormat: MarkdownArmedFormat? = nil,
+        onCompletionMatchChanged: ((MarkdownCompletionMatch?) -> Void)? = nil,
+        onEscapePressed: (() -> Void)? = nil
     ) {
         self._text = text
         self.workspaceFileNames = workspaceFileNames
         self.controller = controller
+        self.armedFormat = armedFormat
         self.onCompletionMatchChanged = onCompletionMatchChanged
+        self.onEscapePressed = onEscapePressed
     }
 
     public func makeCoordinator() -> Coordinator {
@@ -90,7 +252,15 @@ public struct MarkdownEditorView: NSViewRepresentable {
         scrollView.drawsBackground = true
         scrollView.backgroundColor = NSColor.textBackgroundColor
 
-        let textView = NSTextView()
+        let textView = MarkdownNSTextView()
+        textView.onMouseUpWithSelection = { [weak controller] in
+            if let format = context.coordinator.parent.armedFormat {
+                controller?.applyArmedFormat(format)
+            }
+        }
+        textView.onEscapePressed = {
+            context.coordinator.parent.onEscapePressed?()
+        }
         textView.isRichText = false
         textView.allowsUndo = true
         textView.isAutomaticQuoteSubstitutionEnabled = false
@@ -144,6 +314,10 @@ public struct MarkdownEditorView: NSViewRepresentable {
 
         init(parent: MarkdownEditorView) {
             self.parent = parent
+        }
+
+        public func undoManager(for view: NSTextView) -> UndoManager? {
+            (view as? MarkdownNSTextView)?.isolatedUndoManager
         }
 
         public func textDidChange(_ notification: Notification) {
@@ -204,13 +378,20 @@ public struct MarkdownWebPreviewView: NSViewRepresentable {
     public let markdown: String
     public let title: String
     public let baseDirectoryURL: URL?
+    public var controller: MarkdownEditorController?
 
     private let renderer = MarkdownHTMLRenderer()
 
-    public init(markdown: String, title: String, baseDirectoryURL: URL? = nil) {
+    public init(
+        markdown: String,
+        title: String,
+        baseDirectoryURL: URL? = nil,
+        controller: MarkdownEditorController? = nil
+    ) {
         self.markdown = markdown
         self.title = title
         self.baseDirectoryURL = baseDirectoryURL
+        self.controller = controller
     }
 
     public func makeCoordinator() -> Coordinator {
@@ -223,11 +404,13 @@ public struct MarkdownWebPreviewView: NSViewRepresentable {
         let webView = WKWebView(frame: .zero, configuration: config)
         webView.setValue(false, forKey: "drawsBackground")
         webView.navigationDelegate = context.coordinator
+        controller?.webView = webView
         loadHTML(into: webView, coordinator: context.coordinator)
         return webView
     }
 
     public func updateNSView(_ webView: WKWebView, context: Context) {
+        controller?.webView = webView
         guard context.coordinator.lastMarkdown != markdown || context.coordinator.lastTitle != title else {
             return
         }
@@ -269,6 +452,7 @@ public struct MarkdownWorkspaceView: View {
     public let workspaceFileNames: [String]
     @Binding public var viewMode: MarkdownViewMode
     @ObservedObject public var controller: MarkdownEditorController
+    @Binding public var armedFormat: MarkdownArmedFormat?
 
     @State private var activeCompletions: MarkdownCompletionMatch?
 
@@ -278,7 +462,8 @@ public struct MarkdownWorkspaceView: View {
         baseDirectoryURL: URL? = nil,
         workspaceFileNames: [String] = [],
         viewMode: Binding<MarkdownViewMode>,
-        controller: MarkdownEditorController
+        controller: MarkdownEditorController,
+        armedFormat: Binding<MarkdownArmedFormat?> = .constant(nil)
     ) {
         self._text = text
         self.title = title
@@ -286,6 +471,7 @@ public struct MarkdownWorkspaceView: View {
         self.workspaceFileNames = workspaceFileNames
         self._viewMode = viewMode
         self.controller = controller
+        self._armedFormat = armedFormat
     }
 
     public var body: some View {
@@ -297,13 +483,32 @@ public struct MarkdownWorkspaceView: View {
                             text: $text,
                             workspaceFileNames: workspaceFileNames,
                             controller: controller,
+                            armedFormat: armedFormat,
                             onCompletionMatchChanged: { match in
                                 activeCompletions = match
+                            },
+                            onEscapePressed: {
+                                armedFormat = nil
                             }
                         )
                         if let match = activeCompletions, !match.items.isEmpty {
                             completionPopover(match: match)
                                 .padding(14)
+                        } else if let armedFormat {
+                            HStack(spacing: 6) {
+                                Text("\(armedFormat.displayName) Armed — select text to apply")
+                                    .font(.caption.weight(.medium))
+                                    .foregroundStyle(Color.accentColor)
+                                Button("Done") {
+                                    self.armedFormat = nil
+                                }
+                                .font(.caption)
+                                .buttonStyle(.link)
+                            }
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 5)
+                            .background(.ultraThinMaterial, in: Capsule())
+                            .padding(14)
                         }
                     }
                 }
@@ -316,7 +521,8 @@ public struct MarkdownWorkspaceView: View {
                     MarkdownWebPreviewView(
                         markdown: text,
                         title: title,
-                        baseDirectoryURL: baseDirectoryURL
+                        baseDirectoryURL: baseDirectoryURL,
+                        controller: controller
                     )
                 }
             }

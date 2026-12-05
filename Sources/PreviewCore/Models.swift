@@ -18,28 +18,28 @@ public enum WorkspaceColor: String, CaseIterable, Codable, Sendable, Identifiabl
 
     public var displayName: String {
         switch self {
-        case .sage: "Sage"
-        case .slate: "Slate"
-        case .ocean: "Ocean"
-        case .sand: "Sand"
-        case .lavender: "Lavender"
-        case .rose: "Rose"
-        case .amber: "Amber"
-        case .mist: "Mist"
+        case .sage: "Green"
+        case .slate: "Gray"
+        case .ocean: "Blue"
+        case .sand: "Yellow"
+        case .lavender: "Purple"
+        case .rose: "Pink"
+        case .amber: "Orange"
+        case .mist: "Teal"
         }
     }
 
     /// RGB tuple (0...1) so PreviewCore stays decoupled from SwiftUI/AppKit.
     public var rgb: (red: Double, green: Double, blue: Double) {
         switch self {
-        case .sage: (0.45, 0.65, 0.55)
-        case .slate: (0.46, 0.53, 0.62)
-        case .ocean: (0.35, 0.57, 0.72)
-        case .sand: (0.73, 0.65, 0.50)
-        case .lavender: (0.58, 0.52, 0.75)
-        case .rose: (0.76, 0.51, 0.56)
-        case .amber: (0.80, 0.62, 0.36)
-        case .mist: (0.52, 0.66, 0.67)
+        case .sage: (0.38, 0.65, 0.48)
+        case .slate: (0.48, 0.52, 0.58)
+        case .ocean: (0.30, 0.56, 0.80)
+        case .sand: (0.82, 0.72, 0.34)
+        case .lavender: (0.58, 0.48, 0.78)
+        case .rose: (0.82, 0.48, 0.58)
+        case .amber: (0.84, 0.56, 0.30)
+        case .mist: (0.34, 0.65, 0.66)
         }
     }
 }
@@ -283,6 +283,52 @@ public enum MarkdownViewMode: String, CaseIterable, Codable, Sendable, Identifia
     }
 }
 
+// MARK: - Workspace Group
+
+/// A curated collection of documents that can live inside a Workspace (`workspaceID != nil`)
+/// or independently of any workspace directory (`workspaceID == nil`).
+public struct WorkspaceGroup: Identifiable, Codable, Hashable, Sendable {
+    public let id: UUID
+    public var name: String
+    public var workspaceID: UUID?
+    public var color: WorkspaceColor
+    public var filePaths: [String]
+    public var createdAt: Date
+    public var lastOpenedAt: Date
+    public var sortOrder: Int
+
+    public init(
+        id: UUID = UUID(),
+        name: String,
+        workspaceID: UUID? = nil,
+        color: WorkspaceColor = .ocean,
+        filePaths: [String] = [],
+        createdAt: Date = Date(),
+        lastOpenedAt: Date = Date(),
+        sortOrder: Int = 0
+    ) {
+        self.id = id
+        self.name = name
+        self.workspaceID = workspaceID
+        self.color = color
+        self.filePaths = filePaths
+        self.createdAt = createdAt
+        self.lastOpenedAt = lastOpenedAt
+        self.sortOrder = sortOrder
+    }
+
+    public var isIndependent: Bool {
+        workspaceID == nil
+    }
+
+    public func headerTitle(parentWorkspaceName: String?) -> String {
+        if !isIndependent, let parentWorkspaceName, !parentWorkspaceName.isEmpty {
+            return "\(parentWorkspaceName) >> \(name)"
+        }
+        return name
+    }
+}
+
 // MARK: - App Settings
 
 /// Global application preferences persisted in SQLite.
@@ -291,15 +337,18 @@ public struct AppSettings: Codable, Hashable, Sendable {
     public var isAIEnabled: Bool
     public var defaultMarkdownViewMode: MarkdownViewMode
     public var lastActiveWorkspaceID: UUID?
+    public var lastActiveGroupID: UUID?
 
     public init(
         isAIEnabled: Bool = false,
         defaultMarkdownViewMode: MarkdownViewMode = .split,
-        lastActiveWorkspaceID: UUID? = nil
+        lastActiveWorkspaceID: UUID? = nil,
+        lastActiveGroupID: UUID? = nil
     ) {
         self.isAIEnabled = isAIEnabled
         self.defaultMarkdownViewMode = defaultMarkdownViewMode
         self.lastActiveWorkspaceID = lastActiveWorkspaceID
+        self.lastActiveGroupID = lastActiveGroupID
     }
 }
 
@@ -326,5 +375,31 @@ public struct FileTreeNode: Identifiable, Hashable, Sendable {
         self.isDirectory = isDirectory
         self.kind = kind
         self.children = children
+    }
+}
+
+// MARK: - Sidebar Spaces (Arc-style bottom switcher)
+
+public enum SidebarSpace: String, CaseIterable, Codable, Sendable, Identifiable {
+    case directory
+    case pdfPages
+    case notes
+
+    public var id: String { rawValue }
+
+    public var title: String {
+        switch self {
+        case .directory: "Files"
+        case .pdfPages: "Pages"
+        case .notes: "Notes"
+        }
+    }
+
+    public var symbolName: String {
+        switch self {
+        case .directory: "circle.fill"
+        case .pdfPages: "pencil"
+        case .notes: "brain"
+        }
     }
 }

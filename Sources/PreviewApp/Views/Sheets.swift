@@ -17,8 +17,12 @@ struct NewWorkspaceSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Text("New Workspace")
-                .font(.headline)
+            HStack(spacing: 8) {
+                Text("📚")
+                    .font(.title3)
+                Text("New Workspace")
+                    .font(.headline)
+            }
 
             VStack(alignment: .leading, spacing: 6) {
                 Text("Name")
@@ -407,5 +411,125 @@ struct NewDocumentSheet: View {
         case .pdf:
             session.createNewPDFDocument(named: resolvedName, style: pdfStyle)
         }
+    }
+}
+
+enum GroupScopeChoice: String, CaseIterable, Identifiable {
+    case inWorkspace
+    case independent
+
+    var id: String { rawValue }
+}
+
+struct NewGroupSheet: View {
+    @Environment(AppCoordinator.self) private var coordinator
+    @Environment(\.dismiss) private var dismiss
+    @Bindable var session: WorkspaceSessionController
+
+    @State private var name = ""
+    @State private var color: WorkspaceColor = .ocean
+    @State private var scope: GroupScopeChoice = .inWorkspace
+    @State private var includeOpenTabs = true
+    @FocusState private var isNameFocused: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 15) {
+            HStack(spacing: 8) {
+                Image(systemName: "t.square")
+                    .font(.title3)
+                Text("New Group")
+                    .font(.headline)
+            }
+
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Group Name")
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(.secondary)
+                TextField("e.g., Midterm Review or Reading List", text: $name)
+                    .textFieldStyle(.roundedBorder)
+                    .focused($isNameFocused)
+                    .onSubmit { createGroup() }
+            }
+
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Scope")
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(.secondary)
+                Picker("Scope", selection: $scope) {
+                    Text("Inside \(session.workspace.name)").tag(GroupScopeChoice.inWorkspace)
+                    Text("Independent Group").tag(GroupScopeChoice.independent)
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+
+                Text(
+                    scope == .inWorkspace
+                        ? "Shows as \(session.workspace.name) >> \(name.isEmpty ? "Group" : name)"
+                        : "Independent collection — shows as \(name.isEmpty ? "Group" : name) only"
+                )
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+            }
+
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Color")
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(.secondary)
+                HStack(spacing: 10) {
+                    ForEach(WorkspaceColor.allCases) { option in
+                        Button {
+                            color = option
+                        } label: {
+                            Circle()
+                                .fill(option.swiftUIColor)
+                                .frame(width: 22, height: 22)
+                                .overlay(
+                                    Circle()
+                                        .strokeBorder(Color.primary.opacity(color == option ? 0.85 : 0), lineWidth: 2)
+                                )
+                        }
+                        .buttonStyle(.plain)
+                        .help(option.displayName)
+                    }
+                }
+            }
+
+            if !session.tabs.isEmpty {
+                Toggle("Include currently open tabs (\(session.tabs.count))", isOn: $includeOpenTabs)
+                    .font(.callout)
+            }
+
+            HStack {
+                Spacer()
+                Button("Cancel") { dismiss() }
+                    .keyboardShortcut(.cancelAction)
+                Button("Create Group") {
+                    createGroup()
+                }
+                .keyboardShortcut(.defaultAction)
+                .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }
+        }
+        .padding(20)
+        .frame(width: 400)
+        .onAppear {
+            color = session.workspace.color
+            isNameFocused = true
+        }
+    }
+
+    private func createGroup() {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        let targetWorkspaceID: UUID? = (scope == .inWorkspace) ? session.workspace.id : nil
+        let initialFiles = includeOpenTabs ? session.tabs.map(\.filePath) : []
+        let created = coordinator.createGroup(
+            name: trimmed,
+            workspaceID: targetWorkspaceID,
+            color: color,
+            filePaths: initialFiles
+        )
+        dismiss()
+        session.switchToGroup(created)
     }
 }

@@ -12,8 +12,6 @@ struct WorkspaceWindowView: View {
     @Bindable var session: WorkspaceSessionController
 
     @State private var showNewWorkspaceSheet = false
-    @State private var showSlideInSheet = false
-    @State private var showSignaturePadSheet = false
     @State private var pendingNotePlacement: (point: CGPoint, pageIndex: Int, isFreeText: Bool)?
 
     var body: some View {
@@ -29,13 +27,24 @@ struct WorkspaceWindowView: View {
                 }
 
                 GeometryReader { geo in
-                    splitPanesCanvas(availableWidth: geo.size.width)
-                        .onAppear {
-                            session.availableCanvasWidth = geo.size.width
+                    ZStack(alignment: .topTrailing) {
+                        splitPanesCanvas(availableWidth: geo.size.width)
+                            .onAppear {
+                                session.availableCanvasWidth = geo.size.width
+                            }
+                            .onChange(of: geo.size.width) { _, newWidth in
+                                session.availableCanvasWidth = newWidth
+                            }
+
+                        // Live FreeText mini-pane bulging out from the right pane edge
+                        if session.activeFreeTextSession != nil {
+                            FreeTextInspectorMiniPane(session: session)
+                                .padding(.top, 52)
+                                .padding(.trailing, 8)
+                                .transition(.move(edge: .trailing).combined(with: .opacity))
                         }
-                        .onChange(of: geo.size.width) { _, newWidth in
-                            session.availableCanvasWidth = newWidth
-                        }
+                    }
+                    .animation(.easeOut(duration: 0.16), value: session.activeFreeTextSession != nil)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
 
@@ -43,8 +52,8 @@ struct WorkspaceWindowView: View {
                     Divider().opacity(0.45)
                     RightInspectorView(
                         session: session,
-                        onRequestSlideInSheet: { showSlideInSheet = true },
-                        onRequestSignaturePad: { showSignaturePadSheet = true }
+                        onRequestSlideInSheet: { session.isSlideInSheetPresented = true },
+                        onRequestSignaturePad: { session.isSignaturePadPresented = true }
                     )
                 }
             }
@@ -63,6 +72,15 @@ struct WorkspaceWindowView: View {
                     .transition(.opacity.combined(with: .move(edge: .bottom)))
             }
         }
+        .overlay {
+            if session.isQuickOpenPresented {
+                QuickOpenAddressBar(session: session) {
+                    session.isQuickOpenPresented = false
+                }
+                .transition(.opacity)
+            }
+        }
+        .animation(.easeOut(duration: 0.14), value: session.isQuickOpenPresented)
         .animation(.easeOut(duration: 0.16), value: session.uiState.isLeftSidebarVisible)
         .animation(.easeOut(duration: 0.16), value: session.uiState.isRightInspectorVisible)
         .sheet(isPresented: $showNewWorkspaceSheet) {
@@ -70,18 +88,18 @@ struct WorkspaceWindowView: View {
                 session.switchWorkspace(to: created)
             }
         }
-        .sheet(isPresented: $showSlideInSheet) {
+        .sheet(isPresented: $session.isSlideInSheetPresented) {
             SlideInPagesSheet(session: session)
         }
-        .sheet(isPresented: $showSignaturePadSheet) {
+        .sheet(isPresented: $session.isSignaturePadPresented) {
             SignaturePadView(
                 onSave: { name, pngData in
                     coordinator.saveNewSignature(name: name, pngData: pngData)
-                    showSignaturePadSheet = false
+                    session.isSignaturePadPresented = false
                     session.showStatus("Saved signature “\(name)”")
                 },
                 onCancel: {
-                    showSignaturePadSheet = false
+                    session.isSignaturePadPresented = false
                 }
             )
         }
@@ -105,6 +123,29 @@ struct WorkspaceWindowView: View {
         .sheet(isPresented: $session.isNewDocumentSheetPresented) {
             NewDocumentSheet(session: session)
         }
+        .sheet(isPresented: $session.isNewGroupSheetPresented) {
+            NewGroupSheet(session: session)
+        }
+        .confirmationDialog(
+            "Save changes to “\(session.tabPendingUnsavedClose?.title ?? "Document")”?",
+            isPresented: Binding(
+                get: { session.tabPendingUnsavedClose != nil },
+                set: { if !$0 { session.tabPendingUnsavedClose = nil } }
+            ),
+            titleVisibility: .visible
+        ) {
+            Button("Save") {
+                session.confirmSaveAndClosePendingTab()
+            }
+            Button("Don't Save", role: .destructive) {
+                session.confirmDiscardAndClosePendingTab()
+            }
+            Button("Cancel", role: .cancel) {
+                session.tabPendingUnsavedClose = nil
+            }
+        } message: {
+            Text("Your changes will be lost if you close this tab without saving.")
+        }
         .background(
             WindowChromeConfigurator(titleBarHeight: TopTabBarView.barHeight) {
                 coordinator.markWorkspaceActive(session.workspace.id)
@@ -112,6 +153,13 @@ struct WorkspaceWindowView: View {
         )
         .onDrop(of: [.fileURL], isTargeted: nil) { providers in
             handleDroppedFileURLs(providers)
+        }
+        .onExitCommand {
+            if session.isQuickOpenPresented {
+                session.isQuickOpenPresented = false
+            } else {
+                session.disarmAllTools()
+            }
         }
         .focusedSceneValue(\.activeWorkspaceSession, session)
     }
@@ -274,47 +322,90 @@ struct WorkspaceWindowView: View {
                     }
                 )
 
-                ZStack(alignment: .bottomLeading) {
-                    PDFCanvasView(
-                        document: session.pdfDocuments[tab.id],
-                        currentPageIndex: pageBinding,
-                        zoomScale: zoomBinding,
-                        interactionMode: isFocusedPane ? session.pdfInteractionMode : .browse,
-                        inkColor: NSColor.systemBlue,
-                        searchQuery: isFocusedPane ? session.pdfSearchQuery : "",
-                        documentRevision: session.pdfRevisions[tab.id, default: 0],
-                        onSelectionChanged: { selection in
-                            if isFocusedPane {
-                                session.activePDFSelection = selection
-                            }
-                        },
-                        onInkStrokeCompleted: { points, pageIndex in
-                            session.focusPane(pane.id)
-                            session.addInkStroke(points, onPageAt: pageIndex)
-                        },
-                        onStickyNoteRequested: { point, pageIndex in
-                            session.focusPane(pane.id)
-                            pendingNotePlacement = (point, pageIndex, false)
-                        },
-                        onFreeTextRequested: { point, pageIndex in
-                            session.focusPane(pane.id)
-                            pendingNotePlacement = (point, pageIndex, true)
-                        },
-                        onSignaturePlacementRequested: { point, pageIndex in
-                            session.focusPane(pane.id)
-                            if let sig = session.pendingSignatureForPlacement {
-                                session.placeSignature(sig, at: point, onPageAt: pageIndex)
-                            }
-                        },
-                        onImageDropped: { image, pageIndex, rect in
-                            session.focusPane(pane.id)
-                            session.embedImage(image, onPageAt: pageIndex, rect: rect)
-                        }
-                    )
+                HStack(spacing: 0) {
+                    if isFocusedPane && session.isPDFThumbnailsVisible,
+                       let doc = session.pdfDocuments[tab.id] {
+                        pdfThumbnailRail(doc: doc, currentPage: pageBinding)
+                        Divider().opacity(0.45)
+                    }
 
-                    if let doc = session.pdfDocuments[tab.id] {
-                        pdfPagePill(currentPage: pageBinding.wrappedValue, totalPages: doc.pageCount)
+                    ZStack(alignment: .bottomLeading) {
+                        PDFCanvasView(
+                            document: session.pdfDocuments[tab.id],
+                            currentPageIndex: pageBinding,
+                            zoomScale: zoomBinding,
+                            displayMode: session.pdfDisplayMode,
+                            interactionMode: isFocusedPane ? session.pdfInteractionMode : .browse,
+                            inkColor: NSColor.systemBlue,
+                            searchQuery: isFocusedPane ? session.pdfSearchQuery : "",
+                            activeSearchMatchIndex: isFocusedPane ? session.pdfActiveSearchMatchIndex : 0,
+                            documentRevision: session.pdfRevisions[tab.id, default: 0],
+                            annotationRevision: session.pdfAnnotationRevisions[tab.id, default: 0],
+                            zoomRevision: session.pdfZoomRevisions[tab.id, default: 0],
+                            fitRevision: session.pdfFitRevisions[tab.id, default: 0],
+                            onSelectionChanged: { selection in
+                                if isFocusedPane {
+                                    session.activePDFSelection = selection
+                                }
+                            },
+                            onMarkupSelectionCompleted: { selection, subtype in
+                                session.focusPane(pane.id)
+                                session.applyArmedPDFMarkup(selection, subtype: subtype)
+                            },
+                            onInkStrokeCompleted: { points, pageIndex in
+                                session.focusPane(pane.id)
+                                session.addInkStroke(points, onPageAt: pageIndex)
+                            },
+                            onStickyNoteRequested: { point, pageIndex in
+                                session.focusPane(pane.id)
+                                pendingNotePlacement = (point, pageIndex, false)
+                            },
+                            onFreeTextRequested: { point, pageIndex in
+                                session.focusPane(pane.id)
+                                session.startFreeTextBox(at: point, onPageAt: pageIndex)
+                            },
+                            onFreeTextAnnotationTapped: { annotation, pageIndex in
+                                session.focusPane(pane.id)
+                                session.editExistingFreeText(annotation, onPageAt: pageIndex)
+                            },
+                            onSignaturePlacementRequested: { point, pageIndex in
+                                session.focusPane(pane.id)
+                                if let sig = session.pendingSignatureForPlacement {
+                                    session.placeSignature(sig, at: point, onPageAt: pageIndex)
+                                }
+                            },
+                            onImageDropped: { image, pageIndex, rect in
+                                session.focusPane(pane.id)
+                                session.embedImage(image, onPageAt: pageIndex, rect: rect)
+                            },
+                            onSearchMatchCountChanged: { count in
+                                if isFocusedPane {
+                                    session.pdfSearchMatchCount = count
+                                    session.pdfActiveSearchMatchIndex = 0
+                                }
+                            },
+                            onEscapePressed: {
+                                session.disarmAllTools()
+                            }
+                        )
+
+                        if isFocusedPane && session.isPDFSearchPresented {
+                            VStack {
+                                pdfInlineSearchBar
+                                    .padding(.top, 10)
+                                    .padding(.horizontal, 14)
+                                Spacer()
+                            }
+                        }
+
+                        if let doc = session.pdfDocuments[tab.id] {
+                            pdfPagePill(
+                                currentPage: pageBinding.wrappedValue,
+                                totalPages: doc.pageCount,
+                                zoomScale: zoomBinding.wrappedValue
+                            )
                             .padding(14)
+                        }
                     }
                 }
 
@@ -329,7 +420,8 @@ struct WorkspaceWindowView: View {
                     baseDirectoryURL: tab.fileURL.deletingLastPathComponent(),
                     workspaceFileNames: session.workspaceFileNames,
                     viewMode: $session.markdownViewMode,
-                    controller: session.markdownController
+                    controller: session.markdownController,
+                    armedFormat: $session.armedMarkdownFormat
                 )
 
             case .image:
@@ -359,18 +451,135 @@ struct WorkspaceWindowView: View {
         }
     }
 
-    private func pdfPagePill(currentPage: Int, totalPages: Int) -> some View {
+    private func pdfThumbnailRail(doc: PDFDocument, currentPage: Binding<Int>) -> some View {
+        ScrollView {
+            LazyVStack(spacing: 8) {
+                ForEach(0..<doc.pageCount, id: \.self) { index in
+                    let isSelected = currentPage.wrappedValue == index
+                    let thumb = coordinator.pdfEngine.thumbnail(for: doc, pageIndex: index, size: CGSize(width: 96, height: 126))
+                    Button {
+                        currentPage.wrappedValue = index
+                    } label: {
+                        VStack(spacing: 4) {
+                            if let thumb {
+                                Image(nsImage: thumb)
+                                    .resizable()
+                                    .aspectRatio(contentMode: .fit)
+                                    .frame(width: 82)
+                                    .clipShape(RoundedRectangle(cornerRadius: 4))
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius: 4)
+                                            .strokeBorder(
+                                                isSelected ? session.workspace.color.swiftUIColor : Color.primary.opacity(0.12),
+                                                lineWidth: isSelected ? 2 : 1
+                                            )
+                                    )
+                            }
+                            Text("\(index + 1)")
+                                .font(.caption2.monospacedDigit())
+                                .foregroundStyle(isSelected ? .primary : .secondary)
+                        }
+                        .padding(4)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(8)
+        }
+        .frame(width: 112)
+        .background(Color(nsColor: .controlBackgroundColor).opacity(0.5))
+    }
+
+    private var pdfInlineSearchBar: some View {
         HStack(spacing: 8) {
+            Image(systemName: "magnifyingglass")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            TextField("Find in PDF…", text: $session.pdfSearchQuery)
+                .textFieldStyle(.plain)
+                .font(.callout)
+                .frame(width: 180)
+                .onSubmit {
+                    session.findNext()
+                }
+            if !session.pdfSearchQuery.isEmpty {
+                Text(
+                    session.pdfSearchMatchCount == 0
+                        ? "0 matches"
+                        : "\(session.pdfActiveSearchMatchIndex + 1) / \(session.pdfSearchMatchCount)"
+                )
+                .font(.caption.monospacedDigit())
+                .foregroundStyle(.secondary)
+            }
+            Button {
+                session.findPrevious()
+            } label: {
+                Image(systemName: "chevron.up")
+                    .font(.caption)
+            }
+            .buttonStyle(.borderless)
+            .disabled(session.pdfSearchMatchCount == 0)
+
+            Button {
+                session.findNext()
+            } label: {
+                Image(systemName: "chevron.down")
+                    .font(.caption)
+            }
+            .buttonStyle(.borderless)
+            .disabled(session.pdfSearchMatchCount == 0)
+
+            Button {
+                session.pdfSearchQuery = ""
+                session.isPDFSearchPresented = false
+            } label: {
+                Image(systemName: "xmark.circle.fill")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 6)
+        .background(.ultraThinMaterial, in: Capsule())
+        .overlay(Capsule().strokeBorder(Color.primary.opacity(0.10), lineWidth: 1))
+        .shadow(color: .black.opacity(0.08), radius: 8, y: 2)
+    }
+
+    private func pdfPagePill(currentPage: Int, totalPages: Int, zoomScale: Double) -> some View {
+        HStack(spacing: 8) {
+            Button {
+                session.stepPDFPage(by: -1)
+            } label: {
+                Image(systemName: "chevron.left")
+                    .font(.caption2.weight(.semibold))
+            }
+            .buttonStyle(.plain)
+            .disabled(currentPage <= 0)
+
             Text("Page \(currentPage + 1) of \(max(1, totalPages))")
                 .font(.caption.monospacedDigit())
                 .foregroundStyle(.secondary)
+
+            Button {
+                session.stepPDFPage(by: 1)
+            } label: {
+                Image(systemName: "chevron.right")
+                    .font(.caption2.weight(.semibold))
+            }
+            .buttonStyle(.plain)
+            .disabled(currentPage + 1 >= totalPages)
+
+            Text("• \(Int((zoomScale * 100).rounded()))%")
+                .font(.caption2.monospacedDigit())
+                .foregroundStyle(.tertiary)
+
             if session.pdfInteractionMode != .browse {
-                Text("• \(session.pdfInteractionMode.rawValue.capitalized)")
+                Text("• \(session.pdfInteractionMode.displayLabel)")
                     .font(.caption.weight(.medium))
                     .foregroundStyle(Color.accentColor)
                 Button("Done") {
-                    session.pdfInteractionMode = .browse
-                    session.pendingSignatureForPlacement = nil
+                    session.disarmAllTools()
                 }
                 .font(.caption)
                 .buttonStyle(.link)
