@@ -187,6 +187,9 @@ public struct TabState: Identifiable, Codable, Hashable, Sendable {
     public var isPinned: Bool
     public var orderIndex: Int
     public var lastAccessedAt: Date
+    public var splitGroupID: UUID?
+    /// Relative width within the split group. Tab order determines the order of its panes.
+    public var splitWeight: Double?
 
     public init(
         id: UUID = UUID(),
@@ -199,7 +202,9 @@ public struct TabState: Identifiable, Codable, Hashable, Sendable {
         zoomScale: Double = 1.0,
         isPinned: Bool = false,
         orderIndex: Int = 0,
-        lastAccessedAt: Date = Date()
+        lastAccessedAt: Date = Date(),
+        splitGroupID: UUID? = nil,
+        splitWeight: Double? = nil
     ) {
         let url = URL(fileURLWithPath: filePath)
         self.id = id
@@ -213,6 +218,8 @@ public struct TabState: Identifiable, Codable, Hashable, Sendable {
         self.isPinned = isPinned
         self.orderIndex = orderIndex
         self.lastAccessedAt = lastAccessedAt
+        self.splitGroupID = splitGroupID
+        self.splitWeight = splitWeight
     }
 
     public var fileURL: URL {
@@ -515,6 +522,8 @@ public struct ClosedTabSnapshot: Codable, Equatable, Sendable {
     public var zoomScale: Double
     public var epubChapterIndex: Int?
     public var orderIndex: Int
+    public var splitGroupID: UUID?
+    public var splitWeight: Double?
 
     public init(
         filePath: String,
@@ -524,7 +533,9 @@ public struct ClosedTabSnapshot: Codable, Equatable, Sendable {
         scrollOffsetY: Double = 0,
         zoomScale: Double = 1.0,
         epubChapterIndex: Int? = nil,
-        orderIndex: Int = 0
+        orderIndex: Int = 0,
+        splitGroupID: UUID? = nil,
+        splitWeight: Double? = nil
     ) {
         self.filePath = filePath
         self.title = title
@@ -534,6 +545,8 @@ public struct ClosedTabSnapshot: Codable, Equatable, Sendable {
         self.zoomScale = zoomScale
         self.epubChapterIndex = epubChapterIndex
         self.orderIndex = orderIndex
+        self.splitGroupID = splitGroupID
+        self.splitWeight = splitWeight
     }
 
     public var fileURL: URL {

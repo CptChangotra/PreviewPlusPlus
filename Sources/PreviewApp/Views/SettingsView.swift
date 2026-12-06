@@ -447,7 +447,7 @@ private struct PanelsAndViewsSettingsTab: View {
 
 struct AboutPreviewSectionView: View {
     private var appVersion: String {
-        (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "0.4.0"
+        (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "0.5.0"
     }
 
     private var buildNumber: String {
@@ -481,12 +481,6 @@ struct AboutPreviewSectionView: View {
             Text("Built by Vaasu Changotra")
                 .font(.system(size: 13, weight: .semibold))
                 .foregroundStyle(.primary)
-
-            Text("Minimal, independent-first macOS workspace for PDFs, Markdown notes, EPUBs, and images.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
-                .frame(maxWidth: 340)
 
             if let repoURL = URL(string: "https://github.com/CptChangotra/PreviewPlusPlus") {
                 Link("github.com/CptChangotra/PreviewPlusPlus", destination: repoURL)

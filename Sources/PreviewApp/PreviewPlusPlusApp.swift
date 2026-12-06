@@ -414,7 +414,7 @@ struct PreviewCommands: Commands {
                 activeSession?.splitFocusedPane()
             }
             .keyboardShortcut("\\", modifiers: .command)
-            .disabled(activeSession?.tabs.isEmpty ?? true)
+            .disabled(!(activeSession?.canSplitFocusedPane ?? false))
 
             Button("Close Split Pane") {
                 if let focused = activeSession?.uiState.focusedPaneID {
@@ -582,19 +582,19 @@ struct PreviewCommands: Commands {
             Divider()
 
             Button("Heading (## )") {
-                activeSession?.markdownController.insertPrefixAtCurrentLine("## ")
+                activeSession?.activeMarkdownController?.insertPrefixAtCurrentLine("## ")
             }
             .keyboardShortcut("h", modifiers: [.command, .option])
             .disabled(activeKind != .markdown)
 
             Button("Checklist (- [ ] )") {
-                activeSession?.markdownController.insertPrefixAtCurrentLine("- [ ] ")
+                activeSession?.activeMarkdownController?.insertPrefixAtCurrentLine("- [ ] ")
             }
             .keyboardShortcut("l", modifiers: [.command, .shift])
             .disabled(activeKind != .markdown)
 
             Button("Insert Table") {
-                activeSession?.markdownController.insertSnippet("\n| Column 1 | Column 2 |\n| --- | --- |\n|  |  |\n")
+                activeSession?.activeMarkdownController?.insertSnippet("\n| Column 1 | Column 2 |\n| --- | --- |\n|  |  |\n")
             }
             .keyboardShortcut("k", modifiers: [.command, .shift])
             .disabled(activeKind != .markdown)

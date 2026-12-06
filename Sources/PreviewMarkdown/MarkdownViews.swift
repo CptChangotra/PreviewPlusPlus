@@ -312,6 +312,7 @@ public struct MarkdownEditorView: NSViewRepresentable {
     public var onCompletionMatchChanged: ((MarkdownCompletionMatch?) -> Void)?
     public var onEscapePressed: (() -> Void)?
     public var onImageDrop: (([URL], Data?) -> String?)?
+    public var onDocumentClick: (() -> Void)?
 
     public init(
         text: Binding<String>,
@@ -320,7 +321,8 @@ public struct MarkdownEditorView: NSViewRepresentable {
         armedFormat: MarkdownArmedFormat? = nil,
         onCompletionMatchChanged: ((MarkdownCompletionMatch?) -> Void)? = nil,
         onEscapePressed: (() -> Void)? = nil,
-        onImageDrop: (([URL], Data?) -> String?)? = nil
+        onImageDrop: (([URL], Data?) -> String?)? = nil,
+        onDocumentClick: (() -> Void)? = nil
     ) {
         self._text = text
         self.workspaceFileNames = workspaceFileNames
@@ -329,6 +331,7 @@ public struct MarkdownEditorView: NSViewRepresentable {
         self.onCompletionMatchChanged = onCompletionMatchChanged
         self.onEscapePressed = onEscapePressed
         self.onImageDrop = onImageDrop
+        self.onDocumentClick = onDocumentClick
     }
 
     public func makeCoordinator() -> Coordinator {
@@ -337,6 +340,7 @@ public struct MarkdownEditorView: NSViewRepresentable {
 
     public func makeNSView(context: Context) -> NSScrollView {
         let scrollView = NSScrollView()
+        context.coordinator.clickMonitor = DocumentClickMonitor(view: scrollView, onClick: onDocumentClick)
         scrollView.hasVerticalScroller = true
         scrollView.hasHorizontalScroller = false
         scrollView.drawsBackground = true
@@ -383,6 +387,7 @@ public struct MarkdownEditorView: NSViewRepresentable {
 
     public func updateNSView(_ scrollView: NSScrollView, context: Context) {
         context.coordinator.parent = self
+        context.coordinator.clickMonitor?.onClick = onDocumentClick
         guard let textView = scrollView.documentView as? NSTextView else { return }
         (textView as? MarkdownNSTextView)?.onImageDrop = onImageDrop
         controller?.textView = textView
@@ -399,6 +404,7 @@ public struct MarkdownEditorView: NSViewRepresentable {
     @MainActor
     public final class Coordinator: NSObject, NSTextViewDelegate {
         var parent: MarkdownEditorView
+        var clickMonitor: DocumentClickMonitor?
         weak var textView: NSTextView?
         let highlighter = MarkdownSyntaxHighlighter()
         let autocomplete = MarkdownAutocompleteEngine()
@@ -492,19 +498,22 @@ public struct MarkdownWebPreviewView: NSViewRepresentable {
     public let baseDirectoryURL: URL?
     public var controller: MarkdownEditorController?
     public var onWikiLink: ((String) -> Void)?
+    public var onDocumentClick: (() -> Void)?
 
     public init(
         markdown: String,
         title: String,
         baseDirectoryURL: URL? = nil,
         controller: MarkdownEditorController? = nil,
-        onWikiLink: ((String) -> Void)? = nil
+        onWikiLink: ((String) -> Void)? = nil,
+        onDocumentClick: (() -> Void)? = nil
     ) {
         self.markdown = markdown
         self.title = title
         self.baseDirectoryURL = baseDirectoryURL
         self.controller = controller
         self.onWikiLink = onWikiLink
+        self.onDocumentClick = onDocumentClick
     }
 
     public func makeCoordinator() -> Coordinator {
@@ -517,6 +526,7 @@ public struct MarkdownWebPreviewView: NSViewRepresentable {
         config.defaultWebpagePreferences.allowsContentJavaScript = false
         config.setURLSchemeHandler(MarkdownLocalImages(), forURLScheme: MarkdownLocalImages.scheme)
         let webView = WKWebView(frame: .zero, configuration: config)
+        context.coordinator.clickMonitor = DocumentClickMonitor(view: webView, onClick: onDocumentClick)
         webView.setValue(false, forKey: "drawsBackground")
         webView.navigationDelegate = context.coordinator
         controller?.webView = webView
@@ -525,6 +535,7 @@ public struct MarkdownWebPreviewView: NSViewRepresentable {
     }
 
     public func updateNSView(_ webView: WKWebView, context: Context) {
+        context.coordinator.clickMonitor?.onClick = onDocumentClick
         controller?.webView = webView
         context.coordinator.onWikiLink = onWikiLink
         guard context.coordinator.lastMarkdown != markdown || context.coordinator.lastTitle != title
@@ -563,6 +574,7 @@ public struct MarkdownWebPreviewView: NSViewRepresentable {
     }
 
     public static func dismantleNSView(_ nsView: WKWebView, coordinator: Coordinator) {
+        coordinator.clickMonitor = nil
         coordinator.renderTask?.cancel()
         coordinator.diagramTask?.cancel()
     }
@@ -576,6 +588,7 @@ public struct MarkdownWebPreviewView: NSViewRepresentable {
         var diagramTask: Task<Void, Never>?
         var diagramNavigation: WKNavigation?
         var onWikiLink: ((String) -> Void)?
+        var clickMonitor: DocumentClickMonitor?
 
         public func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
             guard let navigation, navigation === diagramNavigation else { return }
@@ -679,6 +692,7 @@ public struct MarkdownWorkspaceView: View {
     @Binding public var armedFormat: MarkdownArmedFormat?
     public var onWikiLink: ((String) -> Void)?
     public var onImageDrop: (([URL], Data?) -> String?)?
+    public var onDocumentClick: (() -> Void)?
 
     @State private var activeCompletions: MarkdownCompletionMatch?
 
@@ -691,7 +705,8 @@ public struct MarkdownWorkspaceView: View {
         controller: MarkdownEditorController,
         armedFormat: Binding<MarkdownArmedFormat?> = .constant(nil),
         onWikiLink: ((String) -> Void)? = nil,
-        onImageDrop: (([URL], Data?) -> String?)? = nil
+        onImageDrop: (([URL], Data?) -> String?)? = nil,
+        onDocumentClick: (() -> Void)? = nil
     ) {
         self._text = text
         self.title = title
@@ -702,6 +717,7 @@ public struct MarkdownWorkspaceView: View {
         self._armedFormat = armedFormat
         self.onWikiLink = onWikiLink
         self.onImageDrop = onImageDrop
+        self.onDocumentClick = onDocumentClick
     }
 
     public var body: some View {
@@ -720,7 +736,8 @@ public struct MarkdownWorkspaceView: View {
                             onEscapePressed: {
                                 armedFormat = nil
                             },
-                            onImageDrop: onImageDrop
+                            onImageDrop: onImageDrop,
+                            onDocumentClick: onDocumentClick
                         )
                         if let match = activeCompletions, !match.items.isEmpty {
                             completionPopover(match: match)
@@ -754,7 +771,8 @@ public struct MarkdownWorkspaceView: View {
                         title: title,
                         baseDirectoryURL: baseDirectoryURL,
                         controller: controller,
-                        onWikiLink: onWikiLink
+                        onWikiLink: onWikiLink,
+                        onDocumentClick: onDocumentClick
                     )
                 }
             }

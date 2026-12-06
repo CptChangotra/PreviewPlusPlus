@@ -1,4 +1,5 @@
 import AppKit
+import PreviewCore
 import SwiftUI
 import WebKit
 
@@ -7,12 +8,17 @@ public struct EPUBReaderView: View {
     public let document: EPUBDocument
     @Binding public var chapterIndex: Int
     private let isFocused: Bool
+    private let onDocumentClick: (() -> Void)?
     @State private var fontScalePercent: Int = 105
 
-    public init(document: EPUBDocument, chapterIndex: Binding<Int>, isFocused: Bool = true) {
+    public init(
+        document: EPUBDocument, chapterIndex: Binding<Int>, isFocused: Bool = true,
+        onDocumentClick: (() -> Void)? = nil
+    ) {
         self.document = document
         self._chapterIndex = chapterIndex
         self.isFocused = isFocused
+        self.onDocumentClick = onDocumentClick
     }
 
     private var safeIndex: Int {
@@ -108,7 +114,8 @@ public struct EPUBReaderView: View {
                     chapterURL: chapter.fileURL,
                     rootDirectoryURL: document.rootDirectoryURL,
                     fontScalePercent: fontScalePercent,
-                    isFocused: isFocused
+                    isFocused: isFocused,
+                    onDocumentClick: onDocumentClick
                 )
             } else {
                 ContentUnavailableView("Empty EPUB", systemImage: "book.closed")
@@ -127,6 +134,7 @@ struct EPUBWebView: NSViewRepresentable {
     let rootDirectoryURL: URL
     let fontScalePercent: Int
     let isFocused: Bool
+    var onDocumentClick: (() -> Void)? = nil
 
     func makeCoordinator() -> Coordinator {
         Coordinator()
@@ -137,6 +145,7 @@ struct EPUBWebView: NSViewRepresentable {
         config.preferences.isElementFullscreenEnabled = false
         context.coordinator.configure(config.userContentController)
         let webView = WKWebView(frame: .zero, configuration: config)
+        context.coordinator.clickMonitor = DocumentClickMonitor(view: webView, onClick: onDocumentClick)
         webView.navigationDelegate = context.coordinator
         webView.setValue(false, forKey: "drawsBackground")
         return webView
@@ -144,6 +153,7 @@ struct EPUBWebView: NSViewRepresentable {
 
     func updateNSView(_ webView: WKWebView, context: Context) {
         let coordinator = context.coordinator
+        coordinator.clickMonitor?.onClick = onDocumentClick
         let becameFocused = isFocused && !coordinator.isFocused
         coordinator.isFocused = isFocused
         let typographyChanged = coordinator.fontScalePercent != fontScalePercent
@@ -162,6 +172,7 @@ struct EPUBWebView: NSViewRepresentable {
     }
 
     static func dismantleNSView(_ webView: WKWebView, coordinator: Coordinator) {
+        coordinator.clickMonitor = nil
         webView.navigationDelegate = nil
     }
 
@@ -172,6 +183,7 @@ struct EPUBWebView: NSViewRepresentable {
         var chapterNavigation: WKNavigation?
         var isFocused = false
         var fontScalePercent: Int = 105
+        var clickMonitor: DocumentClickMonitor?
 
         func configure(_ controller: WKUserContentController) {
             controller.addUserScript(WKUserScript(

@@ -75,7 +75,8 @@ public struct SplitPaneLayoutCalculator: Sendable {
         focusedPaneID: UUID?,
         availableWidth: CGFloat,
         minimumPaneWidth: CGFloat = SplitPaneLayoutCalculator.defaultMinimumPaneWidth,
-        dividerWidth: CGFloat = SplitPaneLayoutCalculator.defaultDividerWidth
+        dividerWidth: CGFloat = SplitPaneLayoutCalculator.defaultDividerWidth,
+        preferredLeadingPaneID: UUID? = nil
     ) -> SplitPaneLayoutResult {
         let sorted = panes.sorted { $0.orderIndex < $1.orderIndex }
         let maxCount = maxVisiblePanes(
@@ -96,7 +97,8 @@ public struct SplitPaneLayoutCalculator: Sendable {
         let (selected, hidden) = selectVisiblePanes(
             from: sorted,
             focusedPaneID: focusedPaneID,
-            maxVisibleCount: maxCount
+            maxVisibleCount: maxCount,
+            preferredLeadingPaneID: preferredLeadingPaneID
         )
 
         let totalDividerWidth = CGFloat(max(0, selected.count - 1)) * max(0, dividerWidth)
@@ -158,15 +160,17 @@ public struct SplitPaneLayoutCalculator: Sendable {
     private func selectVisiblePanes(
         from sorted: [SplitPaneState],
         focusedPaneID: UUID?,
-        maxVisibleCount: Int
+        maxVisibleCount: Int,
+        preferredLeadingPaneID: UUID?
     ) -> (visible: [SplitPaneState], hidden: [SplitPaneState]) {
         guard sorted.count > maxVisibleCount else {
             return (sorted, [])
         }
 
         let focusIdx = sorted.firstIndex(where: { $0.id == focusedPaneID }) ?? 0
-        var start = focusIdx
-        var end = focusIdx
+        let leadingIdx = sorted.firstIndex(where: { $0.id == preferredLeadingPaneID }) ?? focusIdx
+        var start = min(focusIdx, max(leadingIdx, focusIdx - maxVisibleCount + 1))
+        var end = start
 
         while (end - start + 1) < maxVisibleCount {
             if end + 1 < sorted.count {
