@@ -30,7 +30,8 @@ let package = Package(
         ),
         .target(
             name: "PreviewMarkdown",
-            dependencies: ["PreviewCore"]
+            dependencies: ["PreviewCore"],
+            resources: [.copy("Resources/mermaid.min.js"), .copy("Resources/Mermaid-LICENSE.txt")]
         ),
         .target(
             name: "PreviewEPUB",
@@ -67,6 +68,10 @@ let package = Package(
         .testTarget(
             name: "PreviewPDFTests",
             dependencies: ["PreviewPDF", "PreviewCore"]
+        ),
+        .testTarget(
+            name: "PreviewAppTests",
+            dependencies: ["PreviewApp", "PreviewCore", "PreviewPDF", "PreviewEPUB"]
         ),
         .testTarget(
             name: "PreviewMarkdownTests",

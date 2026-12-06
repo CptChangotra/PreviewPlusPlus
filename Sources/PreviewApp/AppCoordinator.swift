@@ -6,6 +6,15 @@ import PreviewEPUB
 import PreviewPDF
 import SwiftUI
 
+@MainActor
+private final class WorkspaceWindow: NSWindow, NSWindowDelegate {
+    weak var session: WorkspaceSessionController?
+
+    func windowShouldClose(_ sender: NSWindow) -> Bool {
+        session?.confirmLeavingDocuments(action: "Close Window") ?? true
+    }
+}
+
 /// Application-wide state coordinator managing SQLite persistence, workspaces, signatures, and the AI kill-switch.
 @MainActor
 @Observable
@@ -15,12 +24,14 @@ public final class AppCoordinator {
     public let pdfEngine = PDFDocumentEngine()
     public let epubEngine = EPUBDocumentEngine()
     public let aiGatekeeper: AIGatekeeper
+    private let usesPersistentAppServices: Bool
 
     public var workspaces: [Workspace] = []
     public var groups: [WorkspaceGroup] = []
     public var appSettings: AppSettings
     public var savedSignatures: [SavedSignature] = []
     public var defaultWorkspaceID: UUID
+    public var closedRestoreHistory: [ClosedRestoreEntry] = []
     public weak var focusedSession: WorkspaceSessionController?
     public var onRequestOpenWindow: ((UUID) -> Void)?
 
@@ -38,6 +49,13 @@ public final class AppCoordinator {
         openWindowsBySessionID.values.contains { $0.window != nil }
     }
 
+    func confirmQuit() -> Bool {
+        for session in Array(sessions.values) where session.hasDirtyDocuments {
+            guard session.confirmLeavingDocuments(action: "Quit") else { return false }
+        }
+        return true
+    }
+
     private final class WeakWindowBox {
         weak var window: NSWindow?
         init(_ window: NSWindow) {
@@ -51,9 +69,10 @@ public final class AppCoordinator {
         }
     }
 
-    public init() {
+    public init(store: WorkspaceStore? = nil) {
+        usesPersistentAppServices = store == nil
         do {
-            let loadedStore = try WorkspaceStore()
+            let loadedStore = try store ?? WorkspaceStore()
             let settings = (try? loadedStore.fetchSettings()) ?? AppSettings()
             var loadedWorkspaces = (try? loadedStore.fetchWorkspaces()) ?? []
             if loadedWorkspaces.isEmpty {
@@ -77,6 +96,7 @@ public final class AppCoordinator {
             self.groups = loadedGroups
             self.savedSignatures = signatures
             self.defaultWorkspaceID = resolvedDefaultID
+            self.closedRestoreHistory = (try? loadedStore.fetchClosedRestoreHistory()) ?? []
         } catch {
             // Fallback to in-memory store if disk Application Support is unavailable
             let fallbackStore = try! WorkspaceStore(inMemory: true)
@@ -88,6 +108,7 @@ public final class AppCoordinator {
             self.defaultWorkspaceID = fallbackWS.id
         }
 
+        guard store == nil else { return }
         LocationPermissionPrompter.shared.restoreSavedBookmarks()
 
         self.cliObserver = DistributedNotificationCenter.default().addObserver(
@@ -109,10 +130,8 @@ public final class AppCoordinator {
         workspaces.first(where: { $0.id == defaultWorkspaceID }) ?? workspaces.first
     }
 
-    /// Lists saved workspaces with the most recently used workspace placed first.
     public var previousWorkspacesForSelection: [Workspace] {
-        guard let preferred = previousUsedWorkspace else { return workspaces }
-        return [preferred] + workspaces.filter { $0.id != preferred.id }
+        workspaces.sorted { ($0.number ?? Int.max) < ($1.number ?? Int.max) }
     }
 
     public func isPersistedWorkspace(_ id: UUID) -> Bool {
@@ -120,8 +139,7 @@ public final class AppCoordinator {
     }
 
     public func workspaceNumber(for id: UUID) -> Int? {
-        guard let idx = workspaces.firstIndex(where: { $0.id == id }) else { return nil }
-        return idx + 1
+        workspaces.first(where: { $0.id == id })?.number
     }
 
     /// Window ID used when launching Preview++ without an explicit Finder document.
@@ -173,6 +191,10 @@ public final class AppCoordinator {
     }
 
     public func unregisterWindow(for sessionID: UUID) {
+        if let closingSession = sessions[sessionID],
+           let snapshot = makeClosedSessionSnapshot(for: closingSession, sessionID: sessionID) {
+            pushClosedRestoreEntry(.session(snapshot))
+        }
         openWindowsBySessionID.removeValue(forKey: sessionID)
         sessions.removeValue(forKey: sessionID)
         if initialLaunchWindowID == sessionID {
@@ -181,6 +203,233 @@ public final class AppCoordinator {
         if pendingFrontWindowID == sessionID {
             pendingFrontWindowID = nil
         }
+    }
+
+    public var canRestoreClosedEntry: Bool {
+        !closedRestoreHistory.isEmpty
+    }
+
+    public var restoreClosedMenuTitle: String {
+        switch closedRestoreHistory.last {
+        case .session:
+            return "Reopen Closed Window"
+        case .tab, .none:
+            return "Reopen Closed Tab"
+        }
+    }
+
+    public func recordClosedTab(
+        _ tab: TabState,
+        epubChapterIndex: Int?,
+        in session: WorkspaceSessionController,
+        atIndex index: Int
+    ) {
+        let sessionKey = windowKey(for: session)
+        let snapshot = ClosedTabSnapshot(
+            filePath: tab.filePath,
+            title: tab.title,
+            kind: tab.kind,
+            pdfPageIndex: tab.pdfPageIndex,
+            scrollOffsetY: tab.scrollOffsetY,
+            zoomScale: tab.zoomScale,
+            epubChapterIndex: epubChapterIndex,
+            orderIndex: index
+        )
+        pushClosedRestoreEntry(
+            .tab(
+                sessionID: sessionKey,
+                workspaceID: session.workspace.id,
+                isTemporaryWindow: session.isTemporaryWindow,
+                group: session.activeGroup,
+                tab: snapshot
+            )
+        )
+    }
+
+    public func recordOpenTemporarySessionsBeforeQuit() {
+        var orderedKeys: [UUID] = []
+        for window in NSApp.orderedWindows.reversed() {
+            if let pair = openWindowsBySessionID.first(where: { $0.value.window === window }) {
+                orderedKeys.append(pair.key)
+            }
+        }
+        for key in openWindowsBySessionID.keys where !orderedKeys.contains(key) {
+            orderedKeys.append(key)
+        }
+
+        for sessionID in orderedKeys {
+            guard let session = sessions[sessionID],
+                  session.isTemporaryWindow,
+                  let snapshot = makeClosedSessionSnapshot(for: session, sessionID: sessionID) else {
+                continue
+            }
+            pushClosedRestoreEntry(.session(snapshot))
+        }
+    }
+
+    @discardableResult
+    public func restoreLastClosed(preferringSession preferredSession: WorkspaceSessionController? = nil) -> Bool {
+        while let entry = popClosedRestoreEntry() {
+            switch entry {
+            case .tab(let sessionID, let workspaceID, let isTemporaryWindow, let group, let tabSnapshot):
+                guard FileManager.default.fileExists(atPath: tabSnapshot.fileURL.path) else {
+                    continue
+                }
+                let targetSession: WorkspaceSessionController
+                let targetKey: UUID
+                if let openTarget = sessions[sessionID],
+                   (openWindowsBySessionID[sessionID]?.window != nil || preferredSession == nil) {
+                    targetSession = openTarget
+                    targetKey = sessionID
+                } else if let preferredSession {
+                    targetSession = preferredSession
+                    targetKey = windowKey(for: preferredSession)
+                } else if !isTemporaryWindow, resolveWorkspace(id: workspaceID) != nil {
+                    let winID = createStartupWindowID(startWorkspaceCountdown: false)
+                    let wsSession = session(for: winID)
+                    if let ws = resolveWorkspace(id: workspaceID) {
+                        wsSession.switchWorkspace(to: ws)
+                    }
+                    targetSession = wsSession
+                    targetKey = winID
+                    requestOpenWindow(winID)
+                } else {
+                    let tempID = createTemporaryWindowID()
+                    targetSession = session(for: tempID)
+                    targetKey = tempID
+                    requestOpenWindow(tempID)
+                }
+
+                targetSession.restoreClosedTab(tabSnapshot, groupSnapshot: group)
+                focusedSession = targetSession
+                bringWindowToFront(targetKey)
+                return true
+
+            case .session(let snapshot):
+                let existingFiles = snapshot.tabs.filter { FileManager.default.fileExists(atPath: $0.fileURL.path) }
+                let hasFolder = snapshot.workspace.rootURL.map { FileManager.default.fileExists(atPath: $0.path) } ?? false
+                let isSavedWorkspace = !snapshot.isTemporaryWindow && resolveWorkspace(id: snapshot.workspace.id) != nil
+                guard !existingFiles.isEmpty || hasFolder || isSavedWorkspace else {
+                    continue
+                }
+
+                if isSavedWorkspace, let savedWS = resolveWorkspace(id: snapshot.workspace.id) {
+                    if let existingPair = sessions.first(where: { key, candidate in
+                        !candidate.isTemporaryWindow
+                            && candidate.workspace.id == savedWS.id
+                            && openWindowsBySessionID[key]?.window != nil
+                    }) {
+                        if let activeGroup = snapshot.activeGroup {
+                            existingPair.value.switchToGroup(activeGroup)
+                        } else if existingPair.value.activeGroup != nil {
+                            existingPair.value.exitGroup()
+                        }
+                        existingPair.value.restoreMissingClosedTabs(existingFiles, activeIndex: snapshot.activeTabIndex)
+                        focusedSession = existingPair.value
+                        bringWindowToFront(existingPair.key)
+                        existingPair.value.showStatus("Restored “\(savedWS.name)”")
+                        return true
+                    }
+
+                    let winID = createStartupWindowID(startWorkspaceCountdown: false)
+                    let restoredSession = session(for: winID)
+                    if let activeGroup = snapshot.activeGroup {
+                        restoredSession.switchToGroup(activeGroup)
+                    } else {
+                        restoredSession.switchWorkspace(to: savedWS)
+                    }
+                    restoredSession.restoreMissingClosedTabs(existingFiles, activeIndex: snapshot.activeTabIndex)
+                    focusedSession = restoredSession
+                    pendingFrontWindowID = winID
+                    requestOpenWindow(winID)
+                    restoredSession.showStatus("Restored “\(savedWS.name)”")
+                    return true
+                }
+
+                let restoredID = UUID()
+                let restoredSession = WorkspaceSessionController(
+                    workspace: Workspace(
+                        id: restoredID,
+                        name: snapshot.workspace.name,
+                        rootPath: snapshot.workspace.rootPath,
+                        color: snapshot.workspace.color,
+                        sortOrder: workspaces.count
+                    ),
+                    coordinator: self,
+                    isTemporaryWindow: true
+                )
+                restoredSession.externalFilePaths = snapshot.externalFilePaths.filter {
+                    FileManager.default.fileExists(atPath: $0)
+                }
+                if let activeGroup = snapshot.activeGroup {
+                    restoredSession.switchToGroup(activeGroup, isTemporary: true)
+                }
+                restoredSession.uiState.isLeftSidebarVisible = snapshot.isLeftSidebarVisible
+                restoredSession.uiState.isRightInspectorVisible = snapshot.isRightInspectorVisible
+                restoredSession.restoreClosedSessionTabs(existingFiles, activeIndex: snapshot.activeTabIndex)
+                sessions[restoredID] = restoredSession
+                focusedSession = restoredSession
+                pendingFrontWindowID = restoredID
+                requestOpenWindow(restoredID)
+                restoredSession.showStatus("Restored window “\(restoredSession.headerTitle)”")
+                return true
+            }
+        }
+        preferredSession?.showStatus("No recently closed tabs or windows to restore")
+        return false
+    }
+
+    private func makeClosedSessionSnapshot(
+        for session: WorkspaceSessionController,
+        sessionID: UUID
+    ) -> ClosedSessionSnapshot? {
+        let hasContent = !session.tabs.isEmpty
+            || session.workspace.rootPath != nil
+            || session.activeGroup != nil
+            || !session.externalFilePaths.isEmpty
+        guard hasContent else { return nil }
+
+        let tabSnapshots = session.tabs.enumerated().map { idx, tab in
+            ClosedTabSnapshot(
+                filePath: tab.filePath,
+                title: tab.title,
+                kind: tab.kind,
+                pdfPageIndex: tab.pdfPageIndex,
+                scrollOffsetY: tab.scrollOffsetY,
+                zoomScale: tab.zoomScale,
+                epubChapterIndex: session.epubChapterIndices[tab.id],
+                orderIndex: idx
+            )
+        }
+        let activeIdx = session.uiState.activeTabID.flatMap { activeID in
+            session.tabs.firstIndex(where: { $0.id == activeID })
+        }
+        return ClosedSessionSnapshot(
+            sessionID: sessionID,
+            workspace: session.workspace,
+            activeGroup: session.activeGroup,
+            isTemporaryWindow: session.isTemporaryWindow,
+            tabs: tabSnapshots,
+            activeTabIndex: activeIdx,
+            externalFilePaths: session.externalFilePaths,
+            isLeftSidebarVisible: session.uiState.isLeftSidebarVisible,
+            isRightInspectorVisible: session.uiState.isRightInspectorVisible
+        )
+    }
+
+    private func pushClosedRestoreEntry(_ entry: ClosedRestoreEntry) {
+        closedRestoreHistory.append(entry)
+        if closedRestoreHistory.count > 40 {
+            closedRestoreHistory.removeFirst(closedRestoreHistory.count - 40)
+        }
+        try? store.saveClosedRestoreHistory(closedRestoreHistory)
+    }
+
+    private func popClosedRestoreEntry() -> ClosedRestoreEntry? {
+        guard !closedRestoreHistory.isEmpty else { return nil }
+        let entry = closedRestoreHistory.removeLast()
+        try? store.saveClosedRestoreHistory(closedRestoreHistory)
+        return entry
     }
 
     public func bringWindowToFront(_ sessionID: UUID) {
@@ -210,12 +459,14 @@ public final class AppCoordinator {
             .frame(minWidth: minimumSize.width, minHeight: minimumSize.height)
         let hosting = NSHostingController(rootView: rootView)
 
-        let window = NSWindow(
+        let window = WorkspaceWindow(
             contentRect: NSRect(origin: .zero, size: preferredSize),
             styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
             backing: .buffered,
             defer: false
         )
+        window.session = winSession
+        window.delegate = window
         window.contentViewController = hosting
         window.minSize = NSSize(width: minimumSize.width, height: minimumSize.height)
         window.isReleasedWhenClosed = false
@@ -447,16 +698,39 @@ public final class AppCoordinator {
     }
 
     public func createWorkspace(name: String, color: WorkspaceColor, rootURL: URL?) -> Workspace {
-        let workspace = Workspace(
+        var workspace = Workspace(
             name: name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "Workspace" : name,
             rootPath: rootURL?.standardizedFileURL.path,
             color: color,
             sortOrder: workspaces.count
         )
         try? store.saveWorkspace(workspace)
+        workspace.number = (try? store.fetchWorkspaces())?.first(where: { $0.id == workspace.id })?.number
         workspaces.append(workspace)
         markWorkspaceActive(workspace.id)
         return workspace
+    }
+
+    func moveWorkspaceFile(_ source: URL, into folder: URL, root: URL) throws {
+        let destination = try fileSystem.workspaceMoveDestination(for: source, into: folder, root: root)
+        guard destination.path != source.standardizedFileURL.path else { return }
+        let sourceVersion = try DocumentFileVersion.read(at: source)
+        try FileManager.default.moveItem(at: source, to: destination)
+        do {
+            try store.replaceFilePath(source, with: destination)
+        } catch {
+            try FileManager.default.moveItem(at: destination, to: source)
+            throw error
+        }
+        groups = (try? store.fetchGroups()) ?? groups
+        rememberWorkspaceFile(destination)
+        for session in sessions.values {
+            session.didMoveWorkspaceFile(from: source, to: destination, sourceVersion: sourceVersion)
+        }
+    }
+
+    func rememberWorkspaceFile(_ file: URL) {
+        if usesPersistentAppServices { LocationPermissionPrompter.shared.saveBookmark(for: file) }
     }
 
     public func updateWorkspace(_ workspace: Workspace) {

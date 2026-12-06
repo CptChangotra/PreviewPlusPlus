@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 import WebKit
 
@@ -5,11 +6,13 @@ import WebKit
 public struct EPUBReaderView: View {
     public let document: EPUBDocument
     @Binding public var chapterIndex: Int
+    private let isFocused: Bool
     @State private var fontScalePercent: Int = 105
 
-    public init(document: EPUBDocument, chapterIndex: Binding<Int>) {
+    public init(document: EPUBDocument, chapterIndex: Binding<Int>, isFocused: Bool = true) {
         self.document = document
         self._chapterIndex = chapterIndex
+        self.isFocused = isFocused
     }
 
     private var safeIndex: Int {
@@ -49,7 +52,7 @@ public struct EPUBReaderView: View {
 
                     HStack(spacing: 4) {
                         Button {
-                            if safeIndex > 0 { chapterIndex = safeIndex - 1 }
+                            moveChapter(by: -1)
                         } label: {
                             Image(systemName: "chevron.left")
                                 .font(.system(size: 11, weight: .medium))
@@ -60,7 +63,7 @@ public struct EPUBReaderView: View {
                         .disabled(safeIndex == 0)
 
                         Button {
-                            if safeIndex + 1 < document.chapters.count { chapterIndex = safeIndex + 1 }
+                            moveChapter(by: 1)
                         } label: {
                             Image(systemName: "chevron.right")
                                 .font(.system(size: 11, weight: .medium))
@@ -104,19 +107,26 @@ public struct EPUBReaderView: View {
                 EPUBWebView(
                     chapterURL: chapter.fileURL,
                     rootDirectoryURL: document.rootDirectoryURL,
-                    fontScalePercent: fontScalePercent
+                    fontScalePercent: fontScalePercent,
+                    isFocused: isFocused
                 )
             } else {
                 ContentUnavailableView("Empty EPUB", systemImage: "book.closed")
             }
         }
     }
+
+    private func moveChapter(by step: Int) {
+        let next = safeIndex + step
+        if document.chapters.indices.contains(next) { chapterIndex = next }
+    }
 }
 
-private struct EPUBWebView: NSViewRepresentable {
+struct EPUBWebView: NSViewRepresentable {
     let chapterURL: URL
     let rootDirectoryURL: URL
     let fontScalePercent: Int
+    let isFocused: Bool
 
     func makeCoordinator() -> Coordinator {
         Coordinator()
@@ -125,6 +135,7 @@ private struct EPUBWebView: NSViewRepresentable {
     func makeNSView(context: Context) -> WKWebView {
         let config = WKWebViewConfiguration()
         config.preferences.isElementFullscreenEnabled = false
+        context.coordinator.configure(config.userContentController)
         let webView = WKWebView(frame: .zero, configuration: config)
         webView.navigationDelegate = context.coordinator
         webView.setValue(false, forKey: "drawsBackground")
@@ -132,32 +143,71 @@ private struct EPUBWebView: NSViewRepresentable {
     }
 
     func updateNSView(_ webView: WKWebView, context: Context) {
-        context.coordinator.fontScalePercent = fontScalePercent
-        if context.coordinator.lastLoadedURL != chapterURL {
-            context.coordinator.lastLoadedURL = chapterURL
-            webView.loadFileURL(chapterURL, allowingReadAccessTo: rootDirectoryURL)
-        } else {
-            context.coordinator.applyTypographyCSS(to: webView)
+        let coordinator = context.coordinator
+        let becameFocused = isFocused && !coordinator.isFocused
+        coordinator.isFocused = isFocused
+        let typographyChanged = coordinator.fontScalePercent != fontScalePercent
+        coordinator.fontScalePercent = fontScalePercent
+        if coordinator.lastLoadedURL != chapterURL {
+            coordinator.lastLoadedURL = chapterURL
+            coordinator.chapterNavigation = webView.loadFileURL(chapterURL, allowingReadAccessTo: rootDirectoryURL)
+        } else if typographyChanged {
+            coordinator.applyTypographyCSS(to: webView)
+        }
+        if becameFocused {
+            DispatchQueue.main.async { [weak coordinator, weak webView] in
+                if coordinator?.isFocused == true, let webView { webView.window?.makeFirstResponder(webView) }
+            }
         }
     }
 
+    static func dismantleNSView(_ webView: WKWebView, coordinator: Coordinator) {
+        webView.navigationDelegate = nil
+    }
+
     final class Coordinator: NSObject, WKNavigationDelegate {
+        static let readerWorld = WKContentWorld.world(name: "PreviewPlusPlus.EPUB")
+
         var lastLoadedURL: URL?
+        var chapterNavigation: WKNavigation?
+        var isFocused = false
         var fontScalePercent: Int = 105
+
+        func configure(_ controller: WKUserContentController) {
+            controller.addUserScript(WKUserScript(
+                source: Self.navigationScript, injectionTime: .atDocumentEnd,
+                forMainFrameOnly: true, in: Self.readerWorld
+            ))
+        }
 
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
             applyTypographyCSS(to: webView)
+            if let navigation, navigation === chapterNavigation {
+                chapterNavigation = nil
+                if isFocused { webView.window?.makeFirstResponder(webView) }
+            }
         }
 
         func applyTypographyCSS(to webView: WKWebView) {
-            let js = """
-            (function() {
+            webView.evaluateJavaScript(Self.typographyScript(fontScalePercent), in: nil, in: Self.readerWorld)
+        }
+
+        static func typographyScript(_ fontScalePercent: Int) -> String {
+            """
+            (() => {
+                if (!document.body || !document.head) return;
                 var styleId = 'previewpp-epub-style';
                 var style = document.getElementById(styleId);
                 if (!style) {
-                    style = document.createElement('style');
+                    style = document.createElementNS('http://www.w3.org/1999/xhtml', 'style');
                     style.id = styleId;
                     document.head.appendChild(style);
+                }
+                // Publishers sometimes disable document scrolling for their own paginated readers.
+                for (const element of [document.documentElement, document.body]) {
+                    element.style.setProperty('height', 'auto', 'important');
+                    element.style.setProperty('max-height', 'none', 'important');
+                    element.style.setProperty('overflow-y', element === document.body ? 'visible' : 'auto', 'important');
                 }
                 style.textContent = `
                     :root { color-scheme: light dark; }
@@ -173,7 +223,22 @@ private struct EPUBWebView: NSViewRepresentable {
                 `;
             })();
             """
-            webView.evaluateJavaScript(js, completionHandler: nil)
         }
+
+        private static let navigationScript = """
+        window.addEventListener('keydown', (event) => {
+            if (event.defaultPrevented || event.isComposing || event.altKey || event.ctrlKey ||
+                event.metaKey || event.shiftKey) return;
+            const target = event.target;
+            if (target instanceof Element &&
+                target.closest('input, textarea, select, button, [contenteditable]:not([contenteditable="false"])')) return;
+
+            const steps = { ArrowUp: -48, ArrowLeft: -48, ArrowDown: 48, ArrowRight: 48 };
+            const scroller = document.scrollingElement;
+            if (!Object.hasOwn(steps, event.key) || !scroller || scroller.scrollHeight <= scroller.clientHeight) return;
+            event.preventDefault();
+            window.scrollBy(0, steps[event.key]);
+        }, { capture: true });
+        """
     }
 }

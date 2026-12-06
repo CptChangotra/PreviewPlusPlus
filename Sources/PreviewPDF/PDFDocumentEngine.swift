@@ -8,6 +8,7 @@ public enum PDFEngineError: Error, LocalizedError, Sendable {
     case invalidPageIndex(Int)
     case failedToRenderPage
     case failedToWriteDocument(URL)
+    case encryptedWriteUnsupported
 
     public var errorDescription: String? {
         switch self {
@@ -15,6 +16,7 @@ public enum PDFEngineError: Error, LocalizedError, Sendable {
         case .invalidPageIndex(let index): "Invalid PDF page index: \(index)."
         case .failedToRenderPage: "Failed to render PDF page."
         case .failedToWriteDocument(let url): "Failed to save PDF to \(url.lastPathComponent)."
+        case .encryptedWriteUnsupported: "Saving this PDF would remove its encryption."
         }
     }
 }
@@ -31,6 +33,35 @@ public enum PDFBlankPageStyle: String, CaseIterable, Sendable, Identifiable {
         case .blank: "Blank Page"
         case .ruled: "Ruled Notes"
         case .grid: "Grid Paper"
+        }
+    }
+}
+
+public enum PDFShape: String, CaseIterable, Sendable {
+    case rectangle, ellipse, line, arrow
+
+    public var title: String { rawValue.capitalized }
+
+    func constrainedEnd(from start: CGPoint, to end: CGPoint, constrain: Bool) -> CGPoint {
+        guard constrain else { return end }
+        let dx = end.x - start.x, dy = end.y - start.y
+        switch self {
+        case .rectangle, .ellipse:
+            let size = min(abs(dx), abs(dy))
+            return CGPoint(x: start.x + (dx < 0 ? -size : size), y: start.y + (dy < 0 ? -size : size))
+        case .line, .arrow:
+            let radians = CGFloat.pi / 4
+            let angle = (atan2(dy, dx) / radians).rounded() * radians
+            let length = hypot(dx, dy)
+            return CGPoint(x: start.x + cos(angle) * length, y: start.y + sin(angle) * length)
+        }
+    }
+
+    var subtype: PDFAnnotationSubtype {
+        switch self {
+        case .rectangle: .square
+        case .ellipse: .circle
+        case .line, .arrow: .line
         }
     }
 }
@@ -260,19 +291,24 @@ public final class PDFDocumentEngine: @unchecked Sendable {
     }
 
     public func openDocument(at url: URL) throws -> PDFDocument {
-        guard let document = PDFDocument(url: url) else {
+        guard let document = PDFDocument(url: url), document.isLocked || document.pageCount > 0 else {
             throw PDFEngineError.unreadableDocument(url)
         }
         return document
     }
 
-    public func save(_ document: PDFDocument, to url: URL) throws {
+    public func save(
+        _ document: PDFDocument, to url: URL, flattenAnnotations: Bool = false, beforeCommit: () throws -> Void = {}
+    ) throws {
+        guard !document.isEncrypted else { throw PDFEngineError.encryptedWriteUnsupported }
         let dir = url.deletingLastPathComponent()
         let tempURL = dir.appendingPathComponent(".\(UUID().uuidString).pdf.tmp")
-        guard document.write(to: tempURL) else {
-            try? FileManager.default.removeItem(at: tempURL)
+        defer { try? FileManager.default.removeItem(at: tempURL) }
+        let options: [PDFDocumentWriteOption: Any]? = flattenAnnotations ? [.burnInAnnotationsOption: true] : nil
+        guard document.write(to: tempURL, withOptions: options) else {
             throw PDFEngineError.failedToWriteDocument(url)
         }
+        try beforeCommit()
         do {
             if FileManager.default.fileExists(atPath: url.path) {
                 _ = try FileManager.default.replaceItemAt(url, withItemAt: tempURL)
@@ -280,8 +316,7 @@ public final class PDFDocumentEngine: @unchecked Sendable {
                 try FileManager.default.moveItem(at: tempURL, to: url)
             }
         } catch {
-            try? FileManager.default.removeItem(at: tempURL)
-            throw PDFEngineError.failedToWriteDocument(url)
+            throw CocoaError(.fileWriteUnknown, userInfo: [NSURLErrorKey: url, NSUnderlyingErrorKey: error])
         }
     }
 
@@ -476,6 +511,40 @@ public final class PDFDocumentEngine: @unchecked Sendable {
         annotation.add(path)
         page.addAnnotation(annotation)
         return annotation
+    }
+
+    @discardableResult
+    public func addShape(
+        _ shape: PDFShape, from start: CGPoint, to end: CGPoint, on page: PDFPage, color: NSColor
+    ) -> PDFAnnotation {
+        let area = CGRect(
+            x: min(start.x, end.x), y: min(start.y, end.y), width: abs(end.x - start.x), height: abs(end.y - start.y)
+        )
+        let border = PDFBorder()
+        border.lineWidth = 2.5
+        let bounds = shape.subtype == .line ? area.insetBy(dx: -10, dy: -10) : area
+        let annotation = PDFAnnotation(bounds: bounds, forType: shape.subtype, withProperties: nil)
+        annotation.border = border
+        annotation.color = color
+        if shape.subtype == .line {
+            annotation.startPoint = CGPoint(x: start.x - bounds.minX, y: start.y - bounds.minY)
+            annotation.endPoint = CGPoint(x: end.x - bounds.minX, y: end.y - bounds.minY)
+            if shape == .arrow { annotation.endLineStyle = .openArrow }
+        }
+        page.addAnnotation(annotation)
+        return annotation
+    }
+
+    public func inkAnnotation(at point: CGPoint, on page: PDFPage) -> PDFAnnotation? {
+        page.annotations.reversed().first { annotation in
+            guard annotation.type == "Ink", annotation.bounds.contains(point) else { return false }
+            let local = CGPoint(x: point.x - annotation.bounds.minX, y: point.y - annotation.bounds.minY)
+            let hitWidth = max(8, (annotation.border?.lineWidth ?? 1) + 4)
+            return annotation.paths?.contains {
+                $0.cgPath.copy(strokingWithWidth: hitWidth, lineCap: .round, lineJoin: .round, miterLimit: 2)
+                    .contains(local)
+            } == true
+        }
     }
 
     // MARK: - Page Editing (Add, Rotate, Delete, Reorder)

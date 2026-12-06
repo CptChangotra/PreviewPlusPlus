@@ -6,7 +6,7 @@ APP_NAME="Preview++"
 EXECUTABLE_NAME="Preview++"
 BUNDLE_ID="com.previewplusplus.app"
 MIN_MACOS="15.0"
-APP_VERSION="${PREVIEW_VERSION:-0.3.0}"
+APP_VERSION="${PREVIEW_VERSION:-0.4.0}"
 BUILD_NUMBER="${PREVIEW_BUILD_NUMBER:-1}"
 
 BUILD_ONLY=false
@@ -43,6 +43,13 @@ RESOURCES_DIR="${CONTENTS_DIR}/Resources"
 
 rm -rf "${APP_DIR}"
 mkdir -p "${MACOS_DIR}" "${RESOURCES_DIR}"
+
+MARKDOWN_RESOURCES="${BIN_DIR}/PreviewPlusPlusKit_PreviewMarkdown.bundle"
+if [[ ! -d "${MARKDOWN_RESOURCES}" ]]; then
+    echo "Error: Markdown resource bundle not found at ${MARKDOWN_RESOURCES}" >&2
+    exit 1
+fi
+cp -R "${MARKDOWN_RESOURCES}" "${RESOURCES_DIR}/"
 
 cp "${BIN_PATH}" "${MACOS_DIR}/${EXECUTABLE_NAME}"
 chmod +x "${MACOS_DIR}/${EXECUTABLE_NAME}"

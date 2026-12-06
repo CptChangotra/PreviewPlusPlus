@@ -110,6 +110,41 @@ final class PreviewPDFTests: XCTestCase {
         XCTAssertNil(PDFInteractionMode.ink.markupSubtype)
     }
 
+    func testNativeShapesRoundTripAndFlattenedCopyLeavesOriginalAlone() throws {
+        let doc = PDFDocument()
+        try engine.addPage(style: .blank, in: doc)
+        let page = try XCTUnwrap(doc.page(at: 0))
+        for (index, shape) in PDFShape.allCases.enumerated() {
+            let x = 70 + index * 75
+            engine.addShape(shape, from: CGPoint(x: x, y: 120), to: CGPoint(x: x + 40, y: 170), on: page, color: .systemBlue)
+        }
+        let source = tempDir.appendingPathComponent("editable.pdf")
+        try engine.save(doc, to: source)
+        let reopened = try engine.openDocument(at: source)
+        let annotations = try XCTUnwrap(reopened.page(at: 0)?.annotations)
+        XCTAssertEqual(annotations.map { $0.type ?? "" }, ["Square", "Circle", "Line", "Line"])
+        XCTAssertEqual(annotations.last?.endLineStyle, .openArrow)
+        XCTAssertEqual(annotations.last?.endPoint, CGPoint(x: 50, y: 60))
+
+        let before = try Data(contentsOf: source)
+        let flattened = tempDir.appendingPathComponent("flattened.pdf")
+        try engine.save(reopened, to: flattened, flattenAnnotations: true)
+        let flattenedDoc = try engine.openDocument(at: flattened)
+        XCTAssertEqual(flattenedDoc.page(at: 0)?.annotations.count, 0)
+        XCTAssertEqual(try Data(contentsOf: source), before)
+    }
+
+    func testInkHitTestUsesTheStrokeAndIgnoresOtherAnnotationTypes() throws {
+        let doc = PDFDocument()
+        try engine.addPage(style: .blank, in: doc)
+        let page = try XCTUnwrap(doc.page(at: 0))
+        let point = CGPoint(x: 100, y: 100)
+        let stroke = try engine.addInkStroke(points: [CGPoint(x: 75, y: 75), CGPoint(x: 125, y: 125)], onPageAt: 0, in: doc)
+        engine.addShape(.rectangle, from: CGPoint(x: 50, y: 50), to: CGPoint(x: 140, y: 140), on: page, color: .systemBlue)
+        XCTAssertTrue(engine.inkAnnotation(at: point, on: page) === stroke)
+        XCTAssertNil(engine.inkAnnotation(at: CGPoint(x: 80, y: 120), on: page))
+    }
+
     func testFreeTextStylingAndAnnotationCollection() throws {
         let doc = PDFDocument()
         try engine.addPage(style: .blank, in: doc)

@@ -4,7 +4,7 @@ What if Preview and Obsidian had a kid together? **Preview++**
 PDF reader, annotator and Markdown notes in one native macOS window.  
 Read lecture slides left, write .md/LaTeX notes right.  
 Less context/app switches -> more focus study sessions.  
-Swift 6, zero dependencies. App size approx. 25MB on install.
+Swift 6 with an offline Mermaid bundle.
   
 [![CI](https://github.com/CptChangotra/PreviewPlusPlus/actions/workflows/ci.yml/badge.svg)](https://github.com/CptChangotra/PreviewPlusPlus/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
@@ -16,6 +16,22 @@ Swift 6, zero dependencies. App size approx. 25MB on install.
 
 Preview.app annotates PDFs but has no notes. Obsidian has notes but weak PDFs.  
 Preview++ puts both side by side, with workspaces per course.  
+
+## Preview++ vs. Preview vs. Obsidian
+
+| | Preview++ | Apple Preview | Obsidian |
+| --- | --- | --- | --- |
+| PDF workflow | Markup, redaction, page editing, and PDFs beside notes | Markup, signing, forms, and other [PDF tools](https://support.apple.com/guide/preview/welcome/mac) | PDF viewing and [embedding in notes](https://obsidian.md/help/embeds) |
+| Markdown and images | Native Markdown editor, split preview, Mermaid, and workspace image attachments | PDF and image viewer; no Markdown editor | Markdown vaults, plugins, and [configurable attachments](https://obsidian.md/help/attachments) |
+| Workspaces | Numbered workspaces and groups with saved tabs and split panes | Document windows and tabs | Vaults and saved layouts through the [Workspaces plugin](https://obsidian.md/help/plugins/workspaces) |
+| App bundle size on one test Mac | ~27 MiB, universal Release build | ~7.6 MiB, macOS system app bundle | ~525 MiB, installed macOS app bundle |
+| Speed profile | Native PDFKit and WebKit. An isolated 510-page PDF opened in ~6 ms and a 1.1 MB Markdown fixture rendered in ~0.25 s on the test Mac | Native PDF and image workflow, with no vault indexing | Vault indexing and enabled plugins can affect startup and responsiveness |
+
+Bundle sizes are disk usage from `du -sk`. They exclude shared macOS frameworks and user data. The Preview++ timings measure document processing, and equivalent launch and document timings for Preview and Obsidian have yet to be measured.
+
+## Raycast and Tinycast extension
+
+The [Preview++ launcher extension](https://github.com/CptChangotra/raycast-previewplusplus) searches and opens saved workspaces and groups. Its repository provides [Tinycast setup](https://github.com/CptChangotra/raycast-previewplusplus#install-on-tinycast-tested-zero-dependency) and [Raycast development instructions](https://github.com/CptChangotra/raycast-previewplusplus#install--develop-on-raycast-untested). The extension has been tested on Tinycast; Raycast compatibility is listed as unverified. [Tinycast extensions documentation](https://tinycast.dev/docs/extensions/).
 
 ## Status
 
@@ -110,9 +126,10 @@ Select the **PreviewPlusPlus** scheme and press `⌘R`.
 - **Finder & Independent Windows**: Double-clicking a file in Finder — or right-clicking any PDF / `.md` file → **Services → Open in Preview++** — opens it cleanly in its own independent window without forcing you into a workspace.
 - **5-Second Startup Switcher**: Launching Preview++ or pressing `⌘N` opens a foremost blurred countdown overlay listing your numbered workspaces and independent groups — pick one immediately, wait 5 seconds to resume your last workspace, or press `Esc` / **Stay Independent** (`⌘⇧N` skips straight to an independent window).
 - **Nested Workspace & Group Switcher**: Top-left numbered workspace pill (`1`, `2`, …) with hover/chevron expansion showing nested groups underneath each workspace, plus independent groups (`Workspace >> Group`) and SQLite persistence.
-- **Tabs & Dynamic Split Panes**: VS Code Dark 2026–inspired dark surfaces, Chrome-style tabs, `⌘T` / `+` Quick Open in a new tab (press `⌫` on an empty query to search all PDFs & Markdown files across your Mac), and dynamic split panes (`340 pt` min width with automatic overflow parking).
+- **Tabs & Dynamic Split Panes**: VS Code Dark 2026–inspired dark surfaces, Chrome-style tabs, `⌘T` / `+` Quick Open in a new tab, and dynamic split panes (`340 pt` min width with automatic overflow parking). Press `⌫` on an empty query to switch search scopes. **Settings → Search** controls whether PDF, Markdown, EPUB, and images appear in results.
 
 ### PDF Viewer & Persistent Editor
+- **Redaction**: Choose **PDF Tools → Mark Redaction**, drag over sensitive content, then choose **Export Redacted Copy**. The export replaces marked pixels and writes a new image-only PDF. The original stays intact. The copy drops selectable text, annotations, and original metadata on every page.
 - **Persistent Tools (`Esc` to Exit)**: Arm **Highlight**, **Underline**, **Strikethrough**, **Sticky Note**, **Text Box**, **Freehand Ink**, or **Signature** once and annotate continuously until you press `Esc`.
 - **Live Color Cycling (`⌥↑` / `⌥↓`)**: Cycle annotation colors (`Yellow`, `Green`, `Blue`, `Pink`, or Text Box colors) directly from the keyboard while a tool is armed, reflected immediately on the cursor badge and HUD pill.
 - **Compose & Edit**:
@@ -122,6 +139,8 @@ Select the **PreviewPlusPlus** scheme and press `⌘R`.
   - Insert **Blank**, **Ruled**, or **Grid** study pages, **Slide In** pages from another PDF, **Merge** PDFs, rotate/delete pages, search (`⌘F`), and save atomically.
 
 ### Markdown Notes, EPUB & Image Viewer
+- **Image attachments**: Drop images into a Markdown editor to copy them into the workspace’s `Attachments` folder and insert image links. Local and remote image links display inline in Split and Preview.
+- **Mermaid diagrams**: Add a fenced `mermaid` block in a note. Diagrams render offline in Split, Preview, and PDF export. The bundled [Mermaid runtime](https://mermaid.js.org/) is distributed under its [MIT license](Sources/PreviewMarkdown/Resources/Mermaid-LICENSE.txt).
 - **Live Markdown Editor**: Obsidian-inspired syntax highlighting (`NSTextView`) for headings, highlights (`==text==`), tags, LaTeX math, callouts, footnotes, and wikilinks (`[[`), plus slash commands (`/h1`–`/hr`), smart list/checklist continuation, auto-format (`⌘⇧F`), and **Edit / Split / WebKit Preview** + **Export as PDF** (`⌘⇧E`).
 - **EPUB Reader & Image Viewer**: Built-in EPUB reader with ordered spine/chapter navigation, plus PNG, JPEG, HEIC, TIFF, GIF, and WebP viewing with zoom and rotation.
 - **Workflow Tags, CLI & AI Kill-Switch**: Per-workspace `todo` / `doing` / `done` status tags, automatic macOS permission prompts when folders require access, live System Light/Dark Mode Dock icon sync, full `ppp` CLI control, and a dedicated **AI Off / On** kill-switch.

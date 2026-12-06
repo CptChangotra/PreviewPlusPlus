@@ -24,6 +24,12 @@
 		AA0002010000000000000003 /* PreviewMarkdown in Frameworks */ = {isa = PBXBuildFile; productRef = DD0001010000000000000003 /* PreviewMarkdown */; };
 		AA0002010000000000000004 /* PreviewImage in Frameworks */ = {isa = PBXBuildFile; productRef = DD0001010000000000000004 /* PreviewImage */; };
 		AA0002010000000000000005 /* PreviewAI in Frameworks */ = {isa = PBXBuildFile; productRef = DD0001010000000000000005 /* PreviewAI */; };
+		AA000101000000000000000D /* LocationPermissionPrompter.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB000101000000000000000E /* LocationPermissionPrompter.swift */; };
+		AA000101000000000000000E /* ScrollOffsetPersistenceView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB000101000000000000000F /* ScrollOffsetPersistenceView.swift */; };
+		AA000101000000000000000F /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0001010000000000000010 /* SettingsView.swift */; };
+		AA0001010000000000000010 /* TabSwitcherOverlayView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0001010000000000000011 /* TabSwitcherOverlayView.swift */; };
+		AA0002010000000000000006 /* PreviewEPUB in Frameworks */ = {isa = PBXBuildFile; productRef = DD0001010000000000000006 /* PreviewEPUB */; };
+		AA0003010000000000000001 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = BB0001010000000000000012 /* Assets.xcassets */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -41,6 +47,11 @@
 		BB000101000000000000000B /* WindowChromeConfigurator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WindowChromeConfigurator.swift; sourceTree = "<group>"; };
 		BB000101000000000000000C /* QuickOpenAddressBar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QuickOpenAddressBar.swift; sourceTree = "<group>"; };
 		BB000101000000000000000D /* FreeTextPopoverView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FreeTextPopoverView.swift; sourceTree = "<group>"; };
+		BB000101000000000000000E /* LocationPermissionPrompter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocationPermissionPrompter.swift; sourceTree = "<group>"; };
+		BB000101000000000000000F /* ScrollOffsetPersistenceView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScrollOffsetPersistenceView.swift; sourceTree = "<group>"; };
+		BB0001010000000000000010 /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
+		BB0001010000000000000011 /* TabSwitcherOverlayView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TabSwitcherOverlayView.swift; sourceTree = "<group>"; };
+		BB0001010000000000000012 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -52,6 +63,7 @@
 				AA0002010000000000000002 /* PreviewPDF in Frameworks */,
 				AA0002010000000000000003 /* PreviewMarkdown in Frameworks */,
 				AA0002010000000000000004 /* PreviewImage in Frameworks */,
+				AA0002010000000000000006 /* PreviewEPUB in Frameworks */,
 				AA0002010000000000000005 /* PreviewAI in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -82,6 +94,7 @@
 				BB0001010000000000000002 /* AppCoordinator.swift */,
 				BB0001010000000000000003 /* WorkspaceSessionController.swift */,
 				BB0001010000000000000004 /* ThemeHelpers.swift */,
+				BB000101000000000000000E /* LocationPermissionPrompter.swift */,
 				EE0001010000000000000004 /* Views */,
 				EE0001010000000000000005 /* Resources */,
 			);
@@ -98,6 +111,9 @@
 				BB0001010000000000000009 /* WorkspaceWindowView.swift */,
 				BB000101000000000000000B /* WindowChromeConfigurator.swift */,
 				BB000101000000000000000C /* QuickOpenAddressBar.swift */,
+				BB000101000000000000000F /* ScrollOffsetPersistenceView.swift */,
+				BB0001010000000000000010 /* SettingsView.swift */,
+				BB0001010000000000000011 /* TabSwitcherOverlayView.swift */,
 				BB000101000000000000000D /* FreeTextPopoverView.swift */,
 			);
 			path = Views;
@@ -106,6 +122,7 @@
 		EE0001010000000000000005 /* Resources */ = {
 			isa = PBXGroup;
 			children = (
+				BB0001010000000000000012 /* Assets.xcassets */,
 				BB000101000000000000000A /* Info.plist */,
 			);
 			path = Resources;
@@ -127,6 +144,7 @@
 			buildConfigurationList = GG0001010000000000000003 /* Build configuration list for PBXNativeTarget "PreviewPlusPlus" */;
 			buildPhases = (
 				CC0001010000000000000002 /* Sources */,
+				CC0001010000000000000003 /* Resources */,
 				CC0001010000000000000001 /* Frameworks */,
 			);
 			buildRules = (
@@ -139,6 +157,7 @@
 				DD0001010000000000000002 /* PreviewPDF */,
 				DD0001010000000000000003 /* PreviewMarkdown */,
 				DD0001010000000000000004 /* PreviewImage */,
+				DD0001010000000000000006 /* PreviewEPUB */,
 				DD0001010000000000000005 /* PreviewAI */,
 			);
 			productName = "Preview++";
@@ -176,6 +195,17 @@
 		};
 /* End PBXProject section */
 
+/* Begin PBXResourcesBuildPhase section */
+		CC0001010000000000000003 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				AA0003010000000000000001 /* Assets.xcassets in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
 /* Begin PBXSourcesBuildPhase section */
 		CC0001010000000000000002 /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
@@ -192,6 +222,10 @@
 				AA0001010000000000000009 /* WorkspaceWindowView.swift in Sources */,
 				AA000101000000000000000A /* WindowChromeConfigurator.swift in Sources */,
 				AA000101000000000000000B /* QuickOpenAddressBar.swift in Sources */,
+				AA000101000000000000000D /* LocationPermissionPrompter.swift in Sources */,
+				AA000101000000000000000E /* ScrollOffsetPersistenceView.swift in Sources */,
+				AA000101000000000000000F /* SettingsView.swift in Sources */,
+				AA0001010000000000000010 /* TabSwitcherOverlayView.swift in Sources */,
 				AA000101000000000000000C /* FreeTextPopoverView.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -246,6 +280,7 @@
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = "";
 				ENABLE_HARDENED_RUNTIME = NO;
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				INFOPLIST_FILE = Sources/PreviewApp/Resources/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
@@ -266,6 +301,7 @@
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = "";
 				ENABLE_HARDENED_RUNTIME = NO;
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				INFOPLIST_FILE = Sources/PreviewApp/Resources/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
@@ -333,6 +369,11 @@
 			isa = XCSwiftPackageProductDependency;
 			package = HH0001010000000000000001 /* XCLocalSwiftPackageReference "." */;
 			productName = PreviewAI;
+		};
+		DD0001010000000000000006 /* PreviewEPUB */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = HH0001010000000000000001 /* XCLocalSwiftPackageReference "." */;
+			productName = PreviewEPUB;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};

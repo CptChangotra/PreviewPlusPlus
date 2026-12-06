@@ -1,4 +1,79 @@
 import Foundation
+import Darwin
+
+/// The on-disk revision a document was loaded or last saved from.
+public struct DocumentFileVersion: Equatable, Sendable {
+    private let device: dev_t
+    private let inode: ino_t
+    private let size: off_t
+    private let modifiedSeconds: Int
+    private let modifiedNanoseconds: Int
+    private let changedSeconds: Int
+    private let changedNanoseconds: Int
+
+    public static func read(at url: URL) throws -> Self? {
+        var metadata = stat()
+        guard stat(url.path, &metadata) == 0 else {
+            let code = errno
+            if code == ENOENT || code == ENOTDIR { return nil }
+            throw POSIXError(POSIXErrorCode(rawValue: code) ?? .EIO)
+        }
+        guard metadata.st_mode & S_IFMT == S_IFREG else {
+            throw CocoaError(.fileReadUnknown, userInfo: [NSURLErrorKey: url])
+        }
+        return Self(
+            device: metadata.st_dev, inode: metadata.st_ino, size: metadata.st_size,
+            modifiedSeconds: metadata.st_mtimespec.tv_sec, modifiedNanoseconds: metadata.st_mtimespec.tv_nsec,
+            changedSeconds: metadata.st_ctimespec.tv_sec, changedNanoseconds: metadata.st_ctimespec.tv_nsec
+        )
+    }
+
+    public static func checkedRead<Value>(at url: URL, read: () throws -> Value) throws -> (Value, Self) {
+        guard let version = try Self.read(at: url) else { throw DocumentFileError.missing }
+        let value = try read()
+        guard try Self.read(at: url) == version else { throw DocumentFileError.changed }
+        return (value, version)
+    }
+
+    /// Serialize Preview++ saves across processes on the parent directory, whose inode
+    /// remains stable when a document is replaced atomically.
+    public func replacing<Value>(at url: URL, write: (URL) throws -> Value) throws -> (Value, Self) {
+        let target = url.resolvingSymlinksInPath()
+        guard try Self.read(at: target) != nil else { throw DocumentFileError.missing }
+        let directory = target.deletingLastPathComponent()
+        let descriptor = open(directory.path, O_RDONLY | O_DIRECTORY | O_CLOEXEC)
+        guard descriptor >= 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+        defer { close(descriptor) }
+        guard flock(descriptor, LOCK_EX | LOCK_NB) == 0 else {
+            if errno == EWOULDBLOCK { throw DocumentFileError.saveInProgress }
+            throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+        }
+        guard let current = try Self.read(at: target) else { throw DocumentFileError.missing }
+        guard current == self else { throw DocumentFileError.changed }
+        guard FileManager.default.isWritableFile(atPath: target.path) else {
+            throw CocoaError(.fileWriteNoPermission, userInfo: [NSURLErrorKey: target])
+        }
+        let value = try write(target)
+        guard let saved = try Self.read(at: target) else { throw DocumentFileError.missing }
+        return (value, saved)
+    }
+}
+
+public enum DocumentFileError: LocalizedError {
+    case missing
+    case changed
+    case invalidMarkdown
+    case saveInProgress
+
+    public var errorDescription: String? {
+        switch self {
+        case .missing: "The original file was moved or deleted."
+        case .changed: "The file has changed on disk since it was opened."
+        case .invalidMarkdown: "This file is not valid UTF-8 text."
+        case .saveInProgress: "Another Preview++ save is in progress in this folder. Try again."
+        }
+    }
+}
 
 public struct WorkspaceSearchResult: Identifiable, Hashable, Sendable {
     public let id: String
@@ -20,6 +95,14 @@ public struct WorkspaceSearchResult: Identifiable, Hashable, Sendable {
 /// Lightweight, modular file tree scanner and note creator for workspace folders.
 public struct FileSystemService: Sendable {
     public init() {}
+
+    public func readMarkdown(at url: URL) throws -> String {
+        let data = try Data(contentsOf: url)
+        guard !data.contains(0), let text = String(data: data, encoding: .utf8) else {
+            throw DocumentFileError.invalidMarkdown
+        }
+        return text
+    }
 
     /// Returns `true` when an error indicates macOS TCC / filesystem permission denial (`EACCES`, `EPERM`, or Cocoa read/write no-permission).
     public static func isPermissionDenied(_ error: Error) -> Bool {
@@ -70,8 +153,10 @@ public struct FileSystemService: Sendable {
         query: String,
         in rootURL: URL?,
         additionalURLs: [URL] = [],
+        kinds: Set<DocumentKind> = Set(DocumentKind.searchableKinds),
         limit: Int = 24
     ) -> [WorkspaceSearchResult] {
+        guard !kinds.isEmpty else { return [] }
         var seenPaths = Set<String>()
         var candidates: [WorkspaceSearchResult] = []
 
@@ -79,7 +164,8 @@ public struct FileSystemService: Sendable {
             let rootPath = rootURL.standardizedFileURL.path
             for url in listSupportedFiles(at: rootURL) {
                 let path = url.standardizedFileURL.path
-                guard seenPaths.insert(path).inserted else { continue }
+                let kind = DocumentKind.detect(for: url)
+                guard kinds.contains(kind), seenPaths.insert(path).inserted else { continue }
                 let rel = path.hasPrefix(rootPath + "/")
                     ? String(path.dropFirst(rootPath.count + 1))
                     : url.lastPathComponent
@@ -87,7 +173,7 @@ public struct FileSystemService: Sendable {
                     WorkspaceSearchResult(
                         url: url,
                         relativePath: rel,
-                        kind: DocumentKind.detect(for: url)
+                        kind: kind
                     )
                 )
             }
@@ -96,7 +182,7 @@ public struct FileSystemService: Sendable {
         for url in additionalURLs {
             let standardized = url.standardizedFileURL
             let kind = DocumentKind.detect(for: standardized)
-            guard kind != .unsupported, seenPaths.insert(standardized.path).inserted else { continue }
+            guard kind != .unsupported, kinds.contains(kind), seenPaths.insert(standardized.path).inserted else { continue }
             candidates.append(
                 WorkspaceSearchResult(
                     url: standardized,
@@ -175,9 +261,21 @@ public struct FileSystemService: Sendable {
         limit: Int = 36,
         maxDepth: Int = 4
     ) -> [WorkspaceSearchResult] {
+        searchFiles(query: query, in: roots, kinds: [.pdf, .markdown], limit: limit, maxDepth: maxDepth)
+    }
+
+    /// Searches selected document formats across bounded home-folder scopes.
+    public func searchFiles(
+        query: String,
+        in roots: [URL],
+        kinds: Set<DocumentKind>,
+        limit: Int = 36,
+        maxDepth: Int = 4
+    ) -> [WorkspaceSearchResult] {
+        guard !kinds.isEmpty else { return [] }
         var seen = Set<String>()
         var scored: [(WorkspaceSearchResult, Int)] = []
-        var unqueried: [WorkspaceSearchResult] = []
+        var unqueriedByRoot: [[WorkspaceSearchResult]] = []
         let fm = FileManager.default
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
 
@@ -189,6 +287,7 @@ public struct FileSystemService: Sendable {
                 options: [.skipsHiddenFiles, .skipsPackageDescendants]
             ) else { continue }
 
+            var rootUnqueried: [WorkspaceSearchResult] = []
             var scannedInRoot = 0
             for case let url as URL in enumerator {
                 scannedInRoot += 1
@@ -210,7 +309,7 @@ public struct FileSystemService: Sendable {
                 if isDirectory { continue }
 
                 let kind = DocumentKind.detect(for: url)
-                guard kind == .pdf || kind == .markdown else { continue }
+                guard kind != .unsupported, kinds.contains(kind) else { continue }
                 let path = url.standardizedFileURL.path
                 guard seen.insert(path).inserted else { continue }
 
@@ -221,8 +320,8 @@ public struct FileSystemService: Sendable {
                 )
 
                 if trimmed.isEmpty {
-                    unqueried.append(item)
-                    if unqueried.count >= limit { break }
+                    rootUnqueried.append(item)
+                    if rootUnqueried.count >= limit { break }
                 } else {
                     let lowerName = item.fileName.lowercased()
                     let lowerRel = item.relativePath.lowercased()
@@ -238,11 +337,28 @@ public struct FileSystemService: Sendable {
                     if scored.count >= 240 { break }
                 }
             }
-            if trimmed.isEmpty && unqueried.count >= limit { break }
+            if trimmed.isEmpty && !rootUnqueried.isEmpty {
+                unqueriedByRoot.append(rootUnqueried)
+            }
         }
 
         if trimmed.isEmpty {
-            return Array(unqueried.prefix(limit))
+            var interleaved: [WorkspaceSearchResult] = []
+            interleaved.reserveCapacity(limit)
+            var index = 0
+            while interleaved.count < limit {
+                var addedAny = false
+                for bucket in unqueriedByRoot {
+                    if index < bucket.count {
+                        interleaved.append(bucket[index])
+                        addedAny = true
+                        if interleaved.count >= limit { break }
+                    }
+                }
+                if !addedAny { break }
+                index += 1
+            }
+            return interleaved
         }
 
         return scored
@@ -386,5 +502,49 @@ public struct FileSystemService: Sendable {
         let initialContent = "# \(stem)\n\n"
         try initialContent.write(to: candidate, atomically: true, encoding: .utf8)
         return candidate
+    }
+}
+
+public extension FileSystemService {
+    /// Resolve symlinks before checking that a move stays inside the workspace.
+    func workspaceMoveDestination(for source: URL, into folder: URL, root: URL) throws -> URL {
+        let rootPath = root.resolvingSymlinksInPath().standardizedFileURL.pathComponents
+        let actualSource = source.resolvingSymlinksInPath().standardizedFileURL
+        let actualFolder = folder.resolvingSymlinksInPath().standardizedFileURL
+        guard actualSource.pathComponents.count > rootPath.count,
+              actualSource.pathComponents.starts(with: rootPath),
+              actualFolder.pathComponents.starts(with: rootPath),
+              try source.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink == false,
+              try actualSource.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true,
+              try actualFolder.resourceValues(forKeys: [.isDirectoryKey]).isDirectory == true else {
+            throw CocoaError(.fileWriteInvalidFileName)
+        }
+        return folder.standardizedFileURL.appendingPathComponent(source.lastPathComponent)
+    }
+
+    func copyMarkdownAttachment(from source: URL, to folder: URL) throws -> URL {
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        if source.deletingLastPathComponent().resolvingSymlinksInPath().path == folder.resolvingSymlinksInPath().path {
+            return source.standardizedFileURL
+        }
+        let destination = uniqueDocumentURL(
+            named: source.deletingPathExtension().lastPathComponent,
+            extension: source.pathExtension,
+            in: folder
+        )
+        try FileManager.default.copyItem(at: source.resolvingSymlinksInPath(), to: destination)
+        return destination
+    }
+
+    func markdownImageLink(to image: URL, relativeTo directory: URL?) -> String {
+        let base = directory?.standardizedFileURL.pathComponents ?? []
+        let target = image.standardizedFileURL.pathComponents
+        let shared = zip(base, target).prefix { $0 == $1 }.count
+        let components = Array(repeating: "..", count: base.count - shared) + target.dropFirst(shared)
+        let allowed = CharacterSet.urlPathAllowed.subtracting(CharacterSet(charactersIn: "%#?()<>[]\\"))
+        let path = components.compactMap { $0.addingPercentEncoding(withAllowedCharacters: allowed) }.joined(separator: "/")
+        let alt = image.deletingPathExtension().lastPathComponent.replacingOccurrences(of: "]", with: "\\]")
+        let reference = directory == nil ? "file:///\(path.drop(while: { $0 == "/" }))" : path
+        return "![\(alt)](\(reference))"
     }
 }

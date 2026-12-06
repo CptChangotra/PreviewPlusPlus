@@ -210,7 +210,7 @@ struct RightInspectorView: View {
             compactActionRow(
                 icon: "textbox",
                 title: "Text Box",
-                shortcut: "⌘⇧T",
+                shortcut: "⌘⌥T",
                 isActive: session.pdfInteractionMode == .freeText
             ) {
                 session.togglePDFInteractionMode(.freeText)
@@ -323,6 +323,9 @@ struct RightInspectorView: View {
             }
             compactActionRow(icon: "square.and.arrow.down", title: "Save PDF", shortcut: "⌘S") {
                 session.saveActivePDF()
+            }
+            compactActionRow(icon: "selection.pin.in.out", title: "Mark Redaction", isActive: session.pdfInteractionMode == .redact) {
+                session.armPDFInteractionMode(.redact)
             }
             compactActionRow(icon: "printer", title: "Print…", shortcut: "⌘P") {
                 session.printActiveDocument()

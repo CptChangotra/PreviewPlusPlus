@@ -84,6 +84,32 @@ public enum DocumentKind: String, Codable, Sendable {
     case image
     case unsupported
 
+    public static let searchableKinds: [Self] = [.pdf, .markdown, .epub, .image]
+    public static let defaultSearchKinds: Set<Self> = [.pdf, .markdown, .epub]
+    private static let kindsByExtension = Dictionary(uniqueKeysWithValues:
+        searchableKinds.flatMap { kind in kind.filenameExtensions.map { ($0, kind) } }
+    )
+
+    public var searchLabel: String {
+        switch self {
+        case .pdf: "PDF"
+        case .markdown: "Markdown"
+        case .epub: "EPUB"
+        case .image: "Images"
+        case .unsupported: "Unsupported"
+        }
+    }
+
+    public var filenameExtensions: [String] {
+        switch self {
+        case .pdf: ["pdf"]
+        case .markdown: ["md", "markdown", "mdown", "mkd"]
+        case .epub: ["epub"]
+        case .image: ["png", "jpg", "jpeg", "heic", "heif", "tiff", "tif", "gif", "webp", "bmp"]
+        case .unsupported: []
+        }
+    }
+
     public var systemImage: String {
         switch self {
         case .pdf: "doc.richtext"
@@ -96,22 +122,15 @@ public enum DocumentKind: String, Codable, Sendable {
 
     public static func detect(for url: URL) -> DocumentKind {
         let ext = url.pathExtension.lowercased()
-        switch ext {
-        case "pdf":
-            return .pdf
-        case "md", "markdown", "mdown", "mkd":
-            return .markdown
-        case "epub":
-            return .epub
-        case "png", "jpg", "jpeg", "heic", "heif", "tiff", "tif", "gif", "webp", "bmp":
-            return .image
-        default:
-            if let type = UTType(filenameExtension: ext) {
-                if type.conforms(to: .pdf) { return .pdf }
-                if type.conforms(to: .image) { return .image }
-            }
-            return .unsupported
+        if let kind = kindsByExtension[ext] {
+            return kind
         }
+        if let type = UTType(filenameExtension: ext) {
+            if type.conforms(to: .pdf) { return .pdf }
+            if type.conforms(to: .epub) { return .epub }
+            if type.conforms(to: .image) { return .image }
+        }
+        return .unsupported
     }
 }
 
@@ -126,6 +145,7 @@ public struct Workspace: Identifiable, Codable, Hashable, Sendable {
     public var createdAt: Date
     public var lastOpenedAt: Date
     public var sortOrder: Int
+    public var number: Int?
 
     public init(
         id: UUID = UUID(),
@@ -134,7 +154,8 @@ public struct Workspace: Identifiable, Codable, Hashable, Sendable {
         color: WorkspaceColor = .sage,
         createdAt: Date = Date(),
         lastOpenedAt: Date = Date(),
-        sortOrder: Int = 0
+        sortOrder: Int = 0,
+        number: Int? = nil
     ) {
         self.id = id
         self.name = name
@@ -143,6 +164,7 @@ public struct Workspace: Identifiable, Codable, Hashable, Sendable {
         self.createdAt = createdAt
         self.lastOpenedAt = lastOpenedAt
         self.sortOrder = sortOrder
+        self.number = number
     }
 
     public var rootURL: URL? {
@@ -361,6 +383,21 @@ public enum DefaultPDFDisplayMode: String, CaseIterable, Codable, Sendable, Iden
 
 // MARK: - App Settings
 
+public enum PDFOpenZoom: String, CaseIterable, Identifiable, Codable, Sendable {
+    case fitHeight, fitWidth, oneHundredPercent, originalSize
+
+    public var id: String { rawValue }
+
+    public var title: String {
+        switch self {
+        case .fitHeight: "Fit Height"
+        case .fitWidth: "Fit Width"
+        case .oneHundredPercent: "100%"
+        case .originalSize: "Original Size"
+        }
+    }
+}
+
 /// Global application preferences persisted in SQLite.
 public struct AppSettings: Codable, Hashable, Sendable {
     /// Global kill-switch to disable all AI features (Phase 2 Markitdown MCP & Phase 3 LLM).
@@ -371,7 +408,10 @@ public struct AppSettings: Codable, Hashable, Sendable {
     public var defaultShowLeftSidebar: Bool
     public var defaultShowRightInspector: Bool
     public var defaultPDFDisplayMode: DefaultPDFDisplayMode
+    public var portraitPDFOpenZoom: PDFOpenZoom
+    public var landscapePDFOpenZoom: PDFOpenZoom
     public var defaultShowPDFThumbnails: Bool
+    public var searchKinds: Set<DocumentKind>
     public var lastActiveWorkspaceID: UUID?
     public var lastActiveGroupID: UUID?
 
@@ -383,7 +423,10 @@ public struct AppSettings: Codable, Hashable, Sendable {
         defaultShowLeftSidebar: Bool = true,
         defaultShowRightInspector: Bool = false,
         defaultPDFDisplayMode: DefaultPDFDisplayMode = .singlePageContinuous,
+        portraitPDFOpenZoom: PDFOpenZoom = .fitHeight,
+        landscapePDFOpenZoom: PDFOpenZoom = .fitHeight,
         defaultShowPDFThumbnails: Bool = false,
+        searchKinds: Set<DocumentKind> = DocumentKind.defaultSearchKinds,
         lastActiveWorkspaceID: UUID? = nil,
         lastActiveGroupID: UUID? = nil
     ) {
@@ -394,7 +437,10 @@ public struct AppSettings: Codable, Hashable, Sendable {
         self.defaultShowLeftSidebar = defaultShowLeftSidebar
         self.defaultShowRightInspector = defaultShowRightInspector
         self.defaultPDFDisplayMode = defaultPDFDisplayMode
+        self.portraitPDFOpenZoom = portraitPDFOpenZoom
+        self.landscapePDFOpenZoom = landscapePDFOpenZoom
         self.defaultShowPDFThumbnails = defaultShowPDFThumbnails
+        self.searchKinds = searchKinds
         self.lastActiveWorkspaceID = lastActiveWorkspaceID
         self.lastActiveGroupID = lastActiveGroupID
     }
@@ -456,4 +502,86 @@ public enum SidebarSpace: String, CaseIterable, Codable, Sendable, Identifiable 
         case .verticalTabs: "rectangle.stack"
         }
     }
+}
+
+// MARK: - Closed Tab & Session Restore History (Cmd+Shift+T)
+
+public struct ClosedTabSnapshot: Codable, Equatable, Sendable {
+    public var filePath: String
+    public var title: String
+    public var kind: DocumentKind
+    public var pdfPageIndex: Int
+    public var scrollOffsetY: Double
+    public var zoomScale: Double
+    public var epubChapterIndex: Int?
+    public var orderIndex: Int
+
+    public init(
+        filePath: String,
+        title: String,
+        kind: DocumentKind,
+        pdfPageIndex: Int = 0,
+        scrollOffsetY: Double = 0,
+        zoomScale: Double = 1.0,
+        epubChapterIndex: Int? = nil,
+        orderIndex: Int = 0
+    ) {
+        self.filePath = filePath
+        self.title = title
+        self.kind = kind
+        self.pdfPageIndex = pdfPageIndex
+        self.scrollOffsetY = scrollOffsetY
+        self.zoomScale = zoomScale
+        self.epubChapterIndex = epubChapterIndex
+        self.orderIndex = orderIndex
+    }
+
+    public var fileURL: URL {
+        URL(fileURLWithPath: filePath)
+    }
+}
+
+public struct ClosedSessionSnapshot: Codable, Equatable, Sendable {
+    public var sessionID: UUID
+    public var workspace: Workspace
+    public var activeGroup: WorkspaceGroup?
+    public var isTemporaryWindow: Bool
+    public var tabs: [ClosedTabSnapshot]
+    public var activeTabIndex: Int?
+    public var externalFilePaths: [String]
+    public var isLeftSidebarVisible: Bool
+    public var isRightInspectorVisible: Bool
+
+    public init(
+        sessionID: UUID,
+        workspace: Workspace,
+        activeGroup: WorkspaceGroup? = nil,
+        isTemporaryWindow: Bool,
+        tabs: [ClosedTabSnapshot],
+        activeTabIndex: Int? = nil,
+        externalFilePaths: [String] = [],
+        isLeftSidebarVisible: Bool = true,
+        isRightInspectorVisible: Bool = false
+    ) {
+        self.sessionID = sessionID
+        self.workspace = workspace
+        self.activeGroup = activeGroup
+        self.isTemporaryWindow = isTemporaryWindow
+        self.tabs = tabs
+        self.activeTabIndex = activeTabIndex
+        self.externalFilePaths = externalFilePaths
+        self.isLeftSidebarVisible = isLeftSidebarVisible
+        self.isRightInspectorVisible = isRightInspectorVisible
+    }
+}
+
+public enum ClosedRestoreEntry: Codable, Equatable, Sendable {
+    case tab(
+        sessionID: UUID,
+        workspaceID: UUID,
+        isTemporaryWindow: Bool,
+        group: WorkspaceGroup?,
+        tab: ClosedTabSnapshot
+    )
+    case session(ClosedSessionSnapshot)
 }

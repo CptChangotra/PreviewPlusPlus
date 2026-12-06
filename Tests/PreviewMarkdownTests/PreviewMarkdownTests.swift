@@ -25,13 +25,73 @@ final class PreviewMarkdownTests: XCTestCase {
         """
 
         let html = renderer.renderDocument(md, title: "Notes")
-        XCTAssertTrue(html.contains("<h1>Lecture Notes</h1>"))
+        XCTAssertTrue(html.contains("<h1 id=\"lecture-notes\">Lecture Notes</h1>"))
         XCTAssertTrue(html.contains("<li class=\"task-item\"><input type=\"checkbox\" disabled>Read chapter 4</li>"))
         XCTAssertTrue(html.contains("<strong>exercise</strong>"))
         XCTAssertTrue(html.contains("<code>code</code>"))
-        XCTAssertTrue(html.contains("<span class=\"wikilink\">Syllabus</span>"))
+        XCTAssertTrue(html.contains("<a class=\"wikilink\" href=\"previewpp-note:Syllabus\">Syllabus</a>"))
         XCTAssertTrue(html.contains("<table><thead><tr><th>Topic</th><th>Status</th></tr></thead>"))
         XCTAssertTrue(html.contains("<pre><code class=\"language-swift\">let x = 42</code></pre>"))
+    }
+
+    func testPreviewRendersNestedListsHeadingsLinksAndBreaks() {
+        let source = #"""
+        Setext Heading
+        ==============
+
+        - parent
+          - child
+            3. nested
+
+        3. first
+        4. second
+
+        A  \x20
+        B \*literal\* _italic_ snake_case_word
+
+        [jump](#setext-heading) [ref][site] <https://example.com>
+
+        [site]: https://example.com
+
+            indented code
+
+        ``a`b``
+
+        | **left** | right |
+        | :--- | ---: |
+        | one | two |
+        """#.replacingOccurrences(of: #" \x20"#, with: " ")
+        let html = renderer.renderBodyHTML(source)
+        XCTAssertTrue(html.contains("<h1 id=\"setext-heading\">Setext Heading</h1>"))
+        XCTAssertTrue(html.contains("<ul><li>parent<ul><li>child<ol start=\"3\"><li>nested</li></ol></li></ul></li></ul>"))
+        XCTAssertTrue(html.contains("<ol start=\"3\"><li>first</li><li>second</li></ol>"))
+        XCTAssertTrue(html.contains("A<br>"))
+        XCTAssertTrue(html.contains("*literal* <em>italic</em> snake_case_word"))
+        XCTAssertTrue(html.contains("<a href=\"#setext-heading\">jump</a>"))
+        XCTAssertTrue(html.contains("<a href=\"https://example.com\">ref</a>"))
+        XCTAssertTrue(html.contains("<a href=\"https://example.com\">https://example.com</a>"))
+        XCTAssertTrue(html.contains("<pre><code>indented code</code></pre>"))
+        XCTAssertTrue(html.contains("<code>a`b</code>"))
+        XCTAssertTrue(html.contains("<th style=\"text-align:left\"><strong>left</strong></th>"))
+        XCTAssertTrue(html.contains("<td style=\"text-align:right\">two</td>"))
+    }
+
+    func testPreviewFiltersActiveURLsAndLimitsPathologicalNesting() {
+        let html = renderer.renderDocument("""
+        [forbidden link](javascript:void) ![invalid image](data:placeholder)
+        <script>sample</script>
+        [allowed](https://example.com) ![local](./image.png)
+        """)
+        XCTAssertFalse(html.contains("href=\"javascript:"))
+        XCTAssertFalse(html.contains("src=\"data:"))
+        XCTAssertFalse(html.contains("<script>"))
+        XCTAssertTrue(html.contains("img src=\"./image.png\""))
+        XCTAssertTrue(html.contains("script-src 'none'"))
+        let deep = renderer.renderBodyHTML(String(repeating: "> ", count: 10_000) + "Text")
+        XCTAssertTrue(deep.contains("Text"))
+        XCTAssertLessThan(deep.components(separatedBy: "<blockquote>").count, 40)
+        XCTAssertTrue(renderer.renderInline(#"$x\,dx$"#).contains("mspace"))
+        XCTAssertTrue(renderer.renderInline(#"$\unsupported$"#).contains("math-error"))
     }
 
     func testSyntaxHighlighterSkipsTokensInsideCodeBlocks() {

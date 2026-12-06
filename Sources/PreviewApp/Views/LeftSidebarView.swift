@@ -9,6 +9,7 @@ import UniformTypeIdentifiers
 struct LeftSidebarView: View {
     @Environment(AppCoordinator.self) private var coordinator
     @Bindable var session: WorkspaceSessionController
+    @State private var isDropTargeted = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -33,6 +34,12 @@ struct LeftSidebarView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color(nsColor: AppSurfaceColors.sidePanelBackground))
+        .onDrop(of: [UTType.fileURL.identifier], isTargeted: $isDropTargeted) { providers in
+            SidebarFileDrop.accept(providers, in: session, folder: session.workspace.rootURL)
+        }
+        .overlay {
+            if isDropTargeted { SidebarDropBorder() }
+        }
     }
 
     // MARK: - Bottom Arc-Style Space Switcher
@@ -113,6 +120,7 @@ struct LeftSidebarView: View {
     private var directorySpaceView: some View {
         VStack(alignment: .leading, spacing: 0) {
             directoryHeaderBar
+                .modifier(SidebarMoveTarget(session: session, folder: session.workspace.rootURL))
 
             tagFilterStrip
                 .padding(.horizontal, 10)
@@ -147,7 +155,7 @@ struct LeftSidebarView: View {
                 }
                 .padding(16)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else if session.activeGroup == nil && session.workspace.rootURL == nil {
+            } else if session.activeGroup == nil && session.workspace.rootURL == nil && session.fileTree.isEmpty {
                 emptyFolderState
             } else if session.fileTree.isEmpty {
                 ContentUnavailableView(
@@ -710,6 +718,7 @@ private struct FileTreeRow: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .modifier(SidebarMoveTarget(session: session, folder: node.url))
                 .contextMenu {
                     Button("Open in New Window (Independent)") {
                         coordinator.openDirectoryInNewIndependentWindow(node.url)
@@ -763,7 +772,16 @@ private struct FileTreeRow: View {
             }
             .buttonStyle(.plain)
             .onDrag {
-                NSItemProvider(object: node.url as NSURL)
+                let provider = NSItemProvider(object: node.url as NSURL)
+                let payload = SidebarFilePayload(workspaceID: session.workspace.id, url: node.url)
+                guard let data = try? JSONEncoder().encode(payload) else { return provider }
+                provider.registerDataRepresentation(
+                    forTypeIdentifier: SidebarFileDrop.workspaceFile, visibility: .ownProcess
+                ) { completion in
+                    completion(data, nil)
+                    return nil
+                }
+                return provider
             }
             .contextMenu {
                 Button("Open (Overwrite Tab)") {
@@ -813,6 +831,79 @@ private struct FileTreeRow: View {
                 }
             }
         }
+    }
+}
+
+private struct SidebarFilePayload: Codable, Sendable {
+    let workspaceID: UUID
+    let url: URL
+}
+
+@MainActor
+private enum SidebarFileDrop {
+    static let workspaceFile = "com.previewplusplus.workspace-file"
+
+    static func accept(_ providers: [NSItemProvider], in session: WorkspaceSessionController, folder: URL?) -> Bool {
+        var accepted = false
+        for provider in providers {
+            if provider.hasItemConformingToTypeIdentifier(workspaceFile) {
+                accepted = true
+                provider.loadDataRepresentation(forTypeIdentifier: workspaceFile) { data, _ in
+                    guard let data else { return }
+                    Task { @MainActor in
+                        guard let item = try? JSONDecoder().decode(SidebarFilePayload.self, from: data) else { return }
+                        if let folder, session.activeGroup == nil, item.workspaceID == session.workspace.id,
+                           !session.externalFilePaths.contains(item.url.standardizedFileURL.path) {
+                            session.moveSidebarFile(item.url, into: folder)
+                        } else {
+                            session.addDroppedFileToSidebar(item.url)
+                        }
+                    }
+                }
+            } else if provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) {
+                accepted = true
+                provider.loadItem(forTypeIdentifier: UTType.fileURL.identifier, options: nil) { item, _ in
+                    let url = (item as? URL) ?? (item as? Data).flatMap { URL(dataRepresentation: $0, relativeTo: nil) }
+                    guard let url else { return }
+                    Task { @MainActor in session.addDroppedFileToSidebar(url) }
+                }
+            }
+        }
+        return accepted
+    }
+}
+
+private struct SidebarMoveTarget: ViewModifier {
+    let session: WorkspaceSessionController
+    let folder: URL?
+    @State private var targeted = false
+
+    func body(content: Content) -> some View {
+        if let folder, session.workspace.rootURL != nil, session.activeGroup == nil {
+            content
+                .onDrop(of: [SidebarFileDrop.workspaceFile], isTargeted: $targeted) {
+                    SidebarFileDrop.accept($0, in: session, folder: folder)
+                }
+                .overlay {
+                    if targeted { SidebarDropBorder() }
+                }
+        } else {
+            content
+        }
+    }
+}
+
+private struct SidebarDropBorder: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 0.35)) { timeline in
+            RoundedRectangle(cornerRadius: 5)
+                .strokeBorder(Color.accentColor, lineWidth: 2)
+                .opacity(reduceMotion || Int(timeline.date.timeIntervalSinceReferenceDate / 0.35).isMultiple(of: 2) ? 1 : 0.28)
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 }
 
@@ -1086,7 +1177,7 @@ private struct TableOfSectionsSpaceView: View {
     }
 }
 
-private struct VerticalTabsSpaceView: View {
+struct VerticalTabsSpaceView: View {
     @Environment(AppCoordinator.self) private var coordinator
     @Bindable var session: WorkspaceSessionController
     @State private var hoveredTabID: UUID?
