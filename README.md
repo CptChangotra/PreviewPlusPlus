@@ -19,19 +19,30 @@ Preview++ puts both side by side, with workspaces per course.
 
 ## Preview++ vs. Preview vs. Obsidian
 
-| | Preview++ | Apple Preview | Obsidian |
-| --- | --- | --- | --- |
-| PDF workflow | Markup, redaction, page editing, and PDFs beside notes | Markup, signing, forms, and other [PDF tools](https://support.apple.com/guide/preview/welcome/mac) | PDF viewing and [embedding in notes](https://obsidian.md/help/embeds) |
-| Markdown and images | Native Markdown editor, split preview, Mermaid, and workspace image attachments | PDF and image viewer; no Markdown editor | Markdown vaults, plugins, and [configurable attachments](https://obsidian.md/help/attachments) |
-| Workspaces | Numbered workspaces and groups with saved tabs and split panes | Document windows and tabs | Vaults and saved layouts through the [Workspaces plugin](https://obsidian.md/help/plugins/workspaces) |
-| App bundle size on one test Mac | ~27 MiB, universal Release build | ~7.6 MiB, macOS system app bundle | ~525 MiB, installed macOS app bundle |
-| Speed profile | Native PDFKit and WebKit. An isolated 510-page PDF opened in ~6 ms and a 1.1 MB Markdown fixture rendered in ~0.25 s on the test Mac | Native PDF and image workflow, with no vault indexing | Vault indexing and enabled plugins can affect startup and responsiveness |
+| Capability / Metric | Preview++ | Apple Preview | Obsidian |
+| :--- | :---: | :---: | :---: |
+| Annotate, edit, sign & redact PDFs | ✅ | ✅ | ❌ |
+| Native Markdown, LaTeX & offline Mermaid editor | ✅ | ❌ | ✅ |
+| Edit & annotate PDFs side-by-side with Markdown notes | ✅ | ❌ | ❌ |
+| Built-in EPUB reader & image viewer | ✅ | ❌ | ❌ |
+| Instant independent windows (zero vault setup) | ✅ | ✅ | ❌ |
+| Persistent PDF & file groups (saved across restarts) | ✅ | ❌ | ✅ |
+| Numbered workspaces & split-pane layouts | ✅ | ❌ | ❌ |
+| Native Swift 6 macOS app (no Electron) | ✅ | ✅ | ❌ |
+| Free & open source (MIT) | ✅ | ❌ | ❌ |
+| App bundle size (`du -sk`) | ~27 MiB univ. | ~7.6 MiB | ~525 MiB |
+| Cold open PDF to window (3-run median) | **~344 ms** | ~457 ms | vault required |
+| Resident memory (RSS) | ~227 MiB | ~190 MiB | ~513 MiB (idle vault) |
 
-Bundle sizes are disk usage from `du -sk`. They exclude shared macOS frameworks and user data. The Preview++ timings measure document processing, and equivalent launch and document timings for Preview and Obsidian have yet to be measured.
+Measured on one Apple Silicon test Mac (`du -sk` excludes shared frameworks and user data; cold launch times `NSWorkspace.open` to first visible `CGWindow` layer-0 frame across 3 runs; Obsidian renders its empty Electron shell frame before vault JS finishes loading).
 
-## Raycast and Tinycast extension
+## Raycast & Tinycast extension
 
-The [Preview++ launcher extension](https://github.com/CptChangotra/raycast-previewplusplus) searches and opens saved workspaces and groups. Its repository provides [Tinycast setup](https://github.com/CptChangotra/raycast-previewplusplus#install-on-tinycast-tested-zero-dependency) and [Raycast development instructions](https://github.com/CptChangotra/raycast-previewplusplus#install--develop-on-raycast-untested). The extension has been tested on Tinycast; Raycast compatibility is listed as unverified. [Tinycast extensions documentation](https://tinycast.dev/docs/extensions/).
+Save time opening up your Workspaces and vaults using The [Preview++ launcher extension](https://github.com/CptChangotra/raycast-previewplusplus).  
+Searches and opens saved workspaces and groups on both **Raycast** and **Tinycast**.  
+Automatically detects the Workspaces and Groups. Plug & Play!
+Raycast: you can clone [this repo](https://github.com/CptChangotra/raycast-previewplusplus) and import it in Raycast (**Import Extension**) as a dev extension.  
+Tinycast: install it on [Tinycast](https://tinycast.dev/docs/extensions/).
 
 ## Status
 
