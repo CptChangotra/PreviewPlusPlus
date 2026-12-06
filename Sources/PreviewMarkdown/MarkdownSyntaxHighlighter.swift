@@ -43,7 +43,7 @@ public final class MarkdownSyntaxHighlighter: @unchecked Sendable {
 
     public init() {
         let specs: [(MarkdownTokenKind, String, NSRegularExpression.Options)] = [
-            (.fencedCodeBlock, #"^```[\s\S]*?^```"#, [.anchorsMatchLines]),
+            (.fencedCodeBlock, #"^```[\s\S]*?(?:^```[^\n]*|\z)"#, [.anchorsMatchLines]),
             (.heading1, #"^#\s+.*$"#, [.anchorsMatchLines]),
             (.heading2, #"^##\s+.*$"#, [.anchorsMatchLines]),
             (.heading3OrMore, #"^#{3,6}\s+.*$"#, [.anchorsMatchLines]),

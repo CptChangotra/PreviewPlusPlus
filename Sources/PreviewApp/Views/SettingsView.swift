@@ -17,6 +17,11 @@ struct PreferencesSettingsView: View {
                     Label("Panels & Views", systemImage: "sidebar.squares.left")
                 }
 
+            SearchSettingsTab()
+                .tabItem {
+                    Label("Search", systemImage: "magnifyingglass")
+                }
+
             AboutPreviewSectionView()
                 .tabItem {
                     Label("About", systemImage: "info.circle")
@@ -24,6 +29,71 @@ struct PreferencesSettingsView: View {
         }
         .frame(width: 620, height: 460)
         .background(Color(nsColor: AppSurfaceColors.sidePanelBackground))
+    }
+}
+
+private struct SearchSettingsTab: View {
+    @Environment(AppCoordinator.self) private var coordinator
+
+    var body: some View {
+        Form {
+            Section("Search") {
+                ForEach(DocumentKind.searchableKinds, id: \.self) { kind in
+                    Toggle(
+                        isOn: Binding(
+                            get: { coordinator.appSettings.searchKinds.contains(kind) },
+                            set: { enabled in
+                                coordinator.updateAppSettings { settings in
+                                    if enabled { settings.searchKinds.insert(kind) }
+                                    else { settings.searchKinds.remove(kind) }
+                                }
+                            }
+                        )
+                    ) {
+                        HStack(spacing: 10) {
+                            Image(systemName: kind.systemImage)
+                                .foregroundStyle(.secondary)
+                                .frame(width: 16)
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(kind.searchLabel)
+                                Text(extensionSummary(for: kind))
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                }
+
+                if coordinator.appSettings.searchKinds.isEmpty {
+                    Label("No formats selected — Quick Open will return empty results.", systemImage: "exclamationmark.triangle")
+                        .font(.caption)
+                        .foregroundStyle(.orange)
+                } else {
+                    Text("Choose which file formats show up in workspace, group, and independent Mac-wide search (⌘T).")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+
+                if coordinator.appSettings.searchKinds != DocumentKind.defaultSearchKinds {
+                    Button("Reset to Defaults (PDF, Markdown, EPUB)") {
+                        coordinator.updateAppSettings { settings in
+                            settings.searchKinds = DocumentKind.defaultSearchKinds
+                        }
+                    }
+                    .controlSize(.small)
+                }
+            }
+        }
+        .formStyle(.grouped)
+        .scrollContentBackground(.hidden)
+    }
+
+    private func extensionSummary(for kind: DocumentKind) -> String {
+        let exts = kind.filenameExtensions.prefix(4).map { ".\($0)" }
+        if kind.filenameExtensions.count > 4 {
+            return exts.joined(separator: ", ") + ", …"
+        }
+        return exts.joined(separator: ", ")
     }
 }
 
@@ -319,6 +389,18 @@ private struct PanelsAndViewsSettingsTab: View {
                 Toggle("Show PDF Page Thumbnails Rail by Default", isOn: binding(\.defaultShowPDFThumbnails))
             }
 
+            Section("Default PDF Open Zoom") {
+                Picker("Portrait", selection: binding(\.portraitPDFOpenZoom)) {
+                    ForEach(PDFOpenZoom.allCases) { zoom in Text(zoom.title).tag(zoom) }
+                }
+                Picker("Landscape", selection: binding(\.landscapePDFOpenZoom)) {
+                    ForEach(PDFOpenZoom.allCases) { zoom in Text(zoom.title).tag(zoom) }
+                }
+                Text("Original Size estimates the page’s physical size on this display.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
             Section("AI Features") {
                 VStack(alignment: .leading, spacing: 4) {
                     Toggle("Enable AI Features", isOn: .constant(false))
@@ -365,7 +447,7 @@ private struct PanelsAndViewsSettingsTab: View {
 
 struct AboutPreviewSectionView: View {
     private var appVersion: String {
-        (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "0.3.0"
+        (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "0.4.0"
     }
 
     private var buildNumber: String {

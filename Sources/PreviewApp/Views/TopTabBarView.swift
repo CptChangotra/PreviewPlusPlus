@@ -81,16 +81,17 @@ struct TopTabBarView: View {
     static let splitSlotInnerPadding: CGFloat = 8
     static let splitSlotInnerGap: CGFloat = 3
 
-    static func splitSubTabWidth(forPaneCount count: Int) -> CGFloat {
-        guard count > 1 else { return standardTabWidth }
+    static func splitSubTabWidth(forPaneCount count: Int, slotWidth: CGFloat = standardTabWidth) -> CGFloat {
+        guard count > 1 else { return slotWidth }
         let n = CGFloat(count)
         let totalBuffer = (splitSlotInnerPadding * 2) + (splitSlotInnerGap * (n - 1))
-        return max(44, (standardTabWidth - totalBuffer) / n)
+        return max(44, (slotWidth - totalBuffer) / n)
     }
 
     @Environment(AppCoordinator.self) private var coordinator
     @Bindable var session: WorkspaceSessionController
 
+    var showHorizontalTabs = true
     var onRequestNewWorkspace: () -> Void
 
     @State private var hoveredTabID: UUID?
@@ -98,7 +99,18 @@ struct TopTabBarView: View {
     @State private var isHoveringTabStrip = false
 
     var body: some View {
-        ZStack(alignment: .bottom) {
+        GeometryReader { geometry in
+            bar(availableWidth: geometry.size.width)
+        }
+        .frame(height: Self.barHeight)
+    }
+
+    private func bar(availableWidth: CGFloat) -> some View {
+        let entries = showHorizontalTabs ? buildTabBarEntries() : []
+        let slotCapacity = max(0, availableWidth - 350)
+        let tabWidth = max(104, min(Self.standardTabWidth, slotCapacity / CGFloat(max(1, entries.count)) + 9))
+        let overflow = showHorizontalTabs && entries.count > 1 && CGFloat(entries.count) * 95 > slotCapacity
+        return ZStack(alignment: .bottom) {
             // Subtle titlebar track + bottom seam behind tabs; active Chrome tab paints over the seam.
             Rectangle()
                 .fill(Color(nsColor: AppSurfaceColors.middleCanvasBackground))
@@ -123,7 +135,6 @@ struct TopTabBarView: View {
                     .opacity(0.4)
 
                 // Chrome-style protruding tabs (or subdivided split-pane group) + quick-open '+' + hover 't.square'
-                let entries = buildTabBarEntries()
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(alignment: .bottom, spacing: entries.isEmpty ? 0 : 1) {
                         if !entries.isEmpty {
@@ -135,7 +146,7 @@ struct TopTabBarView: View {
                                             guard index + 1 < entries.count, case .singleTab(let next) = entries[index + 1] else { return nil }
                                             return next
                                         }()
-                                        chromeTabItem(tab, nextSingleTab: nextSingleTab)
+                                        chromeTabItem(tab, nextSingleTab: nextSingleTab, width: tabWidth)
                                             .transition(
                                                 .asymmetric(
                                                     insertion: .opacity.combined(with: .scale(scale: 0.94, anchor: .leading)),
@@ -143,7 +154,7 @@ struct TopTabBarView: View {
                                                 )
                                             )
                                     case .splitCluster(let visiblePanes):
-                                        splitClusterTabItem(visiblePanes: visiblePanes)
+                                        splitClusterTabItem(visiblePanes: visiblePanes, width: tabWidth)
                                             .transition(
                                                 .asymmetric(
                                                     insertion: .opacity.combined(with: .scale(scale: 0.94, anchor: .leading)),
@@ -205,6 +216,17 @@ struct TopTabBarView: View {
                 }
 
                 Spacer(minLength: 8)
+
+                if overflow {
+                    Button {
+                        session.selectSidebarSpace(.verticalTabs)
+                    } label: {
+                        Image(systemName: "rectangle.stack")
+                    }
+                    .buttonStyle(.borderless)
+                    .help("Show all tabs in the left pane")
+                    .accessibilityLabel("Show all tabs")
+                }
 
                 // Trailing utility controls vertically centered in the titlebar
                 trailingControls
@@ -397,8 +419,8 @@ struct TopTabBarView: View {
         return entries
     }
 
-    private func splitClusterTabItem(visiblePanes: [ResolvedSplitPane]) -> some View {
-        let subWidth = Self.splitSubTabWidth(forPaneCount: visiblePanes.count)
+    private func splitClusterTabItem(visiblePanes: [ResolvedSplitPane], width: CGFloat) -> some View {
+        let subWidth = Self.splitSubTabWidth(forPaneCount: visiblePanes.count, slotWidth: width)
 
         return ZStack {
             ChromeTabShape()
@@ -496,11 +518,11 @@ struct TopTabBarView: View {
             .padding(.horizontal, Self.splitSlotInnerPadding)
             .offset(y: -1.5)
         }
-        .frame(width: Self.standardTabWidth, height: 34)
+        .frame(width: width, height: 34)
         .zIndex(2)
     }
 
-    private func chromeTabItem(_ tab: TabState, nextSingleTab: TabState?) -> some View {
+    private func chromeTabItem(_ tab: TabState, nextSingleTab: TabState?, width: CGFloat) -> some View {
         let isActive = session.uiState.activeTabID == tab.id
         let isHovered = hoveredTabID == tab.id
         let isDirty = session.pdfDirtyTabs.contains(tab.id) || session.markdownDirtyTabs.contains(tab.id)
@@ -549,7 +571,7 @@ struct TopTabBarView: View {
                 .padding(.leading, 13)
                 .padding(.trailing, 10)
                 .offset(y: -1.5)
-                .frame(width: Self.standardTabWidth, height: 34)
+                .frame(width: width, height: 34)
                 .background(
                     Group {
                         if isActive {
@@ -674,7 +696,7 @@ struct WorkspaceSwitcherPopoverView: View {
                                     onDismiss()
                                 } label: {
                                     HStack(spacing: 7) {
-                                        Text("\(idx + 1)")
+                                        Text(ws.number.map(String.init) ?? "–")
                                             .font(.system(size: 10, weight: .bold, design: .rounded))
                                             .monospacedDigit()
                                             .foregroundStyle(.secondary)

@@ -73,7 +73,10 @@ public final class WorkspaceSessionController {
     public var epubDocuments: [UUID: EPUBDocument] = [:]
     public var epubChapterIndices: [UUID: Int] = [:]
     public var pdfRevisions: [UUID: Int] = [:]
+    public private(set) var pdfRedactions: [UUID: [PDFRedaction]] = [:]
+    public private(set) var isExportingRedactedCopy = false
     public var pdfAnnotationRevisions: [UUID: Int] = [:]
+    public private(set) var newPDFTabIDs: Set<UUID> = []
     public var pdfZoomRevisions: [UUID: Int] = [:]
     public var pdfFitRevisions: [UUID: Int] = [:]
     public var pdfFitWidthRevisions: [UUID: Int] = [:]
@@ -109,6 +112,7 @@ public final class WorkspaceSessionController {
     public var activeFreeTextSession: FreeTextEditingSession?
     public var pdfSearchQuery: String = ""
     public var isPDFSearchPresented = false
+    public private(set) var pdfSearchFocusRequest = 0
     public var pdfSearchMatchCount = 0
     public var pdfActiveSearchMatchIndex = 0
     private var pdfUndoManagers: [UUID: UndoManager] = [:]
@@ -116,6 +120,11 @@ public final class WorkspaceSessionController {
 
     public var markdownTexts: [UUID: String] = [:]
     public var markdownDirtyTabs: Set<UUID> = []
+    private var draftMarkdownTabs: Set<UUID> = []
+    private var documentVersions: [UUID: DocumentFileVersion] = [:]
+    public private(set) var documentLoadErrors: [UUID: String] = [:]
+    public private(set) var documentSaveErrors: [UUID: String] = [:]
+    public private(set) var documentConflicts: Set<UUID> = []
     public var markdownViewMode: MarkdownViewMode
     public var armedMarkdownFormat: MarkdownArmedFormat?
     public let markdownController = MarkdownEditorController()
@@ -268,6 +277,25 @@ public final class WorkspaceSessionController {
         return coordinator.fileSystem.listSupportedFiles(at: root).map { $0.lastPathComponent }
     }
 
+    func openWikiLink(_ target: String, from tab: TabState) {
+        let name = target.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty else { return }
+        let fileName = name.lowercased().hasSuffix(".md") ? name : name + ".md"
+        let nearby = tab.fileURL.deletingLastPathComponent().appendingPathComponent(fileName)
+        if !fileName.contains("/"), FileManager.default.fileExists(atPath: nearby.path) {
+            openFile(nearby, inNewTab: true)
+            return
+        }
+        let matches = coordinator.fileSystem.searchWorkspaceFiles(query: name, in: workspace.rootURL,
+            additionalURLs: tabs.map(\.fileURL) + externalFilePaths.map { URL(fileURLWithPath: $0) })
+            .filter { $0.kind == .markdown && $0.fileName.localizedCaseInsensitiveCompare(fileName) == .orderedSame }
+        if matches.count == 1, let match = matches.first {
+            openFile(match.url, inNewTab: true)
+        } else {
+            showStatus(matches.isEmpty ? "No note named “\(name)” was found." : "More than one note is named “\(name)”.")
+        }
+    }
+
     // MARK: - Startup Workspace Countdown & Independent Mode
 
     public func startWorkspaceAutoOpenCountdown(seconds: Int = 5) {
@@ -363,6 +391,7 @@ public final class WorkspaceSessionController {
     // MARK: - Workspace & Group Switching
 
     public func switchWorkspace(to newWorkspace: Workspace) {
+        guard confirmLeavingDocuments(action: "Switch") else { return }
         cancelWorkspaceAutoOpen()
         persistTabsAndUI()
         self.isTemporaryWindow = false
@@ -376,6 +405,7 @@ public final class WorkspaceSessionController {
     }
 
     public func switchToGroup(_ group: WorkspaceGroup, isTemporary: Bool = false) {
+        guard confirmLeavingDocuments(action: "Switch") else { return }
         cancelWorkspaceAutoOpen()
         persistTabsAndUI()
         self.isTemporaryWindow = isTemporary
@@ -397,7 +427,7 @@ public final class WorkspaceSessionController {
     }
 
     public func exitGroup() {
-        guard activeGroup != nil else { return }
+        guard activeGroup != nil, confirmLeavingDocuments(action: "Leave Group") else { return }
         persistTabsAndUI()
         self.activeGroup = nil
         coordinator.markGroupActive(nil)
@@ -467,7 +497,17 @@ public final class WorkspaceSessionController {
         ensureValidPanesAndSelection()
 
         pdfDocuments.removeAll()
+        newPDFTabIDs.removeAll()
+        pdfRedactions.removeAll()
+        pdfDirtyTabs.removeAll()
+        pdfUndoManagers.removeAll()
         markdownTexts.removeAll()
+        markdownDirtyTabs.removeAll()
+        draftMarkdownTabs.removeAll()
+        documentVersions.removeAll()
+        documentLoadErrors.removeAll()
+        documentSaveErrors.removeAll()
+        documentConflicts.removeAll()
         activePDFSelection = nil
         activeFreeTextSession = nil
         pdfInteractionMode = .browse
@@ -529,32 +569,24 @@ public final class WorkspaceSessionController {
             return
         }
 
-        guard let root = workspace.rootURL else {
-            fileTree = []
-            return
-        }
-        guard coordinator.fileSystem.checkDirectoryAccess(at: root) else {
-            permissionDeniedFolderURL = root
-            fileTree = []
-            if let granted = LocationPermissionPrompter.shared.requestAccessIfNeeded(
-                for: root,
-                isDirectory: true,
-                reason: "Preview++ needs access to display files in this workspace folder."
-            ) {
-                permissionDeniedFolderURL = nil
-                fileTree = coordinator.fileSystem.buildTree(
-                    at: granted,
-                    tagMap: tagsByPath,
-                    filterTag: uiState.activeTagFilter
-                )
+        var tree: [FileTreeNode] = []
+        if let root = workspace.rootURL {
+            guard coordinator.fileSystem.checkDirectoryAccess(at: root) else {
+                permissionDeniedFolderURL = root
+                fileTree = []
+                if let granted = LocationPermissionPrompter.shared.requestAccessIfNeeded(
+                    for: root, isDirectory: true,
+                    reason: "Preview++ needs access to display files in this workspace folder."
+                ) {
+                    permissionDeniedFolderURL = nil
+                    fileTree = coordinator.fileSystem.buildTree(
+                        at: granted, tagMap: tagsByPath, filterTag: uiState.activeTagFilter
+                    )
+                }
+                return
             }
-            return
+            tree = coordinator.fileSystem.buildTree(at: root, tagMap: tagsByPath, filterTag: uiState.activeTagFilter)
         }
-        var tree = coordinator.fileSystem.buildTree(
-            at: root,
-            tagMap: tagsByPath,
-            filterTag: uiState.activeTagFilter
-        )
         // Include persistently added external files in the workspace file tree
         for extPath in externalFilePaths {
             let extURL = URL(fileURLWithPath: extPath).standardizedFileURL
@@ -568,6 +600,66 @@ public final class WorkspaceSessionController {
             }
         }
         fileTree = tree
+    }
+
+    func addDroppedFileToSidebar(_ url: URL) {
+        let file = url.standardizedFileURL
+        guard file.isFileURL, DocumentKind.detect(for: file) != .unsupported else {
+            showStatus("This file type cannot be added to the workspace.")
+            return
+        }
+        if activeGroup != nil {
+            addFileToActiveGroup(file)
+        } else if coordinator.isPersistedWorkspace(workspace.id) {
+            if workspace.rootURL.map({ isURLInsideWorkspaceFolder(file, rootURL: $0) }) != true,
+               !externalFilePaths.contains(file.path) {
+                do {
+                    try coordinator.store.addExternalFilePath(file.path, to: workspace.id)
+                    externalFilePaths.append(file.path)
+                    coordinator.rememberWorkspaceFile(file)
+                } catch {
+                    showStatus("Could not add \(file.lastPathComponent). \(error.localizedDescription)")
+                    return
+                }
+            }
+        } else {
+            openFile(file, inNewTab: true, allowOutsideWorkspacePrompt: false)
+            return
+        }
+        refreshFileTree()
+        showStatus("Added \(file.lastPathComponent) to \(activeGroup?.name ?? workspace.name)")
+    }
+
+    func moveSidebarFile(_ source: URL, into folder: URL) {
+        guard let root = workspace.rootURL, activeGroup == nil else { return }
+        do {
+            try coordinator.moveWorkspaceFile(source, into: folder, root: root)
+            // This session may be embedded independently in tests or another host.
+            refreshFileTree()
+            showStatus("Moved \(source.lastPathComponent) to \(folder.lastPathComponent)")
+        } catch {
+            showStatus("Could not move \(source.lastPathComponent). \(error.localizedDescription)", duration: 6)
+        }
+    }
+
+    func didMoveWorkspaceFile(from source: URL, to destination: URL, sourceVersion: DocumentFileVersion?) {
+        for index in tabs.indices where tabs[index].filePath == source.path {
+            let id = tabs[index].id
+            tabs[index].filePath = destination.path
+            tabs[index].title = destination.lastPathComponent
+            if let sourceVersion, documentVersions[id] == sourceVersion {
+                documentVersions[id] = try? DocumentFileVersion.read(at: destination)
+            }
+        }
+        if let group = activeGroup {
+            activeGroup = coordinator.groups.first(where: { $0.id == group.id }) ?? group
+        }
+        if let tag = tagsByPath.removeValue(forKey: source.path) { tagsByPath[destination.path] = tag }
+        if externalFilePaths.contains(source.path) {
+            externalFilePaths.removeAll { $0 == source.path }
+            if !externalFilePaths.contains(destination.path) { externalFilePaths.append(destination.path) }
+        }
+        refreshFileTree()
     }
 
     public func removeExternalFile(_ url: URL) {
@@ -629,13 +721,15 @@ public final class WorkspaceSessionController {
             return coordinator.fileSystem.searchWorkspaceFiles(
                 query: query,
                 in: nil,
-                additionalURLs: groupURLs + tabs.map(\.fileURL)
+                additionalURLs: groupURLs + tabs.map(\.fileURL),
+                kinds: coordinator.appSettings.searchKinds
             )
         }
         return coordinator.fileSystem.searchWorkspaceFiles(
             query: query,
             in: workspace.rootURL,
-            additionalURLs: tabs.map(\.fileURL) + externalFilePaths.map { URL(fileURLWithPath: $0) }
+            additionalURLs: tabs.map(\.fileURL) + externalFilePaths.map { URL(fileURLWithPath: $0) },
+            kinds: coordinator.appSettings.searchKinds
         )
     }
 
@@ -649,6 +743,7 @@ public final class WorkspaceSessionController {
             uiState.activeTabID = tabID
             recordRecentTab(tabID)
             loadDocumentIfNeeded(for: tabID)
+            checkForExternalDocumentChange(tabID)
         }
         activePDFSelection = nil
         saveUIState()
@@ -732,6 +827,7 @@ public final class WorkspaceSessionController {
                 orderIndex: tabs.count
             )
             tabs.append(created)
+            if created.kind == .pdf { newPDFTabIDs.insert(created.id) }
             tab = created
         }
 
@@ -759,11 +855,7 @@ public final class WorkspaceSessionController {
                 panes[i].weight = newWeight
             }
         }
-        if let group = activeGroup {
-            try? coordinator.store.saveGroupSplitPanes(panes, for: group.id)
-        } else {
-            try? coordinator.store.saveSplitPanes(panes, for: workspace.id)
-        }
+        persistTabsAndUI()
     }
 
     // MARK: - Tabs & Document Lifecycle
@@ -843,6 +935,7 @@ public final class WorkspaceSessionController {
            let activeIdx = activeTabIndex {
             let oldTab = tabs[activeIdx]
             let isDirty = pdfDirtyTabs.contains(oldTab.id) || markdownDirtyTabs.contains(oldTab.id)
+                || !(pdfRedactions[oldTab.id] ?? []).isEmpty
             if !isDirty {
                 unloadCachedResources(for: oldTab.id)
                 let replacement = TabState(
@@ -853,6 +946,7 @@ public final class WorkspaceSessionController {
                     orderIndex: oldTab.orderIndex
                 )
                 tabs[activeIdx] = replacement
+                if kind == .pdf { newPDFTabIDs.insert(replacement.id) }
                 for i in panes.indices where panes[i].tabID == oldTab.id {
                     panes[i].tabID = replacement.id
                 }
@@ -871,6 +965,7 @@ public final class WorkspaceSessionController {
             orderIndex: tabs.count
         )
         tabs.append(tab)
+        if kind == .pdf { newPDFTabIDs.insert(tab.id) }
         assignTabToFocusedPane(tab.id)
         loadDocumentIfNeeded(for: tab.id)
         persistTabsAndUI()
@@ -885,9 +980,12 @@ public final class WorkspaceSessionController {
 
     private func unloadCachedResources(for tabID: UUID) {
         pdfDocuments.removeValue(forKey: tabID)
+        newPDFTabIDs.remove(tabID)
+        pdfRedactions.removeValue(forKey: tabID)
         epubDocuments.removeValue(forKey: tabID)
         epubChapterIndices.removeValue(forKey: tabID)
         pdfRevisions.removeValue(forKey: tabID)
+        pdfAnnotationRevisions.removeValue(forKey: tabID)
         pdfZoomRevisions.removeValue(forKey: tabID)
         pdfFitRevisions.removeValue(forKey: tabID)
         pdfFitWidthRevisions.removeValue(forKey: tabID)
@@ -896,6 +994,13 @@ public final class WorkspaceSessionController {
         recentTabIDs.removeAll { $0 == tabID }
         pdfUndoManagers.removeValue(forKey: tabID)
         markdownTexts.removeValue(forKey: tabID)
+        pdfDirtyTabs.remove(tabID)
+        markdownDirtyTabs.remove(tabID)
+        draftMarkdownTabs.remove(tabID)
+        documentVersions.removeValue(forKey: tabID)
+        documentLoadErrors.removeValue(forKey: tabID)
+        documentSaveErrors.removeValue(forKey: tabID)
+        documentConflicts.remove(tabID)
         imageRotations.removeValue(forKey: tabID)
     }
 
@@ -909,6 +1014,7 @@ public final class WorkspaceSessionController {
         assignTabToFocusedPane(tabID)
         activePDFSelection = nil
         loadDocumentIfNeeded(for: tabID)
+        checkForExternalDocumentChange(tabID)
         persistTabsAndUI()
     }
 
@@ -951,18 +1057,41 @@ public final class WorkspaceSessionController {
     public func confirmSaveAndClosePendingTab() {
         guard let tab = tabPendingUnsavedClose else { return }
         tabPendingUnsavedClose = nil
-        switch tab.kind {
-        case .pdf:
-            if let doc = pdfDocuments[tab.id] {
-                try? coordinator.pdfEngine.save(doc, to: tab.fileURL)
-                pdfDirtyTabs.remove(tab.id)
-            }
-        case .markdown:
-            saveMarkdown(for: tab.id)
-        case .epub, .image, .unsupported:
-            break
+        if saveDocument(tab.id) {
+            closeTab(tab.id)
+        } else {
+            selectTab(tab.id)
         }
-        closeTab(tab.id)
+    }
+
+    var hasDirtyDocuments: Bool {
+        !markdownDirtyTabs.isEmpty || !pdfDirtyTabs.isEmpty
+    }
+
+    func confirmLeavingDocuments(action: String) -> Bool {
+        guard hasDirtyDocuments else { return true }
+        let dirty = tabs.filter { pdfDirtyTabs.contains($0.id) || markdownDirtyTabs.contains($0.id) }
+        let alert = NSAlert()
+        alert.messageText = "Save your changes before you \(action.lowercased())?"
+        alert.informativeText = dirty.map(\.title).joined(separator: "\n")
+        alert.addButton(withTitle: "Save")
+        alert.addButton(withTitle: "Cancel").keyEquivalent = "\u{1b}"
+        alert.addButton(withTitle: "Discard Changes")
+
+        switch alert.runModal() {
+        case .alertFirstButtonReturn:
+            for tab in dirty {
+                guard saveDocument(tab.id) else {
+                    selectTab(tab.id)
+                    return false
+                }
+            }
+            return true
+        case .alertThirdButtonReturn:
+            return true
+        default:
+            return false
+        }
     }
 
     public func confirmDiscardAndClosePendingTab() {
@@ -973,21 +1102,15 @@ public final class WorkspaceSessionController {
 
     public func closeTab(_ tabID: UUID) {
         guard let index = tabs.firstIndex(where: { $0.id == tabID }) else { return }
+        let closingTab = tabs[index]
+        coordinator.recordClosedTab(
+            closingTab,
+            epubChapterIndex: epubChapterIndices[tabID],
+            in: self,
+            atIndex: index
+        )
         tabs.remove(at: index)
-        pdfDocuments.removeValue(forKey: tabID)
-        epubDocuments.removeValue(forKey: tabID)
-        epubChapterIndices.removeValue(forKey: tabID)
-        pdfZoomRevisions.removeValue(forKey: tabID)
-        pdfFitRevisions.removeValue(forKey: tabID)
-        pdfFitWidthRevisions.removeValue(forKey: tabID)
-        pdfFitHeightRevisions.removeValue(forKey: tabID)
-        pdfFitMetricsByTab.removeValue(forKey: tabID)
-        recentTabIDs.removeAll { $0 == tabID }
-        pdfUndoManagers.removeValue(forKey: tabID)
-        pdfDirtyTabs.remove(tabID)
-        markdownTexts.removeValue(forKey: tabID)
-        markdownDirtyTabs.remove(tabID)
-        imageRotations.removeValue(forKey: tabID)
+        unloadCachedResources(for: tabID)
 
         let fallbackTabID: UUID? = tabs.isEmpty ? nil : tabs[min(index, tabs.count - 1)].id
         for i in panes.indices where panes[i].tabID == tabID {
@@ -1008,32 +1131,228 @@ public final class WorkspaceSessionController {
         }
     }
 
-    public func loadDocumentIfNeeded(for tabID: UUID) {
-        guard let tab = tabs.first(where: { $0.id == tabID }) else { return }
-        switch tab.kind {
-        case .pdf:
-            if pdfDocuments[tabID] == nil {
-                if let doc = try? coordinator.pdfEngine.openDocument(at: tab.fileURL) {
-                    pdfDocuments[tabID] = doc
-                    pdfRevisions[tabID] = 0
-                }
-            }
-        case .markdown:
-            if markdownTexts[tabID] == nil {
-                let content = (try? String(contentsOf: tab.fileURL, encoding: .utf8)) ?? ""
-                markdownTexts[tabID] = content
-            }
-        case .epub:
-            if epubDocuments[tabID] == nil {
-                do {
-                    epubDocuments[tabID] = try coordinator.epubEngine.openEPUB(at: tab.fileURL)
-                } catch {
-                    showStatus(error.localizedDescription)
-                }
-            }
-        case .image, .unsupported:
-            break
+    public func restoreClosedTab(_ snapshot: ClosedTabSnapshot, groupSnapshot: WorkspaceGroup? = nil) {
+        if isWorkspaceAutoOpenActive {
+            becomeIndependentWindow()
         }
+
+        let standardized = snapshot.fileURL.standardizedFileURL
+        guard FileManager.default.fileExists(atPath: standardized.path) else {
+            showStatus("“\(snapshot.title)” no longer exists on disk")
+            return
+        }
+
+        if let groupSnapshot, activeGroup == nil {
+            if let existingGroup = coordinator.groups.first(where: { $0.id == groupSnapshot.id }) {
+                switchToGroup(existingGroup, isTemporary: isTemporaryWindow)
+            } else {
+                let recreated = coordinator.createGroup(
+                    name: groupSnapshot.name,
+                    workspaceID: groupSnapshot.workspaceID,
+                    color: groupSnapshot.color,
+                    filePaths: groupSnapshot.filePaths
+                )
+                switchToGroup(recreated, isTemporary: isTemporaryWindow)
+            }
+        }
+
+        if activeGroup != nil {
+            addFileToActiveGroup(standardized)
+        }
+
+        if let existing = tabs.first(where: { $0.filePath == standardized.path }) {
+            selectTab(existing.id)
+            showStatus("Reopened “\(existing.title)”")
+            return
+        }
+
+        let insertAt = min(max(0, snapshot.orderIndex), tabs.count)
+        let restored = TabState(
+            workspaceID: workspace.id,
+            filePath: standardized.path,
+            title: snapshot.title,
+            kind: snapshot.kind,
+            pdfPageIndex: snapshot.pdfPageIndex,
+            scrollOffsetY: snapshot.scrollOffsetY,
+            zoomScale: snapshot.zoomScale,
+            orderIndex: insertAt
+        )
+        tabs.insert(restored, at: insertAt)
+        for i in tabs.indices {
+            tabs[i].orderIndex = i
+        }
+        if let chapter = snapshot.epubChapterIndex, snapshot.kind == .epub {
+            epubChapterIndices[restored.id] = chapter
+        }
+        assignTabToFocusedPane(restored.id)
+        loadDocumentIfNeeded(for: restored.id)
+        persistTabsAndUI()
+        showStatus("Reopened “\(restored.title)”")
+    }
+
+    public func restoreMissingClosedTabs(_ snapshots: [ClosedTabSnapshot], activeIndex: Int?) {
+        guard !snapshots.isEmpty else { return }
+        var restoredTabsBySnapshotIndex: [Int: UUID] = [:]
+        for (idx, snapshot) in snapshots.enumerated() {
+            let standardized = snapshot.fileURL.standardizedFileURL
+            guard FileManager.default.fileExists(atPath: standardized.path) else { continue }
+            if let existing = tabs.first(where: { $0.filePath == standardized.path }) {
+                restoredTabsBySnapshotIndex[idx] = existing.id
+                continue
+            }
+            let tab = TabState(
+                workspaceID: workspace.id,
+                filePath: standardized.path,
+                title: snapshot.title,
+                kind: snapshot.kind,
+                pdfPageIndex: snapshot.pdfPageIndex,
+                scrollOffsetY: snapshot.scrollOffsetY,
+                zoomScale: snapshot.zoomScale,
+                orderIndex: tabs.count
+            )
+            tabs.append(tab)
+            if let chapter = snapshot.epubChapterIndex, snapshot.kind == .epub {
+                epubChapterIndices[tab.id] = chapter
+            }
+            restoredTabsBySnapshotIndex[idx] = tab.id
+        }
+        if let activeIndex, let targetID = restoredTabsBySnapshotIndex[activeIndex] {
+            assignTabToFocusedPane(targetID)
+            loadDocumentIfNeeded(for: targetID)
+        } else if uiState.activeTabID == nil, let first = tabs.first {
+            assignTabToFocusedPane(first.id)
+            loadDocumentIfNeeded(for: first.id)
+        }
+        persistTabsAndUI()
+    }
+
+    public func restoreClosedSessionTabs(_ snapshots: [ClosedTabSnapshot], activeIndex: Int?) {
+        tabs.removeAll()
+        epubChapterIndices.removeAll()
+        for snapshot in snapshots {
+            let standardized = snapshot.fileURL.standardizedFileURL
+            guard FileManager.default.fileExists(atPath: standardized.path) else { continue }
+            let tab = TabState(
+                workspaceID: workspace.id,
+                filePath: standardized.path,
+                title: snapshot.title,
+                kind: snapshot.kind,
+                pdfPageIndex: snapshot.pdfPageIndex,
+                scrollOffsetY: snapshot.scrollOffsetY,
+                zoomScale: snapshot.zoomScale,
+                orderIndex: tabs.count
+            )
+            tabs.append(tab)
+            if let chapter = snapshot.epubChapterIndex, snapshot.kind == .epub {
+                epubChapterIndices[tab.id] = chapter
+            }
+        }
+        ensureValidPanesAndSelection()
+        if let activeIndex, tabs.indices.contains(activeIndex) {
+            assignTabToFocusedPane(tabs[activeIndex].id)
+        } else if let first = tabs.first {
+            assignTabToFocusedPane(first.id)
+        }
+        loadDocumentsForPanes()
+    }
+
+    public func loadDocumentIfNeeded(for tabID: UUID) {
+        guard let tab = tabs.first(where: { $0.id == tabID }),
+              documentLoadErrors[tabID] == nil else { return }
+        do {
+            switch tab.kind {
+            case .pdf:
+                guard pdfDocuments[tabID] == nil else { return }
+                let (document, version) = try DocumentFileVersion.checkedRead(at: tab.fileURL) {
+                    try coordinator.pdfEngine.openDocument(at: tab.fileURL)
+                }
+                pdfDocuments[tabID] = document
+                pdfRevisions[tabID] = 0
+                documentVersions[tabID] = version
+            case .markdown:
+                guard markdownTexts[tabID] == nil else { return }
+                let (content, version) = try DocumentFileVersion.checkedRead(at: tab.fileURL) {
+                    try coordinator.fileSystem.readMarkdown(at: tab.fileURL)
+                }
+                markdownTexts[tabID] = content
+                documentVersions[tabID] = version
+            case .epub:
+                guard epubDocuments[tabID] == nil else { return }
+                epubDocuments[tabID] = try coordinator.epubEngine.openEPUB(at: tab.fileURL)
+            case .image, .unsupported:
+                break
+            }
+        } catch {
+            documentLoadErrors[tabID] = error.localizedDescription
+            showStatus("Could not open \(tab.title). \(error.localizedDescription)")
+        }
+    }
+
+    public func reloadDocument(_ tabID: UUID) {
+        guard let tab = tabs.first(where: { $0.id == tabID }), !draftMarkdownTabs.contains(tabID) else { return }
+        if markdownDirtyTabs.contains(tabID) || pdfDirtyTabs.contains(tabID) {
+            let alert = NSAlert()
+            alert.messageText = "Reload “\(tab.title)” from disk?"
+            alert.informativeText = "This discards the unsaved changes in this tab."
+            alert.addButton(withTitle: "Cancel").keyEquivalent = "\u{1b}"
+            alert.addButton(withTitle: "Reload")
+            guard alert.runModal() == .alertSecondButtonReturn else { return }
+        }
+        // Verify the replacement can be read before releasing the open document.
+        do {
+            switch tab.kind {
+            case .pdf:
+                let (document, version) = try DocumentFileVersion.checkedRead(at: tab.fileURL) {
+                    try coordinator.pdfEngine.openDocument(at: tab.fileURL)
+                }
+                unloadCachedResources(for: tabID)
+                pdfDocuments[tabID] = document
+                documentVersions[tabID] = version
+            case .markdown:
+                let (content, version) = try DocumentFileVersion.checkedRead(at: tab.fileURL) {
+                    try coordinator.fileSystem.readMarkdown(at: tab.fileURL)
+                }
+                unloadCachedResources(for: tabID)
+                markdownTexts[tabID] = content
+                documentVersions[tabID] = version
+                markdownController.resetUndoHistory()
+            default:
+                unloadCachedResources(for: tabID)
+                loadDocumentIfNeeded(for: tabID)
+            }
+        } catch {
+            showStatus("Could not reload \(tab.title). \(error.localizedDescription)", duration: 6)
+        }
+    }
+
+    func checkForExternalDocumentChange(_ tabID: UUID) {
+        guard let version = documentVersions[tabID], !documentConflicts.contains(tabID),
+              let tab = tabs.first(where: { $0.id == tabID }) else { return }
+        do {
+            let current = try DocumentFileVersion.read(at: tab.fileURL)
+            guard current != version else { return }
+            documentConflicts.insert(tabID)
+            let problem = current == nil ? DocumentFileError.missing : DocumentFileError.changed
+            documentSaveErrors[tabID] = problem.localizedDescription
+        } catch {
+            // A transient read error will be reported if a save fails.
+        }
+    }
+
+    public func createUntitledMarkdownNote() {
+        if isWorkspaceAutoOpenActive { becomeIndependentWindow() }
+        let identifier = UUID()
+        let directory = workspace.rootURL ?? FileManager.default.temporaryDirectory
+        let tab = TabState(
+            id: identifier, workspaceID: workspace.id,
+            filePath: directory.appendingPathComponent("\(identifier.uuidString).md").path,
+            title: "Untitled", kind: .markdown, orderIndex: tabs.count
+        )
+        draftMarkdownTabs.insert(tab.id)
+        markdownTexts[tab.id] = ""
+        tabs.append(tab)
+        assignTabToFocusedPane(tab.id)
+        persistTabsAndUI()
     }
 
     public func presentNewDocumentPopup() {
@@ -1209,44 +1528,104 @@ public final class WorkspaceSessionController {
     // MARK: - Markdown Actions
 
     public func updateMarkdownText(_ newValue: String, for tabID: UUID) {
+        guard let oldValue = markdownTexts[tabID], !oldValue.utf8.elementsEqual(newValue.utf8) else { return }
         markdownTexts[tabID] = newValue
         markdownDirtyTabs.insert(tabID)
     }
 
-    public func saveActiveDocument() {
-        guard let tab = activeTab else { return }
-        switch tab.kind {
-        case .pdf:
-            saveActivePDF()
-        case .markdown:
-            saveMarkdown(for: tab.id)
-        case .epub, .image, .unsupported:
-            break
+    func insertMarkdownAttachments(urls: [URL], imageData: Data?, into tabID: UUID) -> String? {
+        guard let tab = tabs.first(where: { $0.id == tabID }), tab.kind == .markdown else { return nil }
+        let noteFolder = tab.fileURL.deletingLastPathComponent()
+        let folder: URL
+        if let root = workspace.rootURL {
+            folder = root.appendingPathComponent("Attachments", isDirectory: true)
+        } else if coordinator.isPersistedWorkspace(workspace.id) || draftMarkdownTabs.contains(tabID) {
+            folder = WorkspaceStore.defaultDatabaseURL().deletingLastPathComponent()
+                .appendingPathComponent("Attachments", isDirectory: true)
+                .appendingPathComponent(workspace.id.uuidString, isDirectory: true)
+        } else {
+            folder = noteFolder.appendingPathComponent("Attachments", isDirectory: true)
         }
+
+        var saved: [URL] = []
+        var failure: Error?
+        for source in urls where UTType(filenameExtension: source.pathExtension)?.conforms(to: .image) == true {
+            do { saved.append(try coordinator.fileSystem.copyMarkdownAttachment(from: source, to: folder)) }
+            catch { failure = error }
+        }
+        if let imageData {
+            do {
+                try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+                let image = coordinator.fileSystem.uniqueDocumentURL(named: "Image", extension: "png", in: folder)
+                try imageData.write(to: image, options: .withoutOverwriting)
+                saved.append(image)
+            } catch { failure = error }
+        }
+        if let failure { showStatus("Could not save an attachment. \(failure.localizedDescription)", duration: 6) }
+        guard !saved.isEmpty else { return nil }
+        refreshFileTree()
+        let base = draftMarkdownTabs.contains(tabID) ? nil : noteFolder
+        return saved.map { coordinator.fileSystem.markdownImageLink(to: $0, relativeTo: base) }.joined(separator: "\n")
+    }
+
+    public func saveActiveDocument() {
+        guard let tabID = activeTab?.id else { return }
+        _ = saveDocument(tabID)
     }
 
     public func saveMarkdown(for tabID: UUID) {
-        guard let tab = tabs.first(where: { $0.id == tabID }),
-              let content = markdownTexts[tabID] else { return }
+        _ = saveDocument(tabID)
+    }
+
+    @discardableResult
+    private func saveDocument(_ tabID: UUID) -> Bool {
+        guard let tab = tabs.first(where: { $0.id == tabID }) else { return false }
+        if activeFreeTextSession?.tabID == tabID { finishFreeTextEditing() }
+        if draftMarkdownTabs.contains(tabID) { return saveDocumentAs(tab) }
+        guard let version = documentVersions[tabID] else { return false }
+
         do {
-            try content.write(to: tab.fileURL, atomically: true, encoding: .utf8)
-            markdownDirtyTabs.remove(tabID)
-            showStatus("Saved \(tab.title)")
-        } catch {
-            if FileSystemService.isPermissionDenied(error),
-               let granted = LocationPermissionPrompter.shared.requestAccessIfNeeded(
-                for: tab.fileURL,
-                isDirectory: false,
-                reason: "Saving changes to “\(tab.title)”",
-                forcePrompt: true
-               ),
-               (try? content.write(to: granted, atomically: true, encoding: .utf8)) != nil {
-                markdownDirtyTabs.remove(tabID)
-                showStatus("Saved \(tab.title)")
-                return
+            let (_, saved) = try version.replacing(at: tab.fileURL) { url in
+                try writeDocument(tab, to: url, replacing: version)
             }
-            showStatus("Failed to save note: \(error.localizedDescription)")
+            finishSave(tabID, version: saved)
+            showStatus("Saved \(tab.title)")
+            return true
+        } catch {
+            if let fileError = error as? DocumentFileError, fileError == .changed || fileError == .missing {
+                documentConflicts.insert(tabID)
+            }
+            let message = "Could not save \(tab.title). \(error.localizedDescription)"
+            documentSaveErrors[tabID] = message
+            showStatus(message, duration: 6)
+            return false
         }
+    }
+
+    private func writeDocument(_ tab: TabState, to url: URL, replacing version: DocumentFileVersion? = nil) throws {
+        switch tab.kind {
+        case .pdf:
+            guard let doc = pdfDocuments[tab.id], !doc.isLocked else { throw CocoaError(.fileWriteUnknown) }
+            try coordinator.pdfEngine.save(doc, to: url) {
+                if let version, try DocumentFileVersion.read(at: url) != version {
+                    throw DocumentFileError.changed
+                }
+            }
+        case .markdown:
+            guard let content = markdownTexts[tab.id] else { throw CocoaError(.fileWriteUnknown) }
+            try content.write(to: url, atomically: true, encoding: .utf8)
+        default:
+            throw CocoaError(.fileWriteUnsupportedScheme)
+        }
+    }
+
+    private func finishSave(_ tabID: UUID, version: DocumentFileVersion) {
+        documentVersions[tabID] = version
+        pdfDirtyTabs.remove(tabID)
+        markdownDirtyTabs.remove(tabID)
+        documentSaveErrors.removeValue(forKey: tabID)
+        documentConflicts.remove(tabID)
+        draftMarkdownTabs.remove(tabID)
     }
 
     public func disarmAllTools() {
@@ -1368,6 +1747,10 @@ public final class WorkspaceSessionController {
         }
     }
 
+    func finishPDFOpenZoom(for tabID: UUID) {
+        newPDFTabIDs.remove(tabID)
+    }
+
     public func updatePDFFitMetrics(_ metrics: PDFZoomFitMetrics, for tabID: UUID) {
         pdfFitMetricsByTab[tabID] = metrics
     }
@@ -1435,6 +1818,13 @@ public final class WorkspaceSessionController {
         updateTabPDFPosition(tabID: tab.id, pageIndex: next, zoomScale: tabs[idx].zoomScale)
     }
 
+    func stepEPUBChapter(by delta: Int) {
+        guard let tab = activeTab, let document = epubDocuments[tab.id], !document.chapters.isEmpty else { return }
+        let last = document.chapters.count - 1
+        let current = min(max(0, epubChapterIndices[tab.id, default: 0]), last)
+        epubChapterIndices[tab.id] = min(max(0, current + delta), last)
+    }
+
     public func goToPDFPage(_ index: Int) {
         guard let (tab, doc) = activePDFDocument(), let idx = activeTabIndex else { return }
         let clamped = min(max(0, index), max(0, doc.pageCount - 1))
@@ -1447,8 +1837,14 @@ public final class WorkspaceSessionController {
         switch tab.kind {
         case .pdf:
             isPDFSearchPresented = true
+            pdfSearchFocusRequest += 1
         case .markdown:
-            markdownController.openFindBar()
+            if markdownViewMode == .preview {
+                markdownViewMode = .split
+                markdownController.requestFindOnEditorMount()
+            } else {
+                markdownController.openFindBar()
+            }
         case .epub, .image, .unsupported:
             break
         }
@@ -1512,54 +1908,82 @@ public final class WorkspaceSessionController {
 
     public func saveActiveDocumentAs() {
         guard let tab = activeTab else { return }
-        let panel = NSSavePanel()
-        panel.nameFieldStringValue = tab.title
-        panel.directoryURL = tab.fileURL.deletingLastPathComponent()
+        _ = saveDocumentAs(tab)
+    }
 
+    public func saveDocumentAs(tabID: UUID) {
+        guard let tab = tabs.first(where: { $0.id == tabID }) else { return }
+        _ = saveDocumentAs(tab)
+    }
+
+    private func saveDocumentAs(_ tab: TabState) -> Bool {
+        if activeFreeTextSession?.tabID == tab.id { finishFreeTextEditing() }
+        let panel = NSSavePanel()
+        panel.directoryURL = tab.fileURL.deletingLastPathComponent()
         switch tab.kind {
         case .pdf:
+            guard pdfDocuments[tab.id]?.isLocked == false else { return false }
             panel.allowedContentTypes = [.pdf]
-            guard panel.runModal() == .OK, let dest = panel.url, let doc = pdfDocuments[tab.id] else { return }
-            do {
-                try coordinator.pdfEngine.save(doc, to: dest)
-                openFile(dest)
-                showStatus("Saved copy as \(dest.lastPathComponent)")
-            } catch {
-                showStatus("Save As failed: \(error.localizedDescription)")
-            }
         case .markdown:
-            if let mdType = UTType(filenameExtension: "md") {
-                panel.allowedContentTypes = [mdType, .plainText]
-            }
-            guard panel.runModal() == .OK, let dest = panel.url else { return }
-            let content = markdownTexts[tab.id] ?? ""
-            do {
-                try content.write(to: dest, atomically: true, encoding: .utf8)
-                refreshFileTree()
-                openFile(dest)
-                showStatus("Saved copy as \(dest.lastPathComponent)")
-            } catch {
-                showStatus("Save As failed: \(error.localizedDescription)")
-            }
-        case .epub, .image, .unsupported:
-            break
+            guard markdownTexts[tab.id] != nil else { return false }
+            panel.allowedContentTypes = [UTType(filenameExtension: "md") ?? .plainText]
+        default:
+            return false
+        }
+        panel.nameFieldStringValue = tab.title
+        guard panel.runModal() == .OK, let destination = panel.url?.resolvingSymlinksInPath() else { return false }
+        let source = tab.fileURL.resolvingSymlinksInPath()
+        if destination.path == source.path {
+            return draftMarkdownTabs.contains(tab.id) ? false : saveDocument(tab.id)
+        }
+        guard !tabs.contains(where: {
+            $0.id != tab.id && $0.fileURL.resolvingSymlinksInPath().path == destination.path
+        }) else {
+            showStatus("That file is already open in another tab.", duration: 6)
+            return false
+        }
+
+        do {
+            try writeDocument(tab, to: destination)
+            guard let version = try DocumentFileVersion.read(at: destination),
+                  let index = tabs.firstIndex(where: { $0.id == tab.id }) else { return false }
+            tabs[index].filePath = destination.path
+            tabs[index].title = destination.lastPathComponent
+            finishSave(tab.id, version: version)
+            refreshFileTree()
+            persistTabsAndUI()
+            showStatus("Saved as \(destination.lastPathComponent)")
+            return true
+        } catch {
+            let message = "Save As failed. \(error.localizedDescription)"
+            documentSaveErrors[tab.id] = message
+            showStatus(message, duration: 6)
+            return false
         }
     }
 
-    public func exportActiveDocumentAsPDF() {
+    public func exportActiveDocumentAsPDF(flattenAnnotations: Bool = false) {
         guard let tab = activeTab else { return }
         let panel = NSSavePanel()
         panel.allowedContentTypes = [.pdf]
         let baseName = tab.fileURL.deletingPathExtension().lastPathComponent
-        panel.nameFieldStringValue = "\(baseName).pdf"
+        panel.nameFieldStringValue = flattenAnnotations ? "\(baseName)-flattened.pdf" : "\(baseName).pdf"
         panel.directoryURL = tab.fileURL.deletingLastPathComponent()
         guard panel.runModal() == .OK, let dest = panel.url else { return }
 
         switch tab.kind {
         case .pdf:
             guard let doc = pdfDocuments[tab.id] else { return }
+            if dest.resolvingSymlinksInPath() == tab.fileURL.resolvingSymlinksInPath() {
+                if flattenAnnotations {
+                    showStatus("Choose another file for the flattened copy.")
+                } else {
+                    _ = saveDocument(tab.id)
+                }
+                return
+            }
             do {
-                try coordinator.pdfEngine.save(doc, to: dest)
+                try coordinator.pdfEngine.save(doc, to: dest, flattenAnnotations: flattenAnnotations)
                 showStatus("Exported \(dest.lastPathComponent)")
             } catch {
                 showStatus("Export failed: \(error.localizedDescription)")
@@ -1616,12 +2040,20 @@ public final class WorkspaceSessionController {
         return (tab, doc)
     }
 
+    private func editablePDFDocument() -> (tab: TabState, doc: PDFDocument)? {
+        guard let active = activePDFDocument() else { return nil }
+        guard !active.doc.isEncrypted else {
+            showStatus("Encrypted PDFs are read-only.")
+            return nil
+        }
+        return active
+    }
+
     /// Triggers Highlight / Underline / Strikethrough:
     /// applies immediately if text is selected, and keeps the tool persistently armed until Esc.
     public func triggerPDFMarkup(_ mode: PDFInteractionMode) {
-        guard let subtype = mode.markupSubtype else { return }
-        if let (tab, doc) = activePDFDocument(),
-           let selection = activePDFSelection,
+        guard let subtype = mode.markupSubtype, let (tab, doc) = editablePDFDocument() else { return }
+        if let selection = activePDFSelection,
            !(selection.string ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             let added = coordinator.pdfEngine.addMarkup(
                 subtype: subtype,
@@ -1640,7 +2072,7 @@ public final class WorkspaceSessionController {
     }
 
     public func applyArmedPDFMarkup(_ selection: PDFSelection, subtype: PDFAnnotationSubtype) {
-        guard let (tab, doc) = activePDFDocument() else { return }
+        guard let (tab, doc) = editablePDFDocument() else { return }
         let added = coordinator.pdfEngine.addMarkup(
             subtype: subtype,
             for: selection,
@@ -1660,6 +2092,10 @@ public final class WorkspaceSessionController {
 
     /// Arms a PDF annotation mode persistently; only pressing Esc returns to Browse mode.
     public func armPDFInteractionMode(_ mode: PDFInteractionMode) {
+        if mode != .browse, let tab = activeTab, pdfDocuments[tab.id]?.isEncrypted == true {
+            showStatus("Encrypted PDFs are read-only.")
+            return
+        }
         pdfInteractionMode = mode
         if mode != .placeSignature {
             pendingSignatureForPlacement = nil
@@ -1667,13 +2103,15 @@ public final class WorkspaceSessionController {
         if mode != .placeImage {
             pendingImageForPlacement = nil
         }
-        if mode != .browse {
+        if mode == .redact {
+            showStatus("Drag over sensitive content, then export a redacted copy.")
+        } else if mode != .browse {
             showStatus("\(mode.displayLabel) (Esc to exit • ⌥↑/↓ color)")
         }
     }
 
     public func addStickyNote(text: String, at point: CGPoint, onPageAt pageIndex: Int) {
-        guard let (tab, doc) = activePDFDocument() else { return }
+        guard let (tab, doc) = editablePDFDocument() else { return }
         do {
             let note = try coordinator.pdfEngine.addStickyNote(
                 text: text,
@@ -1690,7 +2128,7 @@ public final class WorkspaceSessionController {
     }
 
     public func startFreeTextBox(at point: CGPoint, onPageAt pageIndex: Int) {
-        guard let (tab, doc) = activePDFDocument() else { return }
+        guard let (tab, doc) = editablePDFDocument() else { return }
         let style = PDFFreeTextStyle(textColor: pdfFreeTextColor)
         let initialText = "Text"
         let bounds = CGRect(x: point.x, y: point.y - 20, width: 220, height: 34)
@@ -1712,7 +2150,7 @@ public final class WorkspaceSessionController {
     }
 
     public func editExistingFreeText(_ annotation: PDFAnnotation, onPageAt pageIndex: Int) {
-        guard let tab = activeTab else { return }
+        guard let (tab, _) = editablePDFDocument() else { return }
         let font = annotation.font ?? NSFont(name: "HelveticaNeue", size: 15) ?? NSFont.systemFont(ofSize: 15)
         let traits = font.fontDescriptor.symbolicTraits
         let fontName = font.fontName.lowercased()
@@ -1765,7 +2203,7 @@ public final class WorkspaceSessionController {
     public func cycleActiveAnnotationColor(by delta: Int) -> Bool {
         guard activeTab?.kind == .pdf, pdfInteractionMode != .browse else { return false }
         switch pdfInteractionMode {
-        case .browse, .placeSignature, .placeImage:
+        case .browse, .placeSignature, .placeImage, .eraseInk, .redact:
             return false
         case .freeText:
             let all = PDFTextColorOption.allCases
@@ -1781,7 +2219,7 @@ public final class WorkspaceSessionController {
             }
             showStatus("Text Color: \(next.displayName)")
             return true
-        case .highlight, .underline, .strikeOut, .ink, .stickyNote:
+        case .highlight, .underline, .strikeOut, .ink, .stickyNote, .rectangle, .ellipse, .line, .arrow:
             pdfHighlightColor = pdfHighlightColor.stepped(by: delta)
             showStatus("\(pdfInteractionMode.displayLabel) • Color: \(pdfHighlightColor.displayName)")
             return true
@@ -1790,9 +2228,11 @@ public final class WorkspaceSessionController {
 
     public var activeAnnotationCursorColor: NSColor {
         switch pdfInteractionMode {
-        case .browse:
+        case .browse, .eraseInk:
             return .clear
-        case .highlight, .underline, .strikeOut, .ink, .stickyNote:
+        case .redact:
+            return .systemRed
+        case .highlight, .underline, .strikeOut, .ink, .stickyNote, .rectangle, .ellipse, .line, .arrow:
             return pdfHighlightColor.solidNSColor
         case .freeText:
             return (activeFreeTextSession?.style.textColor ?? pdfFreeTextColor).nsColor
@@ -1839,7 +2279,7 @@ public final class WorkspaceSessionController {
     }
 
     public func deletePDFAnnotation(_ entry: PDFAnnotationEntry) {
-        guard let (tab, _) = activePDFDocument(),
+        guard let (tab, _) = editablePDFDocument(),
               let page = entry.annotation.page else { return }
         page.removeAnnotation(entry.annotation)
         registerAnnotationRemovalUndo(entry.annotation, on: page, actionName: "Delete \(entry.kindLabel)", tabID: tab.id)
@@ -1868,7 +2308,7 @@ public final class WorkspaceSessionController {
     }
 
     public func movePDFPage(from sourceIndex: Int, to destinationIndex: Int) {
-        guard let (tab, doc) = activePDFDocument(),
+        guard let (tab, doc) = editablePDFDocument(),
               sourceIndex != destinationIndex,
               sourceIndex >= 0, sourceIndex < doc.pageCount,
               destinationIndex >= 0, destinationIndex < doc.pageCount else { return }
@@ -1886,7 +2326,7 @@ public final class WorkspaceSessionController {
     }
 
     public func slideInPDFFromURL(_ sourceURL: URL, at insertionIndex: Int) {
-        guard let (tab, doc) = activePDFDocument() else { return }
+        guard let (tab, doc) = editablePDFDocument() else { return }
         guard DocumentKind.detect(for: sourceURL) == .pdf else {
             showStatus("Drop a PDF file to slide in its pages")
             return
@@ -1909,7 +2349,7 @@ public final class WorkspaceSessionController {
     }
 
     public func addFreeText(_ text: String, at point: CGPoint, onPageAt pageIndex: Int) {
-        guard let (tab, doc) = activePDFDocument() else { return }
+        guard let (tab, doc) = editablePDFDocument() else { return }
         let bounds = CGRect(x: point.x, y: point.y - 16, width: 220, height: 32)
         do {
             let annotation = try coordinator.pdfEngine.addFreeText(
@@ -1927,7 +2367,7 @@ public final class WorkspaceSessionController {
     }
 
     public func addInkStroke(_ points: [CGPoint], onPageAt pageIndex: Int) {
-        guard let (tab, doc) = activePDFDocument() else { return }
+        guard let (tab, doc) = editablePDFDocument() else { return }
         do {
             let stroke = try coordinator.pdfEngine.addInkStroke(
                 points: points,
@@ -1942,8 +2382,81 @@ public final class WorkspaceSessionController {
         }
     }
 
+    public func addPDFShape(_ shape: PDFShape, from start: CGPoint, to end: CGPoint, onPageAt pageIndex: Int) {
+        guard let (tab, doc) = editablePDFDocument(), let page = doc.page(at: pageIndex) else { return }
+        let annotation = coordinator.pdfEngine.addShape(shape, from: start, to: end, on: page, color: pdfHighlightColor.solidNSColor)
+        registerAnnotationsUndo([annotation], actionName: shape.title, tabID: tab.id)
+        markPDFDirty(tab.id)
+    }
+
+    public func erasePDFInk(at point: CGPoint, onPageAt pageIndex: Int) {
+        guard let (tab, doc) = editablePDFDocument(), let page = doc.page(at: pageIndex),
+              let annotation = coordinator.pdfEngine.inkAnnotation(at: point, on: page) else { return }
+        page.removeAnnotation(annotation)
+        registerAnnotationRemovalUndo(annotation, on: page, actionName: "Erase Ink", tabID: tab.id)
+        markPDFDirty(tab.id)
+    }
+
+    public func markPDFRedaction(_ redaction: PDFRedaction) {
+        guard let (tab, document) = editablePDFDocument(),
+              redaction.page.document === document else { return }
+        pdfRedactions[tab.id, default: []].append(redaction)
+    }
+
+    public func removeLastPDFRedaction(for tabID: UUID) {
+        guard pdfRedactions[tabID]?.isEmpty == false else { return }
+        pdfRedactions[tabID]?.removeLast()
+    }
+
+    public func clearPDFRedactions(for tabID: UUID) {
+        pdfRedactions.removeValue(forKey: tabID)
+    }
+
+    public func exportRedactedPDF(for tabID: UUID) {
+        guard !isExportingRedactedCopy, let tab = tabs.first(where: { $0.id == tabID }),
+              let document = pdfDocuments[tabID], let marks = pdfRedactions[tabID], !marks.isEmpty else { return }
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [.pdf]
+        panel.directoryURL = tab.fileURL.deletingLastPathComponent()
+        panel.nameFieldStringValue = tab.fileURL.deletingPathExtension().lastPathComponent + "-redacted.pdf"
+        panel.message = "Every page in the redacted copy becomes an image. Selectable text, annotations, and original metadata are omitted."
+        guard panel.runModal() == .OK, let destination = panel.url?.resolvingSymlinksInPath() else { return }
+        guard destination.path != tab.fileURL.resolvingSymlinksInPath().path else {
+            showStatus("Choose a different file for the redacted copy.", duration: 6)
+            return
+        }
+        let regions = marks.map { (index: document.index(for: $0.page), bounds: $0.bounds) }
+        guard regions.allSatisfy({ $0.index >= 0 && $0.index < document.pageCount }),
+              let snapshot = document.dataRepresentation() else {
+            showStatus("Could not export. A marked page may have been removed.", duration: 6)
+            return
+        }
+        let originalPageCount = document.pageCount
+        isExportingRedactedCopy = true
+        showStatus("Exporting redacted PDF…")
+        Task {
+            defer { isExportingRedactedCopy = false }
+            do {
+                try await Task.detached(priority: .userInitiated) {
+                    guard let copy = PDFDocument(data: snapshot), copy.pageCount == originalPageCount else {
+                        throw PDFRedactionError.unsupportedDocument
+                    }
+                    let pending = try regions.map { region in
+                        guard let page = copy.page(at: region.index) else { throw PDFRedactionError.invalidRegion }
+                        return PDFRedaction(page: page, bounds: region.bounds)
+                    }
+                    try PDFDocumentEngine().exportRedactedCopy(of: copy, redactions: pending, to: destination)
+                }.value
+                refreshFileTree()
+                showStatus("Exported \(destination.lastPathComponent)", duration: 6)
+            } catch {
+                showStatus(error.localizedDescription, duration: 8)
+            }
+        }
+    }
+
     public func addStyledPage(_ style: PDFBlankPageStyle) {
-        guard let (tab, doc) = activePDFDocument() else { return }
+        guard let (tab, doc) = editablePDFDocument() else { return }
         let insertionIndex = min(doc.pageCount, tab.pdfPageIndex + 1)
         do {
             let page = try coordinator.pdfEngine.addPage(style: style, at: insertionIndex, in: doc)
@@ -1959,7 +2472,7 @@ public final class WorkspaceSessionController {
     }
 
     public func rotateCurrentPDFPage(by degrees: Int) {
-        guard let (tab, doc) = activePDFDocument() else { return }
+        guard let (tab, doc) = editablePDFDocument() else { return }
         let pageIndex = tab.pdfPageIndex
         do {
             try coordinator.pdfEngine.rotatePage(at: pageIndex, by: degrees, in: doc)
@@ -1971,7 +2484,7 @@ public final class WorkspaceSessionController {
     }
 
     public func deleteCurrentPDFPage() {
-        guard let (tab, doc) = activePDFDocument(), doc.pageCount > 1 else {
+        guard let (tab, doc) = editablePDFDocument(), doc.pageCount > 1 else {
             showStatus("Cannot delete the only page in a PDF")
             return
         }
@@ -1991,7 +2504,7 @@ public final class WorkspaceSessionController {
     }
 
     public func embedImage(_ image: NSImage, onPageAt pageIndex: Int, rect: CGRect) {
-        guard let (tab, doc) = activePDFDocument(),
+        guard let (tab, doc) = editablePDFDocument(),
               let previousPage = doc.page(at: pageIndex) else { return }
         do {
             let newPage = try coordinator.pdfEngine.embedImage(image, onPageAt: pageIndex, pageRect: rect, in: doc)
@@ -2004,7 +2517,7 @@ public final class WorkspaceSessionController {
     }
 
     public func pickAndEmbedImageOnCurrentPage() {
-        guard activePDFDocument() != nil else { return }
+        guard editablePDFDocument() != nil else { return }
         let panel = NSOpenPanel()
         panel.canChooseFiles = true
         panel.canChooseDirectories = false
@@ -2031,7 +2544,7 @@ public final class WorkspaceSessionController {
     }
 
     public func placeSignature(_ signature: SavedSignature, at point: CGPoint, onPageAt pageIndex: Int) {
-        guard let (tab, doc) = activePDFDocument(),
+        guard let (tab, doc) = editablePDFDocument(),
               let previousPage = doc.page(at: pageIndex) else { return }
         let rect = CGRect(x: point.x - 90, y: point.y - 35, width: 180, height: 70)
         do {
@@ -2045,7 +2558,7 @@ public final class WorkspaceSessionController {
     }
 
     public func mergePDFPanel() {
-        guard let (tab, doc) = activePDFDocument() else { return }
+        guard let (tab, doc) = editablePDFDocument() else { return }
         let panel = NSOpenPanel()
         panel.canChooseFiles = true
         panel.allowedContentTypes = [.pdf]
@@ -2067,7 +2580,7 @@ public final class WorkspaceSessionController {
     }
 
     public func slideInPages(from sourceDoc: PDFDocument, indices: IndexSet, afterCurrentPage: Bool = true) {
-        guard let (tab, doc) = activePDFDocument() else { return }
+        guard let (tab, doc) = editablePDFDocument() else { return }
         let insertIndex = afterCurrentPage ? min(doc.pageCount, tab.pdfPageIndex + 1) : doc.pageCount
         let count = coordinator.pdfEngine.slideInPages(from: sourceDoc, pageIndices: indices, into: doc, at: insertIndex)
         let insertedPages = (insertIndex..<(insertIndex + count)).compactMap { doc.page(at: $0) }
@@ -2079,26 +2592,8 @@ public final class WorkspaceSessionController {
     }
 
     public func saveActivePDF() {
-        guard let (tab, doc) = activePDFDocument() else { return }
-        do {
-            try coordinator.pdfEngine.save(doc, to: tab.fileURL)
-            pdfDirtyTabs.remove(tab.id)
-            showStatus("Saved \(tab.title)")
-        } catch {
-            if FileSystemService.isPermissionDenied(error),
-               let granted = LocationPermissionPrompter.shared.requestAccessIfNeeded(
-                for: tab.fileURL,
-                isDirectory: false,
-                reason: "Saving changes to “\(tab.title)”",
-                forcePrompt: true
-               ),
-               (try? coordinator.pdfEngine.save(doc, to: granted)) != nil {
-                pdfDirtyTabs.remove(tab.id)
-                showStatus("Saved \(tab.title)")
-                return
-            }
-            showStatus("Failed to save PDF: \(error.localizedDescription)")
-        }
+        guard let tab = activeTab, tab.kind == .pdf else { return }
+        _ = saveDocument(tab.id)
     }
 
     // MARK: - Helpers & Undo Registration
@@ -2383,27 +2878,37 @@ public final class WorkspaceSessionController {
     }
 
     private func persistTabsAndUI() {
+        let persistedTabs = tabs.filter { !draftMarkdownTabs.contains($0.id) }
+        let persistedPanes = panes.map { pane in
+            var saved = pane
+            if let tabID = pane.tabID, draftMarkdownTabs.contains(tabID) { saved.tabID = nil }
+            return saved
+        }
         guard !isTemporaryWindow else { return }
         if let group = activeGroup {
             guard coordinator.groups.contains(where: { $0.id == group.id }) else { return }
-            try? coordinator.store.saveGroupTabs(tabs, for: group.id)
-            try? coordinator.store.saveGroupSplitPanes(panes, for: group.id)
+            try? coordinator.store.saveGroupTabs(persistedTabs, for: group.id)
+            try? coordinator.store.saveGroupSplitPanes(persistedPanes, for: group.id)
         } else {
             guard coordinator.isPersistedWorkspace(workspace.id) else { return }
-            try? coordinator.store.saveTabs(tabs, for: workspace.id)
-            try? coordinator.store.saveSplitPanes(panes, for: workspace.id)
+            try? coordinator.store.saveTabs(persistedTabs, for: workspace.id)
+            try? coordinator.store.saveSplitPanes(persistedPanes, for: workspace.id)
         }
         saveUIState()
     }
 
     private func saveUIState() {
         guard !isTemporaryWindow else { return }
+        var persistedState = uiState
+        if let activeID = persistedState.activeTabID, draftMarkdownTabs.contains(activeID) {
+            persistedState.activeTabID = tabs.first(where: { !draftMarkdownTabs.contains($0.id) })?.id
+        }
         if let group = activeGroup {
             guard coordinator.groups.contains(where: { $0.id == group.id }) else { return }
-            try? coordinator.store.saveGroupUIState(uiState, for: group.id)
+            try? coordinator.store.saveGroupUIState(persistedState, for: group.id)
         } else {
             guard coordinator.isPersistedWorkspace(workspace.id) else { return }
-            try? coordinator.store.saveUIState(uiState)
+            try? coordinator.store.saveUIState(persistedState)
         }
     }
 

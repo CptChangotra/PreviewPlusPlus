@@ -1,6 +1,7 @@
 import AppKit
 import PreviewCore
 import SwiftUI
+import UniformTypeIdentifiers
 import WebKit
 
 public enum MarkdownArmedFormat: String, Sendable {
@@ -33,6 +34,7 @@ public final class MarkdownEditorController: ObservableObject {
     private let autocompleteEngine = MarkdownAutocompleteEngine()
     private let highlighter = MarkdownSyntaxHighlighter()
     private let fallbackUndoManager = UndoManager()
+    private var findOnEditorMount = false
 
     public init() {}
 
@@ -60,8 +62,20 @@ public final class MarkdownEditorController: ObservableObject {
         activeUndoManager.redo()
     }
 
+    public func resetUndoHistory() {
+        activeUndoManager.removeAllActions()
+    }
+
     public func openFindBar() {
         performFindAction(.showFindInterface)
+    }
+
+    public func requestFindOnEditorMount() { findOnEditorMount = true }
+
+    func editorDidMount() {
+        guard findOnEditorMount else { return }
+        findOnEditorMount = false
+        DispatchQueue.main.async { [weak self] in self?.openFindBar() }
     }
 
     public func findNext() {
@@ -109,14 +123,19 @@ public final class MarkdownEditorController: ObservableObject {
     ) async throws {
         let config = WKWebViewConfiguration()
         config.websiteDataStore = .nonPersistent()
+        config.defaultWebpagePreferences.allowsContentJavaScript = false
+        config.setURLSchemeHandler(MarkdownLocalImages(), forURLScheme: MarkdownLocalImages.scheme)
         let offscreen = WKWebView(frame: NSRect(x: 0, y: 0, width: 794, height: 1123), configuration: config)
         offscreen.appearance = NSAppearance(named: .aqua)
 
-        let html = MarkdownHTMLRenderer().renderDocument(markdown, title: title)
+        let html = MarkdownHTMLRenderer(baseDirectoryURL: baseDirectoryURL).renderDocument(markdown, title: title)
         let loader = OffscreenWebViewLoadDelegate()
         offscreen.navigationDelegate = loader
         try await loader.load(html: html, baseURL: baseDirectoryURL, in: offscreen)
-        try? await Task.sleep(for: .milliseconds(60))
+        if MermaidPreview.hasDiagrams(html) {
+            try await MermaidPreview.render(in: offscreen)
+        }
+        try await Task.sleep(for: .milliseconds(60))
 
         let data = try await offscreen.pdf()
         try data.write(to: url, options: .atomic)
@@ -230,6 +249,7 @@ public final class MarkdownEditorController: ObservableObject {
 final class MarkdownNSTextView: NSTextView {
     var onMouseUpWithSelection: (() -> Void)?
     var onEscapePressed: (() -> Void)?
+    var onImageDrop: (([URL], Data?) -> String?)?
     let isolatedUndoManager = UndoManager()
 
     override func mouseUp(with event: NSEvent) {
@@ -242,6 +262,46 @@ final class MarkdownNSTextView: NSTextView {
     override func cancelOperation(_ sender: Any?) {
         onEscapePressed?()
     }
+
+    override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
+        acceptsImageDrop(sender.draggingPasteboard) ? .copy : super.draggingEntered(sender)
+    }
+
+    override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation {
+        acceptsImageDrop(sender.draggingPasteboard) ? .copy : super.draggingUpdated(sender)
+    }
+
+    override func prepareForDragOperation(_ sender: NSDraggingInfo) -> Bool {
+        acceptsImageDrop(sender.draggingPasteboard) || super.prepareForDragOperation(sender)
+    }
+
+    override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
+        let board = sender.draggingPasteboard
+        guard acceptsImageDrop(board), let onImageDrop else { return super.performDragOperation(sender) }
+        let files = imageFiles(on: board)
+        let imageData = files.isEmpty
+            ? NSImage(pasteboard: board)?.tiffRepresentation
+                .flatMap { NSBitmapImageRep(data: $0)?.representation(using: .png, properties: [:]) }
+            : nil
+        guard let markdown = onImageDrop(files, imageData) else { return false }
+        let point = convert(sender.draggingLocation, from: nil)
+        let index = min(characterIndexForInsertion(at: point), (string as NSString).length)
+        breakUndoCoalescing()
+        insertText(markdown, replacementRange: NSRange(location: index, length: 0))
+        return true
+    }
+
+    private func acceptsImageDrop(_ board: NSPasteboard) -> Bool {
+        onImageDrop != nil && (
+            !imageFiles(on: board).isEmpty ||
+            (board.availableType(from: [.fileURL]) == nil && board.availableType(from: [.png, .tiff, .init("public.jpeg")]) != nil)
+        )
+    }
+
+    private func imageFiles(on board: NSPasteboard) -> [URL] {
+        let files = board.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []
+        return files.filter { UTType(filenameExtension: $0.pathExtension)?.conforms(to: .image) == true }
+    }
 }
 
 public struct MarkdownEditorView: NSViewRepresentable {
@@ -251,6 +311,7 @@ public struct MarkdownEditorView: NSViewRepresentable {
     public var armedFormat: MarkdownArmedFormat?
     public var onCompletionMatchChanged: ((MarkdownCompletionMatch?) -> Void)?
     public var onEscapePressed: (() -> Void)?
+    public var onImageDrop: (([URL], Data?) -> String?)?
 
     public init(
         text: Binding<String>,
@@ -258,7 +319,8 @@ public struct MarkdownEditorView: NSViewRepresentable {
         controller: MarkdownEditorController? = nil,
         armedFormat: MarkdownArmedFormat? = nil,
         onCompletionMatchChanged: ((MarkdownCompletionMatch?) -> Void)? = nil,
-        onEscapePressed: (() -> Void)? = nil
+        onEscapePressed: (() -> Void)? = nil,
+        onImageDrop: (([URL], Data?) -> String?)? = nil
     ) {
         self._text = text
         self.workspaceFileNames = workspaceFileNames
@@ -266,6 +328,7 @@ public struct MarkdownEditorView: NSViewRepresentable {
         self.armedFormat = armedFormat
         self.onCompletionMatchChanged = onCompletionMatchChanged
         self.onEscapePressed = onEscapePressed
+        self.onImageDrop = onImageDrop
     }
 
     public func makeCoordinator() -> Coordinator {
@@ -289,11 +352,15 @@ public struct MarkdownEditorView: NSViewRepresentable {
             context.coordinator.parent.onEscapePressed?()
         }
         textView.isRichText = false
+        textView.registerForDraggedTypes(textView.registeredDraggedTypes + [.fileURL, .png, .tiff, .init("public.jpeg")])
+        textView.onImageDrop = onImageDrop
         textView.allowsUndo = true
         textView.isAutomaticQuoteSubstitutionEnabled = false
         textView.isAutomaticDashSubstitutionEnabled = false
         textView.isAutomaticTextReplacementEnabled = false
+        textView.isContinuousSpellCheckingEnabled = true
         textView.usesFindBar = true
+        textView.layoutManager?.allowsNonContiguousLayout = true
         textView.textContainerInset = NSSize(width: 28, height: 24)
         textView.font = NSFont.monospacedSystemFont(ofSize: 14, weight: .regular)
         textView.backgroundColor = NSColor.textBackgroundColor
@@ -305,12 +372,11 @@ public struct MarkdownEditorView: NSViewRepresentable {
 
         textView.delegate = context.coordinator
         textView.string = text
-        if let storage = textView.textStorage {
-            context.coordinator.highlighter.applyHighlighting(to: storage, cursorLocation: 0)
-        }
+        context.coordinator.applyHighlighting(to: textView, cursor: 0)
 
         scrollView.documentView = textView
         controller?.textView = textView
+        controller?.editorDidMount()
         context.coordinator.textView = textView
         return scrollView
     }
@@ -318,14 +384,13 @@ public struct MarkdownEditorView: NSViewRepresentable {
     public func updateNSView(_ scrollView: NSScrollView, context: Context) {
         context.coordinator.parent = self
         guard let textView = scrollView.documentView as? NSTextView else { return }
+        (textView as? MarkdownNSTextView)?.onImageDrop = onImageDrop
         controller?.textView = textView
 
-        if textView.string != text {
+        if !textView.string.utf16.elementsEqual(text.utf16) {
             let selected = textView.selectedRange()
             textView.string = text
-            if let storage = textView.textStorage {
-                context.coordinator.highlighter.applyHighlighting(to: storage, cursorLocation: selected.location)
-            }
+            context.coordinator.applyHighlighting(to: textView, cursor: selected.location)
             let clampedLoc = min(selected.location, (text as NSString).length)
             textView.setSelectedRange(NSRange(location: clampedLoc, length: 0))
         }
@@ -338,6 +403,7 @@ public struct MarkdownEditorView: NSViewRepresentable {
         let highlighter = MarkdownSyntaxHighlighter()
         let autocomplete = MarkdownAutocompleteEngine()
         private var isUpdatingInternally = false
+        private var previouslyHighlighted = false
 
         init(parent: MarkdownEditorView) {
             self.parent = parent
@@ -347,19 +413,29 @@ public struct MarkdownEditorView: NSViewRepresentable {
             (view as? MarkdownNSTextView)?.isolatedUndoManager
         }
 
+        func applyHighlighting(to view: NSTextView, cursor: Int) {
+            guard let storage = view.textStorage else { return }
+            if storage.length <= 200_000 {
+                highlighter.applyHighlighting(to: storage, cursorLocation: cursor)
+                previouslyHighlighted = true
+            } else if previouslyHighlighted {
+                storage.setAttributes([.font: NSFont.monospacedSystemFont(ofSize: 14, weight: .regular)],
+                    range: NSRange(location: 0, length: storage.length))
+                previouslyHighlighted = false
+            }
+        }
+
         public func textDidChange(_ notification: Notification) {
             guard !isUpdatingInternally, let textView else { return }
             isUpdatingInternally = true
             defer { isUpdatingInternally = false }
 
             let updated = textView.string
-            if parent.text != updated {
+            if !parent.text.utf16.elementsEqual(updated.utf16) {
                 parent.text = updated
             }
             let selected = textView.selectedRange()
-            if let storage = textView.textStorage {
-                highlighter.applyHighlighting(to: storage, cursorLocation: selected.location)
-            }
+            applyHighlighting(to: textView, cursor: selected.location)
             textView.setSelectedRange(selected)
 
             let match = autocomplete.completions(
@@ -371,11 +447,11 @@ public struct MarkdownEditorView: NSViewRepresentable {
         }
 
         public func textViewDidChangeSelection(_ notification: Notification) {
-            guard !isUpdatingInternally, let textView, let storage = textView.textStorage else { return }
+            guard !isUpdatingInternally, let textView else { return }
             isUpdatingInternally = true
             defer { isUpdatingInternally = false }
             let selected = textView.selectedRange()
-            highlighter.applyHighlighting(to: storage, cursorLocation: selected.location)
+            applyHighlighting(to: textView, cursor: selected.location)
             textView.setSelectedRange(selected)
         }
 
@@ -415,19 +491,20 @@ public struct MarkdownWebPreviewView: NSViewRepresentable {
     public let title: String
     public let baseDirectoryURL: URL?
     public var controller: MarkdownEditorController?
-
-    private let renderer = MarkdownHTMLRenderer()
+    public var onWikiLink: ((String) -> Void)?
 
     public init(
         markdown: String,
         title: String,
         baseDirectoryURL: URL? = nil,
-        controller: MarkdownEditorController? = nil
+        controller: MarkdownEditorController? = nil,
+        onWikiLink: ((String) -> Void)? = nil
     ) {
         self.markdown = markdown
         self.title = title
         self.baseDirectoryURL = baseDirectoryURL
         self.controller = controller
+        self.onWikiLink = onWikiLink
     }
 
     public func makeCoordinator() -> Coordinator {
@@ -437,6 +514,8 @@ public struct MarkdownWebPreviewView: NSViewRepresentable {
     public func makeNSView(context: Context) -> WKWebView {
         let config = WKWebViewConfiguration()
         config.websiteDataStore = .nonPersistent()
+        config.defaultWebpagePreferences.allowsContentJavaScript = false
+        config.setURLSchemeHandler(MarkdownLocalImages(), forURLScheme: MarkdownLocalImages.scheme)
         let webView = WKWebView(frame: .zero, configuration: config)
         webView.setValue(false, forKey: "drawsBackground")
         webView.navigationDelegate = context.coordinator
@@ -447,7 +526,9 @@ public struct MarkdownWebPreviewView: NSViewRepresentable {
 
     public func updateNSView(_ webView: WKWebView, context: Context) {
         controller?.webView = webView
-        guard context.coordinator.lastMarkdown != markdown || context.coordinator.lastTitle != title else {
+        context.coordinator.onWikiLink = onWikiLink
+        guard context.coordinator.lastMarkdown != markdown || context.coordinator.lastTitle != title
+                || context.coordinator.lastBaseURL != baseDirectoryURL else {
             return
         }
         loadHTML(into: webView, coordinator: context.coordinator)
@@ -456,54 +537,134 @@ public struct MarkdownWebPreviewView: NSViewRepresentable {
     private func loadHTML(into webView: WKWebView, coordinator: Coordinator) {
         coordinator.lastMarkdown = markdown
         coordinator.lastTitle = title
-        let html = renderer.renderDocument(markdown, title: title)
-        webView.loadHTMLString(html, baseURL: baseDirectoryURL)
+        coordinator.lastBaseURL = baseDirectoryURL
+        coordinator.onWikiLink = onWikiLink
+        coordinator.renderTask?.cancel()
+        coordinator.diagramTask?.cancel()
+        let (source, documentTitle, baseURL) = (markdown, title, baseDirectoryURL)
+        coordinator.renderTask = Task { @MainActor [weak webView] in
+            do { try await Task.sleep(for: .milliseconds(120)) }
+            catch { return }
+            let worker = Task.detached(priority: .userInitiated) {
+                MarkdownHTMLRenderer(baseDirectoryURL: baseURL).renderDocument(source, title: documentTitle)
+            }
+            let html = await withTaskCancellationHandler {
+                await worker.value
+            } onCancel: {
+                worker.cancel()
+            }
+            guard !Task.isCancelled else { return }
+            coordinator.diagramNavigation = nil
+            let navigation = webView?.loadHTMLString(html, baseURL: baseURL)
+            if MermaidPreview.hasDiagrams(html) {
+                coordinator.diagramNavigation = navigation
+            }
+        }
+    }
+
+    public static func dismantleNSView(_ nsView: WKWebView, coordinator: Coordinator) {
+        coordinator.renderTask?.cancel()
+        coordinator.diagramTask?.cancel()
     }
 
     @MainActor
     public final class Coordinator: NSObject, WKNavigationDelegate {
         var lastMarkdown: String = ""
         var lastTitle: String = ""
+        var lastBaseURL: URL?
+        var renderTask: Task<Void, Never>?
+        var diagramTask: Task<Void, Never>?
+        var diagramNavigation: WKNavigation?
+        var onWikiLink: ((String) -> Void)?
+
+        public func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+            guard let navigation, navigation === diagramNavigation else { return }
+            diagramNavigation = nil
+            diagramTask = Task { @MainActor [weak webView] in
+                guard let webView else { return }
+                do {
+                    try await MermaidPreview.render(in: webView)
+                } catch where !Task.isCancelled {
+                    await MermaidPreview.showUnavailable(in: webView)
+                } catch {}
+            }
+        }
 
         public func webView(
             _ webView: WKWebView,
             decidePolicyFor navigationAction: WKNavigationAction,
             decisionHandler: @escaping @MainActor @Sendable (WKNavigationActionPolicy) -> Void
         ) {
-            if navigationAction.navigationType == .linkActivated, let url = navigationAction.request.url {
-                NSWorkspace.shared.open(url)
-                decisionHandler(.cancel)
+            guard navigationAction.navigationType == .linkActivated, let url = navigationAction.request.url else {
+                decisionHandler(.allow)
                 return
             }
-            decisionHandler(.allow)
+            if let fragment = url.fragment {
+                var target = URLComponents(url: url, resolvingAgainstBaseURL: true)
+                target?.fragment = nil
+                var current = webView.url.flatMap { URLComponents(url: $0, resolvingAgainstBaseURL: true) }
+                current?.fragment = nil
+                if !fragment.isEmpty, target?.url == current?.url || target?.url == lastBaseURL {
+                    decisionHandler(.allow)
+                    return
+                }
+            }
+            decisionHandler(.cancel)
+            switch url.scheme?.lowercased() {
+            case "https", "http", "mailto":
+                NSWorkspace.shared.open(url)
+            case "previewpp-note":
+                let target = String(url.absoluteString.dropFirst("previewpp-note:".count))
+                if let decoded = target.removingPercentEncoding { onWikiLink?(decoded) }
+            default:
+                break
+            }
         }
     }
 }
 
 @MainActor
-private final class OffscreenWebViewLoadDelegate: NSObject, WKNavigationDelegate {
+final class OffscreenWebViewLoadDelegate: NSObject, WKNavigationDelegate {
     private var continuation: CheckedContinuation<Void, Error>?
+    private var timeout: Task<Void, Never>?
 
     func load(html: String, baseURL: URL?, in webView: WKWebView) async throws {
         try await withCheckedThrowingContinuation { continuation in
             self.continuation = continuation
-            webView.loadHTMLString(html, baseURL: baseURL)
+            guard webView.loadHTMLString(html, baseURL: baseURL) != nil else {
+                finish(.failure(URLError(.cannotLoadFromNetwork)))
+                return
+            }
+            timeout = Task { @MainActor [weak self] in
+                do { try await Task.sleep(for: .seconds(15)) }
+                catch { return }
+                self?.finish(.failure(URLError(.timedOut)))
+            }
         }
     }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-        continuation?.resume()
-        continuation = nil
+        finish(.success(()))
     }
 
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
-        continuation?.resume(throwing: error)
-        continuation = nil
+        finish(.failure(error))
     }
 
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
-        continuation?.resume(throwing: error)
+        finish(.failure(error))
+    }
+
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        finish(.failure(WKError(.webContentProcessTerminated)))
+    }
+
+    private func finish(_ result: Result<Void, Error>) {
+        timeout?.cancel()
+        timeout = nil
+        let pending = continuation
         continuation = nil
+        pending?.resume(with: result)
     }
 }
 
@@ -516,6 +677,8 @@ public struct MarkdownWorkspaceView: View {
     @Binding public var viewMode: MarkdownViewMode
     @ObservedObject public var controller: MarkdownEditorController
     @Binding public var armedFormat: MarkdownArmedFormat?
+    public var onWikiLink: ((String) -> Void)?
+    public var onImageDrop: (([URL], Data?) -> String?)?
 
     @State private var activeCompletions: MarkdownCompletionMatch?
 
@@ -526,7 +689,9 @@ public struct MarkdownWorkspaceView: View {
         workspaceFileNames: [String] = [],
         viewMode: Binding<MarkdownViewMode>,
         controller: MarkdownEditorController,
-        armedFormat: Binding<MarkdownArmedFormat?> = .constant(nil)
+        armedFormat: Binding<MarkdownArmedFormat?> = .constant(nil),
+        onWikiLink: ((String) -> Void)? = nil,
+        onImageDrop: (([URL], Data?) -> String?)? = nil
     ) {
         self._text = text
         self.title = title
@@ -535,6 +700,8 @@ public struct MarkdownWorkspaceView: View {
         self._viewMode = viewMode
         self.controller = controller
         self._armedFormat = armedFormat
+        self.onWikiLink = onWikiLink
+        self.onImageDrop = onImageDrop
     }
 
     public var body: some View {
@@ -552,7 +719,8 @@ public struct MarkdownWorkspaceView: View {
                             },
                             onEscapePressed: {
                                 armedFormat = nil
-                            }
+                            },
+                            onImageDrop: onImageDrop
                         )
                         if let match = activeCompletions, !match.items.isEmpty {
                             completionPopover(match: match)
@@ -585,7 +753,8 @@ public struct MarkdownWorkspaceView: View {
                         markdown: text,
                         title: title,
                         baseDirectoryURL: baseDirectoryURL,
-                        controller: controller
+                        controller: controller,
+                        onWikiLink: onWikiLink
                     )
                 }
             }

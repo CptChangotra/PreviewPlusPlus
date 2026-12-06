@@ -172,7 +172,7 @@ public struct MarkdownAutocompleteEngine: Sendable {
             if content.isEmpty {
                 return (prefixRange, "")
             }
-            if let num = Int(numberPart) {
+            if let num = Int(numberPart), num < Int.max {
                 return (NSRange(location: cursorUTF16Offset, length: 0), "\n\(indent)\(num + 1). ")
             }
         }
@@ -186,6 +186,9 @@ public struct MarkdownAutocompleteEngine: Sendable {
             return (NSRange(location: cursorUTF16Offset, length: 0), "\n\(indent)> ")
         }
 
+        if !indent.isEmpty {
+            return (NSRange(location: cursorUTF16Offset, length: 0), "\n\(indent)")
+        }
         return nil
     }
 

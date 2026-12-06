@@ -1,8 +1,9 @@
 import PreviewCore
 import SwiftUI
 
-/// Arc-style floating command/address bar (`Cmd+T`) searching files scoped strictly to the current workspace.
+/// Floating Quick Open panel for workspace, group, and Mac-wide file searches.
 struct QuickOpenAddressBar: View {
+    @Environment(AppCoordinator.self) private var coordinator
     @Bindable var session: WorkspaceSessionController
     var onDismiss: () -> Void
 
@@ -13,7 +14,18 @@ struct QuickOpenAddressBar: View {
     @FocusState private var isSearchFocused: Bool
 
     private var hasWorkspaceScope: Bool {
-        session.workspace.rootURL != nil || session.activeGroup != nil
+        session.workspace.rootURL != nil || session.activeGroup != nil || !session.externalFilePaths.isEmpty
+    }
+
+    private var searchKinds: Set<DocumentKind> { coordinator.appSettings.searchKinds }
+
+    private var emptyResultsMessage: String {
+        if searchKinds.isEmpty { return "Enable a file format in Settings → Search." }
+        if isMacWideSearch { return "No matching files on this Mac." }
+        if !hasWorkspaceScope && session.tabs.isEmpty {
+            return "Open files or link a workspace folder (⌘⇧O) to search."
+        }
+        return "No matching files in \(session.headerTitle)"
     }
 
     private var results: [WorkspaceSearchResult] {
@@ -41,7 +53,7 @@ struct QuickOpenAddressBar: View {
                             HStack(alignment: .center, spacing: 5) {
                                 Image(systemName: "laptopcomputer")
                                     .font(.system(size: 11, weight: .semibold))
-                                Text("Mac (PDF & MD)")
+                                Text("Mac")
                                     .font(.caption.weight(.semibold))
                                     .lineLimit(1)
                             }
@@ -81,12 +93,12 @@ struct QuickOpenAddressBar: View {
                             )
                         }
                         .buttonStyle(.plain)
-                        .help("Press ⌫ on empty query or click to search PDFs & Markdown on Mac")
+                        .help("Press ⌫ on empty query or click to search files on this Mac")
                     }
 
                     TextField(
                         isMacWideSearch
-                            ? "Search any PDF or Markdown on Mac…"
+                            ? "Search files on this Mac…"
                             : "Search files in \(session.headerTitle) (⌫ for Mac)…",
                         text: $query
                     )
@@ -125,7 +137,7 @@ struct QuickOpenAddressBar: View {
                         Button("Grant Access…") {
                             if let first = macRunner.blockedFolders.first {
                                 _ = LocationPermissionPrompter.shared.promptWithOpenPanel(for: first, isDirectory: true)
-                                macRunner.search(query: query)
+                                macRunner.search(query: query, kinds: searchKinds)
                             }
                         }
                         .buttonStyle(.bordered)
@@ -138,20 +150,21 @@ struct QuickOpenAddressBar: View {
                 }
 
                 if results.isEmpty {
-                    VStack(spacing: 6) {
+                    VStack(spacing: 8) {
                         Image(systemName: "magnifyingglass")
                             .font(.title3)
                             .foregroundStyle(.tertiary)
-                        Text(
-                            isMacWideSearch
-                                ? "No matching PDF or Markdown files found."
-                                : (session.workspace.rootURL == nil && session.tabs.isEmpty && session.activeGroup == nil
-                                    ? "Open files or link an optional workspace folder (⌘⇧O) to search."
-                                    : "No matching files in \(session.headerTitle)")
-                        )
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
-                        .multilineTextAlignment(.center)
+                        Text(emptyResultsMessage)
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
+                            .multilineTextAlignment(.center)
+                        if searchKinds.isEmpty {
+                            SettingsLink {
+                                Label("Open Search Settings…", systemImage: "gearshape")
+                            }
+                            .buttonStyle(.bordered)
+                            .controlSize(.small)
+                        }
                     }
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 28)
@@ -233,7 +246,7 @@ struct QuickOpenAddressBar: View {
             isSearchFocused = true
             if !hasWorkspaceScope {
                 isMacWideSearch = true
-                macRunner.search(query: query)
+                macRunner.search(query: query, kinds: searchKinds)
             }
         }
         .onDisappear {
@@ -242,8 +255,12 @@ struct QuickOpenAddressBar: View {
         .onChange(of: query) { _, newValue in
             selectedIndex = 0
             if isMacWideSearch {
-                macRunner.search(query: newValue)
+                macRunner.search(query: newValue, kinds: searchKinds)
             }
+        }
+        .onChange(of: searchKinds) {
+            selectedIndex = 0
+            if isMacWideSearch { macRunner.search(query: query, kinds: searchKinds) }
         }
         .onKeyPress(.downArrow) {
             if !results.isEmpty {
@@ -332,7 +349,7 @@ struct QuickOpenAddressBar: View {
         isMacWideSearch.toggle()
         selectedIndex = 0
         if isMacWideSearch {
-            macRunner.search(query: query)
+            macRunner.search(query: query, kinds: searchKinds)
         } else {
             macRunner.stop()
         }
@@ -438,8 +455,12 @@ private final class MacSpotlightSearchRunner {
         activeQuery = nil
     }
 
-    func search(query: String) {
+    func search(query: String, kinds: Set<DocumentKind>) {
         stop()
+        localResults = []
+        results = []
+        blockedFolders = []
+        guard !kinds.isEmpty else { return }
 
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
         let home = FileManager.default.homeDirectoryForCurrentUser.standardizedFileURL
@@ -477,16 +498,20 @@ private final class MacSpotlightSearchRunner {
             FileManager.default.fileExists(atPath: $0.path) && fs.checkDirectoryAccess(at: $0)
         }
 
-        localResults = fs.searchPDFAndMarkdownFiles(query: trimmed, in: accessibleRoots, limit: 36, maxDepth: 4)
+        localResults = fs.searchFiles(query: trimmed, in: accessibleRoots, kinds: kinds, limit: 36, maxDepth: 4)
         results = localResults
 
         guard !accessibleRoots.isEmpty else { return }
         let mdQuery = NSMetadataQuery()
         mdQuery.searchScopes = accessibleRoots.map(\.path)
-        let typePredicate = NSPredicate(
-            format: "(kMDItemContentType == %@ OR kMDItemFSName ENDSWITH[cd] %@ OR kMDItemFSName ENDSWITH[cd] %@ OR kMDItemFSName ENDSWITH[cd] %@ OR kMDItemFSName ENDSWITH[cd] %@)",
-            "com.adobe.pdf", ".pdf", ".md", ".markdown", ".mdown"
-        )
+        let enabledKinds = DocumentKind.searchableKinds.filter(kinds.contains)
+        var typeFilters = enabledKinds.flatMap { kind in
+            kind.filenameExtensions.map { NSPredicate(format: "kMDItemFSName ENDSWITH[cd] %@", "." + $0) }
+        }
+        for (kind, identifier) in [(DocumentKind.pdf, "com.adobe.pdf"), (.epub, "org.idpf.epub-container"), (.image, "public.image")] where kinds.contains(kind) {
+            typeFilters.append(NSPredicate(format: "kMDItemContentTypeTree == %@", identifier))
+        }
+        let typePredicate = NSCompoundPredicate(orPredicateWithSubpredicates: typeFilters)
         if trimmed.isEmpty {
             mdQuery.predicate = typePredicate
         } else {
@@ -494,6 +519,7 @@ private final class MacSpotlightSearchRunner {
             mdQuery.predicate = NSCompoundPredicate(andPredicateWithSubpredicates: [typePredicate, namePredicate])
         }
         mdQuery.sortDescriptors = [NSSortDescriptor(key: kMDItemContentModificationDate as String, ascending: false)]
+        let queryID = ObjectIdentifier(mdQuery)
 
         let finishToken = NotificationCenter.default.addObserver(
             forName: .NSMetadataQueryDidFinishGathering,
@@ -501,7 +527,7 @@ private final class MacSpotlightSearchRunner {
             queue: .main
         ) { [weak self] _ in
             MainActor.assumeIsolated {
-                self?.applySpotlightResults(home: home, query: trimmed)
+                self?.applySpotlightResults(queryID: queryID, home: home, query: trimmed, kinds: kinds)
             }
         }
         let updateToken = NotificationCenter.default.addObserver(
@@ -510,7 +536,7 @@ private final class MacSpotlightSearchRunner {
             queue: .main
         ) { [weak self] _ in
             MainActor.assumeIsolated {
-                self?.applySpotlightResults(home: home, query: trimmed)
+                self?.applySpotlightResults(queryID: queryID, home: home, query: trimmed, kinds: kinds)
             }
         }
         observerTokens = [finishToken, updateToken]
@@ -518,27 +544,27 @@ private final class MacSpotlightSearchRunner {
         mdQuery.start()
     }
 
-    private func applySpotlightResults(home: URL, query trimmed: String) {
-        guard let mdQuery = activeQuery else { return }
+    private func applySpotlightResults(queryID: ObjectIdentifier, home: URL, query trimmed: String, kinds: Set<DocumentKind>) {
+        guard let mdQuery = activeQuery, ObjectIdentifier(mdQuery) == queryID else { return }
         mdQuery.disableUpdates()
         defer { mdQuery.enableUpdates() }
 
-        var merged: [WorkspaceSearchResult] = localResults
-        var seen = Set(localResults.map { $0.url.standardizedFileURL.path })
+        var spotlightMatches: [WorkspaceSearchResult] = []
+        var spotlightSeen = Set<String>()
         let scanCap = min(mdQuery.resultCount, 500)
 
         for idx in 0..<scanCap {
-            guard merged.count < 60 else { break }
+            guard spotlightMatches.count < 60 else { break }
             guard let item = mdQuery.result(at: idx) as? NSMetadataItem,
                   let path = item.value(forAttribute: kMDItemPath as String) as? String else { continue }
             let url = URL(fileURLWithPath: path).standardizedFileURL
             let kind = DocumentKind.detect(for: url)
-            guard kind == .pdf || kind == .markdown else { continue }
+            guard kind != .unsupported, kinds.contains(kind) else { continue }
             guard !FileSystemService.shouldSkipSearchPath(url, relativeTo: home, maxDepth: 4) else { continue }
-            guard seen.insert(url.path).inserted else { continue }
+            guard spotlightSeen.insert(url.path).inserted else { continue }
 
             let parent = url.deletingLastPathComponent().lastPathComponent
-            merged.append(
+            spotlightMatches.append(
                 WorkspaceSearchResult(
                     url: url,
                     relativePath: parent + "/" + url.lastPathComponent,
@@ -548,8 +574,25 @@ private final class MacSpotlightSearchRunner {
         }
 
         if trimmed.isEmpty {
-            results = Array(merged.prefix(36))
+            // Preserve Spotlight's most-recently-modified ordering first, then backfill from local scan.
+            var combined = spotlightMatches
+            var combinedSeen = spotlightSeen
+            for item in localResults where combined.count < 36 {
+                let path = item.url.standardizedFileURL.path
+                if combinedSeen.insert(path).inserted {
+                    combined.append(item)
+                }
+            }
+            results = Array(combined.prefix(36))
         } else {
+            var merged = localResults
+            var mergedSeen = Set(localResults.map { $0.url.standardizedFileURL.path })
+            for item in spotlightMatches where merged.count < 60 {
+                let path = item.url.standardizedFileURL.path
+                if mergedSeen.insert(path).inserted {
+                    merged.append(item)
+                }
+            }
             let lowerQ = trimmed.lowercased()
             results = Array(
                 merged.sorted { lhs, rhs in

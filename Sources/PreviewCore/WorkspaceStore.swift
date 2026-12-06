@@ -274,6 +274,24 @@ public final class WorkspaceStore: @unchecked Sendable {
                 try db.execute("INSERT INTO schema_version (version) VALUES (6);")
             }
         }
+        if currentVersion < 7 {
+            try db.inTransaction {
+                try addColumnIfMissing(table: "workspaces", column: "workspace_number", definition: "INTEGER")
+                try db.execute("""
+                    WITH numbered AS (
+                        SELECT id, ROW_NUMBER() OVER (ORDER BY sort_order, last_opened_at DESC, id) AS number
+                        FROM workspaces
+                    )
+                    UPDATE workspaces SET workspace_number = (SELECT number FROM numbered WHERE numbered.id = workspaces.id);
+                    """)
+                try db.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_workspace_number ON workspaces(workspace_number);")
+                try db.execute("""
+                    INSERT OR IGNORE INTO app_settings (key, value)
+                    SELECT 'last_workspace_number', CAST(COALESCE(MAX(workspace_number), 0) AS TEXT) FROM workspaces;
+                    """)
+                try db.execute("INSERT INTO schema_version (version) VALUES (7);")
+            }
+        }
     }
 
     private func addColumnIfMissing(table: String, column: String, definition: String) throws {
@@ -283,11 +301,28 @@ public final class WorkspaceStore: @unchecked Sendable {
         }
     }
 
+    /// Repoint saved tabs, groups, tags and external links after a file moves.
+    public func replaceFilePath(_ oldURL: URL, with newURL: URL) throws {
+        let oldPath = oldURL.standardizedFileURL.path
+        let newPath = newURL.standardizedFileURL.path
+        guard oldPath != newPath else { return }
+        let bindings: [SQLiteValue] = [.text(newPath), .text(oldPath)]
+        try db.inTransaction {
+            for table in ["workspace_tabs", "group_tabs"] {
+                try db.execute("UPDATE \(table) SET file_path = ?, title = ? WHERE file_path = ?;",
+                    bindings: [.text(newPath), .text(newURL.lastPathComponent), .text(oldPath)])
+            }
+            for table in ["document_tags", "group_document_tags", "group_files", "workspace_external_files"] {
+                try db.execute("UPDATE OR REPLACE \(table) SET file_path = ? WHERE file_path = ?;", bindings: bindings)
+            }
+        }
+    }
+
     // MARK: - Workspaces
 
     public func fetchWorkspaces() throws -> [Workspace] {
         try db.query("""
-            SELECT id, name, root_path, color, created_at, last_opened_at, sort_order
+            SELECT id, name, root_path, color, created_at, last_opened_at, sort_order, workspace_number
             FROM workspaces
             ORDER BY sort_order ASC, last_opened_at DESC;
             """) { row in
@@ -300,30 +335,44 @@ public final class WorkspaceStore: @unchecked Sendable {
                 color: WorkspaceColor(rawValue: colorRaw) ?? .sage,
                 createdAt: Date(timeIntervalSince1970: row.double(at: 4)),
                 lastOpenedAt: Date(timeIntervalSince1970: row.double(at: 5)),
-                sortOrder: row.int(at: 6)
+                sortOrder: row.int(at: 6),
+                number: row.int(at: 7)
             )
         }
     }
 
     public func saveWorkspace(_ workspace: Workspace) throws {
-        try db.execute("""
-            INSERT INTO workspaces (id, name, root_path, color, created_at, last_opened_at, sort_order)
-            VALUES (?, ?, ?, ?, ?, ?, ?)
-            ON CONFLICT(id) DO UPDATE SET
-                name = excluded.name,
-                root_path = excluded.root_path,
-                color = excluded.color,
-                last_opened_at = excluded.last_opened_at,
-                sort_order = excluded.sort_order;
-            """, bindings: [
-                .text(workspace.id.uuidString),
-                .text(workspace.name),
-                workspace.rootPath.map { .text($0) } ?? .null,
-                .text(workspace.color.rawValue),
-                .real(workspace.createdAt.timeIntervalSince1970),
-                .real(workspace.lastOpenedAt.timeIntervalSince1970),
-                .integer(Int64(workspace.sortOrder))
-            ])
+        try db.inTransaction {
+            try db.execute("""
+                INSERT INTO workspaces (id, name, root_path, color, created_at, last_opened_at, sort_order, workspace_number)
+                VALUES (?, ?, ?, ?, ?, ?, ?, MAX(
+                        (SELECT COALESCE(MAX(workspace_number), 0) FROM workspaces),
+                        COALESCE((SELECT CAST(value AS INTEGER) FROM app_settings WHERE key = 'last_workspace_number'), 0)
+                    ) + 1)
+                ON CONFLICT(id) DO UPDATE SET
+                    name = excluded.name,
+                    root_path = excluded.root_path,
+                    color = excluded.color,
+                    last_opened_at = excluded.last_opened_at,
+                    sort_order = excluded.sort_order;
+                """, bindings: [
+                    .text(workspace.id.uuidString),
+                    .text(workspace.name),
+                    workspace.rootPath.map { .text($0) } ?? .null,
+                    .text(workspace.color.rawValue),
+                    .real(workspace.createdAt.timeIntervalSince1970),
+                    .real(workspace.lastOpenedAt.timeIntervalSince1970),
+                    .integer(Int64(workspace.sortOrder))
+                ])
+            try db.execute("""
+                INSERT INTO app_settings (key, value)
+                SELECT 'last_workspace_number', CAST(workspace_number AS TEXT)
+                FROM workspaces WHERE id = ?
+                ON CONFLICT(key) DO UPDATE SET value = CAST(
+                    MAX(CAST(app_settings.value AS INTEGER), CAST(excluded.value AS INTEGER)) AS TEXT
+                );
+                """, bindings: [.text(workspace.id.uuidString)])
+        }
     }
 
     public func deleteWorkspace(id: UUID) throws {
@@ -338,7 +387,7 @@ public final class WorkspaceStore: @unchecked Sendable {
         }
         let defaultWorkspace = Workspace(name: "Study Space", color: .sage, sortOrder: 0)
         try saveWorkspace(defaultWorkspace)
-        return defaultWorkspace
+        return try fetchWorkspaces().first(where: { $0.id == defaultWorkspace.id }) ?? defaultWorkspace
     }
 
     // MARK: - Tabs
@@ -912,7 +961,13 @@ public final class WorkspaceStore: @unchecked Sendable {
             defaultShowLeftSidebar: dict["default_left_sidebar_visible"].map { $0 == "1" } ?? true,
             defaultShowRightInspector: dict["default_right_inspector_visible"] == "1",
             defaultPDFDisplayMode: dict["default_pdf_display_mode"].flatMap(DefaultPDFDisplayMode.init(rawValue:)) ?? .singlePageContinuous,
+            portraitPDFOpenZoom: dict["pdf_open_zoom_portrait"].flatMap(PDFOpenZoom.init(rawValue:)) ?? .fitHeight,
+            landscapePDFOpenZoom: dict["pdf_open_zoom_landscape"].flatMap(PDFOpenZoom.init(rawValue:)) ?? .fitHeight,
             defaultShowPDFThumbnails: dict["default_pdf_thumbnails"] == "1",
+            searchKinds: dict["search_kinds"].map { value in
+                Set(value.split(separator: ",").compactMap { DocumentKind(rawValue: String($0)) })
+                    .intersection(DocumentKind.searchableKinds)
+            } ?? DocumentKind.defaultSearchKinds,
             lastActiveWorkspaceID: dict["last_workspace_id"].flatMap(UUID.init(uuidString:)),
             lastActiveGroupID: dict["last_group_id"].flatMap(UUID.init(uuidString:))
         )
@@ -927,7 +982,11 @@ public final class WorkspaceStore: @unchecked Sendable {
             try upsertSetting(key: "default_left_sidebar_visible", value: settings.defaultShowLeftSidebar ? "1" : "0")
             try upsertSetting(key: "default_right_inspector_visible", value: settings.defaultShowRightInspector ? "1" : "0")
             try upsertSetting(key: "default_pdf_display_mode", value: settings.defaultPDFDisplayMode.rawValue)
+            try upsertSetting(key: "pdf_open_zoom_portrait", value: settings.portraitPDFOpenZoom.rawValue)
+            try upsertSetting(key: "pdf_open_zoom_landscape", value: settings.landscapePDFOpenZoom.rawValue)
             try upsertSetting(key: "default_pdf_thumbnails", value: settings.defaultShowPDFThumbnails ? "1" : "0")
+            try upsertSetting(key: "search_kinds", value: DocumentKind.searchableKinds
+                .filter(settings.searchKinds.contains).map(\.rawValue).joined(separator: ","))
             if let lastID = settings.lastActiveWorkspaceID {
                 try upsertSetting(key: "last_workspace_id", value: lastID.uuidString)
             } else {
@@ -939,6 +998,27 @@ public final class WorkspaceStore: @unchecked Sendable {
                 try db.execute("DELETE FROM app_settings WHERE key = 'last_group_id';")
             }
         }
+    }
+
+    public func fetchClosedRestoreHistory() throws -> [ClosedRestoreEntry] {
+        let rows = try db.query("SELECT value FROM app_settings WHERE key = 'closed_restore_history';") { row in
+            row.string(at: 0) ?? ""
+        }
+        guard let raw = rows.first, let data = raw.data(using: .utf8), !data.isEmpty else {
+            return []
+        }
+        return (try? JSONDecoder().decode([ClosedRestoreEntry].self, from: data)) ?? []
+    }
+
+    public func saveClosedRestoreHistory(_ entries: [ClosedRestoreEntry]) throws {
+        if entries.isEmpty {
+            try db.execute("DELETE FROM app_settings WHERE key = 'closed_restore_history';")
+            return
+        }
+        let capped = Array(entries.suffix(40))
+        let data = try JSONEncoder().encode(capped)
+        guard let json = String(data: data, encoding: .utf8) else { return }
+        try upsertSetting(key: "closed_restore_history", value: json)
     }
 
     private func upsertSetting(key: String, value: String) throws {

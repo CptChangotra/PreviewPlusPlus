@@ -10,6 +10,12 @@ public enum PDFInteractionMode: String, Sendable {
     case underline
     case strikeOut
     case ink
+    case rectangle
+    case ellipse
+    case line
+    case arrow
+    case eraseInk
+    case redact
     case stickyNote
     case freeText
     case placeSignature
@@ -24,6 +30,8 @@ public enum PDFInteractionMode: String, Sendable {
         }
     }
 
+    public var shape: PDFShape? { self == .redact ? .rectangle : PDFShape(rawValue: rawValue) }
+
     public var displayLabel: String {
         switch self {
         case .browse: "Browse"
@@ -31,6 +39,9 @@ public enum PDFInteractionMode: String, Sendable {
         case .underline: "Underline Armed — select text"
         case .strikeOut: "Strikethrough Armed — select text"
         case .ink: "Freehand Ink"
+        case .rectangle, .ellipse, .line, .arrow: shape?.title ?? rawValue
+        case .eraseInk: "Ink Eraser"
+        case .redact: "Mark Redaction"
         case .stickyNote: "Sticky Note — click page"
         case .freeText: "Text Box — click page"
         case .placeSignature: "Signature — click page"
@@ -112,6 +123,9 @@ public struct PDFCanvasView: NSViewRepresentable {
     public var fitRevision: Int
     public var fitWidthRevision: Int
     public var fitHeightRevision: Int
+    public var openZoom: (portrait: PDFOpenZoom, landscape: PDFOpenZoom)?
+    public var onOpenZoomApplied: (() -> Void)?
+    public var onFitPage: ((PDFOpenZoom) -> Void)?
 
     public var activeFreeTextAnnotation: PDFAnnotation?
     public var activeFreeTextPageIndex: Int?
@@ -122,6 +136,10 @@ public struct PDFCanvasView: NSViewRepresentable {
     public var onSelectionChanged: ((PDFSelection?) -> Void)?
     public var onMarkupSelectionCompleted: ((PDFSelection, PDFAnnotationSubtype) -> Void)?
     public var onInkStrokeCompleted: (([CGPoint], Int) -> Void)?
+    public var onShapeCompleted: ((PDFShape, CGPoint, CGPoint, Int) -> Void)?
+    public var onEraseInk: ((CGPoint, Int) -> Void)?
+    public var redactions: [PDFRedaction]
+    public var onMarkRedaction: ((PDFRedaction) -> Void)?
     public var onStickyNoteRequested: ((CGPoint, Int) -> Void)?
     public var onFreeTextRequested: ((CGPoint, Int) -> Void)?
     public var onFreeTextAnnotationTapped: ((PDFAnnotation, Int) -> Void)?
@@ -151,6 +169,9 @@ public struct PDFCanvasView: NSViewRepresentable {
         fitRevision: Int = 0,
         fitWidthRevision: Int = 0,
         fitHeightRevision: Int = 0,
+        openZoom: (portrait: PDFOpenZoom, landscape: PDFOpenZoom)? = nil,
+        onOpenZoomApplied: (() -> Void)? = nil,
+        onFitPage: ((PDFOpenZoom) -> Void)? = nil,
         activeFreeTextAnnotation: PDFAnnotation? = nil,
         activeFreeTextPageIndex: Int? = nil,
         activeFreeTextText: String = "",
@@ -159,6 +180,10 @@ public struct PDFCanvasView: NSViewRepresentable {
         onSelectionChanged: ((PDFSelection?) -> Void)? = nil,
         onMarkupSelectionCompleted: ((PDFSelection, PDFAnnotationSubtype) -> Void)? = nil,
         onInkStrokeCompleted: (([CGPoint], Int) -> Void)? = nil,
+        onShapeCompleted: ((PDFShape, CGPoint, CGPoint, Int) -> Void)? = nil,
+        onEraseInk: ((CGPoint, Int) -> Void)? = nil,
+        redactions: [PDFRedaction] = [],
+        onMarkRedaction: ((PDFRedaction) -> Void)? = nil,
         onStickyNoteRequested: ((CGPoint, Int) -> Void)? = nil,
         onFreeTextRequested: ((CGPoint, Int) -> Void)? = nil,
         onFreeTextAnnotationTapped: ((PDFAnnotation, Int) -> Void)? = nil,
@@ -187,6 +212,9 @@ public struct PDFCanvasView: NSViewRepresentable {
         self.fitRevision = fitRevision
         self.fitWidthRevision = fitWidthRevision
         self.fitHeightRevision = fitHeightRevision
+        self.openZoom = openZoom
+        self.onOpenZoomApplied = onOpenZoomApplied
+        self.onFitPage = onFitPage
         self.activeFreeTextAnnotation = activeFreeTextAnnotation
         self.activeFreeTextPageIndex = activeFreeTextPageIndex
         self.activeFreeTextText = activeFreeTextText
@@ -195,6 +223,10 @@ public struct PDFCanvasView: NSViewRepresentable {
         self.onSelectionChanged = onSelectionChanged
         self.onMarkupSelectionCompleted = onMarkupSelectionCompleted
         self.onInkStrokeCompleted = onInkStrokeCompleted
+        self.onShapeCompleted = onShapeCompleted
+        self.onEraseInk = onEraseInk
+        self.redactions = redactions
+        self.onMarkRedaction = onMarkRedaction
         self.onStickyNoteRequested = onStickyNoteRequested
         self.onFreeTextRequested = onFreeTextRequested
         self.onFreeTextAnnotationTapped = onFreeTextAnnotationTapped
@@ -224,6 +256,7 @@ public struct PDFCanvasView: NSViewRepresentable {
             return NSColor(calibratedRed: 0.880, green: 0.880, blue: 0.886, alpha: 1.0)
         }
         pdfView.delegate = context.coordinator
+        pdfView.pageOverlayViewProvider = context.coordinator
         pdfView.coordinator = context.coordinator
 
         NotificationCenter.default.addObserver(
@@ -257,6 +290,7 @@ public struct PDFCanvasView: NSViewRepresentable {
 
     public func updateNSView(_ pdfView: InteractivePDFView, context: Context) {
         context.coordinator.parent = self
+        context.coordinator.updateRedactionOverlays()
         pdfView.interactionMode = interactionMode
         pdfView.inkColor = inkColor
         pdfView.cursorColor = cursorColor
@@ -270,13 +304,17 @@ public struct PDFCanvasView: NSViewRepresentable {
             pdfView.displayMode = displayMode
         }
 
-        if pdfView.document !== document || context.coordinator.lastRevision != documentRevision {
+        let changedDocument = pdfView.document !== document
+        if changedDocument || context.coordinator.lastRevision != documentRevision {
             context.coordinator.lastRevision = documentRevision
             let savedPageIndex = currentPageIndex
             pdfView.document = document
             if let doc = document, savedPageIndex >= 0, savedPageIndex < doc.pageCount,
                let targetPage = doc.page(at: savedPageIndex) {
                 pdfView.go(to: targetPage)
+            }
+            if changedDocument {
+                context.coordinator.needsOpenZoom = document != nil
             }
         } else if let doc = document,
                   let currentPage = pdfView.currentPage,
@@ -293,6 +331,7 @@ public struct PDFCanvasView: NSViewRepresentable {
             pdfView.documentView?.setNeedsDisplay(pdfView.documentView?.bounds ?? .zero)
         }
 
+        context.coordinator.applyOpenZoomIfNeeded(to: pdfView)
         context.coordinator.reportFitMetricsIfNeeded(from: pdfView)
 
         if context.coordinator.lastFitRevision != fitRevision {
@@ -365,7 +404,20 @@ public struct PDFCanvasView: NSViewRepresentable {
     }
 
     @MainActor
-    public final class Coordinator: NSObject, PDFViewDelegate, NSTextViewDelegate {
+    public final class Coordinator: NSObject, PDFViewDelegate, @preconcurrency PDFPageOverlayViewProvider, NSTextViewDelegate {
+        private let redactionOverlays = NSHashTable<RedactionOverlay>.weakObjects()
+
+        public func pdfView(_ view: PDFView, overlayViewFor page: PDFPage) -> NSView? {
+            let overlay = RedactionOverlay(pdfView: view, page: page, coordinator: self)
+            redactionOverlays.add(overlay)
+            return overlay
+        }
+
+        func updateRedactionOverlays() {
+            for overlay in redactionOverlays.allObjects {
+                overlay.needsDisplay = true
+            }
+        }
         var parent: PDFCanvasView
         var lastRevision: Int = -1
         var lastAnnotationRevision: Int = -1
@@ -378,6 +430,7 @@ public struct PDFCanvasView: NSViewRepresentable {
         var lastSearchMatchIndex: Int = 0
         var cachedSearchMatches: [PDFSelection] = []
         var isUpdatingInlineText = false
+        var needsOpenZoom = false
 
         init(parent: PDFCanvasView) {
             self.parent = parent
@@ -385,10 +438,9 @@ public struct PDFCanvasView: NSViewRepresentable {
 
         func computeFitMetrics(for pdfView: PDFView) -> PDFZoomFitMetrics? {
             guard let page = pdfView.currentPage ?? pdfView.document?.page(at: 0) else { return nil }
-            let bounds = page.bounds(for: pdfView.displayBox)
-            let isQuarterTurn = abs(page.rotation) % 180 == 90
-            let pageWidth = max(1.0, Double(isQuarterTurn ? bounds.height : bounds.width))
-            let pageHeight = max(1.0, Double(isQuarterTurn ? bounds.width : bounds.height))
+            let size = Self.displayedSize(of: page, in: pdfView)
+            let pageWidth = max(1.0, Double(size.width))
+            let pageHeight = max(1.0, Double(size.height))
 
             let scrollViewport = pdfView.documentView?.enclosingScrollView?.contentView.bounds.size ?? pdfView.bounds.size
             let viewportWidth = max(80.0, Double(scrollViewport.width) - 16.0)
@@ -400,6 +452,45 @@ public struct PDFCanvasView: NSViewRepresentable {
             let fitWidth = min(5.0, max(0.25, viewportWidth / effectivePageWidth))
             let fitHeight = min(5.0, max(0.25, viewportHeight / pageHeight))
             return PDFZoomFitMetrics(fitWidthScale: fitWidth, fitHeightScale: fitHeight)
+        }
+
+        private static func displayedSize(of page: PDFPage, in pdfView: PDFView) -> CGSize {
+            let raw = page.pageRef?.getBoxRect(pdfView.displayBox == .mediaBox ? .mediaBox : .cropBox)
+            let bounds = raw ?? page.bounds(for: pdfView.displayBox)
+            return raw != nil && abs(page.rotation) % 180 == 90
+                ? CGSize(width: bounds.height, height: bounds.width) : bounds.size
+        }
+
+        func applyOpenZoomIfNeeded(to pdfView: PDFView) {
+            guard needsOpenZoom, let page = pdfView.currentPage,
+                  let metrics = computeFitMetrics(for: pdfView) else { return }
+            needsOpenZoom = false
+            var scale = parent.zoomScale
+            if let options = parent.openZoom {
+                let size = Self.displayedSize(of: page, in: pdfView)
+                switch size.width > size.height ? options.landscape : options.portrait {
+                case .fitWidth: scale = metrics.fitWidthScale
+                case .fitHeight: scale = metrics.fitHeightScale
+                case .oneHundredPercent: scale = 1
+                case .originalSize:
+                    if let screen = pdfView.window?.screen ?? NSScreen.main,
+                       let number = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber {
+                        let widthMM = CGDisplayScreenSize(number.uint32Value).width
+                        scale = widthMM > 0 ? Double(screen.frame.width / widthMM * 25.4 / 72) : 1
+                    } else {
+                        scale = 1
+                    }
+                }
+            }
+            pdfView.autoScales = false
+            pdfView.scaleFactor = CGFloat(max(0.1, scale))
+            let zoom = parent.$zoomScale
+            let applied = parent.onOpenZoomApplied
+            let actualScale = Double(pdfView.scaleFactor)
+            DispatchQueue.main.async {
+                zoom.wrappedValue = actualScale
+                applied?()
+            }
         }
 
         func reportFitMetricsIfNeeded(from pdfView: PDFView) {
@@ -436,6 +527,7 @@ public struct PDFCanvasView: NSViewRepresentable {
 
         @objc func handleFrameChange(_ notification: Notification) {
             guard let pdfView = notification.object as? PDFView else { return }
+            applyOpenZoomIfNeeded(to: pdfView)
             reportFitMetricsIfNeeded(from: pdfView)
         }
 
@@ -482,6 +574,21 @@ public final class InteractivePDFView: PDFView {
         NSPasteboard.PasteboardType("public.heic"),
         NSPasteboard.PasteboardType("public.image")
     ]
+
+    public override func menu(for event: NSEvent) -> NSMenu? {
+        let original = super.menu(for: event)
+        guard document != nil, coordinator?.parent.onFitPage != nil else { return original }
+        let menu = original?.copy() as? NSMenu ?? NSMenu()
+        if !menu.items.isEmpty { menu.addItem(.separator()) }
+        let width = menu.addItem(withTitle: "Fit Page to Width", action: #selector(fitContextMenuWidth), keyEquivalent: "")
+        width.target = self
+        let height = menu.addItem(withTitle: "Fit Page to Height", action: #selector(fitContextMenuHeight), keyEquivalent: "")
+        height.target = self
+        return menu
+    }
+
+    @objc private func fitContextMenuWidth() { coordinator?.parent.onFitPage?(.fitWidth) }
+    @objc private func fitContextMenuHeight() { coordinator?.parent.onFitPage?(.fitHeight) }
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
@@ -747,26 +854,52 @@ public final class InteractivePDFView: PDFView {
         case .placeImage:
             hideLiveImagePreview()
             coordinator?.parent.onImagePlacementRequested?(pagePoint, pageIndex)
-        case .ink:
+        case .ink, .rectangle, .ellipse, .line, .arrow, .redact:
+            guard page.bounds(for: displayBox).contains(pagePoint) else { return }
             activeInkPage = page
             activeStrokePoints = [pagePoint]
             ensureLiveStrokeLayer(startingAt: viewPoint)
+        case .eraseInk:
+            coordinator?.parent.onEraseInk?(pagePoint, pageIndex)
         }
     }
 
     public override func mouseDragged(with event: NSEvent) {
-        guard interactionMode == .ink, let page = activeInkPage else {
+        if interactionMode == .eraseInk {
+            let point = convert(event.locationInWindow, from: nil)
+            if let page = page(for: point, nearest: false), let document {
+                coordinator?.parent.onEraseInk?(convert(point, to: page), document.index(for: page))
+            }
+            return
+        }
+        guard let page = activeInkPage else {
             super.mouseDragged(with: event)
             return
         }
         let viewPoint = convert(event.locationInWindow, from: nil)
         let pagePoint = convert(viewPoint, to: page)
+        if let shape = interactionMode.shape, let start = activeStrokePoints.first {
+            let end = shape.constrainedEnd(from: start, to: pagePoint, constrain: event.modifierFlags.contains(.shift))
+            let from = convert(start, from: page), to = convert(end, from: page)
+            let rect = CGRect(x: min(from.x, to.x), y: min(from.y, to.y), width: abs(from.x - to.x), height: abs(from.y - to.y))
+            switch shape {
+            case .rectangle: liveStrokeLayer?.path = CGPath(rect: rect, transform: nil)
+            case .ellipse: liveStrokeLayer?.path = CGPath(ellipseIn: rect, transform: nil)
+            case .arrow, .line:
+                let path = CGMutablePath()
+                path.move(to: from)
+                path.addLine(to: to)
+                liveStrokeLayer?.path = path
+            }
+            return
+        }
         activeStrokePoints.append(pagePoint)
         appendPointToLiveStroke(viewPoint)
     }
 
     public override func mouseUp(with event: NSEvent) {
-        if interactionMode == .ink, let page = activeInkPage, let doc = document {
+        if interactionMode == .eraseInk { return }
+        if let page = activeInkPage, let doc = document {
             let pageIndex = doc.index(for: page)
             let points = activeStrokePoints
             activeStrokePoints.removeAll()
@@ -774,7 +907,21 @@ public final class InteractivePDFView: PDFView {
             liveStrokeLayer?.removeFromSuperlayer()
             liveStrokeLayer = nil
 
-            if points.count >= 2 {
+            if let shape = interactionMode.shape, let start = points.first {
+                let point = convert(convert(event.locationInWindow, from: nil), to: page)
+                let end = shape.constrainedEnd(from: start, to: point, constrain: event.modifierFlags.contains(.shift))
+                let dx = abs(end.x - start.x), dy = abs(end.y - start.y)
+                let sufficientSize = shape.subtype == .line ? hypot(dx, dy) >= 3 : min(dx, dy) >= 3
+                if sufficientSize, interactionMode == .redact {
+                    let area = CGRect(x: min(start.x, end.x), y: min(start.y, end.y), width: dx, height: dy)
+                        .intersection(page.bounds(for: displayBox))
+                    if !area.isNull, !area.isEmpty {
+                        coordinator?.parent.onMarkRedaction?(PDFRedaction(page: page, bounds: area))
+                    }
+                } else if sufficientSize, page.bounds(for: displayBox).contains(end) {
+                    coordinator?.parent.onShapeCompleted?(shape, start, end, pageIndex)
+                }
+            } else if interactionMode == .ink, points.count >= 2 {
                 coordinator?.parent.onInkStrokeCompleted?(points, pageIndex)
             }
             return
@@ -880,5 +1027,36 @@ public final class InteractivePDFView: PDFView {
             return first
         }
         return nil
+    }
+}
+
+private final class RedactionOverlay: NSView {
+    weak var pdfView: PDFView?
+    weak var page: PDFPage?
+    weak var coordinator: PDFCanvasView.Coordinator?
+
+    init(pdfView: PDFView, page: PDFPage, coordinator: PDFCanvasView.Coordinator) {
+        self.pdfView = pdfView
+        self.page = page
+        self.coordinator = coordinator
+        super.init(frame: .zero)
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    override func draw(_ dirtyRect: NSRect) {
+        super.draw(dirtyRect)
+        guard let page, let pdfView, let coordinator else { return }
+        for mark in coordinator.parent.redactions where mark.page === page {
+            let rect = convert(pdfView.convert(mark.bounds, from: page), from: pdfView)
+            let path = NSBezierPath(rect: rect)
+            NSColor.systemRed.withAlphaComponent(0.20).setFill()
+            path.fill()
+            NSColor.systemRed.setStroke()
+            path.lineWidth = 2
+            path.stroke()
+        }
     }
 }

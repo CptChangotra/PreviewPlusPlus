@@ -1,8 +1,13 @@
 import Foundation
+import os
 
 /// Pure-Swift Markdown-to-HTML renderer producing a soothing, native macOS WebKit document.
 public struct MarkdownHTMLRenderer: Sendable {
-    public init() {}
+    private let baseDirectoryURL: URL?
+
+    public init(baseDirectoryURL: URL? = nil) {
+        self.baseDirectoryURL = baseDirectoryURL
+    }
 
     public func renderDocument(_ markdown: String, title: String = "Preview") -> String {
         let body = renderBodyHTML(markdown)
@@ -12,6 +17,7 @@ public struct MarkdownHTMLRenderer: Sendable {
         <head>
         <meta charset="utf-8">
         <meta name="viewport" content="width=device-width, initial-scale=1">
+        <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'none'; style-src 'unsafe-inline'; img-src file: http: https: previewpp-image:">
         <title>\(escapeHTML(title))</title>
         <style>
         :root {
@@ -169,6 +175,13 @@ public struct MarkdownHTMLRenderer: Sendable {
             font-size: 0.9em;
             color: var(--muted);
         }
+        .table-scroll { overflow-x: auto; }
+        .mermaid { overflow-x: auto; }
+        figure.mermaid { margin: 1em 0; padding: 1em; background: white; border-radius: 6px; }
+        .mermaid svg { display: block; margin: auto; max-width: 100%; height: auto; }
+        .code-keyword { color: #ae4bd3; font-weight: 600; }
+        .code-string { color: #268451; }
+        .code-comment { color: #777; }
         </style>
         </head>
         <body>
@@ -192,26 +205,67 @@ public struct MarkdownHTMLRenderer: Sendable {
             lines = Array(lines.dropFirst(endIdx + 1))
         }
 
-        // Collect footnote definitions [^id]: text
         var footnotes: [(String, String)] = []
+        var references: [String: String] = [:]
         var filteredLines: [String] = []
+        var activeFence: Int?
         for line in lines {
-            let t = line.trimmingCharacters(in: .whitespaces)
-            if t.hasPrefix("[^"),
-               let colonRange = t.range(of: "]: ") {
-                let id = String(t[t.index(t.startIndex, offsetBy: 2)..<colonRange.lowerBound])
-                let body = String(t[colonRange.upperBound...])
-                footnotes.append((id, body))
-            } else {
-                filteredLines.append(line)
+            if Task.isCancelled { return "" }
+            let trimmed = line.trimmingCharacters(in: .whitespaces)
+            let fenceLength = trimmed.prefix(while: { $0 == "`" }).count
+            if let length = activeFence {
+                if fenceLength >= length && trimmed.dropFirst(fenceLength).allSatisfy(\.isWhitespace) {
+                    activeFence = nil
+                }
+            } else if fenceLength >= 3 && !trimmed.dropFirst(fenceLength).contains("`") {
+                activeFence = fenceLength
+            } else if !line.hasPrefix("    "), !line.hasPrefix("\t"),
+                      trimmed.hasPrefix("["), let delimiter = trimmed.range(of: "]:") {
+                let key = String(trimmed[trimmed.index(after: trimmed.startIndex)..<delimiter.lowerBound])
+                let body = trimmed[delimiter.upperBound...].trimmingCharacters(in: .whitespaces)
+                if key.hasPrefix("^"), key.count > 1 {
+                    footnotes.append((String(key.dropFirst()), body))
+                    continue
+                }
+                if !key.isEmpty, let target = body.split(whereSeparator: \.isWhitespace).first {
+                    let normalized = referenceKey(key)
+                    if references[normalized] == nil { references[normalized] = String(target) }
+                    continue
+                }
             }
+            filteredLines.append(line)
         }
-        lines = filteredLines
+
+        var headingOccurrences: [String: Int] = [:]
+        var result = renderBlocks(filteredLines, references: references, depth: 0, headings: &headingOccurrences)
+        if !footnotes.isEmpty {
+            result += "\n<div class=\"footnotes\"><ol>"
+            for (id, body) in footnotes {
+                let anchor = escapeHTML(anchorToken(id))
+                result += "<li id=\"fn-\(anchor)\">\(renderInline(body, references: references)) <a href=\"#fnref-\(anchor)\" aria-label=\"Back to reference\">↩</a></li>"
+            }
+            result += "</ol></div>"
+        }
+        return result
+    }
+
+    private func renderBlocks(
+        _ lines: [String], references: [String: String], depth: Int, headings: inout [String: Int]
+    ) -> String {
+        guard depth < 32 else { return "<pre>\(escapeHTML(lines.joined(separator: "\n")))</pre>" }
+        var inlineCache: [String: String] = [:]
+        func inline(_ text: String) -> String {
+            if let cached = inlineCache[text] { return cached }
+            let html = renderInline(text, references: references)
+            if inlineCache.count < 256, text.utf8.count <= 256 { inlineCache[text] = html }
+            return html
+        }
 
         var html: [String] = []
         var i = 0
 
         while i < lines.count {
+            if Task.isCancelled { return "" }
             let line = lines[i]
             let trimmed = line.trimmingCharacters(in: .whitespaces)
 
@@ -249,62 +303,94 @@ public struct MarkdownHTMLRenderer: Sendable {
                 continue
             }
 
-            // Fenced code block
-            if trimmed.hasPrefix("```") {
-                let lang = String(trimmed.dropFirst(3)).trimmingCharacters(in: .whitespaces)
+            let fenceLength = trimmed.prefix(while: { $0 == "`" }).count
+            if fenceLength >= 3 && !trimmed.dropFirst(fenceLength).contains("`") {
+                let language = trimmed.dropFirst(fenceLength).split(whereSeparator: \.isWhitespace).first.map(String.init) ?? ""
                 var codeLines: [String] = []
                 i += 1
-                while i < lines.count && !lines[i].trimmingCharacters(in: .whitespaces).hasPrefix("```") {
+                while i < lines.count {
+                    let candidate = lines[i].trimmingCharacters(in: .whitespaces)
+                    let ticks = candidate.prefix(while: { $0 == "`" }).count
+                    if ticks >= fenceLength && candidate.dropFirst(ticks).allSatisfy(\.isWhitespace) {
+                        i += 1
+                        break
+                    }
                     codeLines.append(lines[i])
                     i += 1
                 }
-                i += 1 // consume closing ```
-                let classAttr = lang.isEmpty ? "" : " class=\"language-\(escapeHTML(lang))\""
-                html.append("<pre><code\(classAttr)>\(escapeHTML(codeLines.joined(separator: "\n")))</code></pre>")
+                if language.lowercased() == "mermaid" {
+                    html.append("<pre class=\"mermaid\">\(escapeHTML(codeLines.joined(separator: "\n")))</pre>")
+                    continue
+                }
+                let classAttr = language.isEmpty ? "" : " class=\"language-\(escapeHTML(language))\""
+                html.append("<pre><code\(classAttr)>\(renderCode(codeLines.joined(separator: "\n"), language: language))</code></pre>")
                 continue
             }
 
-            // Horizontal rule
+            if line.hasPrefix("    ") || line.hasPrefix("\t") {
+                var codeLines: [String] = []
+                while i < lines.count {
+                    if lines[i].hasPrefix("    ") { codeLines.append(String(lines[i].dropFirst(4))) }
+                    else if lines[i].hasPrefix("\t") { codeLines.append(String(lines[i].dropFirst())) }
+                    else if lines[i].trimmingCharacters(in: .whitespaces).isEmpty { codeLines.append("") }
+                    else { break }
+                    i += 1
+                }
+                while codeLines.last == "" { codeLines.removeLast() }
+                html.append("<pre><code>\(escapeHTML(codeLines.joined(separator: "\n")))</code></pre>")
+                continue
+            }
+
             if isHorizontalRule(trimmed) {
                 html.append("<hr>")
                 i += 1
                 continue
             }
 
-            // ATX Heading
             if let (level, content) = parseHeading(trimmed) {
-                html.append("<h\(level)>\(renderInline(content))</h\(level)>")
+                html.append(renderHeading(level, text: content, displayed: inline(content), headings: &headings))
                 i += 1
                 continue
             }
 
-            // Pipe table (header + separator)
             if trimmed.contains("|"), i + 1 < lines.count, isTableSeparator(lines[i + 1].trimmingCharacters(in: .whitespaces)) {
                 let headers = splitTableRow(trimmed)
-                i += 2
-                var bodyRows: [[String]] = []
-                while i < lines.count {
-                    let rowTrimmed = lines[i].trimmingCharacters(in: .whitespaces)
-                    if rowTrimmed.isEmpty || !rowTrimmed.contains("|") { break }
-                    bodyRows.append(splitTableRow(rowTrimmed))
-                    i += 1
-                }
-                var tableHTML = "<table><thead><tr>"
-                for cell in headers {
-                    tableHTML += "<th>\(renderInline(cell))</th>"
-                }
-                tableHTML += "</tr></thead><tbody>"
-                for row in bodyRows {
-                    tableHTML += "<tr>"
-                    for colIndex in 0..<headers.count {
-                        let cell = colIndex < row.count ? row[colIndex] : ""
-                        tableHTML += "<td>\(renderInline(cell))</td>"
+                let alignments = splitTableRow(lines[i + 1]).map { marker in
+                    switch (marker.hasPrefix(":"), marker.hasSuffix(":")) {
+                    case (true, true): " style=\"text-align:center\""
+                    case (true, false): " style=\"text-align:left\""
+                    case (false, true): " style=\"text-align:right\""
+                    default: ""
                     }
-                    tableHTML += "</tr>"
                 }
-                tableHTML += "</tbody></table>"
-                html.append(tableHTML)
-                continue
+                if headers.count == alignments.count {
+                    i += 2
+                    var table = ["<div class=\"table-scroll\"><table><thead><tr>"]
+                    for (header, style) in zip(headers, alignments) {
+                        table.append("<th\(style)>\(inline(header))</th>")
+                    }
+                    table.append("</tr></thead><tbody>")
+                    var rowCount = 0
+                    while i < lines.count {
+                        let row = lines[i].trimmingCharacters(in: .whitespaces)
+                        guard row.contains("|") else { break }
+                        if rowCount < 2_000 {
+                            let cells = splitTableRow(row)
+                            table.append("<tr>")
+                            for (column, style) in alignments.enumerated() {
+                                let cell = column < cells.count ? cells[column] : ""
+                                table.append("<td\(style)>\(inline(cell))</td>")
+                            }
+                            table.append("</tr>")
+                        }
+                        rowCount += 1
+                        i += 1
+                    }
+                    table.append("</tbody></table></div>")
+                    if rowCount > 2_000 { table.append("<p>Showing the first 2,000 of \(rowCount) table rows.</p>") }
+                    html.append(table.joined())
+                    continue
+                }
             }
 
             // Blockquote & Obsidian Callouts (> [!note] Title)
@@ -313,7 +399,8 @@ public struct MarkdownHTMLRenderer: Sendable {
                 while i < lines.count {
                     let qt = lines[i].trimmingCharacters(in: .whitespaces)
                     guard qt.hasPrefix(">") else { break }
-                    let stripped = qt.dropFirst().trimmingCharacters(in: .whitespaces)
+                    let rest = qt.dropFirst()
+                    let stripped = String(rest.first == " " ? rest.dropFirst() : rest)
                     quoteLines.append(stripped)
                     i += 1
                 }
@@ -323,157 +410,282 @@ public struct MarkdownHTMLRenderer: Sendable {
                     let kind = String(first[first.index(first.startIndex, offsetBy: 2)..<closeBracket]).lowercased()
                     let customTitle = String(first[first.index(after: closeBracket)...]).trimmingCharacters(in: .whitespaces)
                     let title = customTitle.isEmpty ? kind.capitalized : customTitle
-                    let bodyContent = Array(quoteLines.dropFirst()).joined(separator: "\n")
+                    let body = renderBlocks(Array(quoteLines.dropFirst()), references: references, depth: depth + 1, headings: &headings)
                     html.append("""
                     <div class="callout callout-\(escapeHTML(kind))">
                         <div class="callout-title">\(escapeHTML(title))</div>
-                        <div class="callout-body">\(renderBodyHTML(bodyContent))</div>
+                        <div class="callout-body">\(body)</div>
                     </div>
                     """)
                 } else {
-                    html.append("<blockquote>\(renderBodyHTML(quoteLines.joined(separator: "\n")))</blockquote>")
+                    html.append("<blockquote>\(renderBlocks(quoteLines, references: references, depth: depth + 1, headings: &headings))</blockquote>")
                 }
                 continue
             }
 
-            // Unordered list / checklist
-            if isUnorderedListLine(trimmed) {
-                var itemsHTML: [String] = []
-                while i < lines.count {
-                    let lt = lines[i].trimmingCharacters(in: .whitespaces)
-                    guard isUnorderedListLine(lt) else { break }
-                    let content = String(lt.dropFirst(2))
-                    if content.hasPrefix("[ ] ") {
-                        let taskText = String(content.dropFirst(4))
-                        itemsHTML.append("<li class=\"task-item\"><input type=\"checkbox\" disabled>\(renderInline(taskText))</li>")
-                    } else if content.hasPrefix("[x] ") || content.hasPrefix("[X] ") {
-                        let taskText = String(content.dropFirst(4))
-                        itemsHTML.append("<li class=\"task-item\"><input type=\"checkbox\" checked disabled>\(renderInline(taskText))</li>")
-                    } else {
-                        itemsHTML.append("<li>\(renderInline(content))</li>")
-                    }
-                    i += 1
-                }
-                html.append("<ul>\(itemsHTML.joined())</ul>")
+            if let marker = listMarker(line) {
+                html.append(renderList(lines, index: &i, marker: marker, references: references, depth: 0))
                 continue
             }
 
-            // Ordered list
-            if isOrderedListLine(trimmed) {
-                var itemsHTML: [String] = []
-                while i < lines.count {
-                    let lt = lines[i].trimmingCharacters(in: .whitespaces)
-                    guard let dotIdx = orderedListContentStart(lt) else { break }
-                    let content = String(lt[dotIdx...])
-                    itemsHTML.append("<li>\(renderInline(content))</li>")
-                    i += 1
-                }
-                html.append("<ol>\(itemsHTML.joined())</ol>")
-                continue
-            }
-
-            // Paragraph
-            var paraLines: [String] = []
+            var paragraph: [String] = []
+            var setextLevel: Int?
+            var headingSource: [String] = []
             while i < lines.count {
-                let pt = lines[i].trimmingCharacters(in: .whitespaces)
-                if pt.isEmpty || pt.hasPrefix("```") || pt.hasPrefix(">") ||
-                    parseHeading(pt) != nil || isHorizontalRule(pt) ||
-                    isUnorderedListLine(pt) || isOrderedListLine(pt) {
-                    break
+                let source = lines[i]
+                let text = source.trimmingCharacters(in: .whitespaces)
+                if !paragraph.isEmpty {
+                    if let first = text.first, (first == "=" || first == "-"),
+                       text.allSatisfy({ $0 == first }) {
+                        setextLevel = first == "=" ? 1 : 2
+                        i += 1
+                        break
+                    }
+                    if text.isEmpty || text.hasPrefix("```") || text.hasPrefix(">") || text.hasPrefix("$$")
+                        || parseHeading(text) != nil || isHorizontalRule(text) || listMarker(source) != nil {
+                        break
+                    }
                 }
-                paraLines.append(pt)
+                headingSource.append(text)
+                if source.hasSuffix("  ") {
+                    paragraph.append(inline(text) + "<br>\n")
+                } else if text.last == "\\", text.reversed().prefix(while: { $0 == "\\" }).count % 2 == 1 {
+                    paragraph.append(inline(String(text.dropLast())) + "<br>\n")
+                } else {
+                    paragraph.append(inline(text))
+                }
                 i += 1
             }
-            html.append("<p>\(renderInline(paraLines.joined(separator: " ")))</p>")
-        }
-
-        if !footnotes.isEmpty {
-            var fnHTML = "<div class=\"footnotes\"><ol>"
-            for (id, body) in footnotes {
-                fnHTML += "<li id=\"fn-\(escapeHTML(id))\">\(renderInline(body))</li>"
+            let displayed = paragraph.joined(separator: " ")
+            if let level = setextLevel {
+                html.append(renderHeading(level, text: headingSource.joined(separator: " "), displayed: displayed, headings: &headings))
+            } else {
+                html.append("<p>\(displayed)</p>")
             }
-            fnHTML += "</ol></div>"
-            html.append(fnHTML)
         }
-
         return html.joined(separator: "\n")
     }
 
-    // MARK: - Inline & Block Helpers
+    private struct ListMarker {
+        let indentation: Int
+        let number: Int?
+        let content: String
+
+        var tag: String { number == nil ? "ul" : "ol" }
+    }
+
+    private func listMarker(_ line: String) -> ListMarker? {
+        let unindented = line.drop(while: { $0 == " " || $0 == "\t" })
+        let indentation = line[..<unindented.startIndex].reduce(0) { $0 + ($1 == "\t" ? 4 : 1) }
+        guard let space = unindented.firstIndex(where: { $0 == " " || $0 == "\t" }) else { return nil }
+        let marker = unindented[..<space]
+        let content = unindented[space...].trimmingCharacters(in: .whitespaces)
+        if marker == "-" || marker == "*" || marker == "+" {
+            return ListMarker(indentation: indentation, number: nil, content: content)
+        }
+        if marker.last == "." || marker.last == ")", marker.count <= 10,
+           let number = Int(marker.dropLast()), number >= 0 {
+            return ListMarker(indentation: indentation, number: number, content: content)
+        }
+        return nil
+    }
+
+    private func renderList(
+        _ lines: [String], index: inout Int, marker: ListMarker, references: [String: String], depth: Int
+    ) -> String {
+        let start = marker.number.flatMap { $0 == 1 ? nil : " start=\"\($0)\"" } ?? ""
+        var result = ["<\(marker.tag)\(start)>"]
+        while index < lines.count, let item = listMarker(lines[index]),
+              item.indentation == marker.indentation, item.tag == marker.tag {
+            let text = item.content
+            if text.hasPrefix("[ ] ") || text.lowercased().hasPrefix("[x] ") {
+                let checked = text.hasPrefix("[ ] ") ? "" : " checked"
+                result.append("<li class=\"task-item\"><input type=\"checkbox\"\(checked) disabled>\(renderInline(String(text.dropFirst(4)), references: references))")
+            } else {
+                result.append("<li>\(renderInline(text, references: references))")
+            }
+            index += 1
+            while index < lines.count, let child = listMarker(lines[index]), child.indentation > item.indentation {
+                if depth < 32 {
+                    result.append(renderList(lines, index: &index, marker: child, references: references, depth: depth + 1))
+                } else {
+                    result.append("<br>" + escapeHTML(child.content))
+                    index += 1
+                }
+            }
+            result.append("</li>")
+        }
+        result.append("</\(marker.tag)>")
+        return result.joined()
+    }
+
+    private func referenceKey(_ value: String) -> String {
+        value.split(whereSeparator: \.isWhitespace).joined(separator: " ").lowercased()
+    }
+
+    private func anchorToken(_ value: String) -> String {
+        value.addingPercentEncoding(withAllowedCharacters: CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "-_"))) ?? ""
+    }
+
+    private func renderHeading(_ level: Int, text: String, displayed: String, headings: inout [String: Int]) -> String {
+        let slug = text.lowercased().filter { $0.isLetter || $0.isNumber || $0.isWhitespace || $0 == "-" || $0 == "_" }
+            .split(whereSeparator: \.isWhitespace).joined(separator: "-")
+        let name = slug.isEmpty ? "heading" : slug
+        let occurrence = headings[name, default: 0]
+        headings[name] = occurrence + 1
+        let id = occurrence == 0 ? name : "\(name)-\(occurrence)"
+        return "<h\(level) id=\"\(escapeHTML(id))\">\(displayed)</h\(level)>"
+    }
 
     public func renderInline(_ text: String) -> String {
-        var result = escapeHTML(text)
+        renderInline(text, references: [:])
+    }
 
-        // Inline code first using placeholder tokens so inner symbols aren't formatted
-        var protectedSpans: [String] = []
-        result = replacingRegex(#"`([^`]+)`"#, in: result) { groups in
-            let idx = protectedSpans.count
-            protectedSpans.append("<code>\(groups[1])</code>")
-            return "\u{0007}SPAN\(idx)\u{0007}"
+    private func renderInline(_ text: String, references: [String: String]) -> String {
+        var result = escapeHTML(text.replacingOccurrences(of: "\u{0007}", with: "\u{fffd}"))
+        guard text.utf8.count <= 100_000,
+              text.utf8.contains(where: Self.inlineMarkers.contains) else { return result }
+
+        // Protect HTML fragments until all Markdown transformations have finished.
+        var protected: [String] = []
+        func protect(_ html: String) -> String {
+            defer { protected.append(html) }
+            return "\u{0007}\(protected.count)\u{0007}"
         }
 
-        // Inline math $...$
-        result = replacingRegex(#"\$([^\s\$][^$\n]*?[^\s\$]|[^\s\$])\$"#, in: result) { groups in
-            let idx = protectedSpans.count
-            let rendered = TeXMathMLRenderer.render(groups[1], display: false)
-            protectedSpans.append("<span class=\"math-inline\">\(rendered)</span>")
-            return "\u{0007}SPAN\(idx)\u{0007}"
+        result = replacingRegex(#"(\\[[:punct:]])|(?<!`)(`+)(?!`)(.+?)(?<!`)\2(?!`)|\$([^\s\$][^$\n]*?[^\s\$]|[^\s\$])\$"#, in: result) { groups in
+            if !groups[1].isEmpty { return protect(String(groups[1].dropFirst())) }
+            if !groups[4].isEmpty {
+                let tex = unescapeHTML(groups[4])
+                let rendered = TeXMathMLRenderer.render(tex, display: false)
+                return protect("<span class=\"math-inline\">\(rendered)</span>")
+            }
+            var code = groups[3]
+            if code.hasPrefix(" "), code.hasSuffix(" "), !code.allSatisfy(\.isWhitespace) {
+                code = String(code.dropFirst().dropLast())
+            }
+            return protect("<code>\(code)</code>")
         }
-
-        // Images ![alt](url)
-        result = replacingRegex(#"!\[([^\]]*)\]\(([^\)]+)\)"#, in: result) { groups in
-            "<img src=\"\(groups[2])\" alt=\"\(groups[1])\">"
+        result = replacingRegex(#"(!?)\[([^\[\]]*)\]\(([^\s\(\)]*(?:\([^\s\(\)]*\)[^\s\(\)]*)*)\)"#, in: result) { groups in
+            let isImage = !groups[1].isEmpty
+            guard let url = safeDestination(groups[3], image: isImage) else { return groups[2] }
+            if isImage {
+                let altText = replacingRegex("\u{0007}[0-9]+\u{0007}", in: groups[2]) { _ in "" }
+                let source = localImageSource(url) ?? url
+                return protect("<img src=\"\(source)\" alt=\"\(altText)\">")
+            }
+            let label = renderEmphasis(groups[2])
+            return protect("<a href=\"\(url)\">\(label)</a>")
         }
-
-        // Links [label](url)
-        result = replacingRegex(#"\[([^\]]+)\]\(([^\)]+)\)"#, in: result) { groups in
-            "<a href=\"\(groups[2])\">\(groups[1])</a>"
+        result = replacingRegex(#"\[([^\[\]]+)\]\[([^\[\]]*)\]"#, in: result) { groups in
+            let key = referenceKey(groups[2].isEmpty ? groups[1] : groups[2])
+            guard let target = references[key], let url = safeDestination(escapeHTML(target), image: false) else { return groups[0] }
+            return protect("<a href=\"\(url)\">\(renderEmphasis(groups[1]))</a>")
         }
-
-        // Footnote references [^1]
+        result = replacingRegex(#"&lt;((?:https?://|mailto:)[^\s<>]+?)&gt;"#, in: result) { groups in
+            guard let url = safeDestination(groups[1], image: false) else { return groups[0] }
+            return protect("<a href=\"\(url)\">\(groups[1])</a>")
+        }
         result = replacingRegex(#"\[\^([^\]]+)\]"#, in: result) { groups in
-            "<sup><a href=\"#fn-\(groups[1])\">[\(groups[1])]</a></sup>"
+            let token = escapeHTML(anchorToken(groups[1]))
+            return protect("<sup id=\"fnref-\(token)\"><a href=\"#fn-\(token)\">[\(groups[1])]</a></sup>")
         }
-
-        // Wikilinks [[Note|Alias]] or [[Note]]
         result = replacingRegex(#"\[\[([^\]]+)\]\]"#, in: result) { groups in
-            let parts = groups[1].components(separatedBy: "|")
-            let label = parts.count > 1 ? parts[1] : parts[0]
-            return "<span class=\"wikilink\">\(label)</span>"
+            let parts = groups[1].split(separator: "|", maxSplits: 1, omittingEmptySubsequences: false)
+            let target = unescapeHTML(String(parts[0]))
+            let label = String(parts.last ?? parts[0])
+            guard !target.contains("\u{0007}") else { return groups[0] }
+            return protect("<a class=\"wikilink\" href=\"previewpp-note:\(anchorToken(target))\">\(label)</a>")
         }
-
-        // Highlight ==text==
-        result = replacingRegex(#"==([^=]+)=="#, in: result) { groups in
-            "<mark>\(groups[1])</mark>"
-        }
-
-        // Obsidian tags #tag
-        result = replacingRegex(#"(?<!\S)#([A-Za-z][A-Za-z0-9_/-]*)"#, in: result) { groups in
-            "<span class=\"tag\">#\(groups[1])</span>"
-        }
-
-        // Bold **text** or __text__
-        result = replacingRegex(#"\*\*([^\*]+)\*\*"#, in: result) { groups in
-            "<strong>\(groups[1])</strong>"
-        }
-        result = replacingRegex(#"__([^_]+)__"#, in: result) { groups in
-            "<strong>\(groups[1])</strong>"
-        }
-
-        // Italic *text*
-        result = replacingRegex(#"\*([^\*]+)\*"#, in: result) { groups in
-            "<em>\(groups[1])</em>"
-        }
-
-        // Strikethrough ~~text~~
-        result = replacingRegex(#"~~([^~]+)~~"#, in: result) { groups in
-            "<del>\(groups[1])</del>"
-        }
-
-        for (idx, span) in protectedSpans.enumerated() {
-            result = result.replacingOccurrences(of: "\u{0007}SPAN\(idx)\u{0007}", with: span)
+        result = replacingRegex(#"==([^=]+)=="#, in: result) { "<mark>\($0[1])</mark>" }
+        result = replacingRegex(#"(?<!\S)#([A-Za-z][A-Za-z0-9_/-]*)"#, in: result) { "<span class=\"tag\">#\($0[1])</span>" }
+        result = renderEmphasis(result)
+        // Fragments may contain earlier tokens, so expand references in reverse insertion order.
+        for (index, fragment) in protected.enumerated().reversed() {
+            result = result.replacingOccurrences(of: "\u{0007}\(index)\u{0007}", with: fragment)
         }
         return result
+    }
+
+    private func safeDestination(_ destination: String, image: Bool) -> String? {
+        var url = destination
+        if url.hasPrefix("&lt;"), url.hasSuffix("&gt;") {
+            url = String(url.dropFirst(4).dropLast(4))
+        }
+        guard !url.isEmpty, !url.contains("\\"), !url.contains("\u{0007}"),
+              !url.unicodeScalars.contains(where: CharacterSet.controlCharacters.contains) else { return nil }
+        let head = url.prefix(while: { $0 != "/" && $0 != "?" && $0 != "#" })
+        if let colon = head.firstIndex(of: ":") {
+            let scheme = head[..<colon].lowercased()
+            let allowed = image ? ["https", "http", "file"] : ["https", "http", "mailto"]
+            guard allowed.contains(scheme) else { return nil }
+        }
+        return url
+    }
+
+    private func localImageSource(_ escaped: String) -> String? {
+        guard let baseDirectoryURL,
+              let file = URL(string: unescapeHTML(escaped), relativeTo: baseDirectoryURL)?.absoluteURL,
+              file.isFileURL, file.host == nil || file.host == "" || file.host == "localhost" else { return nil }
+        var components = URLComponents()
+        components.scheme = MarkdownLocalImages.scheme
+        components.host = "local"
+        components.path = file.standardizedFileURL.path
+        return components.string.map(escapeHTML)
+    }
+
+    private func renderEmphasis(_ text: String) -> String {
+        var result = text
+        for (pattern, before, after) in Self.emphasis {
+            result = replacingRegex(pattern, in: result) { "\(before)\($0[1])\(after)" }
+        }
+        return result
+    }
+
+    private static let emphasis: [(String, String, String)] = [
+        (#"\*\*\*([^*]+)\*\*\*"#, "<em><strong>", "</strong></em>"),
+        (#"\*\*([^*]+)\*\*"#, "<strong>", "</strong>"),
+        (#"(?<![\p{L}\p{N}_])__([^_]+)__(?![\p{L}\p{N}_])"#, "<strong>", "</strong>"),
+        (#"(?<![\p{L}\p{N}_])_([^_]+)_(?![\p{L}\p{N}_])"#, "<em>", "</em>"),
+        (#"\*([^*]+)\*"#, "<em>", "</em>"),
+        (#"~~([^~]+)~~"#, "<del>", "</del>")
+    ]
+
+    private static let inlineMarkers: Set<UInt8> = [33, 35, 36, 42, 60, 61, 91, 92, 95, 96, 126]
+
+    private func renderCode(_ code: String, language: String) -> String {
+        let keywords: Set<String>
+        switch language.lowercased() {
+        case "py", "python":
+            keywords = ["and", "as", "class", "def", "elif", "else", "except", "False", "for", "from",
+                        "if", "import", "in", "lambda", "None", "not", "return", "True", "try", "while", "with", "yield"]
+        case "rs", "rust":
+            keywords = ["as", "const", "crate", "else", "enum", "fn", "for", "if", "impl", "let", "match",
+                        "mod", "mut", "pub", "return", "self", "struct", "trait", "use", "where", "while"]
+        case "java":
+            keywords = ["boolean", "class", "else", "extends", "final", "for", "if", "import", "int",
+                        "interface", "new", "package", "private", "public", "return", "static", "void", "while"]
+        default:
+            return escapeHTML(code)
+        }
+        let pattern = #"(?m)(?://|#)[^\n]*|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\b[A-Za-z_][A-Za-z0-9_]*\b"#
+        // Match raw code so escaping never changes which characters form a token.
+        guard let regex = try? NSRegularExpression(pattern: pattern) else { return escapeHTML(code) }
+        let raw = code as NSString
+        var parts: [String] = []
+        var index = 0
+        for match in regex.matches(in: code, range: NSRange(location: 0, length: raw.length)) {
+            let token = raw.substring(with: match.range)
+            parts.append(escapeHTML(raw.substring(with: NSRange(location: index, length: match.range.location - index))))
+            let escaped = escapeHTML(token)
+            if token.hasPrefix("//") || token.hasPrefix("#") { parts.append("<span class=\"code-comment\">\(escaped)</span>") }
+            else if token.hasPrefix("\"") || token.hasPrefix("'") { parts.append("<span class=\"code-string\">\(escaped)</span>") }
+            else if keywords.contains(token) { parts.append("<span class=\"code-keyword\">\(escaped)</span>") }
+            else { parts.append(escaped) }
+            index = NSMaxRange(match.range)
+        }
+        parts.append(escapeHTML(raw.substring(from: index)))
+        return parts.joined()
     }
 
     private func parseHeading(_ line: String) -> (Int, String)? {
@@ -496,27 +708,6 @@ public struct MarkdownHTMLRenderer: Sendable {
             || stripped.allSatisfy { $0 == "_" }
     }
 
-    private func isUnorderedListLine(_ line: String) -> Bool {
-        line.hasPrefix("- ") || line.hasPrefix("* ")
-    }
-
-    private func isOrderedListLine(_ line: String) -> Bool {
-        orderedListContentStart(line) != nil
-    }
-
-    private func orderedListContentStart(_ line: String) -> String.Index? {
-        var idx = line.startIndex
-        var digits = 0
-        while idx < line.endIndex, line[idx].isNumber {
-            digits += 1
-            idx = line.index(after: idx)
-        }
-        guard digits > 0, idx < line.endIndex, line[idx] == "." else { return nil }
-        let afterDot = line.index(after: idx)
-        guard afterDot < line.endIndex, line[afterDot] == " " else { return nil }
-        return line.index(after: afterDot)
-    }
-
     private func isTableSeparator(_ line: String) -> Bool {
         guard line.contains("|"), line.contains("-") else { return false }
         let cells = splitTableRow(line)
@@ -530,7 +721,7 @@ public struct MarkdownHTMLRenderer: Sendable {
         var working = line.trimmingCharacters(in: .whitespaces)
         if working.hasPrefix("|") { working.removeFirst() }
         if working.hasSuffix("|") { working.removeLast() }
-        return working.components(separatedBy: "|").map { $0.trimmingCharacters(in: .whitespaces) }
+        return working.split(separator: "|", omittingEmptySubsequences: false).map { $0.trimmingCharacters(in: .whitespaces) }
     }
 
     private func escapeHTML(_ text: String) -> String {
@@ -541,8 +732,23 @@ public struct MarkdownHTMLRenderer: Sendable {
             .replacingOccurrences(of: "\"", with: "&quot;")
     }
 
+    private func unescapeHTML(_ text: String) -> String {
+        text.replacingOccurrences(of: "&quot;", with: "\"")
+            .replacingOccurrences(of: "&lt;", with: "<")
+            .replacingOccurrences(of: "&gt;", with: ">")
+            .replacingOccurrences(of: "&amp;", with: "&")
+    }
+
+    private static let regexCache = OSAllocatedUnfairLock(initialState: [String: NSRegularExpression]())
+
     private func replacingRegex(_ pattern: String, in input: String, transform: ([String]) -> String) -> String {
-        guard let regex = try? NSRegularExpression(pattern: pattern) else { return input }
+        let compiled: NSRegularExpression? = Self.regexCache.withLock { cache in
+            if let cached = cache[pattern] { return cached }
+            let regex = try? NSRegularExpression(pattern: pattern)
+            cache[pattern] = regex
+            return regex
+        }
+        guard let regex = compiled else { return input }
         let ns = input as NSString
         let matches = regex.matches(in: input, range: NSRange(location: 0, length: ns.length))
         guard !matches.isEmpty else { return input }
@@ -581,8 +787,12 @@ enum TeXMathMLRenderer {
     ]
 
     static func render(_ tex: String, display: Bool) -> String {
+        guard tex.utf8.count <= 8_192 else { return "<span class=\"math-error\">Math expression is too large.</span>" }
         var scanner = Scanner(tex)
         let inner = scanner.parseSequence(stopAt: nil)
+        guard scanner.idx == scanner.chars.count, !scanner.invalid else {
+            return "<span class=\"math-error\">Invalid or unsupported LaTeX.</span>"
+        }
         let dispAttr = display ? " display=\"block\"" : ""
         return "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"\(dispAttr)><mrow>\(inner)</mrow></math>"
     }
@@ -590,6 +800,8 @@ enum TeXMathMLRenderer {
     private struct Scanner {
         let chars: [Character]
         var idx: Int = 0
+        var depth = 0
+        var invalid = false
 
         init(_ s: String) {
             self.chars = Array(s)
@@ -609,11 +821,12 @@ enum TeXMathMLRenderer {
                 let ch = chars[idx]
                 if let stop, ch == stop {
                     idx += 1
-                    break
+                    return out
                 }
                 if ch == "}" { break }
                 out += parseAtomWithScripts()
             }
+            if stop != nil { invalid = true }
             return out
         }
 
@@ -646,7 +859,13 @@ enum TeXMathMLRenderer {
 
         mutating func parseAtom() -> String {
             skipSpaces()
-            guard idx < chars.count else { return "<mrow></mrow>" }
+            guard idx < chars.count, depth < 64 else {
+                invalid = true
+                idx = chars.count
+                return "<mrow></mrow>"
+            }
+            depth += 1
+            defer { depth -= 1 }
             let ch = chars[idx]
 
             if ch == "{" {
@@ -664,6 +883,9 @@ enum TeXMathMLRenderer {
                 if cmd.isEmpty && idx < chars.count {
                     let sym = String(chars[idx])
                     idx += 1
+                    if let width = [",": "0.1667em", ":": "0.2222em", ";": "0.2778em", " ": "0.3333em"][sym] {
+                        return "<mspace width=\"\(width)\"/>"
+                    }
                     return "<mo>\(escape(sym))</mo>"
                 }
                 switch cmd {
@@ -698,13 +920,18 @@ enum TeXMathMLRenderer {
                     return ""
                 case "begin":
                     let env = parseRawBraced()
+                    guard ["matrix", "bmatrix", "pmatrix", "vmatrix", "array"].contains(env) else {
+                        invalid = true
+                        return ""
+                    }
                     return parseMatrix(env: env)
                 default:
                     if let sym = TeXMathMLRenderer.symbols[cmd] {
                         let isFunction = ["lim", "sin", "cos", "tan", "log", "ln", "exp"].contains(cmd)
                         return isFunction ? "<mi>\(sym)</mi>" : "<mo>\(sym)</mo>"
                     }
-                    return "<mi>\(escape(cmd))</mi>"
+                    invalid = true
+                    return ""
                 }
             }
 
@@ -725,7 +952,10 @@ enum TeXMathMLRenderer {
 
         mutating func parseRawBraced() -> String {
             skipSpaces()
-            guard idx < chars.count && chars[idx] == "{" else { return "" }
+            guard idx < chars.count && chars[idx] == "{" else {
+                invalid = true
+                return ""
+            }
             idx += 1
             var depth = 1
             var out = ""
@@ -736,25 +966,26 @@ enum TeXMathMLRenderer {
                 else if c == "}" { depth -= 1; if depth > 0 { out.append(c) } }
                 else { out.append(c) }
             }
+            if depth != 0 { invalid = true }
             return out
         }
 
         mutating func parseMatrix(env: String) -> String {
-            let endToken = "\\end{\(env)}"
-            var content = ""
-            while idx < chars.count {
-                let remaining = String(chars[idx...])
-                if remaining.hasPrefix(endToken) {
-                    idx += endToken.count
-                    break
-                }
-                content.append(chars[idx])
-                idx += 1
+            let remaining = String(chars[idx...])
+            guard let end = remaining.range(of: "\\end{\(env)}") else {
+                invalid = true
+                idx = chars.count
+                return ""
             }
+            let content = String(remaining[..<end.lowerBound])
+            idx += remaining[..<end.upperBound].count
             let rows = content.components(separatedBy: "\\\\").map { row in
                 row.components(separatedBy: "&").map { cell in
                     var sub = Scanner(cell)
-                    return "<mtd><mrow>\(sub.parseSequence(stopAt: nil))</mrow></mtd>"
+                    sub.depth = depth
+                    let value = sub.parseSequence(stopAt: nil)
+                    if sub.invalid || sub.idx != sub.chars.count { invalid = true }
+                    return "<mtd><mrow>\(value)</mrow></mtd>"
                 }.joined()
             }.map { "<mtr>\($0)</mtr>" }.joined()
 

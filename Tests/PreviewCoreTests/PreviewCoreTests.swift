@@ -468,6 +468,32 @@ final class PreviewCoreTests: XCTestCase {
         XCTAssertEqual(remaining, [URL(fileURLWithPath: extPath2).standardizedFileURL.path])
     }
 
+    func testSearchFormatsApplyBeforeTheResultLimitAndToAdditionalFiles() throws {
+        let root = tempDir.appendingPathComponent("formats", isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
+        let files = ["Study.pdf", "Study.mkd", "Study.EPUB", "Study.png"].map { root.appendingPathComponent($0) }
+        for file in files { try Data().write(to: file) }
+
+        let fs = FileSystemService()
+        let defaultNames = Set(fs.searchFiles(query: "study", in: [root], kinds: DocumentKind.defaultSearchKinds).map(\.fileName))
+        XCTAssertEqual(defaultNames, ["Study.pdf", "Study.mkd", "Study.EPUB"])
+        XCTAssertEqual(fs.searchFiles(query: "", in: [root], kinds: [.epub], limit: 1).map(\.kind), [.epub])
+        XCTAssertEqual(fs.searchWorkspaceFiles(query: "", in: root, additionalURLs: files, kinds: [.image], limit: 1).map(\.kind), [.image])
+        XCTAssertEqual(fs.searchWorkspaceFiles(query: "", in: nil, additionalURLs: files, kinds: [.markdown]).map(\.kind), [.markdown])
+        XCTAssertTrue(fs.searchFiles(query: "", in: [root], kinds: []).isEmpty)
+    }
+
+    func testSearchPreferencesPersistIncludingAnEmptySelection() throws {
+        let url = tempDir.appendingPathComponent("search-settings.sqlite")
+        let store = try WorkspaceStore(databaseURL: url)
+        XCTAssertEqual(try store.fetchSettings().searchKinds, [.pdf, .markdown, .epub])
+        try store.saveSettings(AppSettings(searchKinds: [.epub, .image]))
+        let reopened = try WorkspaceStore(databaseURL: url)
+        XCTAssertEqual(try reopened.fetchSettings().searchKinds, [.epub, .image])
+        try reopened.saveSettings(AppSettings(searchKinds: []))
+        XCTAssertTrue(try store.fetchSettings().searchKinds.isEmpty)
+    }
+
     func testMacSearchRespectsMaxDepthAndSkippedFolders() throws {
         let root = FileManager.default.temporaryDirectory
             .appendingPathComponent("PreviewMacSearchDepth-\(UUID().uuidString)", isDirectory: true)
@@ -578,6 +604,8 @@ final class PreviewCoreTests: XCTestCase {
                     defaultShowLeftSidebar: false,
                     defaultShowRightInspector: true,
                     defaultPDFDisplayMode: .twoUpContinuous,
+                    portraitPDFOpenZoom: .fitWidth,
+                    landscapePDFOpenZoom: .originalSize,
                     defaultShowPDFThumbnails: true
                 )
             )
@@ -592,7 +620,44 @@ final class PreviewCoreTests: XCTestCase {
         XCTAssertFalse(restored.defaultShowLeftSidebar)
         XCTAssertTrue(restored.defaultShowRightInspector)
         XCTAssertEqual(restored.defaultPDFDisplayMode, .twoUpContinuous)
+        XCTAssertEqual(restored.portraitPDFOpenZoom, .fitWidth)
+        XCTAssertEqual(restored.landscapePDFOpenZoom, .originalSize)
         XCTAssertTrue(restored.defaultShowPDFThumbnails)
+    }
+
+    func testWorkspaceNumbersSurviveReorderAndDeletion() throws {
+        let url = tempDir.appendingPathComponent("workspace-numbers.sqlite")
+        let first = Workspace(name: "First", sortOrder: 0)
+        var second = Workspace(name: "Second", sortOrder: 1)
+        do {
+            let store = try WorkspaceStore(databaseURL: url)
+            try store.saveWorkspace(first)
+            try store.saveWorkspace(second)
+            second.sortOrder = -1
+            try store.saveWorkspace(second)
+            XCTAssertEqual(try store.fetchWorkspaces().compactMap(\.number), [2, 1])
+            try store.deleteWorkspace(id: second.id)
+        }
+        let reopened = try WorkspaceStore(databaseURL: url)
+        try reopened.saveWorkspace(Workspace(name: "Third", sortOrder: 1))
+        XCTAssertEqual(try reopened.fetchWorkspaces().compactMap(\.number), [1, 3])
+    }
+
+    func testWorkspaceNumberMigrationUsesPreviousWorkspaceOrder() throws {
+        let url = tempDir.appendingPathComponent("workspace-number-migration.sqlite")
+        do {
+            let store = try WorkspaceStore(databaseURL: url)
+            try store.saveWorkspace(Workspace(name: "Later", sortOrder: 1))
+            try store.saveWorkspace(Workspace(name: "Earlier", sortOrder: 0))
+            try store.db.execute("DROP INDEX idx_workspace_number;")
+            try store.db.execute("ALTER TABLE workspaces DROP COLUMN workspace_number;")
+            try store.db.execute("DELETE FROM app_settings WHERE key = 'last_workspace_number';")
+            try store.db.execute("DELETE FROM schema_version WHERE version = 7;")
+        }
+        let migrated = try WorkspaceStore(databaseURL: url)
+        let workspaces = try migrated.fetchWorkspaces()
+        XCTAssertEqual(workspaces.map(\.name), ["Earlier", "Later"])
+        XCTAssertEqual(workspaces.compactMap(\.number), [1, 2])
     }
 
     func testWindowPlacementStaggersNoticeablyWithoutMovingExistingWindows() {
@@ -653,5 +718,64 @@ final class PreviewCoreTests: XCTestCase {
         )
         XCTAssertTrue(laptopScreen.contains(afterCorner))
         XCTAssertGreaterThanOrEqual(hypot(afterCorner.minX - cornerWindow.minX, afterCorner.maxY - cornerWindow.maxY), 48)
+    }
+
+    func testUnqueriedMultiRootSearchIncludesEPUBFromLaterRoot() throws {
+        let docsRoot = tempDir.appendingPathComponent("Docs", isDirectory: true)
+        let booksRoot = tempDir.appendingPathComponent("Books", isDirectory: true)
+        try FileManager.default.createDirectory(at: docsRoot, withIntermediateDirectories: false)
+        try FileManager.default.createDirectory(at: booksRoot, withIntermediateDirectories: false)
+
+        for idx in 1...4 {
+            try Data().write(to: docsRoot.appendingPathComponent("Lecture\(idx).pdf"))
+        }
+        try Data().write(to: booksRoot.appendingPathComponent("Textbook.epub"))
+
+        let results = FileSystemService().searchFiles(
+            query: "",
+            in: [docsRoot, booksRoot],
+            kinds: DocumentKind.defaultSearchKinds,
+            limit: 4
+        )
+        XCTAssertEqual(results.count, 4)
+        XCTAssertTrue(results.contains { $0.kind == .epub && $0.fileName == "Textbook.epub" })
+    }
+
+    func testClosedRestoreHistoryPersistsAcrossStoreReopen() throws {
+        let dbURL = tempDir.appendingPathComponent("restore-history.sqlite")
+        let tabEntry = ClosedRestoreEntry.tab(
+            sessionID: UUID(),
+            workspaceID: UUID(),
+            isTemporaryWindow: true,
+            group: nil,
+            tab: ClosedTabSnapshot(
+                filePath: "/tmp/Slides.pdf",
+                title: "Slides.pdf",
+                kind: .pdf,
+                pdfPageIndex: 12,
+                scrollOffsetY: 44,
+                zoomScale: 1.5,
+                orderIndex: 1
+            )
+        )
+        let sessionEntry = ClosedRestoreEntry.session(
+            ClosedSessionSnapshot(
+                sessionID: UUID(),
+                workspace: Workspace(name: "Independent", color: .amber),
+                isTemporaryWindow: true,
+                tabs: [
+                    ClosedTabSnapshot(filePath: "/tmp/Note.md", title: "Note.md", kind: .markdown, orderIndex: 0)
+                ],
+                activeTabIndex: 0
+            )
+        )
+
+        do {
+            let store = try WorkspaceStore(databaseURL: dbURL)
+            try store.saveClosedRestoreHistory([tabEntry, sessionEntry])
+        }
+        let reopened = try WorkspaceStore(databaseURL: dbURL)
+        let fetched = try reopened.fetchClosedRestoreHistory()
+        XCTAssertEqual(fetched, [tabEntry, sessionEntry])
     }
 }

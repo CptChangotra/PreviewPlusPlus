@@ -1,6 +1,7 @@
 import AppKit
 import PDFKit
 import PreviewCore
+import PreviewPDF
 import SwiftUI
 
 @MainActor
@@ -99,6 +100,12 @@ final class PreviewAppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
         true
+    }
+
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard Self.coordinator?.confirmQuit() != false else { return .terminateCancel }
+        Self.coordinator?.recordOpenTemporarySessionsBeforeQuit()
+        return .terminateNow
     }
 
     func application(_ application: NSApplication, open urls: [URL]) {
@@ -242,6 +249,11 @@ struct PreviewCommands: Commands {
             }
             .keyboardShortcut("n", modifiers: [.command, .option])
 
+            Button("New Untitled Markdown Note") {
+                activeSession?.createUntitledMarkdownNote()
+            }
+            .disabled(activeSession == nil)
+
             Button("Open File…") {
                 activeSession?.openFilePanel()
             }
@@ -258,6 +270,12 @@ struct PreviewCommands: Commands {
                 activeSession?.isQuickOpenPresented.toggle()
             }
             .keyboardShortcut("t", modifiers: .command)
+
+            Button(coordinator.restoreClosedMenuTitle) {
+                coordinator.restoreLastClosed(preferringSession: activeSession)
+            }
+            .keyboardShortcut("t", modifiers: [.command, .shift])
+            .disabled(!coordinator.canRestoreClosedEntry)
 
             if activeSession?.activeGroup == nil {
                 Button("New Group…") {
@@ -437,7 +455,7 @@ struct PreviewCommands: Commands {
             Button("Text Box") {
                 activeSession?.togglePDFInteractionMode(.freeText)
             }
-            .keyboardShortcut("t", modifiers: [.command, .shift])
+            .keyboardShortcut("t", modifiers: [.command, .option])
             .disabled(activeKind != .pdf)
 
             Button("Freehand Draw (Ink)") {
@@ -445,6 +463,35 @@ struct PreviewCommands: Commands {
             }
             .keyboardShortcut("d", modifiers: [.command, .shift])
             .disabled(activeKind != .pdf)
+
+            Menu("Shapes") {
+                ForEach([PDFInteractionMode.rectangle, .ellipse, .line, .arrow], id: \.self) { mode in
+                    Button(mode.displayLabel) { activeSession?.togglePDFInteractionMode(mode) }
+                }
+            }
+            .disabled(activeKind != .pdf)
+
+            Button("Erase Ink") {
+                activeSession?.togglePDFInteractionMode(.eraseInk)
+            }
+            .disabled(activeKind != .pdf)
+
+            Button("Export Flattened PDF…") {
+                activeSession?.exportActiveDocumentAsPDF(flattenAnnotations: true)
+            }
+            .disabled(activeKind != .pdf)
+
+            Button("Mark Redaction") {
+                activeSession?.armPDFInteractionMode(.redact)
+            }
+            .disabled(activeKind != .pdf)
+
+            Button("Export Redacted Copy…") {
+                if let session = activeSession, let tabID = session.activeTab?.id {
+                    session.exportRedactedPDF(for: tabID)
+                }
+            }
+            .disabled(activeSession?.activeTab.map { activeSession?.pdfRedactions[$0.id]?.isEmpty != false } ?? true)
 
             Button("Sign PDF") {
                 activeSession?.toggleSignatureTool()
@@ -592,17 +639,19 @@ struct PreviewCommands: Commands {
 
             Divider()
 
-            Button("Previous View Mode") {
-                activeSession?.cyclePDFDisplayMode(by: -1)
+            Button(activeKind == .epub ? "Previous Chapter" : "Previous View Mode") {
+                if activeKind == .epub { activeSession?.stepEPUBChapter(by: -1) }
+                else { activeSession?.cyclePDFDisplayMode(by: -1) }
             }
             .keyboardShortcut(.leftArrow, modifiers: [.command, .option])
-            .disabled(activeKind != .pdf)
+            .disabled(activeKind != .pdf && activeKind != .epub)
 
-            Button("Next View Mode") {
-                activeSession?.cyclePDFDisplayMode(by: 1)
+            Button(activeKind == .epub ? "Next Chapter" : "Next View Mode") {
+                if activeKind == .epub { activeSession?.stepEPUBChapter(by: 1) }
+                else { activeSession?.cyclePDFDisplayMode(by: 1) }
             }
             .keyboardShortcut(.rightArrow, modifiers: [.command, .option])
-            .disabled(activeKind != .pdf)
+            .disabled(activeKind != .pdf && activeKind != .epub)
 
             Button("Single Page") {
                 activeSession?.pdfDisplayMode = .singlePage
@@ -636,17 +685,19 @@ struct PreviewCommands: Commands {
 
             Divider()
 
-            Button("Previous Page") {
-                activeSession?.stepPDFPage(by: -1)
+            Button(activeKind == .epub ? "Previous Chapter" : "Previous Page") {
+                if activeKind == .epub { activeSession?.stepEPUBChapter(by: -1) }
+                else { activeSession?.stepPDFPage(by: -1) }
             }
             .keyboardShortcut(.upArrow, modifiers: .command)
-            .disabled(activeKind != .pdf)
+            .disabled(activeKind != .pdf && activeKind != .epub)
 
-            Button("Next Page") {
-                activeSession?.stepPDFPage(by: 1)
+            Button(activeKind == .epub ? "Next Chapter" : "Next Page") {
+                if activeKind == .epub { activeSession?.stepEPUBChapter(by: 1) }
+                else { activeSession?.stepPDFPage(by: 1) }
             }
             .keyboardShortcut(.downArrow, modifiers: .command)
-            .disabled(activeKind != .pdf)
+            .disabled(activeKind != .pdf && activeKind != .epub)
 
             Divider()
 
