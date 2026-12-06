@@ -266,6 +266,7 @@ extension WorkspaceSessionController {
                     pdfPageIndex: tab.pdfPageIndex,
                     scrollOffsetY: tab.scrollOffsetY,
                     zoomScale: tab.zoomScale,
+                    zoomMode: tab.zoomMode,
                     epubChapterIndex: epubChapterIndices[tab.id],
                     orderIndex: idx,
                     splitGroupID: tab.splitGroupID,

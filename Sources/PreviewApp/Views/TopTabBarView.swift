@@ -106,7 +106,7 @@ struct TitleBarHitRegion: Equatable, Sendable {
     }
 }
 
-private struct TitleBarHitRegionKey: PreferenceKey {
+struct TitleBarHitRegionKey: PreferenceKey {
     static let defaultValue: [TitleBarHitRegion] = []
 
     static func reduce(value: inout [TitleBarHitRegion], nextValue: () -> [TitleBarHitRegion]) {
@@ -114,7 +114,7 @@ private struct TitleBarHitRegionKey: PreferenceKey {
     }
 }
 
-private extension View {
+extension View {
     func registerTitleBarRegion(_ kind: TitleBarHitRegion.Kind) -> some View {
         background {
             GeometryReader { proxy in
@@ -147,6 +147,7 @@ struct TopTabBarView: View {
     @Bindable var session: WorkspaceSessionController
 
     var showHorizontalTabs = true
+    var showLeftSidebarControls = true
     var onRequestNewWorkspace: () -> Void
 
     @State private var hoveredTabID: UUID?
@@ -159,7 +160,6 @@ struct TopTabBarView: View {
         }
         .frame(height: Self.barHeight)
         .registerTitleBarRegion(.bar)
-        .coordinateSpace(name: "previewTitleBar")
         .onPreferenceChange(TitleBarHitRegionKey.self) { regions in
             session.titleBarHitRegions = regions
         }
@@ -170,7 +170,8 @@ struct TopTabBarView: View {
         let liveEntries = showHorizontalTabs ? TabBarEntry.build(from: session.tabs) : []
         let isDraggingOrSettling = dragController.isDragging || dragController.isSettling
         let displayedEntries = isDraggingOrSettling ? (dragController.frozenEntries ?? liveEntries) : liveEntries
-        let slotCapacity = max(0, availableWidth - 350)
+        let reservedWidth: CGFloat = showLeftSidebarControls ? 360 : 150
+        let slotCapacity = max(0, availableWidth - reservedWidth)
         let gaps = Self.tabSpacing * CGFloat(max(0, displayedEntries.count - 1))
         let liveTabWidth = max(104, min(Self.standardTabWidth, (slotCapacity - gaps) / CGFloat(max(1, displayedEntries.count))))
         let tabWidth = isDraggingOrSettling ? dragController.frozenTabWidth : liveTabWidth
@@ -188,24 +189,39 @@ struct TopTabBarView: View {
         return ZStack(alignment: .bottom) {
             // Subtle titlebar track + bottom seam behind tabs; active Chrome tab paints over the seam.
             Rectangle()
-                .fill(Color(nsColor: AppSurfaceColors.middleCanvasBackground))
+                .fill(Color(nsColor: AppSurfaceColors.tabStripTrackBackground))
                 .overlay(alignment: .bottom) {
                     Rectangle()
-                        .fill(Color.primary.opacity(0.10))
+                        .fill(AppSurfaceColors.tabOutlineStroke.opacity(0.55))
                         .frame(height: 1)
                 }
 
             HStack(alignment: .center, spacing: 8) {
-                // Exact clearance for traffic lights (or shifted left to traffic-light origin in fullscreen)
-                Spacer().frame(width: session.isFullScreen ? 12 : 78)
+                if showLeftSidebarControls {
+                    // Exact clearance for traffic lights when left island is collapsed (or in fullscreen)
+                    Spacer().frame(width: session.isFullScreen ? 8 : 70)
 
-                workspaceMenuPill
+                    Button {
+                        session.toggleLeftSidebar()
+                    } label: {
+                        Image(systemName: "sidebar.leading")
+                            .font(.system(size: 13))
+                            .foregroundStyle(session.uiState.isLeftSidebarVisible ? .primary : .secondary)
+                            .frame(width: 26, height: 26)
+                    }
+                    .buttonStyle(.borderless)
+                    .accessibilityLabel("Show Folder Sidebar")
+                    .help("Show Folder Pane (⌘B)")
                     .registerTitleBarRegion(.control)
-                    .frame(maxHeight: .infinity, alignment: .center)
 
-                Divider()
-                    .frame(height: 16)
-                    .opacity(0.4)
+                    WorkspaceMenuPillView(session: session)
+                        .registerTitleBarRegion(.control)
+                        .frame(maxHeight: .infinity, alignment: .center)
+
+                    Divider()
+                        .frame(height: 16)
+                        .opacity(0.4)
+                }
 
                 // Chrome-style protruding tabs (or subdivided split-pane group) + quick-open '+' + hover 't.square'
                 ScrollView(.horizontal, showsIndicators: false) {
@@ -292,10 +308,11 @@ struct TopTabBarView: View {
                                     .font(.system(size: 11.5, weight: .medium))
                                     .foregroundStyle(.secondary)
                                     .frame(width: 24, height: 24, alignment: .center)
-                                    .background(Circle().fill(Color.primary.opacity(0.05)))
+                                    .background(Circle().fill(AppSurfaceColors.sidebarButtonFill))
                                     .contentShape(Circle())
                             }
                             .buttonStyle(.plain)
+                            .accessibilityLabel("Open File in New Tab")
                             .help("Search & Open Workspace File (⌘T)")
 
                             if session.activeGroup == nil && isHoveringTabStrip {
@@ -306,10 +323,11 @@ struct TopTabBarView: View {
                                         .font(.system(size: 11.5, weight: .medium))
                                         .foregroundStyle(.secondary)
                                         .frame(width: 24, height: 24, alignment: .center)
-                                        .background(Circle().fill(Color.primary.opacity(0.06)))
+                                        .background(Circle().fill(AppSurfaceColors.sidebarButtonFill))
                                         .contentShape(Circle())
                                 }
                                 .buttonStyle(.plain)
+                                .accessibilityLabel("New Group")
                                 .help("New Group")
                                 .transition(.opacity.combined(with: .scale(scale: 0.85)))
                             }
@@ -321,7 +339,8 @@ struct TopTabBarView: View {
                     }
                     .animation(isDraggingOrSettling ? nil : .easeInOut(duration: 0.18), value: session.tabs.map(\.id))
                     .animation(isDraggingOrSettling ? nil : .easeInOut(duration: 0.18), value: displayedEntries.map(\.id))
-                    .padding(.horizontal, 4)
+                    .padding(.leading, showLeftSidebarControls ? 4 : 8)
+                    .padding(.trailing, 4)
                     .frame(height: Self.barHeight, alignment: .bottom)
                     .background {
                         TabStripScrollViewProbe(dragController: dragController)
@@ -396,104 +415,22 @@ struct TopTabBarView: View {
             }
             .buttonStyle(.borderless)
             .disabled(!session.canSplitFocusedPane)
+            .accessibilityLabel("Split Pane")
             .help(Text(verbatim: "Split Pane with Another Open Tab (⌘\\)"))
 
-            Button {
-                session.toggleLeftSidebar()
-            } label: {
-                Image(systemName: "sidebar.leading")
-                    .font(.system(size: 13))
-                    .foregroundStyle(session.uiState.isLeftSidebarVisible ? .primary : .secondary)
-                    .frame(width: 26, height: 26)
-            }
-            .buttonStyle(.borderless)
-            .help("Toggle Folder Pane (⌘B)")
-
-            Button {
-                session.toggleRightInspector()
-            } label: {
-                Image(systemName: "sidebar.trailing")
-                    .font(.system(size: 13))
-                    .foregroundStyle(session.uiState.isRightInspectorVisible ? .primary : .secondary)
-                    .frame(width: 26, height: 26)
-            }
-            .buttonStyle(.borderless)
-            .help("Toggle Tools Pane (⌘⌥B)")
-        }
-    }
-
-    private var workspaceMenuPill: some View {
-        let wsNumber = session.isTemporaryWindow ? nil : coordinator.workspaceNumber(for: session.workspace.id)
-        let pillColor = session.headerColor.swiftUIColor
-
-        return Button {
-            withAnimation(.easeOut(duration: 0.14)) {
-                session.isWorkspaceSwitcherPresented.toggle()
-            }
-        } label: {
-            HStack(alignment: .center, spacing: 5) {
-                if let group = session.activeGroup {
-                    if !group.isIndependent {
-                        if let wsNumber {
-                            Text("\(wsNumber)")
-                                .font(.system(size: 10, weight: .bold, design: .rounded))
-                                .monospacedDigit()
-                                .foregroundStyle(.secondary)
-                        }
-                        Text(session.workspace.name)
-                            .font(.system(size: 12.5, weight: .semibold))
-                            .lineLimit(1)
-                        Text(">>")
-                            .font(.system(size: 11, weight: .semibold))
-                            .foregroundStyle(.secondary)
-                    }
-                    Image(systemName: "t.square")
-                        .font(.system(size: 12, weight: .semibold))
-                        .frame(width: 14, height: 14, alignment: .center)
-                    Text(group.name)
-                        .font(.system(size: 12.5, weight: .semibold))
-                        .lineLimit(1)
-                } else {
-                    if session.isTemporaryWindow {
-                        Text("🪟")
-                            .font(.system(size: 12))
-                    } else if let wsNumber {
-                        Text("\(wsNumber)")
-                            .font(.system(size: 10, weight: .bold, design: .rounded))
-                            .monospacedDigit()
-                            .padding(.horizontal, 5)
-                            .padding(.vertical, 1)
-                            .background(pillColor.opacity(0.28), in: RoundedRectangle(cornerRadius: 4, style: .continuous))
-                    } else {
-                        Text("📚")
-                            .font(.system(size: 12))
-                    }
-                    Text(session.workspace.name)
-                        .font(.system(size: 12.5, weight: .semibold))
-                        .lineLimit(1)
+            if !session.uiState.isRightInspectorVisible {
+                Button {
+                    session.toggleRightInspector()
+                } label: {
+                    Image(systemName: "sidebar.trailing")
+                        .font(.system(size: 13))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 26, height: 26)
                 }
-                Image(systemName: "chevron.down")
-                    .font(.system(size: 9, weight: .semibold))
-                    .foregroundStyle(.secondary)
+                .buttonStyle(.borderless)
+                .accessibilityLabel("Show Tools Inspector")
+                .help("Toggle Tools Pane (⌘⌥B)")
             }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 4.5)
-            .background(
-                pillColor.opacity(0.20),
-                in: Capsule()
-            )
-            .overlay(
-                Capsule()
-                    .strokeBorder(pillColor.opacity(0.85), lineWidth: 1.5)
-            )
-        }
-        .buttonStyle(.plain)
-        .fixedSize()
-        .help("Switch Workspace, Group, Folder, or Color")
-        .onGeometryChange(for: CGRect.self) { proxy in
-            proxy.frame(in: .named("workspaceWindow"))
-        } action: { newFrame in
-            session.workspacePillFrame = newFrame
         }
     }
 
@@ -523,10 +460,13 @@ struct TopTabBarView: View {
 
         return ZStack {
             ChromeTabShape()
-                .fill(isActive ? Color(nsColor: AppSurfaceColors.sidePanelBackground) : Color.primary.opacity(0.05))
+                .fill(isActive ? AppSurfaceColors.focusedTabFill : AppSurfaceColors.unfocusedTabFill)
                 .overlay(
                     ChromeTabOutlineShape()
-                        .stroke(Color.primary.opacity(0.11), lineWidth: 1)
+                        .stroke(
+                            AppSurfaceColors.tabOutlineStroke.opacity(isActive ? 1.0 : 0.45),
+                            lineWidth: isActive ? 1 : 0.75
+                        )
                 )
 
             HStack(spacing: Self.splitSlotInnerGap) {
@@ -591,15 +531,22 @@ struct TopTabBarView: View {
                 .frame(width: width, height: 26)
                 .background(
                     RoundedRectangle(cornerRadius: 6)
-                        .fill(isFocused ? Color(nsColor: AppSurfaceColors.sidePanelBackground) : (isHovered ? Color.primary.opacity(0.07) : Color.clear))
+                        .fill(
+                            isFocused
+                                ? AppSurfaceColors.focusedTabFill
+                                : (isHovered ? AppSurfaceColors.unfocusedTabHoverFill : Color.clear)
+                        )
                 )
                 .overlay(
                     RoundedRectangle(cornerRadius: 6)
                         .strokeBorder(
-                            isFocused ? session.headerColor.swiftUIColor.opacity(0.55) : Color.primary.opacity(0.06),
-                            lineWidth: isFocused ? 1 : 0.5
+                            isFocused
+                                ? AppSurfaceColors.tabOutlineStroke.opacity(0.65)
+                                : Color.clear,
+                            lineWidth: isFocused ? 0.75 : 0
                         )
                 )
+                .opacity(isFocused ? 1.0 : (isHovered ? 0.78 : 0.54))
                 .contentShape(RoundedRectangle(cornerRadius: 6))
             }
             .buttonStyle(.plain)
@@ -622,7 +569,7 @@ struct TopTabBarView: View {
             }
             .buttonStyle(.plain)
             .padding(.trailing, 6)
-            .opacity(isFocused || isHovered ? 0.85 : 0.45)
+            .opacity(isFocused ? 0.85 : (isHovered ? 0.72 : 0.35))
             .help("Close Pane from Split")
             .onGeometryChange(for: CGRect.self) { proxy in
                 proxy.frame(in: .named("previewTitleBar"))
@@ -709,14 +656,18 @@ struct TopTabBarView: View {
                     Group {
                         if isActive {
                             ChromeTabShape()
-                                .fill(Color(nsColor: AppSurfaceColors.sidePanelBackground))
+                                .fill(AppSurfaceColors.focusedTabFill)
                                 .overlay(
                                     ChromeTabOutlineShape()
-                                        .stroke(Color.primary.opacity(0.11), lineWidth: 1)
+                                        .stroke(AppSurfaceColors.tabOutlineStroke, lineWidth: 1)
                                 )
-                        } else if isHovered {
+                        } else {
                             ChromeTabShape()
-                                .fill(Color.primary.opacity(0.06))
+                                .fill(isHovered ? AppSurfaceColors.unfocusedTabHoverFill : AppSurfaceColors.unfocusedTabFill)
+                                .overlay(
+                                    ChromeTabOutlineShape()
+                                        .stroke(AppSurfaceColors.tabOutlineStroke.opacity(0.45), lineWidth: 0.75)
+                                )
                         }
                     }
                 )
@@ -1259,5 +1210,89 @@ struct WorkspaceSwitcherPopoverView: View {
             .foregroundStyle(.secondary)
             .padding(.horizontal, 6)
             .padding(.top, 2)
+    }
+}
+
+struct WorkspaceMenuPillView: View {
+    @Environment(AppCoordinator.self) private var coordinator
+    @Bindable var session: WorkspaceSessionController
+    var isCompact: Bool = false
+
+    var body: some View {
+        let wsNumber = session.isTemporaryWindow ? nil : coordinator.workspaceNumber(for: session.workspace.id)
+        let pillColor = session.headerColor.swiftUIColor
+
+        Button {
+            withAnimation(.easeOut(duration: 0.14)) {
+                session.isWorkspaceSwitcherPresented.toggle()
+            }
+        } label: {
+            HStack(alignment: .center, spacing: 5) {
+                if let group = session.activeGroup {
+                    if !group.isIndependent && !isCompact {
+                        if let wsNumber {
+                            Text("\(wsNumber)")
+                                .font(.system(size: 10, weight: .bold, design: .rounded))
+                                .monospacedDigit()
+                                .foregroundStyle(.secondary)
+                        }
+                        Text(session.workspace.name)
+                            .font(.system(size: 12.5, weight: .semibold))
+                            .lineLimit(1)
+                        Text(">>")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(.secondary)
+                    }
+                    Image(systemName: "t.square")
+                        .font(.system(size: 12, weight: .semibold))
+                        .frame(width: 14, height: 14, alignment: .center)
+                    Text(group.name)
+                        .font(.system(size: isCompact ? 11.5 : 12.5, weight: .semibold))
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                } else {
+                    if session.isTemporaryWindow {
+                        Text("🪟")
+                            .font(.system(size: 11))
+                    } else if let wsNumber {
+                        Text("\(wsNumber)")
+                            .font(.system(size: 10, weight: .bold, design: .rounded))
+                            .monospacedDigit()
+                            .padding(.horizontal, 4.5)
+                            .padding(.vertical, 1)
+                            .background(pillColor.opacity(0.28), in: RoundedRectangle(cornerRadius: 4, style: .continuous))
+                    } else {
+                        Text("📚")
+                            .font(.system(size: 11))
+                    }
+                    Text(session.workspace.name)
+                        .font(.system(size: isCompact ? 11.5 : 12.5, weight: .semibold))
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                }
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 8.5, weight: .semibold))
+                    .foregroundStyle(.secondary)
+            }
+            .padding(.horizontal, isCompact ? 8 : 10)
+            .padding(.vertical, 4)
+            .background(
+                pillColor.opacity(0.20),
+                in: Capsule()
+            )
+            .overlay(
+                Capsule()
+                    .strokeBorder(pillColor.opacity(0.85), lineWidth: 1.5)
+            )
+        }
+        .buttonStyle(.plain)
+        .fixedSize(horizontal: !isCompact, vertical: true)
+        .accessibilityLabel("Workspace: \(session.activeGroup?.name ?? session.workspace.name)")
+        .help("Switch Workspace, Group, Folder, or Color")
+        .onGeometryChange(for: CGRect.self) { proxy in
+            proxy.frame(in: .named("workspaceWindow"))
+        } action: { newFrame in
+            session.workspacePillFrame = newFrame
+        }
     }
 }

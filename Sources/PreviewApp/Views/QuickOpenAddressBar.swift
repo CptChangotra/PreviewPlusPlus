@@ -256,10 +256,11 @@ struct QuickOpenAddressBar: View {
                 .padding(.vertical, 7)
             }
             .frame(width: 560)
-            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
             .overlay(
                 RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .strokeBorder(Color.primary.opacity(0.12), lineWidth: 1)
+                    .strokeBorder(AppSurfaceColors.islandBorderStroke, lineWidth: 1)
             )
             .shadow(color: .black.opacity(0.24), radius: 28, y: 12)
             .padding(.top, 76)

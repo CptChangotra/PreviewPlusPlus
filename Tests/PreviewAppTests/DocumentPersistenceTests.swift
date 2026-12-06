@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import PreviewCore
 import PreviewPDF
@@ -121,6 +122,38 @@ final class DocumentPersistenceTests: XCTestCase {
             XCTAssertEqual(try Data(contentsOf: url), saved)
             let reopened = try first.coordinator.pdfEngine.openDocument(at: url)
             XCTAssertEqual(reopened.page(at: 0)?.annotations.filter { $0.type == "Text" }.compactMap(\.contents), ["other window"])
+        }
+    }
+
+    @MainActor
+    func testIdenticalContentDoesNotFalseConflictAndForceSaveOverwritesExternalChanges() throws {
+        try withSession { session, folder in
+            let url = folder.appendingPathComponent("note.md")
+            try Data("hello".utf8).write(to: url)
+            session.openFile(url)
+            let tab = try XCTUnwrap(session.activeTab)
+
+            // Rewrite identical bytes (new inode/mtime) -> should NOT trigger conflict
+            try Data("hello".utf8).write(to: url, options: .atomic)
+            session.checkForExternalDocumentChange(tab.id)
+            XCTAssertFalse(session.documentConflicts.contains(tab.id))
+
+            // Real disk edit while clean -> automatically reloads disk content
+            try Data("updated externally".utf8).write(to: url, options: .atomic)
+            session.checkForExternalDocumentChange(tab.id)
+            XCTAssertFalse(session.documentConflicts.contains(tab.id))
+            XCTAssertEqual(session.markdownTexts[tab.id], "updated externally")
+
+            // Real disk edit while dirty -> conflict detected, forceSaveDocument overwrites disk cleanly
+            session.updateMarkdownText("local force edit", for: tab.id)
+            try Data("competing disk edit".utf8).write(to: url, options: .atomic)
+            session.saveActiveDocument()
+            XCTAssertTrue(session.documentConflicts.contains(tab.id))
+
+            XCTAssertTrue(session.forceSaveDocument(tab.id))
+            XCTAssertFalse(session.documentConflicts.contains(tab.id))
+            XCTAssertFalse(session.hasDirtyDocuments)
+            XCTAssertEqual(try String(contentsOf: url, encoding: .utf8), "local force edit")
         }
     }
 
@@ -418,7 +451,7 @@ final class DocumentPersistenceTests: XCTestCase {
                 try store.db.execute("ALTER TABLE \(table) DROP COLUMN split_group_id;")
                 try store.db.execute("ALTER TABLE \(table) DROP COLUMN split_weight;")
             }
-            try store.db.execute("DELETE FROM schema_version WHERE version = 8;")
+            try store.db.execute("DELETE FROM schema_version WHERE version >= 8;")
 
             let migrated = try WorkspaceStore(databaseURL: folder.appendingPathComponent("workspace.sqlite"))
             for tabs in [try migrated.fetchTabs(for: workspaceID), try migrated.fetchGroupTabs(for: group.id)] {
@@ -552,5 +585,91 @@ final class DocumentPersistenceTests: XCTestCase {
         let restoredSession = coordinator.session(for: restoredWinID)
         XCTAssertEqual(restoredSession.tabs.map(\.fileURL.lastPathComponent), ["First.md", "Deck.pdf"])
         XCTAssertEqual(restoredSession.activeTab?.fileURL.lastPathComponent, "Deck.pdf")
+    }
+
+    @MainActor
+    func testClosingLastTabInIndependentWindowClosesWindowAndKeepsWorkspaceWindowsOpen() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: folder) }
+
+        let note1URL = folder.appendingPathComponent("One.md")
+        let note2URL = folder.appendingPathComponent("Two.md")
+        try Data("# One\n".utf8).write(to: note1URL)
+        try Data("# Two\n".utf8).write(to: note2URL)
+
+        let coordinator = AppCoordinator(store: try WorkspaceStore(inMemory: true))
+        let delegate = PreviewAppDelegate()
+        XCTAssertTrue(delegate.applicationShouldTerminateAfterLastWindowClosed(NSApplication.shared))
+
+        // 1. Persisted workspace window stays open when closing its last tab.
+        let workspace = try XCTUnwrap(coordinator.workspaces.first)
+        let wsSession = coordinator.session(for: workspace.id)
+        let wsWindow = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 320, height: 240),
+            styleMask: [.titled, .closable],
+            backing: .buffered,
+            defer: false
+        )
+        wsWindow.isReleasedWhenClosed = false
+        coordinator.registerWindow(wsWindow, forSession: wsSession)
+        let wsObserver = NotificationCenter.default.addObserver(
+            forName: NSWindow.willCloseNotification,
+            object: wsWindow,
+            queue: .main
+        ) { _ in
+            MainActor.assumeIsolated {
+                coordinator.unregisterWindow(forSession: wsSession)
+            }
+        }
+        defer { NotificationCenter.default.removeObserver(wsObserver) }
+
+        wsSession.openFile(note1URL, inNewTab: false, allowOutsideWorkspacePrompt: false)
+        let wsTabID = try XCTUnwrap(wsSession.activeTab?.id)
+        wsSession.closeTab(wsTabID)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+        XCTAssertTrue(wsSession.tabs.isEmpty)
+        XCTAssertTrue(coordinator.hasOpenWorkspaceWindows)
+        wsWindow.close()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.02))
+        XCTAssertFalse(coordinator.hasOpenWorkspaceWindows)
+
+        // 2. Independent window stays open while tabs remain, then closes when its last tab closes.
+        let tempID = coordinator.createTemporaryWindowID()
+        let tempSession = coordinator.session(for: tempID)
+        let tempWindow = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 320, height: 240),
+            styleMask: [.titled, .closable],
+            backing: .buffered,
+            defer: false
+        )
+        tempWindow.isReleasedWhenClosed = false
+        coordinator.registerWindow(tempWindow, forSession: tempSession)
+        let tempObserver = NotificationCenter.default.addObserver(
+            forName: NSWindow.willCloseNotification,
+            object: tempWindow,
+            queue: .main
+        ) { _ in
+            MainActor.assumeIsolated {
+                coordinator.unregisterWindow(forSession: tempSession)
+            }
+        }
+        defer { NotificationCenter.default.removeObserver(tempObserver) }
+
+        tempSession.openFile(note1URL, inNewTab: false, allowOutsideWorkspacePrompt: false)
+        tempSession.openFile(note2URL, inNewTab: true, allowOutsideWorkspacePrompt: false)
+        XCTAssertEqual(tempSession.tabs.count, 2)
+
+        let firstID = tempSession.tabs[0].id
+        tempSession.closeTab(firstID)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+        XCTAssertEqual(tempSession.tabs.count, 1)
+        XCTAssertTrue(coordinator.hasOpenWorkspaceWindows)
+
+        let lastID = try XCTUnwrap(tempSession.tabs.first?.id)
+        tempSession.closeTab(lastID)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+        XCTAssertFalse(coordinator.hasOpenWorkspaceWindows)
+        XCTAssertEqual(coordinator.restoreClosedMenuTitle, "Reopen Closed Tab")
     }
 }

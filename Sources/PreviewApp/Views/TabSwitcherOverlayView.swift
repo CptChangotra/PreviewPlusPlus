@@ -62,10 +62,11 @@ struct TabSwitcherOverlayView: View {
                 .background(Color.primary.opacity(0.03))
             }
             .frame(width: 680)
-            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
             .overlay(
                 RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .strokeBorder(Color.primary.opacity(0.14), lineWidth: 1)
+                    .strokeBorder(AppSurfaceColors.islandBorderStroke, lineWidth: 1)
             )
             .shadow(color: .black.opacity(0.32), radius: 24, y: 12)
         }

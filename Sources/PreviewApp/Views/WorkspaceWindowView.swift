@@ -32,24 +32,28 @@ struct WorkspaceWindowView: View {
     }
 
     var body: some View {
+        let islandShape = ConcentricRectangle(
+            corners: .concentric(minimum: .fixed(AppGlassLayout.islandCornerRadius)),
+            isUniform: true
+        )
+        let edgePad = session.isFullScreen ? CGFloat(8) : AppGlassLayout.windowPadding
+        let topPad = session.isFullScreen ? max(8, session.fullScreenTopInset) : AppGlassLayout.windowPadding
+
         ZStack(alignment: .top) {
-            VStack(spacing: 0) {
-                if !session.isFullScreen {
-                    TopTabBarView(session: session) {
-                        showNewWorkspaceSheet = true
-                    }
-                }
+            Color(nsColor: AppSurfaceColors.windowCanvasBackground)
+                .ignoresSafeArea()
 
-                GeometryReader { windowGeo in
-                    let maxPaneWidth = max(220, floor(windowGeo.size.width / 3.0))
-                    let effectiveLeftWidth = min(max(180, leftSidebarWidth), maxPaneWidth)
-                    let effectiveRightWidth = min(max(180, rightInspectorWidth), maxPaneWidth)
+            GeometryReader { windowGeo in
+                let maxPaneWidth = max(220, floor(windowGeo.size.width / 3.0))
+                let effectiveLeftWidth = min(max(180, leftSidebarWidth), maxPaneWidth)
+                let effectiveRightWidth = min(max(180, rightInspectorWidth), maxPaneWidth)
 
+                GlassEffectContainer(spacing: AppGlassLayout.islandGap) {
                     HStack(spacing: 0) {
                         if session.uiState.isLeftSidebarVisible {
-                            LeftSidebarView(session: session)
-                                .frame(width: effectiveLeftWidth)
-                            PaneResizeDivider(isLeading: true) { delta in
+                            leftIsland(width: effectiveLeftWidth, shape: islandShape)
+
+                            PaneResizeDivider(width: AppGlassLayout.islandGap, isLeading: true) { delta in
                                 if dragStartLeftWidth == nil {
                                     dragStartLeftWidth = effectiveLeftWidth
                                 }
@@ -60,31 +64,10 @@ struct WorkspaceWindowView: View {
                             }
                         }
 
-                        GeometryReader { geo in
-                            ZStack(alignment: .topTrailing) {
-                                splitPanesCanvas(availableWidth: geo.size.width)
-                                    .onAppear {
-                                        session.availableCanvasWidth = geo.size.width
-                                    }
-                                    .onChange(of: geo.size.width) { _, newWidth in
-                                        session.availableCanvasWidth = newWidth
-                                    }
-
-                                // Live FreeText mini-pane bulging out from the right pane edge
-                                if session.activeFreeTextSession != nil {
-                                    FreeTextInspectorMiniPane(session: session)
-                                        .padding(.top, 52)
-                                        .padding(.trailing, 8)
-                                        .transition(.move(edge: .trailing).combined(with: .opacity))
-                                }
-                            }
-                            .animation(.easeOut(duration: 0.16), value: session.activeFreeTextSession != nil)
-                        }
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .background(Color(nsColor: AppSurfaceColors.middleCanvasBackground))
+                        contentIsland(shape: islandShape)
 
                         if session.uiState.isRightInspectorVisible {
-                            PaneResizeDivider(isLeading: false) { delta in
+                            PaneResizeDivider(width: AppGlassLayout.islandGap, isLeading: false) { delta in
                                 if dragStartRightWidth == nil {
                                     dragStartRightWidth = effectiveRightWidth
                                 }
@@ -93,73 +76,74 @@ struct WorkspaceWindowView: View {
                             } onEnded: {
                                 dragStartRightWidth = nil
                             }
-                            RightInspectorView(
-                                session: session,
-                                onRequestSlideInSheet: { session.isSlideInSheetPresented = true },
-                                onRequestSignaturePad: { session.isSignaturePadPresented = true }
-                            )
-                            .frame(width: effectiveRightWidth)
+
+                            rightIsland(width: effectiveRightWidth, shape: islandShape)
                         }
                     }
-                    .overlay(alignment: .leading) {
-                        if !session.uiState.isLeftSidebarVisible {
-                            HStack(spacing: 0) {
-                                if isHoveringLeftBuffer {
-                                    LeftSidebarView(session: session)
-                                        .frame(width: effectiveLeftWidth)
-                                        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                                        .overlay(
-                                            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                                .strokeBorder(Color.primary.opacity(0.09), lineWidth: 1)
-                                        )
-                                        .shadow(color: .black.opacity(0.10), radius: 12, x: 4)
-                                        .padding(.vertical, 6)
-                                        .padding(.leading, 4)
-                                        .transition(.move(edge: .leading).combined(with: .opacity))
-                                } else {
-                                    Color.clear
-                                        .frame(width: 14)
-                                        .contentShape(Rectangle())
-                                }
-                            }
-                            .frame(maxHeight: .infinity)
-                            .onHover { hovering in
-                                withAnimation(.easeOut(duration: 0.16)) {
-                                    isHoveringLeftBuffer = hovering
-                                }
-                            }
-                        }
-                    }
-                    .overlay(alignment: .trailing) {
-                        if !session.uiState.isRightInspectorVisible {
-                            HStack(spacing: 0) {
-                                if isHoveringRightBuffer {
-                                    RightInspectorView(
-                                        session: session,
-                                        onRequestSlideInSheet: { session.isSlideInSheetPresented = true },
-                                        onRequestSignaturePad: { session.isSignaturePadPresented = true }
-                                    )
-                                    .frame(width: effectiveRightWidth)
-                                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    .padding(.horizontal, edgePad)
+                    .padding(.bottom, edgePad)
+                    .padding(.top, topPad)
+                }
+                .overlay(alignment: .leading) {
+                    if !session.uiState.isLeftSidebarVisible {
+                        HStack(spacing: 0) {
+                            if isHoveringLeftBuffer {
+                                LeftSidebarView(session: session)
+                                    .frame(width: effectiveLeftWidth)
+                                    .clipShape(RoundedRectangle(cornerRadius: AppGlassLayout.islandCornerRadius, style: .continuous))
+                                    .glassEffect(.regular, in: RoundedRectangle(cornerRadius: AppGlassLayout.islandCornerRadius, style: .continuous))
                                     .overlay(
-                                        RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                            .strokeBorder(Color.primary.opacity(0.09), lineWidth: 1)
+                                        RoundedRectangle(cornerRadius: AppGlassLayout.islandCornerRadius, style: .continuous)
+                                            .strokeBorder(AppSurfaceColors.islandBorderStroke, lineWidth: 1)
                                     )
-                                    .shadow(color: .black.opacity(0.10), radius: 12, x: -4)
-                                    .padding(.vertical, 6)
-                                    .padding(.trailing, 4)
-                                    .transition(.move(edge: .trailing).combined(with: .opacity))
-                                } else {
-                                    Color.clear
-                                        .frame(width: 14)
-                                        .contentShape(Rectangle())
-                                }
+                                    .shadow(color: .black.opacity(0.14), radius: 14, x: 4)
+                                    .padding(.vertical, edgePad)
+                                    .padding(.leading, edgePad)
+                                    .transition(.move(edge: .leading).combined(with: .opacity))
+                            } else {
+                                Color.clear
+                                    .frame(width: 14)
+                                    .contentShape(Rectangle())
                             }
-                            .frame(maxHeight: .infinity)
-                            .onHover { hovering in
-                                withAnimation(.easeOut(duration: 0.16)) {
-                                    isHoveringRightBuffer = hovering
-                                }
+                        }
+                        .frame(maxHeight: .infinity)
+                        .onHover { hovering in
+                            withAnimation(.easeOut(duration: 0.16)) {
+                                isHoveringLeftBuffer = hovering
+                            }
+                        }
+                    }
+                }
+                .overlay(alignment: .trailing) {
+                    if !session.uiState.isRightInspectorVisible {
+                        HStack(spacing: 0) {
+                            if isHoveringRightBuffer {
+                                RightInspectorView(
+                                    session: session,
+                                    onRequestSlideInSheet: { session.isSlideInSheetPresented = true },
+                                    onRequestSignaturePad: { session.isSignaturePadPresented = true }
+                                )
+                                .frame(width: effectiveRightWidth)
+                                .clipShape(RoundedRectangle(cornerRadius: AppGlassLayout.islandCornerRadius, style: .continuous))
+                                .glassEffect(.regular, in: RoundedRectangle(cornerRadius: AppGlassLayout.islandCornerRadius, style: .continuous))
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: AppGlassLayout.islandCornerRadius, style: .continuous)
+                                        .strokeBorder(AppSurfaceColors.islandBorderStroke, lineWidth: 1)
+                                )
+                                .shadow(color: .black.opacity(0.14), radius: 14, x: -4)
+                                .padding(.vertical, edgePad)
+                                .padding(.trailing, edgePad)
+                                .transition(.move(edge: .trailing).combined(with: .opacity))
+                            } else {
+                                Color.clear
+                                    .frame(width: 14)
+                                    .contentShape(Rectangle())
+                            }
+                        }
+                        .frame(maxHeight: .infinity)
+                        .onHover { hovering in
+                            withAnimation(.easeOut(duration: 0.16)) {
+                                isHoveringRightBuffer = hovering
                             }
                         }
                     }
@@ -172,6 +156,7 @@ struct WorkspaceWindowView: View {
         }
         .blur(radius: isShowingCountdownOverlay ? 4.5 : 0)
         .allowsHitTesting(!isShowingCountdownOverlay)
+        .coordinateSpace(name: "previewTitleBar")
         .coordinateSpace(name: "workspaceWindow")
         .animation(.easeOut(duration: 0.22), value: isShowingCountdownOverlay)
         .ignoresSafeArea(.container, edges: .top)
@@ -181,8 +166,8 @@ struct WorkspaceWindowView: View {
                     .font(.caption.weight(.medium))
                     .padding(.horizontal, 12)
                     .padding(.vertical, 6)
-                    .background(.ultraThinMaterial, in: Capsule())
-                    .overlay(Capsule().strokeBorder(Color.primary.opacity(0.08), lineWidth: 1))
+                    .glassEffect(.regular, in: Capsule())
+                    .overlay(Capsule().strokeBorder(AppSurfaceColors.islandBorderStroke, lineWidth: 1))
                     .shadow(color: .black.opacity(0.1), radius: 8, y: 3)
                     .padding(.bottom, 16)
                     .transition(.opacity.combined(with: .move(edge: .bottom)))
@@ -235,19 +220,12 @@ struct WorkspaceWindowView: View {
                             session.isWorkspaceSwitcherPresented = false
                         }
                     )
-                    .background(
-                        RoundedRectangle(cornerRadius: 12, style: .continuous)
-                            .fill(.ultraThinMaterial)
-                    )
-                    .background(
-                        RoundedRectangle(cornerRadius: 12, style: .continuous)
-                            .fill(Color(nsColor: AppSurfaceColors.sidePanelBackground).opacity(0.88))
-                    )
+                    .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                     .overlay(
-                        RoundedRectangle(cornerRadius: 12, style: .continuous)
-                            .strokeBorder(Color.primary.opacity(0.14), lineWidth: 1)
+                        RoundedRectangle(cornerRadius: 14, style: .continuous)
+                            .strokeBorder(AppSurfaceColors.islandBorderStroke, lineWidth: 1)
                     )
-                    .shadow(color: .black.opacity(0.32), radius: 22, y: 10)
+                    .shadow(color: .black.opacity(0.24), radius: 22, y: 10)
                     .padding(.leading, offset.x)
                     .padding(.top, offset.y)
                 }
@@ -341,7 +319,9 @@ struct WorkspaceWindowView: View {
         }
         .background(
             WindowChromeConfigurator(
-                titleBarHeight: TopTabBarView.barHeight,
+                titleBarHeight: AppGlassLayout.headerHeight,
+                titleBarTopInset: session.isFullScreen ? 0 : AppGlassLayout.windowPadding,
+                trafficLightInsetX: AppGlassLayout.windowPadding + AppGlassLayout.trafficLightOriginOffsetX,
                 onBecomeKey: {
                     coordinator.markSessionFocused(session)
                     if let tab = session.activeTab { session.checkForExternalDocumentChange(tab.id) }
@@ -404,14 +384,20 @@ struct WorkspaceWindowView: View {
                     guard let activeID = session.uiState.activeTabID else { return false }
                     return session.moveTabStep(activeID, direction: direction)
                 },
+                onNavigateHistory: { direction in
+                    direction < 0 ? session.navigateBack() : session.navigateForward()
+                },
                 onControlReleased: {
                     session.commitTabSwitcherSelection()
                 },
+                onUndoStateChanged: {
+                    session.notifyUndoStateChanged()
+                },
                 onWindowAttached: { window in
-                    coordinator.registerWindow(window, for: session.workspace.id)
+                    coordinator.registerWindow(window, forSession: session)
                 },
                 onWindowClosed: {
-                    coordinator.unregisterWindow(for: session.workspace.id)
+                    coordinator.unregisterWindow(forSession: session)
                 }
             )
         )
@@ -428,6 +414,151 @@ struct WorkspaceWindowView: View {
             }
         }
         .focusedSceneValue(\.activeWorkspaceSession, session)
+    }
+
+    // MARK: - Three Floating Islands
+
+    private func leftIsland(width: CGFloat, shape: ConcentricRectangle) -> some View {
+        VStack(spacing: 0) {
+            leftIslandHeader
+            Divider().opacity(0.35)
+            LeftSidebarView(session: session)
+        }
+        .frame(width: width)
+        .frame(maxHeight: .infinity)
+        .overlay(
+            shape.stroke(AppSurfaceColors.islandBorderStroke, lineWidth: 1)
+        )
+        .clipShape(shape)
+        .glassEffect(.regular, in: shape)
+    }
+
+    private var leftIslandHeader: some View {
+        HStack(spacing: 6) {
+            if !session.isFullScreen {
+                Spacer().frame(width: 68)
+            }
+            WorkspaceMenuPillView(session: session, isCompact: true)
+                .registerTitleBarRegion(.control)
+            Spacer(minLength: 2)
+            Button {
+                session.toggleLeftSidebar()
+            } label: {
+                Image(systemName: "sidebar.leading")
+                    .font(.system(size: 13))
+                    .foregroundStyle(.primary)
+                    .frame(width: 26, height: 26)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.borderless)
+            .accessibilityLabel("Hide Folder Sidebar")
+            .help("Hide Folder Pane (⌘B)")
+            .registerTitleBarRegion(.control)
+        }
+        .padding(.leading, session.isFullScreen ? 10 : 6)
+        .padding(.trailing, 8)
+        .frame(height: AppGlassLayout.headerHeight)
+        .contentShape(Rectangle())
+        .registerTitleBarRegion(.bar)
+    }
+
+    private func contentIsland(shape: ConcentricRectangle) -> some View {
+        VStack(spacing: 0) {
+            if !session.isFullScreen {
+                TopTabBarView(
+                    session: session,
+                    showLeftSidebarControls: !session.uiState.isLeftSidebarVisible
+                ) {
+                    showNewWorkspaceSheet = true
+                }
+            }
+
+            contentNavigationBar
+
+            GeometryReader { geo in
+                ZStack(alignment: .topTrailing) {
+                    splitPanesCanvas(availableWidth: geo.size.width)
+                        .onAppear {
+                            session.availableCanvasWidth = geo.size.width
+                        }
+                        .onChange(of: geo.size.width) { _, newWidth in
+                            session.availableCanvasWidth = newWidth
+                        }
+
+                    // Live FreeText mini-pane bulging out from the right pane edge
+                    if session.activeFreeTextSession != nil {
+                        FreeTextInspectorMiniPane(session: session)
+                            .padding(.top, 12)
+                            .padding(.trailing, 8)
+                            .transition(.move(edge: .trailing).combined(with: .opacity))
+                    }
+                }
+                .animation(.easeOut(duration: 0.16), value: session.activeFreeTextSession != nil)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color(nsColor: AppSurfaceColors.contentIslandBackground))
+        .overlay(
+            shape.stroke(AppSurfaceColors.islandBorderStroke, lineWidth: 1)
+        )
+        .clipShape(shape)
+    }
+
+    private var contentNavigationBar: some View {
+        HStack(spacing: 8) {
+            NavigationPillView(session: session)
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+        .background(Color(nsColor: AppSurfaceColors.contentIslandBackground))
+    }
+
+    private func rightIsland(width: CGFloat, shape: ConcentricRectangle) -> some View {
+        VStack(spacing: 0) {
+            rightIslandHeader
+            Divider().opacity(0.35)
+            RightInspectorView(
+                session: session,
+                onRequestSlideInSheet: { session.isSlideInSheetPresented = true },
+                onRequestSignaturePad: { session.isSignaturePadPresented = true }
+            )
+        }
+        .frame(width: width)
+        .frame(maxHeight: .infinity)
+        .overlay(
+            shape.stroke(AppSurfaceColors.islandBorderStroke, lineWidth: 1)
+        )
+        .clipShape(shape)
+        .glassEffect(.regular, in: shape)
+    }
+
+    private var rightIslandHeader: some View {
+        HStack(spacing: 6) {
+            Text("Inspector")
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(.secondary)
+            Spacer()
+            Button {
+                session.toggleRightInspector()
+            } label: {
+                Image(systemName: "sidebar.trailing")
+                    .font(.system(size: 13))
+                    .foregroundStyle(.primary)
+                    .frame(width: 26, height: 26)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.borderless)
+            .accessibilityLabel("Hide Tools Inspector")
+            .help("Hide Tools Pane (⌘⌥B)")
+            .registerTitleBarRegion(.control)
+        }
+        .padding(.leading, 14)
+        .padding(.trailing, 8)
+        .frame(height: AppGlassLayout.headerHeight)
+        .contentShape(Rectangle())
+        .registerTitleBarRegion(.bar)
     }
 
     private var fullScreenTabsPanel: some View {
@@ -448,10 +579,14 @@ struct WorkspaceWindowView: View {
                 if !session.tabs.isEmpty {
                     VerticalTabsSpaceView(session: session)
                         .frame(width: 248, height: min(390, CGFloat(session.tabs.count * 30 + 54)))
-                        .background(Color(nsColor: AppSurfaceColors.sidePanelBackground))
-                        .clipShape(RoundedRectangle(cornerRadius: 9))
-                        .shadow(color: .black.opacity(0.23), radius: 11, x: 2, y: 5)
-                        .padding(.leading, 7)
+                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                .strokeBorder(AppSurfaceColors.islandBorderStroke, lineWidth: 1)
+                        )
+                        .shadow(color: .black.opacity(0.20), radius: 14, x: 2, y: 6)
+                        .padding(.leading, 8)
                         .onHover(perform: updateFullScreenTabsHover)
                 }
             }
@@ -532,7 +667,7 @@ struct WorkspaceWindowView: View {
                 .font(.caption2.weight(.medium))
                 .padding(.horizontal, 9)
                 .padding(.vertical, 4)
-                .background(.ultraThinMaterial, in: Capsule())
+                .glassEffect(.regular, in: Capsule())
         }
         .menuStyle(.borderlessButton)
         .fixedSize()
@@ -571,6 +706,7 @@ struct WorkspaceWindowView: View {
                         Spacer()
                         if session.documentConflicts.contains(tab.id) {
                             Button("Reload") { session.reloadDocument(tab.id) }
+                            Button("Overwrite") { _ = session.forceSaveDocument(tab.id) }
                         }
                         Button("Save As…") { session.saveDocumentAs(tabID: tab.id) }
                     }
@@ -639,6 +775,12 @@ struct WorkspaceWindowView: View {
                     }
                 }
             )
+            let zoomModeBinding = Binding<TabZoomMode>(
+                get: { session.tabs.indices.contains(tabIndex) ? session.tabs[tabIndex].zoomMode : .fitPage },
+                set: { newMode in
+                    session.updateTabZoomMode(newMode, for: tab.id)
+                }
+            )
             let rotationBinding = Binding<Double>(
                 get: { session.imageRotations[tab.id, default: 0] },
                 set: { session.imageRotations[tab.id] = $0 }
@@ -646,6 +788,7 @@ struct WorkspaceWindowView: View {
             ImageViewerView(
                 url: tab.fileURL,
                 zoomScale: zoomBinding,
+                zoomMode: zoomModeBinding,
                 rotationDegrees: rotationBinding
             )
 
@@ -653,7 +796,7 @@ struct WorkspaceWindowView: View {
             if let epub = session.epubDocuments[tab.id] {
                 let chapterBinding = Binding<Int>(
                     get: { session.epubChapterIndices[tab.id, default: 0] },
-                    set: { session.epubChapterIndices[tab.id] = $0 }
+                    set: { session.setEPUBChapter($0, for: tab.id) }
                 )
                 EPUBReaderView(
                     document: epub, chapterIndex: chapterBinding, isFocused: isFocusedPane,
@@ -687,6 +830,12 @@ struct WorkspaceWindowView: View {
                 session.updateTabPDFPosition(tabID: tab.id, pageIndex: currentPage, zoomScale: newZoom)
             }
         )
+        let zoomModeBinding = Binding<TabZoomMode>(
+            get: { session.tabs.first(where: { $0.id == tab.id })?.zoomMode ?? .fitWidth },
+            set: { newMode in
+                session.updateTabZoomMode(newMode, for: tab.id)
+            }
+        )
 
         return HStack(spacing: 0) {
             if isFocusedPane && session.isPDFThumbnailsVisible,
@@ -700,12 +849,13 @@ struct WorkspaceWindowView: View {
                     document: session.pdfDocuments[tab.id],
                     currentPageIndex: pageBinding,
                     zoomScale: zoomBinding,
+                    zoomMode: zoomModeBinding,
                     displayMode: session.pdfDisplayMode,
                     interactionMode: isFocusedPane && session.pdfDocuments[tab.id]?.isEncrypted == false
                         ? session.pdfInteractionMode : .browse,
                     inkColor: session.pdfHighlightColor.solidNSColor,
                     cursorColor: isFocusedPane ? session.activeAnnotationCursorColor : .clear,
-                    canvasBackgroundColor: AppSurfaceColors.middleCanvasBackground,
+                    canvasBackgroundColor: AppSurfaceColors.contentIslandBackground,
                     searchQuery: isFocusedPane ? session.pdfSearchQuery : "",
                     activeSearchMatchIndex: isFocusedPane ? session.pdfActiveSearchMatchIndex : 0,
                     documentRevision: revision,
@@ -798,6 +948,17 @@ struct WorkspaceWindowView: View {
                     },
                     onFitMetricsChanged: { metrics in
                         session.updatePDFFitMetrics(metrics, for: tab.id)
+                    },
+                    onAnnotationMoved: { annotation, sourcePageIndex, originalBounds, targetPageIndex, finalBounds in
+                        session.focusPane(pane.id)
+                        session.movePDFAnnotation(
+                            annotation,
+                            fromPageIndex: sourcePageIndex,
+                            originalBounds: originalBounds,
+                            toPageIndex: targetPageIndex,
+                            finalBounds: finalBounds,
+                            tabID: tab.id
+                        )
                     },
                     onDocumentClick: { focusClickedPane(pane.id) }
                 )
@@ -917,8 +1078,8 @@ struct WorkspaceWindowView: View {
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 6)
-        .background(.ultraThinMaterial, in: Capsule())
-        .overlay(Capsule().strokeBorder(Color.primary.opacity(0.10), lineWidth: 1))
+        .glassEffect(.regular, in: Capsule())
+        .overlay(Capsule().strokeBorder(AppSurfaceColors.islandBorderStroke, lineWidth: 1))
         .shadow(color: .black.opacity(0.08), radius: 8, y: 2)
     }
 
@@ -965,7 +1126,7 @@ struct WorkspaceWindowView: View {
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 5)
-        .background(.ultraThinMaterial, in: Capsule())
+        .glassEffect(.regular, in: Capsule())
     }
 
     private var emptyWelcomeCanvas: some View {
@@ -1020,7 +1181,7 @@ struct WorkspaceWindowView: View {
             .padding(.top, 6)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color(nsColor: AppSurfaceColors.middleCanvasBackground))
+        .background(Color(nsColor: AppSurfaceColors.contentIslandBackground))
     }
 
     private var workspaceCountdownOverlay: some View {
@@ -1095,15 +1256,13 @@ struct WorkspaceWindowView: View {
                 }
                 .padding(18)
                 .frame(maxWidth: 460)
-                .background(
-                    RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        .fill(Color(nsColor: AppSurfaceColors.sidePanelBackground).opacity(0.95))
-                )
+                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
                 .overlay(
-                    RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        .strokeBorder(Color.primary.opacity(0.12), lineWidth: 1)
+                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                        .strokeBorder(AppSurfaceColors.islandBorderStroke, lineWidth: 1)
                 )
-                .shadow(color: .black.opacity(0.35), radius: 28, y: 12)
+                .shadow(color: .black.opacity(0.28), radius: 28, y: 12)
             }
         }
     }
@@ -1279,6 +1438,7 @@ struct SplitPaneResizeDivider: View {
 }
 
 struct PaneResizeDivider: View {
+    var width: CGFloat = AppGlassLayout.islandGap
     let isLeading: Bool
     var onDrag: (CGFloat) -> Void
     var onEnded: () -> Void
@@ -1287,19 +1447,21 @@ struct PaneResizeDivider: View {
 
     var body: some View {
         ZStack {
-            Rectangle()
-                .fill(isActive ? Color.accentColor.opacity(0.60) : Color.primary.opacity(0.09))
-                .frame(width: isActive ? 2 : 1)
-                .allowsHitTesting(false)
+            if isActive {
+                Capsule()
+                    .fill(Color.accentColor.opacity(0.65))
+                    .frame(width: 2.5, height: 36)
+                    .allowsHitTesting(false)
+            }
             ResizeCursorDragHandle(
                 onActiveChanged: { isActive = $0 },
                 onDrag: onDrag,
                 onEnded: onEnded
             )
-            .frame(width: 6)
+            .frame(width: width)
             .frame(maxHeight: .infinity)
         }
-        .frame(width: 5)
+        .frame(width: width)
         .frame(maxHeight: .infinity)
         .zIndex(50)
     }

@@ -2,6 +2,22 @@
 
 All notable changes to **Preview++** are documented in this file.
 
+## [1.0.0] - 2026-12-06
+
+### Added
+- **macOS 26 Liquid Glass Redesign**: Rebuilt the workspace shell onto native macOS 26 Tahoe Liquid Glass (`GlassEffectContainer`, `ConcentricRectangle` floating left/content/right islands, `.glassEffect(.regular, ...)` overlays and HUD pills) with full dynamic Light & Dark appearance, High Contrast, and Reduce Transparency support, plus automatic system Light/Dark Dock & About icon detection (`AppIcon.icon`).
+- **Floating Navigation & Zoom Pill**: Added a per-tab Back/Forward and interactive `Fit · XX%` Zoom pill in the content island header (`⌘←` / `⌘→` and `⌘ö` / `⌘ä`, scoped strictly per tab across PDF pages, EPUB chapters, and Markdown sections).
+- **Live Auto-Fit on Resize**: Added persistent per-tab `TabZoomMode` (`.fitWidth`, `.fitPage`, `.custom`) across PDFs and Images with smooth window/sidebar/split resize refit (`⌘0` Fit Width, `⌘⌥0` Fit Page, `⌘⌥1` Actual Size) and stabilized initial PDF window sizing.
+- **Draggable PDF Annotations**: Drag and reposition sticky notes, text boxes, stamps, ink strokes, and native shapes across the same page or across pages with live outline feedback and `⌘Z` / `⌘⇧Z` Undo/Redo.
+- **Independent Window Auto-Close**: Closing the last open tab on an independent window now closes the window automatically (and quits when it is the last window), while persistent workspace windows stay open.
+
+### Changed & Fixed
+- **Undo & Redo (`⌘Z` / `⌘⇧Z`)**: Fixed Markdown editor `NSTextView` responder-chain undo/redo menu routing, live `UndoManager` state syncing, inline FreeText edit undo, and atomic PDF annotation undo grouping.
+- **Safer File Conflict & External Sync**: Replaced volatile metadata timestamp checks in `DocumentFileVersion` with SHA-256 content digests to eliminate false `"changed on disk"` errors, auto-reloading clean tabs when disk changes occur and adding **Overwrite** (`forceSaveDocument`) for real dirty conflicts.
+- **Subtle Split-Pane Sub-Tabs**: Muted inactive split sub-tabs so the active sub-tab stands out subtly alongside the top pane accent bar.
+- **LaTeX-Aware Markdown Spell Check & Centered Writing**: Spell check now ignores LaTeX commands (e.g. `\chevron`), math blocks, code blocks, wikilinks, and URLs, and centered editor padding keeps notes readable around `~80ch`.
+- **`ppp` CLI Reliability**: Fixed persistent service initialization and `windowKey` routing so `ppp` opens files, groups, and workspaces reliably on both cold launch and running sessions.
+
 ## [0.5.0] - 2026-12-06
 
 ### Added

@@ -184,6 +184,7 @@ public struct TabState: Identifiable, Codable, Hashable, Sendable {
     public var pdfPageIndex: Int
     public var scrollOffsetY: Double
     public var zoomScale: Double
+    public var zoomMode: TabZoomMode
     public var isPinned: Bool
     public var orderIndex: Int
     public var lastAccessedAt: Date
@@ -200,6 +201,7 @@ public struct TabState: Identifiable, Codable, Hashable, Sendable {
         pdfPageIndex: Int = 0,
         scrollOffsetY: Double = 0,
         zoomScale: Double = 1.0,
+        zoomMode: TabZoomMode = .fitWidth,
         isPinned: Bool = false,
         orderIndex: Int = 0,
         lastAccessedAt: Date = Date(),
@@ -215,6 +217,7 @@ public struct TabState: Identifiable, Codable, Hashable, Sendable {
         self.pdfPageIndex = pdfPageIndex
         self.scrollOffsetY = scrollOffsetY
         self.zoomScale = zoomScale
+        self.zoomMode = zoomMode
         self.isPinned = isPinned
         self.orderIndex = orderIndex
         self.lastAccessedAt = lastAccessedAt
@@ -531,6 +534,7 @@ public struct ClosedTabSnapshot: Codable, Equatable, Sendable {
     public var pdfPageIndex: Int
     public var scrollOffsetY: Double
     public var zoomScale: Double
+    public var zoomMode: TabZoomMode?
     public var epubChapterIndex: Int?
     public var orderIndex: Int
     public var splitGroupID: UUID?
@@ -543,6 +547,7 @@ public struct ClosedTabSnapshot: Codable, Equatable, Sendable {
         pdfPageIndex: Int = 0,
         scrollOffsetY: Double = 0,
         zoomScale: Double = 1.0,
+        zoomMode: TabZoomMode? = .fitWidth,
         epubChapterIndex: Int? = nil,
         orderIndex: Int = 0,
         splitGroupID: UUID? = nil,
@@ -554,6 +559,7 @@ public struct ClosedTabSnapshot: Codable, Equatable, Sendable {
         self.pdfPageIndex = pdfPageIndex
         self.scrollOffsetY = scrollOffsetY
         self.zoomScale = zoomScale
+        self.zoomMode = zoomMode
         self.epubChapterIndex = epubChapterIndex
         self.orderIndex = orderIndex
         self.splitGroupID = splitGroupID

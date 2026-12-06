@@ -2,23 +2,34 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-APP_NAME="Preview++"
+APP_NAME="${PREVIEW_APP_NAME:-Preview++}"
 EXECUTABLE_NAME="Preview++"
-BUNDLE_ID="com.previewplusplus.app"
-MIN_MACOS="15.0"
+BUNDLE_ID="${PREVIEW_BUNDLE_ID:-com.previewplusplus.app}"
+MIN_MACOS="26.0"
 APP_VERSION="${PREVIEW_VERSION:-0.5.0}"
 BUILD_NUMBER="${PREVIEW_BUILD_NUMBER:-1}"
 
 BUILD_ONLY=false
 LAUNCH=true
 ARCH_FLAGS=()
+SWIFT_FLAGS=()
 for arg in "$@"; do
     case "${arg}" in
         --build-only) BUILD_ONLY=true ;;
         --no-launch) LAUNCH=false ;;
         --universal) ARCH_FLAGS=(--arch arm64 --arch x86_64) ;;
+        --lg)
+            APP_NAME="Preview++ LG"
+            BUNDLE_ID="com.previewplusplus.app.lg"
+            ;;
+        --disable-swiftpm-sandbox)
+            SWIFT_FLAGS+=(--disable-sandbox)
+            ;;
     esac
 done
+if [[ -n "${PREVIEW_SCRATCH_PATH:-}" ]]; then
+    SWIFT_FLAGS+=(--scratch-path "${PREVIEW_SCRATCH_PATH}")
+fi
 
 # Prefer full Xcode toolchain when installed (avoids CLT/SDK version mismatches).
 if [[ -z "${DEVELOPER_DIR:-}" && -d "/Applications/Xcode.app/Contents/Developer" ]]; then
@@ -26,10 +37,10 @@ if [[ -z "${DEVELOPER_DIR:-}" && -d "/Applications/Xcode.app/Contents/Developer"
 fi
 
 echo "Building ${APP_NAME} v${APP_VERSION} and ppp CLI (Release)..."
-swift build --package-path "${ROOT_DIR}" -c release ${ARCH_FLAGS[@]+"${ARCH_FLAGS[@]}"} --product "${EXECUTABLE_NAME}"
-swift build --package-path "${ROOT_DIR}" -c release ${ARCH_FLAGS[@]+"${ARCH_FLAGS[@]}"} --product "ppp"
+swift build --package-path "${ROOT_DIR}" -c release ${SWIFT_FLAGS[@]+"${SWIFT_FLAGS[@]}"} ${ARCH_FLAGS[@]+"${ARCH_FLAGS[@]}"} --product "${EXECUTABLE_NAME}"
+swift build --package-path "${ROOT_DIR}" -c release ${SWIFT_FLAGS[@]+"${SWIFT_FLAGS[@]}"} ${ARCH_FLAGS[@]+"${ARCH_FLAGS[@]}"} --product "ppp"
 
-BIN_DIR="$(swift build --package-path "${ROOT_DIR}" -c release ${ARCH_FLAGS[@]+"${ARCH_FLAGS[@]}"} --show-bin-path)"
+BIN_DIR="$(swift build --package-path "${ROOT_DIR}" -c release ${SWIFT_FLAGS[@]+"${SWIFT_FLAGS[@]}"} ${ARCH_FLAGS[@]+"${ARCH_FLAGS[@]}"} --show-bin-path)"
 BIN_PATH="${BIN_DIR}/${EXECUTABLE_NAME}"
 CLI_BIN_PATH="${BIN_DIR}/ppp"
 
@@ -95,6 +106,8 @@ sed \
     "${ROOT_DIR}/Sources/PreviewApp/Resources/Info.plist" > "${CONTENTS_DIR}/Info.plist"
 /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString ${APP_VERSION}" "${CONTENTS_DIR}/Info.plist"
 /usr/libexec/PlistBuddy -c "Set :CFBundleVersion ${BUILD_NUMBER}" "${CONTENTS_DIR}/Info.plist"
+/usr/libexec/PlistBuddy -c "Set :CFBundleName ${APP_NAME}" "${CONTENTS_DIR}/Info.plist"
+/usr/libexec/PlistBuddy -c "Set :CFBundleDisplayName ${APP_NAME}" "${CONTENTS_DIR}/Info.plist"
 
 printf "APPL????" > "${CONTENTS_DIR}/PkgInfo"
 

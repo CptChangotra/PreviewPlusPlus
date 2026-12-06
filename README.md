@@ -1,21 +1,22 @@
 # Preview++
 
-What if Preview and Obsidian had a kid together? **Preview++**  
-PDF reader, annotator and Markdown notes in one native macOS window.  
-Read lecture slides left, write .md/LaTeX notes right.  
-Less context/app switches -> more focus study sessions.  
-Swift 6 with an offline Mermaid bundle.
+What if Apple Preview and Obsidian had a native macOS 26 kid together? **Preview++**  
+A fast, native, beautiful liquid glass PDF annotator, Markdown/LaTeX workspace, EPUB reader, and image viewer — built natively in **Swift 6, SwiftUI, AppKit, PDFKit, and WebKit**.  
+Read lecture slides on the left, write `.md` / LaTeX / Mermaid notes on the right, inside three floating Liquid Glass islands that feel right at home on macOS Tahoe.
 
 [![CI](https://github.com/CptChangotra/PreviewPlusPlus/actions/workflows/ci.yml/badge.svg)](https://github.com/CptChangotra/PreviewPlusPlus/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
-![macOS 15+](https://img.shields.io/badge/macOS-15%2B-lightgrey)
-![Swift 6](https://img.shields.io/badge/Swift-6-orange) 
+![macOS 26+](https://img.shields.io/badge/macOS-26%2B-lightgrey)
+![Swift 6](https://img.shields.io/badge/Swift-6.2-orange)
 
 ## Why
 
-Preview.app annotates PDFs but has no notes. Obsidian has notes but weak PDFs.  
-Preview++ puts both side by side, with workspaces per course. 
-  
+**Apple Preview** handles PDFs quickly, but stops there — no Markdown/LaTeX notes, no split study panes, and no persistent workspaces. **Obsidian** excels at Markdown vaults, but ships ~525 MiB of Electron overhead, forces vault setup just to open a file, and treats PDFs and EPUBs as second-class viewers.
+
+**Preview++** does what neither tool can do alone, and runs **better, lighter, and faster** than juggling both:
+- **True side-by-side PDF + Markdown workflows**: Highlight, ink, sign, redact, insert pages, and drag annotations on PDFs right next to live LaTeX, offline Mermaid diagrams, EPUBs, and images in persistent split panes.
+- **Instant standalone windows *or* workspaces**: Open any file directly from Finder with zero vault setup, or switch between numbered workspaces and persistent file groups saved in SQLite.
+- **Native speed, fraction of the footprint**: Pure Swift 6, AppKit, PDFKit, and WebKit (~27 MiB universal app, ~344 ms cold PDF launch, ~227 MiB RSS — faster to open a PDF than Preview itself and under half the memory of an idle Obsidian vault), wrapped in a native macOS 26 interface.
 
 ---
 
@@ -36,7 +37,7 @@ Preview++ puts both side by side, with workspaces per course.
       <sub><strong>Markdown &amp; Live LaTeX Preview</strong> — Syntax highlighting alongside native WebKit math &amp; GFM rendering</sub>
     </td>
     <td align="center" width="50%">
-      <img src="resources/readme/split_panes.png" alt="Side-by-Side Split Panes & Subdivided Tabs" width="100%" /><br />
+      <img src="resources/readme/split_pane.png" alt="Side-by-Side Split Panes & Subdivided Tabs" width="100%" /><br />
       <sub><strong>Dynamic Split Panes</strong> — Subdivided split tabs in the title bar, draggable dividers, and side-by-side notes</sub>
     </td>
   </tr>
@@ -57,6 +58,7 @@ Preview++ puts both side by side, with workspaces per course.
 | Persistent PDF & file groups (saved across restarts) | ✅ | ❌ | ✅ |
 | Numbered workspaces & split-pane layouts | ✅ | ❌ | ❌ |
 | Native Swift 6 macOS app (no Electron) | ✅ | ✅ | ❌ |
+| Native macOS 26 Liquid Glass & Light/Dark sync | ✅ | ✅ | ❌ |
 | Free & open source (MIT) | ✅ | ❌ | ❌ |
 | App bundle size (`du -sk`) | ~27 MiB univ. | ~7.6 MiB | ~525 MiB |
 | Cold open PDF to window (3-run median) | **~344 ms** | ~457 ms | vault required |
@@ -77,9 +79,9 @@ Tinycast: clone [this repo](https://github.com/CptChangotra/raycast-previewplusp
 
 ## Status
 
-v0.5.0. Requires macOS 15 or newer. The archive includes Apple Silicon and Intel builds. Ad-hoc signed, not notarized.
+Requires **macOS 26.0 (Tahoe)** or newer. Release archives support Apple Silicon & Intel (Universal). Ad-hoc signed, not notarized.
 
-I don't wanna pay €100 to Apple. Will do it though if the project gains traction.  
+I don't wanna pay €100 to Apple yet — will do it if the project gains traction.  
 See [Install](#install).
 
 
@@ -97,7 +99,7 @@ If it isn't, run this command and follow instructions:
 /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
 ```
 
-Requires **macOS 15.0 (Sequoia)** or newer (Apple Silicon & Intel Universal):
+Requires **macOS 26.0 (Tahoe)** or newer (Apple Silicon & Intel Universal):
 
 ```zsh
 brew trust --cask cptchangotra/tap/previewplusplus
@@ -115,16 +117,16 @@ brew install --cask previewplusplus
 > Preview++ is ad-hoc signed. The Cask automatically clears `com.apple.quarantine` during `postflight`, installs `/Applications/Preview++.app`, links the `ppp` CLI tool, and registers **Services → Open in Preview++** in Finder.
 
 ### Option 2: Build & Install from Source
-Requires Xcode (or Swift 6.0+ toolchain):
+Requires Xcode with the macOS 26 SDK (Swift 6.2+ toolchain):
 
 ```zsh
 ./scripts/install.sh
 ```
 
-To build a universal release archive (`dist/PreviewPlusPlus-v0.5.0-macos.zip`) and update `Casks/previewplusplus.rb` + `dist/homebrew-tap/`:
+To build a universal release archive and update `Casks/previewplusplus.rb` + `dist/homebrew-tap/`:
 
 ```zsh
-./scripts/release.sh 0.5.0 --universal
+./scripts/release.sh <version> --universal
 ```
 
 ### Option 3: Run from Xcode
@@ -143,7 +145,8 @@ Select the **PreviewPlusPlus** scheme and press `⌘R`.
 ### Independent Windows First, Optional Workspaces
 - **Finder & Independent Windows**: Double-clicking a file in Finder — or right-clicking any PDF / `.md` file → **Services → Open in Preview++** — opens it cleanly in its own independent window without forcing you into a workspace.
 - **5-Second Startup Switcher**: Launching Preview++ or pressing `⌘N` opens a foremost blurred countdown overlay listing your numbered workspaces and independent groups — pick one immediately, wait 5 seconds to resume your last workspace, or press `Esc` / **Stay Independent** (`⌘⇧N` skips straight to an independent window).
-- **Nested Workspace & Group Switcher**: Top-left numbered workspace pill (`1`, `2`, …) with hover/chevron expansion showing nested groups underneath each workspace, plus independent groups (`Workspace >> Group`) and SQLite persistence.
+- **Nested Workspace & Group Switcher**: Numbered workspace pill (`1`, `2`, …) in the Left Island header with hover/chevron expansion showing nested groups underneath each workspace, plus independent groups (`Workspace >> Group`) and SQLite persistence.
+- **Combined Navigation History & Zoom Pill**: Floating glass pill below the tab strip tracks tab switches, PDF page jumps, and EPUB chapters (`⌘←` / `⌘→`, German keyboard `⌘ö` / `⌘ä`), alongside quick zoom controls (`Fit`, `100%`, `In`, `Out`, `Fit Width`, `Fit Height`).
 - **Persistent Split Tabs**: Use `⌘\` or the tab context menu to pair open documents. Selecting another tab opens it full-width. Click either split tab to return to the saved layout. Right-click a tab to add it to a split, swap it into a pane, or separate a split. Narrow windows park panes that cannot fit at the `340 pt` minimum width.
 - **Reorder Tabs**: Click and drag a tab in the tab strip or vertical tab list. Drag a split tab within its group to reorder panes, or drag it to another tab to move the whole group.
 - **Quick Open**: Press `⌘T` or click `+` to open a file in a new tab. Press `⌫` on an empty query to switch search scopes. **Settings → Search** controls which file types appear in results.
@@ -178,9 +181,12 @@ Select the **PreviewPlusPlus** scheme and press `⌘R`.
 | `⌘O` | Open File |
 | `⌘⇧O` | Open Workspace Folder |
 | `⌘T` | Quick Open in New Tab (`⌫` for Mac-wide search) |
-| `⌘W` | Close Active Tab |
+| `⌘W` / `⌘⇧T` | Close Active Tab / Restore Closed Tab or Session |
+| `⌘←` / `⌘→` (`⌘ö` / `⌘ä`) | Navigate Back / Forward (tab + in-document history) |
 | `⌘S` / `⌘⇧S` | Save / Save As |
-| `⌘B` / `⌘⌥B` | Toggle Left Sidebar / Right Tools Pane |
+| `⌘P` / `⌘⇧E` | Print / Export Markdown as PDF |
+| `⌘+` / `⌘-` / `⌘0` / `⌘⌥0` | Zoom In / Out / Actual Size (100%) / Zoom to Fit |
+| `⌘B` / `⌘⌥B` | Toggle Left Island / Right Inspector Island |
 | `⌘\` / `⌘⇧\` | Split Pane / Close Focused Pane |
 | `⌘⇧H` / `⌘⇧U` / `⌘⇧X` | Highlight / Underline / Strikethrough |
 | `⌘⇧T` / `⌘⇧D` / `⌘⌥G` | Text Box / Freehand Ink / Sign PDF |

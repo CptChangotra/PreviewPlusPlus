@@ -2,22 +2,51 @@ import AppKit
 import PreviewCore
 import SwiftUI
 
+enum AppGlassLayout {
+    static let windowPadding: CGFloat = 8
+    static let islandGap: CGFloat = 8
+    static let headerHeight: CGFloat = 42
+    static let islandCornerRadius: CGFloat = 14
+    static let trafficLightOriginOffsetX: CGFloat = 14
+}
+
 enum AppSurfaceColors {
-    // MARK: - Tunable Surface Shades (Light & Dark Mode RGB: 0.0 ... 1.0)
-    // Tabs panel empty space + middle PDF/workspace canvas share the exact same shade.
-    // Side panels sit just one subtle step lighter (~ +0.025 to +0.03) above them.
-    // VS Code Dark 2026 (Dark Modern) inspired shades:
-    // Tabs panel empty space + middle PDF/workspace canvas = #181818 (0.094)
-    // Side panels = #1F1F1F (0.122), one subtle step lighter
-    static let lightMiddleCanvasRGB: (r: CGFloat, g: CGFloat, b: CGFloat) = (0.880, 0.880, 0.886)
-    static let lightSidePanelRGB:    (r: CGFloat, g: CGFloat, b: CGFloat) = (0.908, 0.908, 0.913)
+    // MARK: - Semantic Liquid Glass & Surface Color Tokens (Light & Dark Mode)
+    // Hierarchy:
+    // - windowCanvasBackground: neutral canvas behind floating islands
+    // - contentIslandBackground / focusedTabFill: seamless join between focused tab & content
+    // - unfocusedTabFill: muted, midway between focusedTabFill and sidebarButtonFill
+    // - sidebarButtonFill: most muted (used inside glass sidebars & inspector)
+    private static let lightWindowCanvasRGB: (r: CGFloat, g: CGFloat, b: CGFloat) = (0.910, 0.914, 0.924)
+    private static let darkWindowCanvasRGB:  (r: CGFloat, g: CGFloat, b: CGFloat) = (0.072, 0.074, 0.080)
 
-    static let darkMiddleCanvasRGB:  (r: CGFloat, g: CGFloat, b: CGFloat) = (0.094, 0.094, 0.096)
-    static let darkSidePanelRGB:     (r: CGFloat, g: CGFloat, b: CGFloat) = (0.122, 0.122, 0.126)
+    static let lightMiddleCanvasRGB: (r: CGFloat, g: CGFloat, b: CGFloat) = (0.980, 0.982, 0.986)
+    static let darkMiddleCanvasRGB:  (r: CGFloat, g: CGFloat, b: CGFloat) = (0.132, 0.134, 0.140)
 
-    static let sidebarLabel = Color.primary.opacity(0.62)
-    static let sidebarLabelHovered = Color.primary.opacity(0.86)
-    static let sidebarMetadata = Color.primary.opacity(0.45)
+    private static let lightTabTrackRGB: (r: CGFloat, g: CGFloat, b: CGFloat) = (0.912, 0.916, 0.926)
+    private static let darkTabTrackRGB:  (r: CGFloat, g: CGFloat, b: CGFloat) = (0.088, 0.090, 0.096)
+
+    private static let lightUnfocusedTabRGB: (r: CGFloat, g: CGFloat, b: CGFloat) = (0.946, 0.949, 0.956)
+    private static let darkUnfocusedTabRGB:  (r: CGFloat, g: CGFloat, b: CGFloat) = (0.110, 0.112, 0.118)
+
+    private static let lightUnfocusedTabHoverRGB: (r: CGFloat, g: CGFloat, b: CGFloat) = (0.963, 0.965, 0.971)
+    private static let darkUnfocusedTabHoverRGB:  (r: CGFloat, g: CGFloat, b: CGFloat) = (0.121, 0.123, 0.130)
+
+    static let lightSidePanelRGB:    (r: CGFloat, g: CGFloat, b: CGFloat) = (0.942, 0.946, 0.954)
+    static let darkSidePanelRGB:     (r: CGFloat, g: CGFloat, b: CGFloat) = (0.112, 0.114, 0.120)
+
+    static let sidebarLabel = Color.primary.opacity(0.68)
+    static let sidebarLabelHovered = Color.primary.opacity(0.92)
+    static let sidebarMetadata = Color.primary.opacity(0.50)
+
+    static let windowCanvasBackground = NSColor(name: nil) { appearance in
+        let c = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+            ? darkWindowCanvasRGB
+            : lightWindowCanvasRGB
+        return NSColor(calibratedRed: c.r, green: c.g, blue: c.b, alpha: 1.0)
+    }
+
+    static let contentIslandBackground = middleCanvasBackground
 
     static let middleCanvasBackground = NSColor(name: nil) { appearance in
         let c = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
@@ -26,12 +55,72 @@ enum AppSurfaceColors {
         return NSColor(calibratedRed: c.r, green: c.g, blue: c.b, alpha: 1.0)
     }
 
+    static let tabStripTrackBackground = NSColor(name: nil) { appearance in
+        let c = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+            ? darkTabTrackRGB
+            : lightTabTrackRGB
+        return NSColor(calibratedRed: c.r, green: c.g, blue: c.b, alpha: 1.0)
+    }
+
+    static let focusedTabFill = Color(nsColor: contentIslandBackground)
+
+    static let unfocusedTabFill = Color(nsColor: NSColor(name: nil) { appearance in
+        let c = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+            ? darkUnfocusedTabRGB
+            : lightUnfocusedTabRGB
+        return NSColor(calibratedRed: c.r, green: c.g, blue: c.b, alpha: 1.0)
+    })
+
+    static let unfocusedTabHoverFill = Color(nsColor: NSColor(name: nil) { appearance in
+        let c = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+            ? darkUnfocusedTabHoverRGB
+            : lightUnfocusedTabHoverRGB
+        return NSColor(calibratedRed: c.r, green: c.g, blue: c.b, alpha: 1.0)
+    })
+
+    static let sidebarButtonFill = Color(nsColor: NSColor(name: nil) { appearance in
+        let isDark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        if NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency {
+            return isDark
+                ? NSColor(calibratedWhite: 0.16, alpha: 1.0)
+                : NSColor(calibratedWhite: 0.87, alpha: 1.0)
+        }
+        return isDark
+            ? NSColor(calibratedWhite: 1.0, alpha: 0.055)
+            : NSColor(calibratedWhite: 0.0, alpha: 0.050)
+    })
+
+    static let sidebarButtonHoverFill = Color(nsColor: NSColor(name: nil) { appearance in
+        let isDark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        return isDark
+            ? NSColor(calibratedWhite: 1.0, alpha: 0.095)
+            : NSColor(calibratedWhite: 0.0, alpha: 0.085)
+    })
+
     static let sidePanelBackground = NSColor(name: nil) { appearance in
         let c = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
             ? darkSidePanelRGB
             : lightSidePanelRGB
         return NSColor(calibratedRed: c.r, green: c.g, blue: c.b, alpha: 1.0)
     }
+
+    static let islandBorderStroke = Color(nsColor: NSColor(name: nil) { appearance in
+        let isDark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        let highContrast = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
+        let alpha: CGFloat = highContrast ? 0.30 : (isDark ? 0.12 : 0.10)
+        return isDark
+            ? NSColor(calibratedWhite: 1.0, alpha: alpha)
+            : NSColor(calibratedWhite: 0.0, alpha: alpha)
+    })
+
+    static let tabOutlineStroke = Color(nsColor: NSColor(name: nil) { appearance in
+        let isDark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        let highContrast = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
+        let alpha: CGFloat = highContrast ? 0.32 : (isDark ? 0.14 : 0.12)
+        return isDark
+            ? NSColor(calibratedWhite: 1.0, alpha: alpha)
+            : NSColor(calibratedWhite: 0.0, alpha: alpha)
+    })
 }
 
 extension WorkspaceColor {

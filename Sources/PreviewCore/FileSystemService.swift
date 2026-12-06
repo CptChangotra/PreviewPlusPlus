@@ -1,5 +1,6 @@
-import Foundation
+import CryptoKit
 import Darwin
+import Foundation
 
 /// The on-disk revision a document was loaded or last saved from.
 public struct DocumentFileVersion: Equatable, Sendable {
@@ -8,8 +9,21 @@ public struct DocumentFileVersion: Equatable, Sendable {
     private let size: off_t
     private let modifiedSeconds: Int
     private let modifiedNanoseconds: Int
-    private let changedSeconds: Int
-    private let changedNanoseconds: Int
+    private let contentDigest: Data?
+
+    public static func == (lhs: Self, rhs: Self) -> Bool {
+        if lhs.device == rhs.device,
+           lhs.inode == rhs.inode,
+           lhs.size == rhs.size,
+           lhs.modifiedSeconds == rhs.modifiedSeconds,
+           lhs.modifiedNanoseconds == rhs.modifiedNanoseconds {
+            return true
+        }
+        if let a = lhs.contentDigest, let b = rhs.contentDigest, lhs.size == rhs.size {
+            return a == b
+        }
+        return false
+    }
 
     public static func read(at url: URL) throws -> Self? {
         var metadata = stat()
@@ -21,11 +35,25 @@ public struct DocumentFileVersion: Equatable, Sendable {
         guard metadata.st_mode & S_IFMT == S_IFREG else {
             throw CocoaError(.fileReadUnknown, userInfo: [NSURLErrorKey: url])
         }
+        let digest = computeSHA256(at: url)
         return Self(
             device: metadata.st_dev, inode: metadata.st_ino, size: metadata.st_size,
             modifiedSeconds: metadata.st_mtimespec.tv_sec, modifiedNanoseconds: metadata.st_mtimespec.tv_nsec,
-            changedSeconds: metadata.st_ctimespec.tv_sec, changedNanoseconds: metadata.st_ctimespec.tv_nsec
+            contentDigest: digest
         )
+    }
+
+    private static func computeSHA256(at url: URL) -> Data? {
+        guard let handle = try? FileHandle(forReadingFrom: url) else { return nil }
+        defer { try? handle.close() }
+        var hasher = SHA256()
+        while autoreleasepool(invoking: {
+            let chunk = (try? handle.read(upToCount: 256 * 1024)) ?? Data()
+            if chunk.isEmpty { return false }
+            hasher.update(data: chunk)
+            return true
+        }) {}
+        return Data(hasher.finalize())
     }
 
     public static func checkedRead<Value>(at url: URL, read: () throws -> Value) throws -> (Value, Self) {
@@ -38,8 +66,34 @@ public struct DocumentFileVersion: Equatable, Sendable {
     /// Serialize Preview++ saves across processes on the parent directory, whose inode
     /// remains stable when a document is replaced atomically.
     public func replacing<Value>(at url: URL, write: (URL) throws -> Value) throws -> (Value, Self) {
+        try Self.withDirectoryLock(around: url) { target in
+            guard let current = try Self.read(at: target) else { throw DocumentFileError.missing }
+            guard current == self else { throw DocumentFileError.changed }
+            guard FileManager.default.isWritableFile(atPath: target.path) else {
+                throw CocoaError(.fileWriteNoPermission, userInfo: [NSURLErrorKey: target])
+            }
+            let value = try write(target)
+            guard let saved = try Self.read(at: target) else { throw DocumentFileError.missing }
+            return (value, saved)
+        }
+    }
+
+    /// Force-writes over the file on disk regardless of external edits.
+    public static func overwrite<Value>(at url: URL, write: (URL) throws -> Value) throws -> (Value, Self) {
+        try withDirectoryLock(around: url) { target in
+            if try Self.read(at: target) != nil {
+                guard FileManager.default.isWritableFile(atPath: target.path) else {
+                    throw CocoaError(.fileWriteNoPermission, userInfo: [NSURLErrorKey: target])
+                }
+            }
+            let value = try write(target)
+            guard let saved = try Self.read(at: target) else { throw DocumentFileError.missing }
+            return (value, saved)
+        }
+    }
+
+    private static func withDirectoryLock<T>(around url: URL, _ body: (URL) throws -> T) throws -> T {
         let target = url.resolvingSymlinksInPath()
-        guard try Self.read(at: target) != nil else { throw DocumentFileError.missing }
         let directory = target.deletingLastPathComponent()
         let descriptor = open(directory.path, O_RDONLY | O_DIRECTORY | O_CLOEXEC)
         guard descriptor >= 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
@@ -48,14 +102,7 @@ public struct DocumentFileVersion: Equatable, Sendable {
             if errno == EWOULDBLOCK { throw DocumentFileError.saveInProgress }
             throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
         }
-        guard let current = try Self.read(at: target) else { throw DocumentFileError.missing }
-        guard current == self else { throw DocumentFileError.changed }
-        guard FileManager.default.isWritableFile(atPath: target.path) else {
-            throw CocoaError(.fileWriteNoPermission, userInfo: [NSURLErrorKey: target])
-        }
-        let value = try write(target)
-        guard let saved = try Self.read(at: target) else { throw DocumentFileError.missing }
-        return (value, saved)
+        return try body(target)
     }
 }
 

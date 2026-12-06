@@ -5,6 +5,8 @@ import SwiftUI
 /// inside the custom-height title bar and tracks key-window changes for reliable shortcuts.
 struct WindowChromeConfigurator: NSViewRepresentable {
     let titleBarHeight: CGFloat
+    let titleBarTopInset: CGFloat
+    let trafficLightInsetX: CGFloat
     var onBecomeKey: () -> Void
     var onFullScreenChanged: (Bool, CGFloat) -> Void
     var shouldMaximizeOnDoubleClick: (CGPoint) -> Bool
@@ -13,12 +15,16 @@ struct WindowChromeConfigurator: NSViewRepresentable {
     var onNumberKeyPressed: (Int) -> Bool
     var onCtrlTabPressed: (Bool) -> Bool
     var onCtrlShiftArrow: (Int) -> Bool
+    var onNavigateHistory: (Int) -> Bool
     var onControlReleased: () -> Void
+    var onUndoStateChanged: () -> Void
     var onWindowAttached: (NSWindow) -> Void
     var onWindowClosed: () -> Void
 
     init(
         titleBarHeight: CGFloat = 42,
+        titleBarTopInset: CGFloat = 8,
+        trafficLightInsetX: CGFloat = 22,
         onBecomeKey: @escaping () -> Void = {},
         onFullScreenChanged: @escaping (Bool, CGFloat) -> Void = { _, _ in },
         shouldMaximizeOnDoubleClick: @escaping (CGPoint) -> Bool = { _ in true },
@@ -27,11 +33,15 @@ struct WindowChromeConfigurator: NSViewRepresentable {
         onNumberKeyPressed: @escaping (Int) -> Bool = { _ in false },
         onCtrlTabPressed: @escaping (Bool) -> Bool = { _ in false },
         onCtrlShiftArrow: @escaping (Int) -> Bool = { _ in false },
+        onNavigateHistory: @escaping (Int) -> Bool = { _ in false },
         onControlReleased: @escaping () -> Void = {},
+        onUndoStateChanged: @escaping () -> Void = {},
         onWindowAttached: @escaping (NSWindow) -> Void = { _ in },
         onWindowClosed: @escaping () -> Void = {}
     ) {
         self.titleBarHeight = titleBarHeight
+        self.titleBarTopInset = titleBarTopInset
+        self.trafficLightInsetX = trafficLightInsetX
         self.onBecomeKey = onBecomeKey
         self.onFullScreenChanged = onFullScreenChanged
         self.shouldMaximizeOnDoubleClick = shouldMaximizeOnDoubleClick
@@ -40,7 +50,9 @@ struct WindowChromeConfigurator: NSViewRepresentable {
         self.onNumberKeyPressed = onNumberKeyPressed
         self.onCtrlTabPressed = onCtrlTabPressed
         self.onCtrlShiftArrow = onCtrlShiftArrow
+        self.onNavigateHistory = onNavigateHistory
         self.onControlReleased = onControlReleased
+        self.onUndoStateChanged = onUndoStateChanged
         self.onWindowAttached = onWindowAttached
         self.onWindowClosed = onWindowClosed
     }
@@ -48,6 +60,8 @@ struct WindowChromeConfigurator: NSViewRepresentable {
     func makeCoordinator() -> Coordinator {
         Coordinator(
             titleBarHeight: titleBarHeight,
+            titleBarTopInset: titleBarTopInset,
+            trafficLightInsetX: trafficLightInsetX,
             onBecomeKey: onBecomeKey,
             onFullScreenChanged: onFullScreenChanged,
             shouldMaximizeOnDoubleClick: shouldMaximizeOnDoubleClick,
@@ -56,7 +70,9 @@ struct WindowChromeConfigurator: NSViewRepresentable {
             onNumberKeyPressed: onNumberKeyPressed,
             onCtrlTabPressed: onCtrlTabPressed,
             onCtrlShiftArrow: onCtrlShiftArrow,
+            onNavigateHistory: onNavigateHistory,
             onControlReleased: onControlReleased,
+            onUndoStateChanged: onUndoStateChanged,
             onWindowAttached: onWindowAttached,
             onWindowClosed: onWindowClosed
         )
@@ -70,6 +86,8 @@ struct WindowChromeConfigurator: NSViewRepresentable {
 
     func updateNSView(_ nsView: ChromeObserverNSView, context: Context) {
         context.coordinator.titleBarHeight = titleBarHeight
+        context.coordinator.titleBarTopInset = titleBarTopInset
+        context.coordinator.trafficLightInsetX = trafficLightInsetX
         context.coordinator.onBecomeKey = onBecomeKey
         context.coordinator.onFullScreenChanged = onFullScreenChanged
         context.coordinator.shouldMaximizeOnDoubleClick = shouldMaximizeOnDoubleClick
@@ -78,7 +96,9 @@ struct WindowChromeConfigurator: NSViewRepresentable {
         context.coordinator.onNumberKeyPressed = onNumberKeyPressed
         context.coordinator.onCtrlTabPressed = onCtrlTabPressed
         context.coordinator.onCtrlShiftArrow = onCtrlShiftArrow
+        context.coordinator.onNavigateHistory = onNavigateHistory
         context.coordinator.onControlReleased = onControlReleased
+        context.coordinator.onUndoStateChanged = onUndoStateChanged
         context.coordinator.onWindowAttached = onWindowAttached
         context.coordinator.onWindowClosed = onWindowClosed
         if let window = nsView.window {
@@ -89,6 +109,8 @@ struct WindowChromeConfigurator: NSViewRepresentable {
     @MainActor
     final class Coordinator: NSObject {
         var titleBarHeight: CGFloat
+        var titleBarTopInset: CGFloat
+        var trafficLightInsetX: CGFloat
         var onBecomeKey: () -> Void
         var onFullScreenChanged: (Bool, CGFloat) -> Void
         var shouldMaximizeOnDoubleClick: (CGPoint) -> Bool
@@ -97,7 +119,9 @@ struct WindowChromeConfigurator: NSViewRepresentable {
         var onNumberKeyPressed: (Int) -> Bool
         var onCtrlTabPressed: (Bool) -> Bool
         var onCtrlShiftArrow: (Int) -> Bool
+        var onNavigateHistory: (Int) -> Bool
         var onControlReleased: () -> Void
+        var onUndoStateChanged: () -> Void
         var onWindowAttached: (NSWindow) -> Void
         var onWindowClosed: () -> Void
         private weak var observedWindow: NSWindow?
@@ -109,6 +133,8 @@ struct WindowChromeConfigurator: NSViewRepresentable {
 
         init(
             titleBarHeight: CGFloat,
+            titleBarTopInset: CGFloat,
+            trafficLightInsetX: CGFloat,
             onBecomeKey: @escaping () -> Void,
             onFullScreenChanged: @escaping (Bool, CGFloat) -> Void,
             shouldMaximizeOnDoubleClick: @escaping (CGPoint) -> Bool,
@@ -117,11 +143,15 @@ struct WindowChromeConfigurator: NSViewRepresentable {
             onNumberKeyPressed: @escaping (Int) -> Bool,
             onCtrlTabPressed: @escaping (Bool) -> Bool,
             onCtrlShiftArrow: @escaping (Int) -> Bool,
+            onNavigateHistory: @escaping (Int) -> Bool,
             onControlReleased: @escaping () -> Void,
+            onUndoStateChanged: @escaping () -> Void,
             onWindowAttached: @escaping (NSWindow) -> Void,
             onWindowClosed: @escaping () -> Void
         ) {
             self.titleBarHeight = titleBarHeight
+            self.titleBarTopInset = titleBarTopInset
+            self.trafficLightInsetX = trafficLightInsetX
             self.onBecomeKey = onBecomeKey
             self.onFullScreenChanged = onFullScreenChanged
             self.shouldMaximizeOnDoubleClick = shouldMaximizeOnDoubleClick
@@ -130,7 +160,9 @@ struct WindowChromeConfigurator: NSViewRepresentable {
             self.onNumberKeyPressed = onNumberKeyPressed
             self.onCtrlTabPressed = onCtrlTabPressed
             self.onCtrlShiftArrow = onCtrlShiftArrow
+            self.onNavigateHistory = onNavigateHistory
             self.onControlReleased = onControlReleased
+            self.onUndoStateChanged = onUndoStateChanged
             self.onWindowAttached = onWindowAttached
             self.onWindowClosed = onWindowClosed
         }
@@ -159,8 +191,7 @@ struct WindowChromeConfigurator: NSViewRepresentable {
                 observers.removeAll()
                 observedWindow = window
 
-                window.appearance = NSAppearance(named: .darkAqua)
-                window.backgroundColor = NSColor(calibratedRed: 0.094, green: 0.094, blue: 0.096, alpha: 1.0)
+                window.backgroundColor = AppSurfaceColors.windowCanvasBackground
                 window.titleVisibility = .hidden
                 window.titlebarAppearsTransparent = true
                 window.isRestorable = false
@@ -212,6 +243,22 @@ struct WindowChromeConfigurator: NSViewRepresentable {
                     observers.append(token)
                 }
 
+                let undoNames: [Notification.Name] = [
+                    .NSUndoManagerDidOpenUndoGroup,
+                    .NSUndoManagerDidCloseUndoGroup,
+                    .NSUndoManagerDidUndoChange,
+                    .NSUndoManagerDidRedoChange
+                ]
+                for name in undoNames {
+                    let token = center.addObserver(forName: name, object: nil, queue: .main) { [weak self, weak window] _ in
+                        MainActor.assumeIsolated {
+                            guard let self, let window, window.isKeyWindow else { return }
+                            self.onUndoStateChanged()
+                        }
+                    }
+                    observers.append(token)
+                }
+
                 onWindowAttached(window)
 
                 if window.isKeyWindow {
@@ -229,14 +276,14 @@ struct WindowChromeConfigurator: NSViewRepresentable {
                         }
                         let yFromTop = win.frame.height - event.locationInWindow.y
                         guard !win.styleMask.contains(.fullScreen), win.attachedSheet == nil,
-                              yFromTop >= 0, yFromTop <= self.titleBarHeight else {
+                              yFromTop >= 0, yFromTop <= (self.titleBarTopInset + self.titleBarHeight) else {
                             return event
                         }
                         let hitView = win.contentView?.hitTest(event.locationInWindow)
                         if hitView is NSControl {
                             return event
                         }
-                        if event.locationInWindow.x < 78 {
+                        if event.locationInWindow.x < (self.trafficLightInsetX + 58) {
                             return event
                         }
                         if self.shouldMaximizeOnDoubleClick(CGPoint(x: event.locationInWindow.x, y: yFromTop)) {
@@ -305,6 +352,25 @@ struct WindowChromeConfigurator: NSViewRepresentable {
                             let direction = event.keyCode == 123 ? -1 : 1
                             if self.onCtrlShiftArrow(direction) {
                                 return nil
+                            }
+                        }
+
+                        // Cmd + Left (123) / Right (124) or German Cmd + ö / ä: navigate history back/forward
+                        if modifiers == .command {
+                            let isEditableText = (win.firstResponder as? NSTextView)?.isEditable == true
+                            if !isEditableText && (event.keyCode == 123 || event.keyCode == 124) {
+                                let direction = event.keyCode == 123 ? -1 : 1
+                                _ = self.onNavigateHistory(direction)
+                                return nil
+                            }
+                            if let chars = event.charactersIgnoringModifiers?.lowercased() {
+                                if chars == "ö" {
+                                    _ = self.onNavigateHistory(-1)
+                                    return nil
+                                } else if chars == "ä" {
+                                    _ = self.onNavigateHistory(1)
+                                    return nil
+                                }
                             }
                         }
 
@@ -379,15 +445,14 @@ struct WindowChromeConfigurator: NSViewRepresentable {
         func alignTrafficLights(in window: NSWindow) {
             guard !window.styleMask.contains(.fullScreen) else { return }
             let buttonTypes: [NSWindow.ButtonType] = [.closeButton, .miniaturizeButton, .zoomButton]
-            // Center buttons at `titleBarHeight / 2` below the top edge of the window.
-            let targetCenterInWindowY = window.frame.height - (titleBarHeight / 2.0)
+            let requiredHeight = titleBarTopInset + titleBarHeight
+            let targetCenterInWindowY = window.frame.height - (titleBarTopInset + titleBarHeight / 2.0)
 
             for (index, type) in buttonTypes.enumerated() {
                 guard let button = window.standardWindowButton(type),
                       let superview = button.superview else { continue }
 
-                let verticalMargin = round((titleBarHeight - button.frame.height) / 2.0)
-                let targetWindowX = verticalMargin + CGFloat(index) * 20.0
+                let targetWindowX = trafficLightInsetX + CGFloat(index) * 20.0
                 let convertedPoint = superview.convert(NSPoint(x: targetWindowX, y: targetCenterInWindowY), from: nil)
                 var origin = button.frame.origin
                 origin.x = round(convertedPoint.x)
@@ -398,19 +463,19 @@ struct WindowChromeConfigurator: NSViewRepresentable {
                 let needsTopExpand = origin.y < 0
                 let needsBottomExpand = (origin.y + button.frame.height) > superview.bounds.height
                 if needsTopExpand || needsBottomExpand {
-                    if let container = superview.superview, container.frame.height < titleBarHeight {
-                        let delta = titleBarHeight - container.frame.height
+                    if let container = superview.superview, container.frame.height < requiredHeight {
+                        let delta = requiredHeight - container.frame.height
                         var cf = container.frame
                         cf.origin.y -= delta
-                        cf.size.height = titleBarHeight
+                        cf.size.height = requiredHeight
                         container.frame = cf
                     }
-                    if superview.frame.height < titleBarHeight {
+                    if superview.frame.height < requiredHeight {
                         var sf = superview.frame
                         if !superview.isFlipped {
-                            sf.origin.y = (superview.superview?.bounds.height ?? titleBarHeight) - titleBarHeight
+                            sf.origin.y = (superview.superview?.bounds.height ?? requiredHeight) - requiredHeight
                         }
-                        sf.size.height = titleBarHeight
+                        sf.size.height = requiredHeight
                         superview.frame = sf
                     }
                     let refreshedPoint = superview.convert(NSPoint(x: targetWindowX, y: targetCenterInWindowY), from: nil)

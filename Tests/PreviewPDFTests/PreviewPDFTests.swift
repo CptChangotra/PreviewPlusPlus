@@ -245,4 +245,57 @@ final class PreviewPDFTests: XCTestCase {
         XCTAssertEqual(snapWidthOut.scale, 1.18, accuracy: 0.001)
         XCTAssertEqual(snapWidthOut.snappedTo, .fitWidth)
     }
+
+    func testMovableAnnotationHitTestingAndCrossPageRepositioning() throws {
+        let doc = PDFDocument()
+        try engine.addPage(style: .blank, size: CGSize(width: 612, height: 792), at: 0, in: doc)
+        try engine.addPage(style: .blank, size: CGSize(width: 612, height: 792), at: 1, in: doc)
+        let page0 = try XCTUnwrap(doc.page(at: 0))
+        let page1 = try XCTUnwrap(doc.page(at: 1))
+
+        let note = try engine.addStickyNote(text: "Move me", at: CGPoint(x: 120, y: 200), onPageAt: 0, in: doc)
+        let textBox = try engine.addFreeText(
+            "Box",
+            bounds: CGRect(x: 200, y: 320, width: 140, height: 32),
+            onPageAt: 0,
+            in: doc
+        )
+        let stroke = try engine.addInkStroke(
+            points: [CGPoint(x: 50, y: 50), CGPoint(x: 150, y: 50)],
+            onPageAt: 0,
+            in: doc
+        )
+        let rect = engine.addShape(
+            .rectangle,
+            from: CGPoint(x: 300, y: 400),
+            to: CGPoint(x: 450, y: 520),
+            on: page0,
+            color: .systemBlue
+        )
+
+        // Sticky note & FreeText hit inside bounds
+        XCTAssertTrue(PDFDocumentEngine.movableAnnotation(at: CGPoint(x: 120, y: 200), on: page0) === note)
+        XCTAssertTrue(PDFDocumentEngine.movableAnnotation(at: CGPoint(x: 250, y: 335), on: page0) === textBox)
+        // Ink hits along stroke
+        XCTAssertTrue(PDFDocumentEngine.movableAnnotation(at: CGPoint(x: 100, y: 50), on: page0) === stroke)
+        // Large rectangle hits near border, NOT deep inside interior (so text selection inside still works)
+        XCTAssertTrue(PDFDocumentEngine.movableAnnotation(at: CGPoint(x: 300, y: 460), on: page0) === rect)
+        XCTAssertNil(PDFDocumentEngine.movableAnnotation(at: CGPoint(x: 375, y: 460), on: page0))
+
+        // Clamping keeps dragged annotation inside page bounds
+        let clamped = PDFDocumentEngine.clampedBounds(
+            for: note.bounds.size,
+            origin: CGPoint(x: 900, y: -40),
+            inside: page0.bounds(for: .mediaBox)
+        )
+        XCTAssertEqual(clamped.maxX, 612, accuracy: 0.1)
+        XCTAssertEqual(clamped.minY, 0, accuracy: 0.1)
+
+        // Cross-page move transfers annotation from page 0 to page 1 with updated bounds
+        let targetBounds = CGRect(x: 180, y: 260, width: note.bounds.width, height: note.bounds.height)
+        engine.moveAnnotation(note, from: page0, to: page1, newBounds: targetBounds)
+        XCTAssertFalse(page0.annotations.contains(note))
+        XCTAssertTrue(page1.annotations.contains(note))
+        XCTAssertEqual(note.bounds, targetBounds)
+    }
 }

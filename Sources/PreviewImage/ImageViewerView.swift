@@ -28,43 +28,80 @@ public struct ImageDocumentLoader: Sendable {
     }
 }
 
-/// Minimal soothing image viewer supporting fit/zoom and 90-degree rotation.
+/// Native image viewer supporting live auto-fit on resize (`fitWidth` / `fitPage`), pinch/manual custom zoom, and 90-degree rotation.
 public struct ImageViewerView: View {
     public let url: URL
     @Binding public var zoomScale: Double
+    @Binding public var zoomMode: TabZoomMode
     @Binding public var rotationDegrees: Double
 
     @State private var loadedImage: NSImage?
     @State private var metadata: ImageMetadata?
+    @State private var pinchBaseScale: Double?
 
     private let loader = ImageDocumentLoader()
 
-    public init(url: URL, zoomScale: Binding<Double>, rotationDegrees: Binding<Double>) {
+    public init(
+        url: URL,
+        zoomScale: Binding<Double>,
+        zoomMode: Binding<TabZoomMode> = .constant(.fitPage),
+        rotationDegrees: Binding<Double>
+    ) {
         self.url = url
         self._zoomScale = zoomScale
+        self._zoomMode = zoomMode
         self._rotationDegrees = rotationDegrees
+    }
+
+    private func effectiveNaturalSize(for image: NSImage) -> CGSize {
+        let base = image.size.width > 1 && image.size.height > 1
+            ? image.size
+            : CGSize(width: max(1, metadata?.pixelWidth ?? 400), height: max(1, metadata?.pixelHeight ?? 400))
+        let isQuarterTurn = abs(Int(rotationDegrees.rounded())) % 180 == 90
+        return isQuarterTurn ? CGSize(width: base.height, height: base.width) : base
     }
 
     public var body: some View {
         ZStack(alignment: .bottomTrailing) {
-            Color(nsColor: .windowBackgroundColor)
+            Color.clear
                 .ignoresSafeArea()
 
             if let image = loadedImage {
                 GeometryReader { proxy in
+                    let natural = effectiveNaturalSize(for: image)
+                    let resolvedScale = resolvedScale(for: proxy.size, imageSize: natural)
+                    let displayWidth = max(40, natural.width * resolvedScale)
+                    let displayHeight = max(40, natural.height * resolvedScale)
+
                     ScrollView([.horizontal, .vertical]) {
                         Image(nsImage: image)
                             .resizable()
                             .aspectRatio(contentMode: .fit)
                             .rotationEffect(.degrees(rotationDegrees))
-                            .frame(
-                                width: max(100, (proxy.size.width - 48) * zoomScale),
-                                height: max(100, (proxy.size.height - 48) * zoomScale)
-                            )
-                            .frame(
-                                minWidth: proxy.size.width,
-                                minHeight: proxy.size.height
-                            )
+                            .frame(width: displayWidth, height: displayHeight)
+                            .frame(minWidth: proxy.size.width, minHeight: proxy.size.height)
+                    }
+                    .gesture(
+                        MagnifyGesture()
+                            .onChanged { value in
+                                let base = pinchBaseScale ?? resolvedScale
+                                if pinchBaseScale == nil { pinchBaseScale = base }
+                                let next = AutoFitCalculator.clampScale(base * value.magnification)
+                                zoomMode = .custom
+                                zoomScale = next
+                            }
+                            .onEnded { _ in
+                                pinchBaseScale = nil
+                            }
+                    )
+                    .onAppear {
+                        syncFitScaleIfNeeded(viewport: proxy.size, imageSize: natural)
+                    }
+                    .onChange(of: proxy.size) { _, newSize in
+                        syncFitScaleIfNeeded(viewport: newSize, imageSize: natural)
+                    }
+                    .onChange(of: zoomMode) { _, _ in
+                        syncFitScaleIfNeeded(viewport: proxy.size, imageSize: natural)
                     }
                 }
             } else {
@@ -81,7 +118,7 @@ public struct ImageViewerView: View {
                     .foregroundStyle(.secondary)
                     .padding(.horizontal, 10)
                     .padding(.vertical, 5)
-                    .background(.ultraThinMaterial, in: Capsule())
+                    .glassEffect(.regular, in: Capsule())
                     .padding(14)
             }
         }
@@ -93,6 +130,31 @@ public struct ImageViewerView: View {
                 loadedImage = nil
                 metadata = nil
             }
+        }
+    }
+
+    private func resolvedScale(for viewport: CGSize, imageSize: CGSize) -> Double {
+        AutoFitCalculator.targetScale(
+            for: zoomMode,
+            customScale: zoomScale,
+            viewportSize: viewport,
+            pageSize: imageSize
+        ) ?? AutoFitCalculator.clampScale(zoomScale)
+    }
+
+    private func syncFitScaleIfNeeded(viewport: CGSize, imageSize: CGSize) {
+        guard zoomMode.isFitMode,
+              let target = AutoFitCalculator.targetScale(
+                  for: zoomMode,
+                  customScale: zoomScale,
+                  viewportSize: viewport,
+                  pageSize: imageSize
+              ),
+              AutoFitCalculator.shouldUpdateScale(current: zoomScale, target: target) else {
+            return
+        }
+        DispatchQueue.main.async {
+            zoomScale = target
         }
     }
 }
