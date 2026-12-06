@@ -477,6 +477,8 @@ private struct PanelsAndViewsSettingsTab: View {
 }
 
 struct AboutPreviewSectionView: View {
+    @Environment(\.colorScheme) private var colorScheme
+
     private var appVersion: String {
         (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "0.5.0"
     }
@@ -485,11 +487,20 @@ struct AboutPreviewSectionView: View {
         (Bundle.main.infoDictionary?["CFBundleVersion"] as? String) ?? "1"
     }
 
+    private var resolvedAppIcon: NSImage? {
+        let iconName = (colorScheme == .dark) ? "AppIcon-dark" : "AppIcon-light"
+        if let url = Bundle.main.url(forResource: iconName, withExtension: "icns"),
+           let image = NSImage(contentsOf: url) {
+            return image
+        }
+        return NSApp.applicationIconImage
+    }
+
     var body: some View {
         VStack(spacing: 14) {
             Spacer(minLength: 4)
 
-            if let icon = NSApp.applicationIconImage {
+            if let icon = resolvedAppIcon {
                 Image(nsImage: icon)
                     .resizable()
                     .interpolation(.high)

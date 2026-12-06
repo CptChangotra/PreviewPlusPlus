@@ -31,6 +31,7 @@ public enum MarkdownArmedFormat: String, Sendable {
 public final class MarkdownEditorController: ObservableObject {
     public weak var textView: NSTextView?
     public weak var webView: WKWebView?
+    public var onUndoStateChanged: (() -> Void)?
     private let autocompleteEngine = MarkdownAutocompleteEngine()
     private let highlighter = MarkdownSyntaxHighlighter()
     private let fallbackUndoManager = UndoManager()
@@ -56,14 +57,17 @@ public final class MarkdownEditorController: ObservableObject {
 
     public func undo() {
         activeUndoManager.undo()
+        onUndoStateChanged?()
     }
 
     public func redo() {
         activeUndoManager.redo()
+        onUndoStateChanged?()
     }
 
     public func resetUndoHistory() {
         activeUndoManager.removeAllActions()
+        onUndoStateChanged?()
     }
 
     public func openFindBar() {
@@ -252,6 +256,15 @@ final class MarkdownNSTextView: NSTextView {
     var onImageDrop: (([URL], Data?) -> String?)?
     let isolatedUndoManager = UndoManager()
 
+    override func setFrameSize(_ newSize: NSSize) {
+        super.setFrameSize(newSize)
+        let maxLineWidth: CGFloat = 680
+        let targetInsetX = max(28, floor((newSize.width - maxLineWidth) / 2))
+        if abs(textContainerInset.width - targetInsetX) > 1 {
+            textContainerInset = NSSize(width: targetInsetX, height: 24)
+        }
+    }
+
     override func mouseUp(with event: NSEvent) {
         super.mouseUp(with: event)
         if selectedRange().length > 0 {
@@ -380,6 +393,7 @@ public struct MarkdownEditorView: NSViewRepresentable {
 
         scrollView.documentView = textView
         controller?.textView = textView
+        context.coordinator.observeUndoManager(textView.isolatedUndoManager)
         controller?.editorDidMount()
         context.coordinator.textView = textView
         return scrollView
@@ -410,9 +424,41 @@ public struct MarkdownEditorView: NSViewRepresentable {
         let autocomplete = MarkdownAutocompleteEngine()
         private var isUpdatingInternally = false
         private var previouslyHighlighted = false
+        nonisolated(unsafe) private var undoObservers: [NSObjectProtocol] = []
 
         init(parent: MarkdownEditorView) {
             self.parent = parent
+        }
+
+        deinit {
+            for token in undoObservers {
+                NotificationCenter.default.removeObserver(token)
+            }
+        }
+
+        func observeUndoManager(_ manager: UndoManager) {
+            for token in undoObservers {
+                NotificationCenter.default.removeObserver(token)
+            }
+            undoObservers.removeAll()
+            let names: [Notification.Name] = [
+                .NSUndoManagerDidOpenUndoGroup,
+                .NSUndoManagerDidCloseUndoGroup,
+                .NSUndoManagerDidUndoChange,
+                .NSUndoManagerDidRedoChange
+            ]
+            for name in names {
+                let token = NotificationCenter.default.addObserver(
+                    forName: name,
+                    object: manager,
+                    queue: .main
+                ) { [weak self] _ in
+                    MainActor.assumeIsolated {
+                        self?.parent.controller?.onUndoStateChanged?()
+                    }
+                }
+                undoObservers.append(token)
+            }
         }
 
         public func undoManager(for view: NSTextView) -> UndoManager? {
@@ -450,6 +496,7 @@ public struct MarkdownEditorView: NSViewRepresentable {
                 workspaceFileNames: parent.workspaceFileNames
             )
             parent.onCompletionMatchChanged?(match)
+            parent.controller?.onUndoStateChanged?()
         }
 
         public func textViewDidChangeSelection(_ notification: Notification) {
@@ -470,6 +517,26 @@ public struct MarkdownEditorView: NSViewRepresentable {
                 }
             }
             return false
+        }
+
+        public func textView(
+            _ textView: NSTextView,
+            didCheckTextIn range: NSRange,
+            types checkingTypes: NSTextCheckingTypes,
+            options: [NSSpellChecker.OptionKey: Any] = [:],
+            results: [NSTextCheckingResult],
+            orthography: NSOrthography,
+            wordCount: Int
+        ) -> [NSTextCheckingResult] {
+            guard !results.isEmpty else { return results }
+            let ignored = highlighter.ignoredSpellCheckRanges(in: textView.string)
+            guard !ignored.isEmpty else { return results }
+            return results.filter { result in
+                guard result.resultType == .spelling || result.resultType == .grammar else {
+                    return true
+                }
+                return !ignored.contains { NSIntersectionRange($0, result.range).length > 0 }
+            }
         }
 
         public func textView(
@@ -755,7 +822,7 @@ public struct MarkdownWorkspaceView: View {
                             }
                             .padding(.horizontal, 10)
                             .padding(.vertical, 5)
-                            .background(.ultraThinMaterial, in: Capsule())
+                            .glassEffect(.regular, in: Capsule())
                             .padding(14)
                         }
                     }
@@ -811,10 +878,11 @@ public struct MarkdownWorkspaceView: View {
         }
         .padding(6)
         .frame(width: 280)
-        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .strokeBorder(Color.primary.opacity(0.08), lineWidth: 1)
+                .strokeBorder(Color.primary.opacity(0.10), lineWidth: 1)
         )
         .shadow(color: .black.opacity(0.12), radius: 12, y: 4)
     }

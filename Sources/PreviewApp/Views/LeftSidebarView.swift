@@ -40,7 +40,6 @@ struct LeftSidebarView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color(nsColor: AppSurfaceColors.sidePanelBackground))
         .onDrop(of: [UTType.fileURL.identifier], isTargeted: $isDropTargeted) { providers in
             SidebarFileDrop.accept(providers, in: session, folder: session.workspace.rootURL)
         }
@@ -81,7 +80,7 @@ struct LeftSidebarView: View {
                         .frame(width: 26, height: 24)
                         .background(
                             RoundedRectangle(cornerRadius: 7, style: .continuous)
-                                .fill(isActive ? session.workspace.color.swiftUIColor.opacity(0.15) : Color.clear)
+                                .fill(isActive ? session.workspace.color.swiftUIColor.opacity(0.18) : AppSurfaceColors.sidebarButtonFill)
                         )
                         .contentShape(Rectangle())
                 }
@@ -92,7 +91,6 @@ struct LeftSidebarView: View {
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 8)
-        .background(Color(nsColor: AppSurfaceColors.sidePanelBackground))
     }
 
     // MARK: - Space 1: Directory View
@@ -332,7 +330,11 @@ struct LeftSidebarView: View {
                 .frame(maxWidth: .infinity)
                 .background(
                     RoundedRectangle(cornerRadius: 6, style: .continuous)
-                        .fill(isSelected ? (tag?.swiftUIColor.opacity(0.22) ?? Color.primary.opacity(0.10)) : Color.clear)
+                        .fill(
+                            isSelected
+                                ? (tag?.swiftUIColor.opacity(0.22) ?? AppSurfaceColors.sidebarButtonHoverFill)
+                                : AppSurfaceColors.sidebarButtonFill
+                        )
                 )
                 .foregroundStyle(isSelected ? (tag?.swiftUIColor ?? .primary) : .secondary)
         }
@@ -638,7 +640,7 @@ private struct NotesAndHighlightsSpaceView: View {
                                     }
                                     .padding(.horizontal, 8)
                                     .padding(.vertical, 5)
-                                    .background(RoundedRectangle(cornerRadius: 6).fill(Color.primary.opacity(0.04)))
+                                    .background(RoundedRectangle(cornerRadius: 6).fill(AppSurfaceColors.sidebarButtonFill))
                                 }
                             }
                             .padding(10)
@@ -699,7 +701,7 @@ private struct NotesAndHighlightsSpaceView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(
                 RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .fill(Color.primary.opacity(0.045))
+                    .fill(AppSurfaceColors.sidebarButtonFill)
             )
             .contentShape(Rectangle())
         }
@@ -948,9 +950,9 @@ private struct FileTreeRow: View {
         let fill: Color = if isSelected {
             session.headerColor.swiftUIColor.opacity(0.20)
         } else if isActiveOpenFile {
-            Color.primary.opacity(0.06)
+            AppSurfaceColors.sidebarButtonHoverFill
         } else if isHovered {
-            Color.primary.opacity(0.04)
+            AppSurfaceColors.sidebarButtonFill
         } else {
             Color.clear
         }
@@ -1501,16 +1503,19 @@ private struct TableOfSectionsSpaceView: View {
 
     private func jump(to item: SectionNode, in tab: TabState) {
         if let pageIndex = item.pageIndex, let idx = session.tabs.firstIndex(where: { $0.id == tab.id }) {
-            session.tabs[idx].pdfPageIndex = pageIndex
-            session.updateTabPDFPosition(tabID: tab.id, pageIndex: pageIndex, zoomScale: session.tabs[idx].zoomScale)
+            session.updateTabPDFPosition(
+                tabID: tab.id,
+                pageIndex: pageIndex,
+                zoomScale: session.tabs[idx].zoomScale,
+                recordHistoryJump: true
+            )
         } else if let chapterIndex = item.chapterIndex {
-            session.epubChapterIndices[tab.id] = chapterIndex
+            session.setEPUBChapter(chapterIndex, for: tab.id)
         } else if tab.kind == .markdown, let textView = session.markdownController(for: tab.id).textView {
             let nsString = textView.string as NSString
             let range = nsString.range(of: item.title)
             if range.location != NSNotFound {
-                textView.setSelectedRange(range)
-                textView.scrollRangeToVisible(range)
+                session.jumpToMarkdownLocation(range.location, in: tab.id)
             }
         }
     }
@@ -1635,7 +1640,7 @@ struct VerticalTabsSpaceView: View {
         .padding(.vertical, 5)
         .background(
             RoundedRectangle(cornerRadius: 6, style: .continuous)
-                .fill(isHovered ? Color.primary.opacity(0.05) : Color.clear)
+                .fill(isHovered ? AppSurfaceColors.sidebarButtonFill : Color.clear)
         )
         .contentShape(Rectangle())
         .onHover { hovering in

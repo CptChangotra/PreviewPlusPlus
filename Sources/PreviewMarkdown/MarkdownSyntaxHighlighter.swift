@@ -69,6 +69,33 @@ public final class MarkdownSyntaxHighlighter: @unchecked Sendable {
         }
     }
 
+    private static let latexCommandRegex = try? NSRegularExpression(pattern: #"\\[A-Za-z@]+"#, options: [])
+    private static let urlRegex = try? NSRegularExpression(pattern: #"https?://[^\s\)\]>]+"#, options: [])
+
+    /// Returns character ranges (LaTeX commands like `\chevron`, math blocks, code blocks, wikilinks, URLs)
+    /// that native spell/grammar checking should ignore.
+    public func ignoredSpellCheckRanges(in text: String) -> [NSRange] {
+        let fullRange = NSRange(location: 0, length: (text as NSString).length)
+        guard fullRange.length > 0 else { return [] }
+
+        var ranges = tokenize(text).compactMap { token -> NSRange? in
+            switch token.kind {
+            case .math, .inlineCode, .fencedCodeBlock, .wikilink:
+                return token.range
+            default:
+                return nil
+            }
+        }
+
+        Self.latexCommandRegex?.enumerateMatches(in: text, options: [], range: fullRange) { match, _, _ in
+            if let match { ranges.append(match.range) }
+        }
+        Self.urlRegex?.enumerateMatches(in: text, options: [], range: fullRange) { match, _, _ in
+            if let match { ranges.append(match.range) }
+        }
+        return ranges
+    }
+
     /// Pure-Swift tokenization for both `NSTextStorage` styling and unit tests.
     public func tokenize(_ text: String) -> [MarkdownToken] {
         let fullRange = NSRange(location: 0, length: (text as NSString).length)

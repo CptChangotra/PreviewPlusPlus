@@ -52,7 +52,6 @@ struct RightInspectorView: View {
         }
         .foregroundStyle(AppSurfaceColors.sidebarLabel)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color(nsColor: AppSurfaceColors.sidePanelBackground))
     }
 
     // MARK: - Document Tagging (todo, doing, done)
@@ -78,7 +77,7 @@ struct RightInspectorView: View {
                         .padding(.vertical, 5)
                         .background(
                             RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                .fill(isSelected ? tag.swiftUIColor.opacity(0.20) : Color.primary.opacity(0.05))
+                                .fill(isSelected ? tag.swiftUIColor.opacity(0.20) : AppSurfaceColors.sidebarButtonFill)
                         )
                         .foregroundStyle(isSelected ? tag.swiftUIColor : AppSurfaceColors.sidebarLabel)
                     }
@@ -102,7 +101,7 @@ struct RightInspectorView: View {
                         .font(.system(size: 11))
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 5)
-                        .background(RoundedRectangle(cornerRadius: 6).fill(Color.primary.opacity(0.05)))
+                        .background(RoundedRectangle(cornerRadius: 6).fill(AppSurfaceColors.sidebarButtonFill))
                 }
                 .buttonStyle(.plain)
                 .disabled(!session.canUndoActiveDocument)
@@ -115,7 +114,7 @@ struct RightInspectorView: View {
                         .font(.system(size: 11))
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 5)
-                        .background(RoundedRectangle(cornerRadius: 6).fill(Color.primary.opacity(0.05)))
+                        .background(RoundedRectangle(cornerRadius: 6).fill(AppSurfaceColors.sidebarButtonFill))
                 }
                 .buttonStyle(.plain)
                 .disabled(!session.canRedoActiveDocument)
@@ -252,7 +251,7 @@ struct RightInspectorView: View {
                         .padding(4)
                         .background(
                             RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                .fill(Color.primary.opacity(0.04))
+                                .fill(AppSurfaceColors.sidebarButtonFill)
                         )
                     }
                     .buttonStyle(.plain)
@@ -455,7 +454,7 @@ struct RightInspectorView: View {
             .padding(.vertical, 6)
             .background(
                 RoundedRectangle(cornerRadius: 7, style: .continuous)
-                    .fill(Color.primary.opacity(0.035))
+                    .fill(AppSurfaceColors.sidebarButtonFill)
             )
             .opacity(0.6)
             .allowsHitTesting(false)

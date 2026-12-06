@@ -228,4 +228,22 @@ final class PreviewMarkdownTests: XCTestCase {
         let fontAtZero = storage.attribute(.font, at: 0, effectiveRange: nil) as? NSFont
         XCTAssertEqual(fontAtZero?.pointSize, 1)
     }
+
+    func testSpellCheckIgnoresLaTeXSymbolsAndMathBlocks() {
+        let text = #"Use \chevron or $\alpha + \frac{1}{2}$ and `myVar` in prose."#
+        let ignored = highlighter.ignoredSpellCheckRanges(in: text)
+        let nsText = text as NSString
+
+        let chevronRange = nsText.range(of: #"\chevron"#)
+        XCTAssertTrue(ignored.contains { NSIntersectionRange($0, chevronRange).length == chevronRange.length })
+
+        let mathRange = nsText.range(of: #"\alpha"#)
+        XCTAssertTrue(ignored.contains { NSIntersectionRange($0, mathRange).length == mathRange.length })
+
+        let codeRange = nsText.range(of: "myVar")
+        XCTAssertTrue(ignored.contains { NSIntersectionRange($0, codeRange).length == codeRange.length })
+
+        let proseRange = nsText.range(of: "prose")
+        XCTAssertFalse(ignored.contains { NSIntersectionRange($0, proseRange).length > 0 })
+    }
 }

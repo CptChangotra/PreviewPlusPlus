@@ -15,13 +15,17 @@ public struct FreeTextEditingSession: Identifiable {
     public let annotation: PDFAnnotation
     public var text: String
     public var style: PDFFreeTextStyle
+    public let initialText: String
+    public let initialStyle: PDFFreeTextStyle
+    public let isNewAnnotation: Bool
 
     public init(
         tabID: UUID,
         pageIndex: Int,
         annotation: PDFAnnotation,
         text: String,
-        style: PDFFreeTextStyle = PDFFreeTextStyle()
+        style: PDFFreeTextStyle = PDFFreeTextStyle(),
+        isNewAnnotation: Bool = false
     ) {
         self.id = ObjectIdentifier(annotation)
         self.tabID = tabID
@@ -29,6 +33,9 @@ public struct FreeTextEditingSession: Identifiable {
         self.annotation = annotation
         self.text = text
         self.style = style
+        self.initialText = text
+        self.initialStyle = style
+        self.isNewAnnotation = isNewAnnotation
     }
 }
 
@@ -129,6 +136,8 @@ public final class WorkspaceSessionController {
     @ObservationIgnored private var scrollSaveTask: Task<Void, Never>?
 
     public var recentTabIDs: [UUID] = []
+    public private(set) var tabHistories: [UUID: NavigationHistoryStack] = [:]
+    @ObservationIgnored private var isNavigatingHistory = false
     public var isTabSwitcherPresented = false
     public var tabSwitcherSelectedID: UUID? = nil
 
@@ -172,8 +181,15 @@ public final class WorkspaceSessionController {
     public func markdownController(for tabID: UUID) -> MarkdownEditorController {
         if let controller = markdownControllers[tabID] { return controller }
         let controller = MarkdownEditorController()
+        controller.onUndoStateChanged = { [weak self] in
+            self?.notifyUndoStateChanged()
+        }
         markdownControllers[tabID] = controller
         return controller
+    }
+
+    public func notifyUndoStateChanged() {
+        undoStateVersion += 1
     }
 
     public var imageRotations: [UUID: Double] = [:]
@@ -695,6 +711,7 @@ public final class WorkspaceSessionController {
         restoreTabSelection()
 
         pdfDocuments.removeAll()
+        tabHistories.removeAll()
         newPDFTabIDs.removeAll()
         pdfRedactions.removeAll()
         pdfDirtyTabs.removeAll()
@@ -1324,6 +1341,7 @@ public final class WorkspaceSessionController {
         pdfRedactions.removeValue(forKey: tabID)
         epubDocuments.removeValue(forKey: tabID)
         epubChapterIndices.removeValue(forKey: tabID)
+        tabHistories.removeValue(forKey: tabID)
         pdfRevisions.removeValue(forKey: tabID)
         pdfAnnotationRevisions.removeValue(forKey: tabID)
         pdfZoomRevisions.removeValue(forKey: tabID)
@@ -1457,6 +1475,9 @@ public final class WorkspaceSessionController {
         if tabs.isEmpty, let group = activeGroup {
             coordinator.deleteGroup(id: group.id)
         }
+        if tabs.isEmpty, isTemporaryWindow {
+            coordinator.closeWindow(for: self)
+        }
     }
 
     public func restoreClosedTab(_ snapshot: ClosedTabSnapshot, groupSnapshot: WorkspaceGroup? = nil) {
@@ -1508,6 +1529,7 @@ public final class WorkspaceSessionController {
             pdfPageIndex: snapshot.pdfPageIndex,
             scrollOffsetY: snapshot.scrollOffsetY,
             zoomScale: snapshot.zoomScale,
+            zoomMode: snapshot.zoomMode ?? .fitWidth,
             orderIndex: insertAt
         )
         tabs.insert(restored, at: insertAt)
@@ -1538,6 +1560,7 @@ public final class WorkspaceSessionController {
                 pdfPageIndex: snapshot.pdfPageIndex,
                 scrollOffsetY: snapshot.scrollOffsetY,
                 zoomScale: snapshot.zoomScale,
+                zoomMode: snapshot.zoomMode ?? .fitWidth,
                 orderIndex: tabs.count
             )
             tabs.append(tab)
@@ -1571,6 +1594,7 @@ public final class WorkspaceSessionController {
                 pdfPageIndex: snapshot.pdfPageIndex,
                 scrollOffsetY: snapshot.scrollOffsetY,
                 zoomScale: snapshot.zoomScale,
+                zoomMode: snapshot.zoomMode ?? .fitWidth,
                 orderIndex: tabs.count,
                 splitGroupID: snapshot.splitGroupID,
                 splitWeight: snapshot.splitWeight
@@ -1655,11 +1679,48 @@ public final class WorkspaceSessionController {
     }
 
     func checkForExternalDocumentChange(_ tabID: UUID) {
-        guard let version = documentVersions[tabID], !documentConflicts.contains(tabID),
+        guard let version = documentVersions[tabID],
               let tab = tabs.first(where: { $0.id == tabID }) else { return }
         do {
             let current = try DocumentFileVersion.read(at: tab.fileURL)
-            guard current != version else { return }
+            if current == version {
+                documentConflicts.remove(tabID)
+                documentSaveErrors.removeValue(forKey: tabID)
+                return
+            }
+            let isDirty = markdownDirtyTabs.contains(tabID) || pdfDirtyTabs.contains(tabID)
+            if let current, !isDirty {
+                switch tab.kind {
+                case .pdf:
+                    let (document, verified) = try DocumentFileVersion.checkedRead(at: tab.fileURL) {
+                        try coordinator.pdfEngine.openDocument(at: tab.fileURL)
+                    }
+                    pdfDocuments[tabID] = document
+                    documentVersions[tabID] = verified
+                    pdfRevisions[tabID, default: 0] += 1
+                    documentConflicts.remove(tabID)
+                    documentSaveErrors.removeValue(forKey: tabID)
+                    showStatus("Reloaded “\(tab.title)” from disk")
+                    return
+                case .markdown:
+                    let (content, verified) = try DocumentFileVersion.checkedRead(at: tab.fileURL) {
+                        try coordinator.fileSystem.readMarkdown(at: tab.fileURL)
+                    }
+                    markdownTexts[tabID] = content
+                    documentVersions[tabID] = verified
+                    markdownController(for: tabID).resetUndoHistory()
+                    documentConflicts.remove(tabID)
+                    documentSaveErrors.removeValue(forKey: tabID)
+                    showStatus("Reloaded “\(tab.title)” from disk")
+                    return
+                default:
+                    documentVersions[tabID] = current
+                    documentConflicts.remove(tabID)
+                    documentSaveErrors.removeValue(forKey: tabID)
+                    return
+                }
+            }
+            guard !documentConflicts.contains(tabID) else { return }
             documentConflicts.insert(tabID)
             let problem = current == nil ? DocumentFileError.missing : DocumentFileError.changed
             documentSaveErrors[tabID] = problem.localizedDescription
@@ -1819,16 +1880,50 @@ public final class WorkspaceSessionController {
         }
     }
 
-    public func updateTabPDFPosition(tabID: UUID, pageIndex: Int, zoomScale: Double) {
+    public func updateTabPDFPosition(
+        tabID: UUID,
+        pageIndex: Int,
+        zoomScale: Double,
+        zoomMode: TabZoomMode? = nil,
+        recordHistoryJump: Bool = false
+    ) {
         guard let idx = tabs.firstIndex(where: { $0.id == tabID }) else { return }
-        guard tabs[idx].pdfPageIndex != pageIndex || abs(tabs[idx].zoomScale - zoomScale) > 0.02 else { return }
+        let oldPage = tabs[idx].pdfPageIndex
+        let resolvedMode = zoomMode ?? tabs[idx].zoomMode
+        guard oldPage != pageIndex
+            || abs(tabs[idx].zoomScale - zoomScale) > 0.004
+            || tabs[idx].zoomMode != resolvedMode else { return }
         tabs[idx].pdfPageIndex = pageIndex
         tabs[idx].zoomScale = zoomScale
+        tabs[idx].zoomMode = resolvedMode
+        if !isNavigatingHistory && oldPage != pageIndex {
+            ensureHistoryInitialized(for: tabID, fallbackLocation: NavigationLocation(pageIndex: oldPage))
+            let newLoc = NavigationLocation(pageIndex: pageIndex)
+            if recordHistoryJump || abs(pageIndex - oldPage) > 2 {
+                tabHistories[tabID]?.visit(newLoc)
+            } else {
+                tabHistories[tabID]?.updateCurrentInPlace(newLoc)
+            }
+        }
         try? coordinator.store.updateTabPosition(
             tabID: tabID,
             pdfPageIndex: pageIndex,
             scrollOffsetY: tabs[idx].scrollOffsetY,
-            zoomScale: zoomScale
+            zoomScale: zoomScale,
+            zoomMode: resolvedMode
+        )
+    }
+
+    public func updateTabZoomMode(_ mode: TabZoomMode, for tabID: UUID) {
+        guard let idx = tabs.firstIndex(where: { $0.id == tabID }) else { return }
+        guard tabs[idx].zoomMode != mode else { return }
+        tabs[idx].zoomMode = mode
+        try? coordinator.store.updateTabPosition(
+            tabID: tabID,
+            pdfPageIndex: tabs[idx].pdfPageIndex,
+            scrollOffsetY: tabs[idx].scrollOffsetY,
+            zoomScale: tabs[idx].zoomScale,
+            zoomMode: mode
         )
     }
 
@@ -1924,6 +2019,27 @@ public final class WorkspaceSessionController {
             if let fileError = error as? DocumentFileError, fileError == .changed || fileError == .missing {
                 documentConflicts.insert(tabID)
             }
+            let message = "Could not save \(tab.title). \(error.localizedDescription)"
+            documentSaveErrors[tabID] = message
+            showStatus(message, duration: 6)
+            return false
+        }
+    }
+
+    @discardableResult
+    public func forceSaveDocument(_ tabID: UUID) -> Bool {
+        guard let tab = tabs.first(where: { $0.id == tabID }) else { return false }
+        if activeFreeTextSession?.tabID == tabID { finishFreeTextEditing() }
+        if draftMarkdownTabs.contains(tabID) { return saveDocumentAs(tab) }
+
+        do {
+            let (_, saved) = try DocumentFileVersion.overwrite(at: tab.fileURL) { url in
+                try writeDocument(tab, to: url, replacing: nil)
+            }
+            finishSave(tabID, version: saved)
+            showStatus("Saved \(tab.title) (overwrote disk changes)")
+            return true
+        } catch {
             let message = "Could not save \(tab.title). \(error.localizedDescription)"
             documentSaveErrors[tabID] = message
             showStatus(message, duration: 6)
@@ -2034,7 +2150,18 @@ public final class WorkspaceSessionController {
 
     // MARK: - Undo / Redo, Zoom, Navigation, Find, Print & Export
 
+    private var activeEditableTextViewUndoManager: UndoManager? {
+        guard let textView = NSApp.keyWindow?.firstResponder as? NSTextView,
+              textView.isEditable else {
+            return nil
+        }
+        return textView.undoManager
+    }
+
     private var hasDocumentUndo: Bool {
+        if activeEditableTextViewUndoManager?.canUndo == true {
+            return true
+        }
         guard let tab = activeTab else { return false }
         switch tab.kind {
         case .pdf:
@@ -2053,6 +2180,9 @@ public final class WorkspaceSessionController {
 
     public var canRedoActiveDocument: Bool {
         _ = undoStateVersion
+        if activeEditableTextViewUndoManager?.canRedo == true {
+            return true
+        }
         guard let tab = activeTab else { return false }
         switch tab.kind {
         case .pdf:
@@ -2065,17 +2195,24 @@ public final class WorkspaceSessionController {
     }
 
     public func undoActiveDocument() {
+        if let tvUndo = activeEditableTextViewUndoManager, tvUndo.canUndo {
+            tvUndo.undo()
+            undoStateVersion += 1
+            return
+        }
         if hasDocumentUndo, let tab = activeTab {
             switch tab.kind {
             case .pdf:
                 guard let manager = pdfUndoManagers[tab.id], manager.canUndo else { return }
+                let actionName = manager.undoActionName
                 manager.undo()
                 undoStateVersion += 1
-                markPDFDirty(tab.id, reloadView: true)
-                showStatus("Undid \(manager.undoActionName.isEmpty ? "action" : manager.undoActionName)")
+                markPDFDirty(tab.id)
+                showStatus("Undid \(actionName.isEmpty ? "action" : actionName)")
                 return
             case .markdown:
                 markdownController(for: tab.id).undo()
+                undoStateVersion += 1
                 return
             case .epub, .image, .unsupported:
                 break
@@ -2085,16 +2222,23 @@ public final class WorkspaceSessionController {
     }
 
     public func redoActiveDocument() {
+        if let tvUndo = activeEditableTextViewUndoManager, tvUndo.canRedo {
+            tvUndo.redo()
+            undoStateVersion += 1
+            return
+        }
         guard let tab = activeTab else { return }
         switch tab.kind {
         case .pdf:
             guard let manager = pdfUndoManagers[tab.id], manager.canRedo else { return }
+            let actionName = manager.redoActionName
             manager.redo()
             undoStateVersion += 1
-            markPDFDirty(tab.id, reloadView: true)
-            showStatus("Redid \(manager.redoActionName.isEmpty ? "action" : manager.redoActionName)")
+            markPDFDirty(tab.id)
+            showStatus("Redid \(actionName.isEmpty ? "action" : actionName)")
         case .markdown:
             markdownController(for: tab.id).redo()
+            undoStateVersion += 1
         case .epub, .image, .unsupported:
             break
         }
@@ -2109,10 +2253,21 @@ public final class WorkspaceSessionController {
     }
 
     public func zoomToFitWidth() {
-        guard let idx = activeTabIndex, tabs[idx].kind == .pdf else { return }
+        guard let idx = activeTabIndex else { return }
         let tabID = tabs[idx].id
-        pdfFitWidthRevisions[tabID, default: 0] += 1
-        if let metrics = pdfFitMetricsByTab[tabID] {
+        guard tabs[idx].kind == .pdf || tabs[idx].kind == .image else { return }
+        tabs[idx].zoomMode = .fitWidth
+        if tabs[idx].kind == .pdf {
+            pdfFitWidthRevisions[tabID, default: 0] += 1
+        }
+        try? coordinator.store.updateTabPosition(
+            tabID: tabID,
+            pdfPageIndex: tabs[idx].pdfPageIndex,
+            scrollOffsetY: tabs[idx].scrollOffsetY,
+            zoomScale: tabs[idx].zoomScale,
+            zoomMode: .fitWidth
+        )
+        if let metrics = pdfFitMetricsByTab[tabID], tabs[idx].kind == .pdf {
             showStatus("Fit Width (\(Int((metrics.fitWidthScale * 100).rounded()))%)")
         } else {
             showStatus("Fit Width")
@@ -2120,13 +2275,24 @@ public final class WorkspaceSessionController {
     }
 
     public func zoomToFitHeight() {
-        guard let idx = activeTabIndex, tabs[idx].kind == .pdf else { return }
+        guard let idx = activeTabIndex else { return }
         let tabID = tabs[idx].id
-        pdfFitHeightRevisions[tabID, default: 0] += 1
-        if let metrics = pdfFitMetricsByTab[tabID] {
-            showStatus("Fit Height (\(Int((metrics.fitHeightScale * 100).rounded()))%)")
+        guard tabs[idx].kind == .pdf || tabs[idx].kind == .image else { return }
+        tabs[idx].zoomMode = .fitPage
+        if tabs[idx].kind == .pdf {
+            pdfFitHeightRevisions[tabID, default: 0] += 1
+        }
+        try? coordinator.store.updateTabPosition(
+            tabID: tabID,
+            pdfPageIndex: tabs[idx].pdfPageIndex,
+            scrollOffsetY: tabs[idx].scrollOffsetY,
+            zoomScale: tabs[idx].zoomScale,
+            zoomMode: .fitPage
+        )
+        if let metrics = pdfFitMetricsByTab[tabID], tabs[idx].kind == .pdf {
+            showStatus("Fit Page (\(Int((metrics.fitHeightScale * 100).rounded()))%)")
         } else {
-            showStatus("Fit Height")
+            showStatus("Fit Page")
         }
     }
 
@@ -2136,12 +2302,15 @@ public final class WorkspaceSessionController {
         switch tab.kind {
         case .pdf:
             if fit {
+                tabs[idx].zoomMode = .fitPage
                 pdfFitRevisions[tab.id, default: 0] += 1
             } else if reset {
+                tabs[idx].zoomMode = .custom
                 tabs[idx].zoomScale = 1.0
                 pdfZoomRevisions[tab.id, default: 0] += 1
             } else {
-                let current = tab.zoomScale > 0.1 ? tab.zoomScale : 1.0
+                tabs[idx].zoomMode = .custom
+                let current = tab.zoomScale > 0.09 ? tab.zoomScale : 1.0
                 let result = PDFZoomSnapCalculator.nextScale(
                     currentScale: current,
                     delta: delta ?? 0,
@@ -2153,36 +2322,163 @@ public final class WorkspaceSessionController {
                     showStatus("\(snapped.rawValue) (\(Int((result.scale * 100).rounded()))%)")
                 }
             }
+            try? coordinator.store.updateTabPosition(
+                tabID: tab.id,
+                pdfPageIndex: tabs[idx].pdfPageIndex,
+                scrollOffsetY: tabs[idx].scrollOffsetY,
+                zoomScale: tabs[idx].zoomScale,
+                zoomMode: tabs[idx].zoomMode
+            )
         case .image:
-            if reset || fit {
+            if fit {
+                tabs[idx].zoomMode = .fitPage
+            } else if reset {
+                tabs[idx].zoomMode = .custom
                 tabs[idx].zoomScale = 1.0
             } else if let delta {
-                tabs[idx].zoomScale = min(4.0, max(0.25, tabs[idx].zoomScale + delta))
+                tabs[idx].zoomMode = .custom
+                tabs[idx].zoomScale = AutoFitCalculator.clampScale(tabs[idx].zoomScale + delta)
             }
+            try? coordinator.store.updateTabPosition(
+                tabID: tab.id,
+                pdfPageIndex: tabs[idx].pdfPageIndex,
+                scrollOffsetY: tabs[idx].scrollOffsetY,
+                zoomScale: tabs[idx].zoomScale,
+                zoomMode: tabs[idx].zoomMode
+            )
         case .markdown, .epub, .unsupported:
             break
         }
     }
 
+    public var canZoomActiveDocument: Bool {
+        guard let kind = activeTab?.kind else { return false }
+        return kind == .pdf || kind == .image
+    }
+
+    public var activeZoomMode: TabZoomMode {
+        activeTab?.zoomMode ?? .fitWidth
+    }
+
+    public var activeZoomPercent: Int {
+        guard let tab = activeTab else { return 100 }
+        let scale = tab.zoomScale > 0.05 ? tab.zoomScale : 1.0
+        return Int((scale * 100.0).rounded())
+    }
+
     public func stepPDFPage(by delta: Int) {
         guard let (tab, doc) = activePDFDocument(), let idx = activeTabIndex else { return }
         let next = min(max(0, tab.pdfPageIndex + delta), max(0, doc.pageCount - 1))
-        tabs[idx].pdfPageIndex = next
-        updateTabPDFPosition(tabID: tab.id, pageIndex: next, zoomScale: tabs[idx].zoomScale)
+        updateTabPDFPosition(tabID: tab.id, pageIndex: next, zoomScale: tabs[idx].zoomScale, recordHistoryJump: true)
+    }
+
+    public func setEPUBChapter(_ chapterIndex: Int, for tabID: UUID) {
+        let old = epubChapterIndices[tabID, default: 0]
+        epubChapterIndices[tabID] = chapterIndex
+        if !isNavigatingHistory && old != chapterIndex {
+            ensureHistoryInitialized(for: tabID, fallbackLocation: NavigationLocation(chapterIndex: old))
+            tabHistories[tabID]?.visit(NavigationLocation(chapterIndex: chapterIndex))
+        }
     }
 
     func stepEPUBChapter(by delta: Int) {
         guard let tab = activeTab, let document = epubDocuments[tab.id], !document.chapters.isEmpty else { return }
         let last = document.chapters.count - 1
         let current = min(max(0, epubChapterIndices[tab.id, default: 0]), last)
-        epubChapterIndices[tab.id] = min(max(0, current + delta), last)
+        let next = min(max(0, current + delta), last)
+        setEPUBChapter(next, for: tab.id)
     }
 
     public func goToPDFPage(_ index: Int) {
         guard let (tab, doc) = activePDFDocument(), let idx = activeTabIndex else { return }
         let clamped = min(max(0, index), max(0, doc.pageCount - 1))
-        tabs[idx].pdfPageIndex = clamped
-        updateTabPDFPosition(tabID: tab.id, pageIndex: clamped, zoomScale: tabs[idx].zoomScale)
+        updateTabPDFPosition(tabID: tab.id, pageIndex: clamped, zoomScale: tabs[idx].zoomScale, recordHistoryJump: true)
+    }
+
+    public func jumpToMarkdownLocation(_ cursorLocation: Int, in tabID: UUID) {
+        guard let textView = markdownController(for: tabID).textView else { return }
+        let oldLocation = textView.selectedRange().location
+        if !isNavigatingHistory && oldLocation != cursorLocation {
+            ensureHistoryInitialized(for: tabID, fallbackLocation: NavigationLocation(cursorLocation: oldLocation))
+            tabHistories[tabID]?.visit(NavigationLocation(cursorLocation: cursorLocation))
+        }
+        let maxLen = (textView.string as NSString).length
+        let safeRange = NSRange(location: min(max(0, cursorLocation), maxLen), length: 0)
+        textView.setSelectedRange(safeRange)
+        textView.scrollRangeToVisible(safeRange)
+    }
+
+    // MARK: - Per-Tab Navigation History (Scoped Strictly to Active Tab)
+
+    public var canGoBack: Bool {
+        guard let tabID = uiState.activeTabID else { return false }
+        return tabHistories[tabID]?.canGoBack ?? false
+    }
+
+    public var canGoForward: Bool {
+        guard let tabID = uiState.activeTabID else { return false }
+        return tabHistories[tabID]?.canGoForward ?? false
+    }
+
+    @discardableResult
+    public func navigateBack() -> Bool {
+        guard let tabID = uiState.activeTabID,
+              var history = tabHistories[tabID],
+              let target = history.goBack() else { return false }
+        tabHistories[tabID] = history
+        applyNavigationLocation(target, in: tabID)
+        return true
+    }
+
+    @discardableResult
+    public func navigateForward() -> Bool {
+        guard let tabID = uiState.activeTabID,
+              var history = tabHistories[tabID],
+              let target = history.goForward() else { return false }
+        tabHistories[tabID] = history
+        applyNavigationLocation(target, in: tabID)
+        return true
+    }
+
+    private func ensureHistoryInitialized(for tabID: UUID, fallbackLocation: NavigationLocation? = nil) {
+        if tabHistories[tabID] == nil {
+            tabHistories[tabID] = NavigationHistoryStack(initialLocation: fallbackLocation ?? initialNavigationLocation(for: tabID))
+        }
+    }
+
+    private func initialNavigationLocation(for tabID: UUID) -> NavigationLocation? {
+        guard let tab = tabs.first(where: { $0.id == tabID }) else { return nil }
+        switch tab.kind {
+        case .pdf:
+            return NavigationLocation(pageIndex: tab.pdfPageIndex)
+        case .epub:
+            return NavigationLocation(chapterIndex: epubChapterIndices[tabID, default: 0])
+        case .markdown:
+            let loc = markdownController(for: tabID).textView?.selectedRange().location ?? 0
+            return NavigationLocation(cursorLocation: loc)
+        case .image, .unsupported:
+            return NavigationLocation()
+        }
+    }
+
+    private func applyNavigationLocation(_ location: NavigationLocation, in tabID: UUID) {
+        guard let idx = tabs.firstIndex(where: { $0.id == tabID }) else { return }
+        isNavigatingHistory = true
+        defer { isNavigatingHistory = false }
+
+        if let pageIndex = location.pageIndex, tabs[idx].kind == .pdf {
+            let maxPage = max(0, (pdfDocuments[tabID]?.pageCount ?? Int.max) - 1)
+            let clamped = min(max(0, pageIndex), maxPage)
+            updateTabPDFPosition(tabID: tabID, pageIndex: clamped, zoomScale: tabs[idx].zoomScale)
+        } else if let chapterIndex = location.chapterIndex, tabs[idx].kind == .epub {
+            epubChapterIndices[tabID] = max(0, chapterIndex)
+        } else if let cursorLocation = location.cursorLocation, tabs[idx].kind == .markdown,
+                  let textView = markdownController(for: tabID).textView {
+            let maxLen = (textView.string as NSString).length
+            let safeRange = NSRange(location: min(max(0, cursorLocation), maxLen), length: 0)
+            textView.setSelectedRange(safeRange)
+            textView.scrollRangeToVisible(safeRange)
+        }
     }
 
     public func openFind() {
@@ -2496,7 +2792,8 @@ public final class WorkspaceSessionController {
                 pageIndex: pageIndex,
                 annotation: annotation,
                 text: initialText,
-                style: style
+                style: style,
+                isNewAnnotation: true
             )
             markPDFDirty(tab.id)
         } catch {
@@ -2600,6 +2897,17 @@ public final class WorkspaceSessionController {
         guard let session = activeFreeTextSession else { return }
         session.annotation.shouldDisplay = true
         session.style.apply(to: session.annotation, text: session.text)
+        if !session.isNewAnnotation,
+           session.text != session.initialText || session.style != session.initialStyle {
+            registerFreeTextEditUndo(
+                session.annotation,
+                oldText: session.initialText,
+                oldStyle: session.initialStyle,
+                newText: session.text,
+                newStyle: session.style,
+                tabID: session.tabID
+            )
+        }
         activeFreeTextSession = nil
         markPDFDirty(session.tabID)
     }
@@ -2639,6 +2947,30 @@ public final class WorkspaceSessionController {
         page.removeAnnotation(entry.annotation)
         registerAnnotationRemovalUndo(entry.annotation, on: page, actionName: "Delete \(entry.kindLabel)", tabID: tab.id)
         markPDFDirty(tab.id)
+    }
+
+    public func movePDFAnnotation(
+        _ annotation: PDFAnnotation,
+        fromPageIndex: Int,
+        originalBounds: CGRect,
+        toPageIndex: Int,
+        finalBounds: CGRect,
+        tabID: UUID
+    ) {
+        guard let doc = pdfDocuments[tabID],
+              !doc.isLocked, !doc.isEncrypted,
+              let sourcePage = doc.page(at: fromPageIndex),
+              let targetPage = doc.page(at: toPageIndex) else { return }
+        coordinator.pdfEngine.moveAnnotation(annotation, from: sourcePage, to: targetPage, newBounds: finalBounds)
+        registerAnnotationMoveUndo(
+            annotation,
+            from: sourcePage,
+            originalBounds: originalBounds,
+            to: targetPage,
+            finalBounds: finalBounds,
+            tabID: tabID
+        )
+        markPDFDirty(tabID)
     }
 
     public func activeMarkdownOutline() -> [MarkdownOutlineEntry] {
@@ -2958,114 +3290,175 @@ public final class WorkspaceSessionController {
             return existing
         }
         let created = UndoManager()
+        created.groupsByEvent = false
         created.levelsOfUndo = 40
         pdfUndoManagers[tabID] = created
         return created
     }
 
-    private func registerAnnotationsUndo(_ annotations: [PDFAnnotation], actionName: String, tabID: UUID) {
+    private func registerUndoStep(
+        in tabID: UUID,
+        actionName: String,
+        _ block: (UndoManager) -> Void
+    ) {
         let manager = undoManager(for: tabID)
+        manager.beginUndoGrouping()
+        manager.setActionName(actionName)
+        block(manager)
+        manager.endUndoGrouping()
+        undoStateVersion += 1
+    }
+
+    private func registerAnnotationsUndo(_ annotations: [PDFAnnotation], actionName: String, tabID: UUID) {
         let entries: [(PDFPage, PDFAnnotation)] = annotations.compactMap { ann in
             guard let page = ann.page else { return nil }
             return (page, ann)
         }
         guard !entries.isEmpty else { return }
-        manager.setActionName(actionName)
-        manager.registerUndo(withTarget: self) { target in
-            for (page, ann) in entries {
-                page.removeAnnotation(ann)
+        registerUndoStep(in: tabID, actionName: actionName) { manager in
+            manager.registerUndo(withTarget: self) { target in
+                for (page, ann) in entries {
+                    page.removeAnnotation(ann)
+                }
+                target.registerAnnotationsRedo(entries, actionName: actionName, tabID: tabID)
             }
-            target.registerAnnotationsRedo(entries, actionName: actionName, tabID: tabID)
         }
-        undoStateVersion += 1
     }
 
     private func registerAnnotationsRedo(_ entries: [(PDFPage, PDFAnnotation)], actionName: String, tabID: UUID) {
-        let manager = undoManager(for: tabID)
-        manager.setActionName(actionName)
-        manager.registerUndo(withTarget: self) { target in
-            for (page, ann) in entries {
-                page.addAnnotation(ann)
+        registerUndoStep(in: tabID, actionName: actionName) { manager in
+            manager.registerUndo(withTarget: self) { target in
+                for (page, ann) in entries {
+                    page.addAnnotation(ann)
+                }
+                target.registerAnnotationsUndo(entries.map(\.1), actionName: actionName, tabID: tabID)
             }
-            target.registerAnnotationsUndo(entries.map(\.1), actionName: actionName, tabID: tabID)
         }
     }
 
     private func registerPageRotationUndo(pageIndex: Int, deltaDegrees: Int, doc: PDFDocument, tabID: UUID) {
-        let manager = undoManager(for: tabID)
-        manager.setActionName("Rotate Page")
-        manager.registerUndo(withTarget: self) { target in
-            try? target.coordinator.pdfEngine.rotatePage(at: pageIndex, by: -deltaDegrees, in: doc)
-            target.registerPageRotationUndo(pageIndex: pageIndex, deltaDegrees: -deltaDegrees, doc: doc, tabID: tabID)
+        registerUndoStep(in: tabID, actionName: "Rotate Page") { manager in
+            manager.registerUndo(withTarget: self) { target in
+                try? target.coordinator.pdfEngine.rotatePage(at: pageIndex, by: -deltaDegrees, in: doc)
+                target.registerPageRotationUndo(pageIndex: pageIndex, deltaDegrees: -deltaDegrees, doc: doc, tabID: tabID)
+                target.markPDFDirty(tabID, reloadView: true)
+            }
         }
-        undoStateVersion += 1
     }
 
     private func registerPageInsertionUndo(pages: [PDFPage], at index: Int, actionName: String, doc: PDFDocument, tabID: UUID) {
-        let manager = undoManager(for: tabID)
-        manager.setActionName(actionName)
-        manager.registerUndo(withTarget: self) { target in
-            for _ in 0..<pages.count where index < doc.pageCount {
-                doc.removePage(at: index)
+        registerUndoStep(in: tabID, actionName: actionName) { manager in
+            manager.registerUndo(withTarget: self) { target in
+                for _ in 0..<pages.count where index < doc.pageCount {
+                    doc.removePage(at: index)
+                }
+                target.registerPageDeletionBatchRedo(pages: pages, at: index, actionName: actionName, doc: doc, tabID: tabID)
+                target.markPDFDirty(tabID, reloadView: true)
             }
-            target.registerPageDeletionBatchRedo(pages: pages, at: index, actionName: actionName, doc: doc, tabID: tabID)
         }
-        undoStateVersion += 1
     }
 
     private func registerPageDeletionBatchRedo(pages: [PDFPage], at index: Int, actionName: String, doc: PDFDocument, tabID: UUID) {
-        let manager = undoManager(for: tabID)
-        manager.setActionName(actionName)
-        manager.registerUndo(withTarget: self) { target in
-            for (offset, page) in pages.enumerated() {
-                doc.insert(page, at: min(index + offset, doc.pageCount))
+        registerUndoStep(in: tabID, actionName: actionName) { manager in
+            manager.registerUndo(withTarget: self) { target in
+                for (offset, page) in pages.enumerated() {
+                    doc.insert(page, at: min(index + offset, doc.pageCount))
+                }
+                target.registerPageInsertionUndo(pages: pages, at: index, actionName: actionName, doc: doc, tabID: tabID)
+                target.markPDFDirty(tabID, reloadView: true)
             }
-            target.registerPageInsertionUndo(pages: pages, at: index, actionName: actionName, doc: doc, tabID: tabID)
         }
     }
 
     private func registerPageDeletionUndo(page: PDFPage, at index: Int, doc: PDFDocument, tabID: UUID) {
-        let manager = undoManager(for: tabID)
-        manager.setActionName("Delete Page")
-        manager.registerUndo(withTarget: self) { target in
-            doc.insert(page, at: min(index, doc.pageCount))
-            target.registerPageInsertionUndo(pages: [page], at: index, actionName: "Delete Page", doc: doc, tabID: tabID)
+        registerUndoStep(in: tabID, actionName: "Delete Page") { manager in
+            manager.registerUndo(withTarget: self) { target in
+                doc.insert(page, at: min(index, doc.pageCount))
+                target.registerPageInsertionUndo(pages: [page], at: index, actionName: "Delete Page", doc: doc, tabID: tabID)
+                target.markPDFDirty(tabID, reloadView: true)
+            }
         }
-        undoStateVersion += 1
     }
 
     private func registerPageReplacementUndo(oldPage: PDFPage, newPage: PDFPage, at index: Int, actionName: String, doc: PDFDocument, tabID: UUID) {
-        let manager = undoManager(for: tabID)
-        manager.setActionName(actionName)
-        manager.registerUndo(withTarget: self) { target in
-            if index < doc.pageCount {
-                doc.removePage(at: index)
+        registerUndoStep(in: tabID, actionName: actionName) { manager in
+            manager.registerUndo(withTarget: self) { target in
+                if index < doc.pageCount {
+                    doc.removePage(at: index)
+                }
+                doc.insert(oldPage, at: min(index, doc.pageCount))
+                target.registerPageReplacementUndo(oldPage: newPage, newPage: oldPage, at: index, actionName: actionName, doc: doc, tabID: tabID)
+                target.markPDFDirty(tabID, reloadView: true)
             }
-            doc.insert(oldPage, at: min(index, doc.pageCount))
-            target.registerPageReplacementUndo(oldPage: newPage, newPage: oldPage, at: index, actionName: actionName, doc: doc, tabID: tabID)
         }
-        undoStateVersion += 1
+    }
+
+    private func registerFreeTextEditUndo(
+        _ annotation: PDFAnnotation,
+        oldText: String,
+        oldStyle: PDFFreeTextStyle,
+        newText: String,
+        newStyle: PDFFreeTextStyle,
+        tabID: UUID
+    ) {
+        registerUndoStep(in: tabID, actionName: "Edit Text Box") { manager in
+            manager.registerUndo(withTarget: self) { target in
+                oldStyle.apply(to: annotation, text: oldText)
+                target.registerFreeTextEditUndo(
+                    annotation,
+                    oldText: newText,
+                    oldStyle: newStyle,
+                    newText: oldText,
+                    newStyle: oldStyle,
+                    tabID: tabID
+                )
+                target.markPDFDirty(tabID)
+            }
+        }
     }
 
     private func registerAnnotationRemovalUndo(_ annotation: PDFAnnotation, on page: PDFPage, actionName: String, tabID: UUID) {
-        let manager = undoManager(for: tabID)
-        manager.setActionName(actionName)
-        manager.registerUndo(withTarget: self) { target in
-            page.addAnnotation(annotation)
-            target.registerAnnotationsUndo([annotation], actionName: actionName, tabID: tabID)
+        registerUndoStep(in: tabID, actionName: actionName) { manager in
+            manager.registerUndo(withTarget: self) { target in
+                page.addAnnotation(annotation)
+                target.registerAnnotationsUndo([annotation], actionName: actionName, tabID: tabID)
+            }
         }
-        undoStateVersion += 1
+    }
+
+    private func registerAnnotationMoveUndo(
+        _ annotation: PDFAnnotation,
+        from sourcePage: PDFPage,
+        originalBounds: CGRect,
+        to targetPage: PDFPage,
+        finalBounds: CGRect,
+        tabID: UUID
+    ) {
+        registerUndoStep(in: tabID, actionName: "Move Annotation") { manager in
+            manager.registerUndo(withTarget: self) { target in
+                target.coordinator.pdfEngine.moveAnnotation(annotation, from: targetPage, to: sourcePage, newBounds: originalBounds)
+                target.registerAnnotationMoveUndo(
+                    annotation,
+                    from: targetPage,
+                    originalBounds: finalBounds,
+                    to: sourcePage,
+                    finalBounds: originalBounds,
+                    tabID: tabID
+                )
+                target.markPDFDirty(tabID)
+            }
+        }
     }
 
     private func registerPageMoveUndo(from sourceIndex: Int, to destinationIndex: Int, doc: PDFDocument, tabID: UUID) {
-        let manager = undoManager(for: tabID)
-        manager.setActionName("Reorder Page")
-        manager.registerUndo(withTarget: self) { target in
-            try? target.coordinator.pdfEngine.movePage(from: destinationIndex, to: sourceIndex, in: doc)
-            target.coordinator.pdfEngine.clearThumbnailCache()
-            target.registerPageMoveUndo(from: destinationIndex, to: sourceIndex, doc: doc, tabID: tabID)
+        registerUndoStep(in: tabID, actionName: "Reorder Page") { manager in
+            manager.registerUndo(withTarget: self) { target in
+                try? target.coordinator.pdfEngine.movePage(from: destinationIndex, to: sourceIndex, in: doc)
+                target.coordinator.pdfEngine.clearThumbnailCache()
+                target.registerPageMoveUndo(from: destinationIndex, to: sourceIndex, doc: doc, tabID: tabID)
+                target.markPDFDirty(tabID, reloadView: true)
+            }
         }
-        undoStateVersion += 1
     }
 
     private func markPDFDirty(_ tabID: UUID, reloadView: Bool = false) {
@@ -3205,6 +3598,9 @@ public final class WorkspaceSessionController {
             lastActiveSplitGroupID = groupID
         }
         recordRecentTab(tabID)
+        if let tabID {
+            ensureHistoryInitialized(for: tabID)
+        }
     }
 
     func activateTab(_ tabID: UUID?) {

@@ -547,6 +547,89 @@ public final class PDFDocumentEngine: @unchecked Sendable {
         }
     }
 
+    public static let movableAnnotationTypes: Set<String> = [
+        "Text", "FreeText", "Stamp", "Ink", "Square", "Circle", "Line"
+    ]
+
+    public static func isMovableAnnotation(_ annotation: PDFAnnotation) -> Bool {
+        guard let type = annotation.type else { return false }
+        return movableAnnotationTypes.contains(type)
+    }
+
+    /// Finds the topmost movable annotation (sticky note, text box, stamp, ink, or shape) at `point`.
+    public static func movableAnnotation(at point: CGPoint, on page: PDFPage) -> PDFAnnotation? {
+        page.annotations.reversed().first { annotation in
+            guard let type = annotation.type, movableAnnotationTypes.contains(type) else { return false }
+            switch type {
+            case "Text", "FreeText", "Stamp":
+                return annotation.bounds.insetBy(dx: -4, dy: -4).contains(point)
+            case "Ink":
+                guard annotation.bounds.insetBy(dx: -6, dy: -6).contains(point) else { return false }
+                let local = CGPoint(x: point.x - annotation.bounds.minX, y: point.y - annotation.bounds.minY)
+                let hitWidth = max(10, (annotation.border?.lineWidth ?? 2) + 6)
+                return annotation.paths?.contains {
+                    $0.cgPath.copy(strokingWithWidth: hitWidth, lineCap: .round, lineJoin: .round, miterLimit: 2)
+                        .contains(local)
+                } == true
+            case "Line":
+                guard annotation.bounds.insetBy(dx: -8, dy: -8).contains(point) else { return false }
+                let local = CGPoint(x: point.x - annotation.bounds.minX, y: point.y - annotation.bounds.minY)
+                let start = annotation.startPoint
+                let end = annotation.endPoint
+                let tolerance = max(8, (annotation.border?.lineWidth ?? 2) + 5)
+                return distanceFromPoint(local, toSegmentFrom: start, to: end) <= tolerance
+            case "Square", "Circle":
+                let outer = annotation.bounds.insetBy(dx: -7, dy: -7)
+                guard outer.contains(point) else { return false }
+                if min(annotation.bounds.width, annotation.bounds.height) <= 44 {
+                    return true
+                }
+                let inner = annotation.bounds.insetBy(dx: 8, dy: 8)
+                return !inner.contains(point)
+            default:
+                return false
+            }
+        }
+    }
+
+    public static func clampedBounds(for size: CGSize, origin: CGPoint, inside pageBounds: CGRect) -> CGRect {
+        let clampedW = min(size.width, max(8, pageBounds.width))
+        let clampedH = min(size.height, max(8, pageBounds.height))
+        let minX = pageBounds.minX
+        let maxX = max(minX, pageBounds.maxX - clampedW)
+        let minY = pageBounds.minY
+        let maxY = max(minY, pageBounds.maxY - clampedH)
+        return CGRect(
+            x: min(max(origin.x, minX), maxX),
+            y: min(max(origin.y, minY), maxY),
+            width: size.width,
+            height: size.height
+        )
+    }
+
+    public func moveAnnotation(
+        _ annotation: PDFAnnotation,
+        from sourcePage: PDFPage,
+        to targetPage: PDFPage,
+        newBounds: CGRect
+    ) {
+        if sourcePage !== targetPage {
+            sourcePage.removeAnnotation(annotation)
+            targetPage.addAnnotation(annotation)
+        }
+        annotation.bounds = newBounds
+    }
+
+    private static func distanceFromPoint(_ p: CGPoint, toSegmentFrom a: CGPoint, to b: CGPoint) -> CGFloat {
+        let dx = b.x - a.x
+        let dy = b.y - a.y
+        let lengthSquared = dx * dx + dy * dy
+        guard lengthSquared > 0.0001 else { return hypot(p.x - a.x, p.y - a.y) }
+        let t = max(0, min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / lengthSquared))
+        let proj = CGPoint(x: a.x + t * dx, y: a.y + t * dy)
+        return hypot(p.x - proj.x, p.y - proj.y)
+    }
+
     // MARK: - Page Editing (Add, Rotate, Delete, Reorder)
 
     @discardableResult

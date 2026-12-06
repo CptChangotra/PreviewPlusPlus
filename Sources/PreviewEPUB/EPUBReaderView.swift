@@ -251,6 +251,29 @@ struct EPUBWebView: NSViewRepresentable {
             event.preventDefault();
             window.scrollBy(0, steps[event.key]);
         }, { capture: true });
+
+        (() => {
+            let scrollRatio = 0;
+            let isRestoring = false;
+            const capture = () => {
+                if (isRestoring) return;
+                const scroller = document.scrollingElement;
+                if (!scroller) return;
+                const maxScroll = Math.max(1, scroller.scrollHeight - window.innerHeight);
+                scrollRatio = Math.min(1, Math.max(0, window.scrollY / maxScroll));
+            };
+            window.addEventListener('scroll', capture, { passive: true });
+            window.addEventListener('resize', () => {
+                const scroller = document.scrollingElement;
+                if (!scroller || scrollRatio <= 0) return;
+                isRestoring = true;
+                requestAnimationFrame(() => {
+                    const maxScroll = Math.max(0, scroller.scrollHeight - window.innerHeight);
+                    window.scrollTo(0, Math.round(scrollRatio * maxScroll));
+                    requestAnimationFrame(() => { isRestoring = false; });
+                });
+            });
+        })();
         """
     }
 }

@@ -845,4 +845,81 @@ final class PreviewCoreTests: XCTestCase {
         let fetched = try reopened.fetchClosedRestoreHistory()
         XCTAssertEqual(fetched, [tabEntry, sessionEntry])
     }
+
+    func testNavigationHistoryStackPerTabBackForwardAndReset() {
+        var stack = NavigationHistoryStack(initialLocation: NavigationLocation(pageIndex: 0))
+        XCTAssertFalse(stack.canGoBack)
+        XCTAssertFalse(stack.canGoForward)
+
+        let loc12 = NavigationLocation(pageIndex: 12)
+        let loc25 = NavigationLocation(pageIndex: 25)
+        stack.visit(loc12)
+        stack.visit(loc25)
+        XCTAssertTrue(stack.canGoBack)
+        XCTAssertFalse(stack.canGoForward)
+
+        // Back goes to page 12, then page 0
+        XCTAssertEqual(stack.goBack(), loc12)
+        XCTAssertTrue(stack.canGoBack)
+        XCTAssertTrue(stack.canGoForward)
+        XCTAssertEqual(stack.goBack(), NavigationLocation(pageIndex: 0))
+        XCTAssertFalse(stack.canGoBack)
+        XCTAssertTrue(stack.canGoForward)
+
+        // Forward goes back to page 12
+        XCTAssertEqual(stack.goForward(), loc12)
+
+        // Visiting a new location clears forward stack
+        let loc40 = NavigationLocation(pageIndex: 40)
+        stack.visit(loc40)
+        XCTAssertFalse(stack.canGoForward)
+
+        stack.reset(to: NavigationLocation(pageIndex: 0))
+        XCTAssertFalse(stack.canGoBack)
+        XCTAssertFalse(stack.canGoForward)
+    }
+
+    func testAutoFitCalculatorBoundsMonotonicityAndPersistence() throws {
+        // Fit math: monotonic across viewport width sweep 400 -> 1600
+        let pageSize = CGSize(width: 612, height: 792)
+        var lastScale = 0.0
+        for width in stride(from: 400.0, through: 1600.0, by: 200.0) {
+            let scale = try XCTUnwrap(AutoFitCalculator.fitWidthScale(
+                viewportSize: CGSize(width: width, height: 900),
+                pageSize: pageSize
+            ))
+            XCTAssertGreaterThan(scale, lastScale)
+            lastScale = scale
+        }
+
+        // Fit page is bounded by min(fitWidth, fitHeight)
+        let pageScale = try XCTUnwrap(AutoFitCalculator.fitPageScale(
+            viewportSize: CGSize(width: 1200, height: 420),
+            pageSize: pageSize
+        ))
+        let widthScale = try XCTUnwrap(AutoFitCalculator.fitWidthScale(
+            viewportSize: CGSize(width: 1200, height: 420),
+            pageSize: pageSize
+        ))
+        XCTAssertLessThan(pageScale, widthScale)
+
+        // Zero / collapsed viewport returns nil safely; clamping guards NaN
+        XCTAssertNil(AutoFitCalculator.fitWidthScale(viewportSize: .zero, pageSize: pageSize))
+        XCTAssertEqual(AutoFitCalculator.clampScale(.nan), 1.0)
+        XCTAssertEqual(AutoFitCalculator.clampScale(25.0), AutoFitCalculator.maxScale)
+
+        // Persistence of TabZoomMode across SQLite reopen
+        let dbURL = tempDir.appendingPathComponent("zoom-mode.sqlite")
+        let ws = Workspace(name: "FitTest", color: .slate)
+        let tab = TabState(workspaceID: ws.id, filePath: "/tmp/a.pdf", zoomScale: 1.42, zoomMode: .custom)
+        do {
+            let store = try WorkspaceStore(databaseURL: dbURL)
+            try store.saveWorkspace(ws)
+            try store.saveTabs([tab], for: ws.id)
+        }
+        let reopened = try WorkspaceStore(databaseURL: dbURL)
+        let fetched = try reopened.fetchTabs(for: ws.id)
+        XCTAssertEqual(fetched.first?.zoomMode, .custom)
+        XCTAssertEqual(fetched.first?.zoomScale ?? 0, 1.42, accuracy: 0.001)
+    }
 }

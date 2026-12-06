@@ -7,6 +7,7 @@ import SwiftUI
 @MainActor
 final class PreviewAppDelegate: NSObject, NSApplicationDelegate {
     private nonisolated(unsafe) var themeObserver: NSObjectProtocol?
+    private nonisolated(unsafe) var appearanceObservation: NSKeyValueObservation?
     private static weak var coordinator: AppCoordinator?
     private static var pendingServiceURLs: [URL] = []
     private static var pendingFinderOpenURLs: [URL] = []
@@ -55,6 +56,11 @@ final class PreviewAppDelegate: NSObject, NSApplicationDelegate {
         NSApp.servicesProvider = self
         NSUpdateDynamicServices()
         Self.syncApplicationIconWithSystemAppearance()
+        appearanceObservation = NSApp.observe(\.effectiveAppearance, options: [.new]) { _, _ in
+            Task { @MainActor in
+                Self.syncApplicationIconWithSystemAppearance()
+            }
+        }
         themeObserver = DistributedNotificationCenter.default().addObserver(
             forName: Notification.Name("AppleInterfaceThemeChangedNotification"),
             object: nil,
@@ -62,9 +68,11 @@ final class PreviewAppDelegate: NSObject, NSApplicationDelegate {
         ) { _ in
             MainActor.assumeIsolated {
                 Self.syncApplicationIconWithSystemAppearance()
+                DispatchQueue.main.async {
+                    Self.syncApplicationIconWithSystemAppearance()
+                }
             }
         }
-        NSApp.appearance = NSAppearance(named: .darkAqua)
 
         if let coordinator = Self.coordinator {
             coordinator.processPendingCLICommands()
@@ -82,6 +90,7 @@ final class PreviewAppDelegate: NSObject, NSApplicationDelegate {
     }
 
     deinit {
+        appearanceObservation?.invalidate()
         if let themeObserver {
             DistributedNotificationCenter.default().removeObserver(themeObserver)
         }
@@ -89,8 +98,13 @@ final class PreviewAppDelegate: NSObject, NSApplicationDelegate {
 
     @MainActor
     private static func syncApplicationIconWithSystemAppearance() {
-        let style = UserDefaults.standard.persistentDomain(forName: UserDefaults.globalDomain)?["AppleInterfaceStyle"] as? String
-        let isSystemDark = (style?.caseInsensitiveCompare("dark") == .orderedSame)
+        let isSystemDark: Bool
+        if let match = NSApp?.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) {
+            isSystemDark = (match == .darkAqua)
+        } else {
+            let style = UserDefaults.standard.persistentDomain(forName: UserDefaults.globalDomain)?["AppleInterfaceStyle"] as? String
+            isSystemDark = (style?.caseInsensitiveCompare("dark") == .orderedSame)
+        }
         let iconName = isSystemDark ? "AppIcon-dark" : "AppIcon-light"
         if let iconURL = Bundle.main.url(forResource: iconName, withExtension: "icns"),
            let image = NSImage(contentsOf: iconURL) {
@@ -204,7 +218,6 @@ struct PreviewPlusPlusApp: App {
         Settings {
             PreferencesSettingsView()
                 .environment(coordinator)
-                .preferredColorScheme(.dark)
         }
         .commands {
             PreviewCommands(coordinator: coordinator)
@@ -222,6 +235,26 @@ struct PreviewCommands: Commands {
 
     private var activeKind: DocumentKind? {
         activeSession?.activeTab?.kind
+    }
+
+    private var canPerformUndo: Bool {
+        _ = activeSession?.undoStateVersion
+        if let tv = NSApp.keyWindow?.firstResponder as? NSTextView,
+           tv.isEditable,
+           tv.undoManager?.canUndo == true {
+            return true
+        }
+        return activeSession?.canUndoActiveDocument ?? false
+    }
+
+    private var canPerformRedo: Bool {
+        _ = activeSession?.undoStateVersion
+        if let tv = NSApp.keyWindow?.firstResponder as? NSTextView,
+           tv.isEditable,
+           tv.undoManager?.canRedo == true {
+            return true
+        }
+        return activeSession?.canRedoActiveDocument ?? false
     }
 
     var body: some Commands {
@@ -331,16 +364,32 @@ struct PreviewCommands: Commands {
 
         CommandGroup(replacing: .undoRedo) {
             Button("Undo") {
-                activeSession?.undoActiveDocument()
+                if let tv = NSApp.keyWindow?.firstResponder as? NSTextView,
+                   tv.isEditable,
+                   let manager = tv.undoManager,
+                   manager.canUndo {
+                    manager.undo()
+                    activeSession?.notifyUndoStateChanged()
+                } else {
+                    activeSession?.undoActiveDocument()
+                }
             }
             .keyboardShortcut("z", modifiers: .command)
-            .disabled(!(activeSession?.canUndoActiveDocument ?? false))
+            .disabled(!canPerformUndo)
 
             Button("Redo") {
-                activeSession?.redoActiveDocument()
+                if let tv = NSApp.keyWindow?.firstResponder as? NSTextView,
+                   tv.isEditable,
+                   let manager = tv.undoManager,
+                   manager.canRedo {
+                    manager.redo()
+                    activeSession?.notifyUndoStateChanged()
+                } else {
+                    activeSession?.redoActiveDocument()
+                }
             }
             .keyboardShortcut("z", modifiers: [.command, .shift])
-            .disabled(!(activeSession?.canRedoActiveDocument ?? false))
+            .disabled(!canPerformRedo)
         }
 
         CommandGroup(after: .textEditing) {
@@ -618,29 +667,35 @@ struct PreviewCommands: Commands {
             .keyboardShortcut("-", modifiers: .command)
             .disabled(activeKind != .pdf && activeKind != .image)
 
-            Button("Actual Size (100%)") {
-                activeSession?.zoomActiveDocument(by: nil, reset: true)
+            Button("Fit Width") {
+                activeSession?.zoomToFitWidth()
             }
             .keyboardShortcut("0", modifiers: .command)
             .disabled(activeKind != .pdf && activeKind != .image)
 
-            Button("Zoom to Fit") {
-                activeSession?.zoomActiveDocument(by: nil, fit: true)
+            Button("Fit Page") {
+                activeSession?.zoomToFitHeight()
             }
             .keyboardShortcut("0", modifiers: [.command, .option])
             .disabled(activeKind != .pdf && activeKind != .image)
 
-            Button("Fit Width") {
+            Button("Actual Size (100%)") {
+                activeSession?.zoomActiveDocument(by: nil, reset: true)
+            }
+            .keyboardShortcut("1", modifiers: [.command, .option])
+            .disabled(activeKind != .pdf && activeKind != .image)
+
+            Button("Fit Width (Alias)") {
                 activeSession?.zoomToFitWidth()
             }
             .keyboardShortcut("w", modifiers: [.command, .option])
-            .disabled(activeKind != .pdf)
+            .disabled(activeKind != .pdf && activeKind != .image)
 
-            Button("Fit Height") {
+            Button("Fit Height (Alias)") {
                 activeSession?.zoomToFitHeight()
             }
             .keyboardShortcut("h", modifiers: [.command, .option])
-            .disabled(activeKind != .pdf)
+            .disabled(activeKind != .pdf && activeKind != .image)
 
             Divider()
 
@@ -677,6 +732,18 @@ struct PreviewCommands: Commands {
                 activeSession?.pdfDisplayMode = .twoUpContinuous
             }
             .disabled(activeKind != .pdf)
+
+            Divider()
+
+            Button("Back") {
+                activeSession?.navigateBack()
+            }
+            .disabled(!(activeSession?.canGoBack ?? false))
+
+            Button("Forward") {
+                activeSession?.navigateForward()
+            }
+            .disabled(!(activeSession?.canGoForward ?? false))
 
             Divider()
 

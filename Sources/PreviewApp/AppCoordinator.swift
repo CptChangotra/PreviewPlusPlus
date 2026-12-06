@@ -168,7 +168,7 @@ public final class AppCoordinator {
             self.defaultWorkspaceID = fallbackWS.id
         }
 
-        guard store == nil else { return }
+        guard usesPersistentAppServices else { return }
         LocationPermissionPrompter.shared.restoreSavedBookmarks()
 
         self.cliObserver = DistributedNotificationCenter.default().addObserver(
@@ -250,6 +250,10 @@ public final class AppCoordinator {
         }
     }
 
+    public func registerWindow(_ window: NSWindow, forSession targetSession: WorkspaceSessionController) {
+        registerWindow(window, for: windowKey(for: targetSession))
+    }
+
     public func unregisterWindow(for sessionID: UUID) {
         if let closingSession = sessions[sessionID],
            let snapshot = makeClosedSessionSnapshot(for: closingSession, sessionID: sessionID) {
@@ -262,6 +266,24 @@ public final class AppCoordinator {
         }
         if pendingFrontWindowID == sessionID {
             pendingFrontWindowID = nil
+        }
+    }
+
+    public func unregisterWindow(forSession targetSession: WorkspaceSessionController) {
+        unregisterWindow(for: windowKey(for: targetSession))
+    }
+
+    /// Closes the NSWindow backing `session`, or cleans up immediately when headless.
+    public func closeWindow(for session: WorkspaceSessionController) {
+        let key = windowKey(for: session)
+        guard let window = openWindowsBySessionID[key]?.window else {
+            unregisterWindow(for: key)
+            return
+        }
+        DispatchQueue.main.async { [weak self, weak window] in
+            guard let self, let window,
+                  self.openWindowsBySessionID[key]?.window === window else { return }
+            window.performClose(nil)
         }
     }
 
@@ -292,6 +314,7 @@ public final class AppCoordinator {
             pdfPageIndex: tab.pdfPageIndex,
             scrollOffsetY: tab.scrollOffsetY,
             zoomScale: tab.zoomScale,
+            zoomMode: tab.zoomMode,
             epubChapterIndex: epubChapterIndex,
             orderIndex: index
         )
@@ -457,6 +480,7 @@ public final class AppCoordinator {
                 pdfPageIndex: tab.pdfPageIndex,
                 scrollOffsetY: tab.scrollOffsetY,
                 zoomScale: tab.zoomScale,
+                zoomMode: tab.zoomMode,
                 epubChapterIndex: session.epubChapterIndices[tab.id],
                 orderIndex: idx,
                 splitGroupID: tab.splitGroupID,
@@ -517,7 +541,6 @@ public final class AppCoordinator {
         let winSession = session(for: sessionID)
         let rootView = WorkspaceWindowView(session: winSession)
             .environment(self)
-            .preferredColorScheme(.dark)
             .frame(minWidth: minimumSize.width, minHeight: minimumSize.height)
         let hosting = NSHostingController(rootView: rootView)
 
@@ -535,8 +558,7 @@ public final class AppCoordinator {
         window.isRestorable = false
         window.isMovable = false
         window.isMovableByWindowBackground = false
-        window.appearance = NSAppearance(named: .darkAqua)
-        window.backgroundColor = NSColor(calibratedRed: 0.094, green: 0.094, blue: 0.096, alpha: 1.0)
+        window.backgroundColor = AppSurfaceColors.windowCanvasBackground
         window.titleVisibility = .hidden
         window.titlebarAppearsTransparent = true
 
@@ -580,7 +602,6 @@ public final class AppCoordinator {
             return
         }
         let aboutView = AboutPreviewSectionView()
-            .preferredColorScheme(.dark)
             .frame(width: 400, height: 320)
             .background(Color(nsColor: AppSurfaceColors.sidePanelBackground))
         let hosting = NSHostingController(rootView: aboutView)
@@ -594,8 +615,7 @@ public final class AppCoordinator {
         window.contentViewController = hosting
         window.isReleasedWhenClosed = false
         window.isRestorable = false
-        window.appearance = NSAppearance(named: .darkAqua)
-        window.backgroundColor = NSColor(calibratedRed: 0.11, green: 0.112, blue: 0.12, alpha: 1.0)
+        window.backgroundColor = AppSurfaceColors.windowCanvasBackground
         window.titlebarAppearsTransparent = true
         window.center()
         aboutWindow = window
@@ -1039,8 +1059,9 @@ public final class AppCoordinator {
             for (idx, path) in paths.enumerated() {
                 targetSession.openFile(URL(fileURLWithPath: path), inNewTab: idx > 0)
             }
-            bringWindowToFront(targetSession.workspace.id)
-            requestOpenWindow(targetSession.workspace.id)
+            let targetKey = windowKey(for: targetSession)
+            bringWindowToFront(targetKey)
+            requestOpenWindow(targetKey)
 
         case .openWorkspaceByID(let workspaceID, let newWindow):
             openWorkspaceByID(workspaceID, newWindow: newWindow)
@@ -1117,7 +1138,9 @@ public final class AppCoordinator {
             for path in paths {
                 targetSession.openFile(URL(fileURLWithPath: path), inNewTab: true, allowOutsideWorkspacePrompt: false)
             }
-            requestOpenWindow(targetSession.workspace.id)
+            let targetKey = windowKey(for: targetSession)
+            bringWindowToFront(targetKey)
+            requestOpenWindow(targetKey)
 
         case .newDocument(let kind, let directoryPath, let fileName):
             let dirURL = URL(fileURLWithPath: directoryPath, isDirectory: true).standardizedFileURL
@@ -1136,7 +1159,9 @@ public final class AppCoordinator {
                     targetSession.openFile(created)
                 }
             }
-            requestOpenWindow(targetSession.workspace.id)
+            let targetKey = windowKey(for: targetSession)
+            bringWindowToFront(targetKey)
+            requestOpenWindow(targetKey)
         }
     }
 
