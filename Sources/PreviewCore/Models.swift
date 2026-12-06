@@ -412,6 +412,7 @@ public struct AppSettings: Codable, Hashable, Sendable {
     public var defaultMarkdownViewMode: MarkdownViewMode
     public var defaultWorkspaceSidebarSpace: SidebarSpace
     public var defaultIndependentSidebarSpace: SidebarSpace
+    public var hiddenSidebarSpaces: Set<SidebarSpace>
     public var defaultShowLeftSidebar: Bool
     public var defaultShowRightInspector: Bool
     public var defaultPDFDisplayMode: DefaultPDFDisplayMode
@@ -427,6 +428,7 @@ public struct AppSettings: Codable, Hashable, Sendable {
         defaultMarkdownViewMode: MarkdownViewMode = .split,
         defaultWorkspaceSidebarSpace: SidebarSpace = .directory,
         defaultIndependentSidebarSpace: SidebarSpace = .outline,
+        hiddenSidebarSpaces: Set<SidebarSpace> = [],
         defaultShowLeftSidebar: Bool = true,
         defaultShowRightInspector: Bool = false,
         defaultPDFDisplayMode: DefaultPDFDisplayMode = .singlePageContinuous,
@@ -441,6 +443,7 @@ public struct AppSettings: Codable, Hashable, Sendable {
         self.defaultMarkdownViewMode = defaultMarkdownViewMode
         self.defaultWorkspaceSidebarSpace = defaultWorkspaceSidebarSpace
         self.defaultIndependentSidebarSpace = defaultIndependentSidebarSpace
+        self.hiddenSidebarSpaces = hiddenSidebarSpaces
         self.defaultShowLeftSidebar = defaultShowLeftSidebar
         self.defaultShowRightInspector = defaultShowRightInspector
         self.defaultPDFDisplayMode = defaultPDFDisplayMode
@@ -450,6 +453,14 @@ public struct AppSettings: Codable, Hashable, Sendable {
         self.searchKinds = searchKinds
         self.lastActiveWorkspaceID = lastActiveWorkspaceID
         self.lastActiveGroupID = lastActiveGroupID
+    }
+
+    public var visibleSidebarSpaces: [SidebarSpace] {
+        SidebarSpace.allCases.filter { !hiddenSidebarSpaces.contains($0) }
+    }
+
+    public func visibleSidebarSpace(preferred: SidebarSpace) -> SidebarSpace? {
+        hiddenSidebarSpaces.contains(preferred) ? visibleSidebarSpaces.first : preferred
     }
 }
 
@@ -502,11 +513,11 @@ public enum SidebarSpace: String, CaseIterable, Codable, Sendable, Identifiable 
 
     public var symbolName: String {
         switch self {
-        case .directory: "circle.fill"
+        case .directory: "books.vertical"
         case .pdfPages: "pencil"
         case .notes: "brain"
         case .outline: "pin"
-        case .verticalTabs: "rectangle.stack"
+        case .verticalTabs: "eye"
         }
     }
 }

@@ -7,11 +7,12 @@ struct WindowChromeConfigurator: NSViewRepresentable {
     let titleBarHeight: CGFloat
     var onBecomeKey: () -> Void
     var onFullScreenChanged: (Bool, CGFloat) -> Void
-    var shouldMaximizeOnDoubleClick: () -> Bool
+    var shouldMaximizeOnDoubleClick: (CGPoint) -> Bool
     var onEscapePressed: () -> Bool
     var onOptionArrowStep: (Int) -> Bool
     var onNumberKeyPressed: (Int) -> Bool
     var onCtrlTabPressed: (Bool) -> Bool
+    var onCtrlShiftArrow: (Int) -> Bool
     var onControlReleased: () -> Void
     var onWindowAttached: (NSWindow) -> Void
     var onWindowClosed: () -> Void
@@ -20,11 +21,12 @@ struct WindowChromeConfigurator: NSViewRepresentable {
         titleBarHeight: CGFloat = 42,
         onBecomeKey: @escaping () -> Void = {},
         onFullScreenChanged: @escaping (Bool, CGFloat) -> Void = { _, _ in },
-        shouldMaximizeOnDoubleClick: @escaping () -> Bool = { true },
+        shouldMaximizeOnDoubleClick: @escaping (CGPoint) -> Bool = { _ in true },
         onEscapePressed: @escaping () -> Bool = { false },
         onOptionArrowStep: @escaping (Int) -> Bool = { _ in false },
         onNumberKeyPressed: @escaping (Int) -> Bool = { _ in false },
         onCtrlTabPressed: @escaping (Bool) -> Bool = { _ in false },
+        onCtrlShiftArrow: @escaping (Int) -> Bool = { _ in false },
         onControlReleased: @escaping () -> Void = {},
         onWindowAttached: @escaping (NSWindow) -> Void = { _ in },
         onWindowClosed: @escaping () -> Void = {}
@@ -37,6 +39,7 @@ struct WindowChromeConfigurator: NSViewRepresentable {
         self.onOptionArrowStep = onOptionArrowStep
         self.onNumberKeyPressed = onNumberKeyPressed
         self.onCtrlTabPressed = onCtrlTabPressed
+        self.onCtrlShiftArrow = onCtrlShiftArrow
         self.onControlReleased = onControlReleased
         self.onWindowAttached = onWindowAttached
         self.onWindowClosed = onWindowClosed
@@ -52,6 +55,7 @@ struct WindowChromeConfigurator: NSViewRepresentable {
             onOptionArrowStep: onOptionArrowStep,
             onNumberKeyPressed: onNumberKeyPressed,
             onCtrlTabPressed: onCtrlTabPressed,
+            onCtrlShiftArrow: onCtrlShiftArrow,
             onControlReleased: onControlReleased,
             onWindowAttached: onWindowAttached,
             onWindowClosed: onWindowClosed
@@ -73,6 +77,7 @@ struct WindowChromeConfigurator: NSViewRepresentable {
         context.coordinator.onOptionArrowStep = onOptionArrowStep
         context.coordinator.onNumberKeyPressed = onNumberKeyPressed
         context.coordinator.onCtrlTabPressed = onCtrlTabPressed
+        context.coordinator.onCtrlShiftArrow = onCtrlShiftArrow
         context.coordinator.onControlReleased = onControlReleased
         context.coordinator.onWindowAttached = onWindowAttached
         context.coordinator.onWindowClosed = onWindowClosed
@@ -86,11 +91,12 @@ struct WindowChromeConfigurator: NSViewRepresentable {
         var titleBarHeight: CGFloat
         var onBecomeKey: () -> Void
         var onFullScreenChanged: (Bool, CGFloat) -> Void
-        var shouldMaximizeOnDoubleClick: () -> Bool
+        var shouldMaximizeOnDoubleClick: (CGPoint) -> Bool
         var onEscapePressed: () -> Bool
         var onOptionArrowStep: (Int) -> Bool
         var onNumberKeyPressed: (Int) -> Bool
         var onCtrlTabPressed: (Bool) -> Bool
+        var onCtrlShiftArrow: (Int) -> Bool
         var onControlReleased: () -> Void
         var onWindowAttached: (NSWindow) -> Void
         var onWindowClosed: () -> Void
@@ -105,11 +111,12 @@ struct WindowChromeConfigurator: NSViewRepresentable {
             titleBarHeight: CGFloat,
             onBecomeKey: @escaping () -> Void,
             onFullScreenChanged: @escaping (Bool, CGFloat) -> Void,
-            shouldMaximizeOnDoubleClick: @escaping () -> Bool,
+            shouldMaximizeOnDoubleClick: @escaping (CGPoint) -> Bool,
             onEscapePressed: @escaping () -> Bool,
             onOptionArrowStep: @escaping (Int) -> Bool,
             onNumberKeyPressed: @escaping (Int) -> Bool,
             onCtrlTabPressed: @escaping (Bool) -> Bool,
+            onCtrlShiftArrow: @escaping (Int) -> Bool,
             onControlReleased: @escaping () -> Void,
             onWindowAttached: @escaping (NSWindow) -> Void,
             onWindowClosed: @escaping () -> Void
@@ -122,6 +129,7 @@ struct WindowChromeConfigurator: NSViewRepresentable {
             self.onOptionArrowStep = onOptionArrowStep
             self.onNumberKeyPressed = onNumberKeyPressed
             self.onCtrlTabPressed = onCtrlTabPressed
+            self.onCtrlShiftArrow = onCtrlShiftArrow
             self.onControlReleased = onControlReleased
             self.onWindowAttached = onWindowAttached
             self.onWindowClosed = onWindowClosed
@@ -220,21 +228,21 @@ struct WindowChromeConfigurator: NSViewRepresentable {
                             return event
                         }
                         let yFromTop = win.frame.height - event.locationInWindow.y
-                        let isFullScreen = win.styleMask.contains(.fullScreen)
-                        let topOffset: CGFloat = isFullScreen ? max(24, (win.screen?.safeAreaInsets.top ?? 0) + 6) : 0
-                        guard yFromTop >= topOffset && yFromTop <= (topOffset + self.titleBarHeight) else {
+                        guard !win.styleMask.contains(.fullScreen), win.attachedSheet == nil,
+                              yFromTop >= 0, yFromTop <= self.titleBarHeight else {
                             return event
                         }
                         let hitView = win.contentView?.hitTest(event.locationInWindow)
                         if hitView is NSControl {
                             return event
                         }
-                        if !isFullScreen && event.locationInWindow.x < 78 {
+                        if event.locationInWindow.x < 78 {
                             return event
                         }
-                        if self.shouldMaximizeOnDoubleClick() {
-                            self.animatedToggleMaximize(in: win)
-                            return nil
+                        if self.shouldMaximizeOnDoubleClick(CGPoint(x: event.locationInWindow.x, y: yFromTop)) {
+                            if self.performSystemTitleBarDoubleClickAction(in: win) {
+                                return nil
+                            }
                         }
                         return event
                     }
@@ -289,6 +297,17 @@ struct WindowChromeConfigurator: NSViewRepresentable {
                             }
                         }
 
+                        // Ctrl + Shift + Left (123) / Right (124): reorder active tab left/right
+                        if modifiers == [.control, .shift] && (event.keyCode == 123 || event.keyCode == 124) {
+                            if win.firstResponder is NSTextView {
+                                return event
+                            }
+                            let direction = event.keyCode == 123 ? -1 : 1
+                            if self.onCtrlShiftArrow(direction) {
+                                return nil
+                            }
+                        }
+
                         return event
                     }
                 }
@@ -310,6 +329,20 @@ struct WindowChromeConfigurator: NSViewRepresentable {
             DispatchQueue.main.async { [weak self, weak window] in
                 guard let self, let window else { return }
                 self.alignTrafficLights(in: window)
+            }
+        }
+
+        private func performSystemTitleBarDoubleClickAction(in win: NSWindow) -> Bool {
+            let action = UserDefaults.standard.persistentDomain(forName: UserDefaults.globalDomain)?["AppleActionOnDoubleClick"] as? String
+            switch action {
+            case "Minimize":
+                win.performMiniaturize(nil)
+                return true
+            case "None":
+                return false
+            default:
+                animatedToggleMaximize(in: win)
+                return true
             }
         }
 

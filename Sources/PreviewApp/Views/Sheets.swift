@@ -364,6 +364,10 @@ struct NewDocumentSheet: View {
         }
         .padding(18)
         .frame(width: 350)
+        .background(NewDocumentTabKeyMonitor {
+            selectedType = selectedType == .markdown ? .pdf : .markdown
+            isNameFocused = true
+        })
         .onAppear {
             selectedType = (session.preferredNewDocumentType == .pdf) ? .pdf : .markdown
             if !session.pendingNewDocumentName.isEmpty {
@@ -423,6 +427,45 @@ struct NewDocumentSheet: View {
             session.createNewMarkdownNote(named: resolvedName)
         case .pdf:
             session.createNewPDFDocument(named: resolvedName, style: pdfStyle)
+        }
+    }
+}
+
+private struct NewDocumentTabKeyMonitor: NSViewRepresentable {
+    let onTab: () -> Void
+
+    func makeNSView(context: Context) -> MonitorView {
+        let view = MonitorView()
+        view.onTab = onTab
+        return view
+    }
+
+    func updateNSView(_ view: MonitorView, context: Context) {
+        view.onTab = onTab
+    }
+
+    final class MonitorView: NSView {
+        var onTab: (() -> Void)?
+        nonisolated(unsafe) private var monitor: Any?
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            if let monitor {
+                NSEvent.removeMonitor(monitor)
+                self.monitor = nil
+            }
+            guard window != nil else { return }
+            monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+                let modifiers = event.modifierFlags.intersection([.command, .option, .control])
+                guard let self, let window = self.window, event.window === window,
+                      event.keyCode == 48, modifiers.isEmpty else { return event }
+                if !event.isARepeat { self.onTab?() }
+                return nil
+            }
+        }
+
+        deinit {
+            if let monitor { NSEvent.removeMonitor(monitor) }
         }
     }
 }

@@ -18,6 +18,26 @@ final class PreviewCoreTests: XCTestCase {
         try? FileManager.default.removeItem(at: tempDir)
     }
 
+    func testLeftPaneSpacesDefaultToVisibleAndCanBeHiddenPersistently() throws {
+        let url = tempDir.appendingPathComponent("sidebar.sqlite")
+        do {
+            let store = try WorkspaceStore(databaseURL: url)
+            var settings = try store.fetchSettings()
+            XCTAssertEqual(settings.visibleSidebarSpaces, SidebarSpace.allCases)
+            settings.hiddenSidebarSpaces = [.directory, .notes, .verticalTabs]
+            try store.saveSettings(settings)
+        }
+
+        let store = try WorkspaceStore(databaseURL: url)
+        var settings = try store.fetchSettings()
+        XCTAssertEqual(settings.visibleSidebarSpaces, [.pdfPages, .outline])
+        XCTAssertEqual(settings.visibleSidebarSpace(preferred: .directory), .pdfPages)
+        XCTAssertEqual(settings.visibleSidebarSpace(preferred: .outline), .outline)
+        settings.hiddenSidebarSpaces = Set(SidebarSpace.allCases)
+        try store.saveSettings(settings)
+        XCTAssertNil(try store.fetchSettings().visibleSidebarSpace(preferred: .directory))
+    }
+
     @MainActor
     func testDocumentClicksReachOnlyTheNativeViewUnderThePointer() throws {
         _ = NSApplication.shared
@@ -617,7 +637,7 @@ final class PreviewCoreTests: XCTestCase {
     func testVerticalTabsSidebarSpaceMetadata() {
         XCTAssertTrue(SidebarSpace.allCases.contains(.verticalTabs))
         XCTAssertEqual(SidebarSpace.verticalTabs.title, "Tabs")
-        XCTAssertEqual(SidebarSpace.verticalTabs.symbolName, "rectangle.stack")
+        XCTAssertEqual(SidebarSpace.verticalTabs.symbolName, "eye")
     }
 
     func testCLIWorkspaceAndGroupIDParsing() throws {

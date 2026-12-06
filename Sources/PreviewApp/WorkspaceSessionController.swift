@@ -32,6 +32,17 @@ public struct FreeTextEditingSession: Identifiable {
     }
 }
 
+public struct SidebarDraftRequest: Identifiable, Equatable {
+    public enum Kind: Equatable {
+        case file
+        case folder
+    }
+
+    public let id = UUID()
+    public let kind: Kind
+    public let parentDirectoryURL: URL
+}
+
 public struct MarkdownOutlineEntry: Identifiable, Hashable, Sendable {
     public let id: String
     public let level: Int
@@ -57,6 +68,8 @@ public final class WorkspaceSessionController {
     public var activeGroup: WorkspaceGroup?
 
     public var tabs: [TabState] = []
+    let tabDragSessionID = UUID()
+    let tabDragController = TabStripDragController()
     public var panes: [SplitPaneState] {
         let selectedTabs: [TabState]
         if let groupID = activeTab?.splitGroupID {
@@ -103,6 +116,9 @@ public final class WorkspaceSessionController {
     public var pdfDirtyTabs: Set<UUID> = []
     public var pdfDisplayMode: PDFDisplayMode = .singlePageContinuous
     public var sidebarSpace: SidebarSpace = .directory
+    var visibleSidebarSpace: SidebarSpace? {
+        coordinator.appSettings.visibleSidebarSpace(preferred: sidebarSpace)
+    }
     public var isPDFThumbnailsVisible = false
     public let createdAt = Date()
     public var isWorkspaceAutoOpenActive: Bool = false
@@ -120,7 +136,7 @@ public final class WorkspaceSessionController {
     public var isFullScreen: Bool = false
     public var fullScreenTopInset: CGFloat = 24
     public var permissionDeniedFolderURL: URL?
-    @ObservationIgnored public var hoveredTitlebarItemIDs: Set<String> = []
+    @ObservationIgnored var titleBarHitRegions: [TitleBarHitRegion] = []
     public var activePDFSelection: PDFSelection?
     public var pdfInteractionMode: PDFInteractionMode = .browse
     public var pdfHighlightColor: PDFHighlightColor = .yellow
@@ -174,6 +190,19 @@ public final class WorkspaceSessionController {
     public var isSignaturePadPresented = false
     public var tabPendingUnsavedClose: TabState?
     public var statusMessage: String?
+
+    public var scopedSearchFolderURL: URL?
+    public var selectedSidebarPaths: Set<String> = []
+    public var lastSelectedSidebarPath: String?
+    public var renamingSidebarPath: String?
+    public var pendingSidebarDraft: SidebarDraftRequest?
+    public var revealScrollTargetPath: String?
+    public var renamingTab: TabState?
+    public var isSidebarInteractionActive = false
+
+    let fileOps = FileOperationsService()
+    @ObservationIgnored var fileWatcher: WorkspaceFileWatcher?
+    @ObservationIgnored var trashedUndoStack: [(records: [TrashedFileRecord], closedTabs: [ClosedTabSnapshot])] = []
 
     public var headerTitle: String {
         if let group = activeGroup {
@@ -255,6 +284,7 @@ public final class WorkspaceSessionController {
         restoreTabSelection()
         refreshFileTree()
         loadDocumentsForPanes()
+        setupFileWatcher()
 
         if startWorkspaceCountdown {
             startWorkspaceAutoOpenCountdown()
@@ -287,6 +317,12 @@ public final class WorkspaceSessionController {
         )
     }
 
+    func canDragWindow(at point: CGPoint) -> Bool {
+        guard !isWorkspaceSwitcherPresented, !isQuickOpenPresented, !isTabSwitcherPresented,
+              !(isWorkspaceAutoOpenActive && tabs.isEmpty) else { return false }
+        return TitleBarHitRegion.isEmptySpace(at: point, regions: titleBarHitRegions)
+    }
+
     public var canSplitFocusedPane: Bool {
         panes.count < maxVisiblePaneCount && nextStandaloneTab != nil
     }
@@ -307,6 +343,123 @@ public final class WorkspaceSessionController {
 
     public func splitTabs(in groupID: UUID) -> [TabState] {
         tabs.filter { $0.splitGroupID == groupID }
+    }
+
+    func reorderTab(_ sourceID: UUID, relativeTo targetID: UUID, after: Bool, persist: Bool = true) {
+        guard sourceID != targetID,
+              let source = tabs.first(where: { $0.id == sourceID }),
+              let target = tabs.first(where: { $0.id == targetID }),
+              source.isPinned == target.isPinned else { return }
+
+        let sharedGroup = source.splitGroupID == target.splitGroupID ? source.splitGroupID : nil
+        // A drag within one split changes pane order. Between splits, move the whole group.
+        let movesTab: (TabState) -> Bool = { tab in
+            tab.id == sourceID || (sharedGroup == nil && source.splitGroupID != nil && tab.splitGroupID == source.splitGroupID)
+        }
+        let matchesTarget: (TabState) -> Bool = { tab in
+            tab.id == targetID || (sharedGroup == nil && target.splitGroupID != nil && tab.splitGroupID == target.splitGroupID)
+        }
+        var reordered = tabs.filter { !movesTab($0) }
+        let destination = after ? reordered.lastIndex(where: matchesTarget) : reordered.firstIndex(where: matchesTarget)
+        guard let destination else { return }
+        reordered.insert(contentsOf: tabs.filter(movesTab), at: after ? destination + 1 : destination)
+        guard reordered.map(\.id) != tabs.map(\.id) else { return }
+
+        if let sharedGroup {
+            let widths = splitTabs(in: sharedGroup).map(\.splitWeight)
+            let indices = reordered.indices.filter { reordered[$0].splitGroupID == sharedGroup }
+            for (index, width) in zip(indices, widths) {
+                reordered[index].splitWeight = width
+            }
+            if activeTab?.splitGroupID == sharedGroup {
+                preferredLeadingPaneID = nil
+            }
+        }
+
+        tabs = reordered
+        updateTabOrder()
+        if persist {
+            persistTabsAndUI()
+        }
+    }
+
+    func restoreTabOrderSnapshot(_ snapshotTabs: [TabState], activeTabID: UUID?, focusedPaneID: UUID?) {
+        let currentByID = Dictionary(uniqueKeysWithValues: tabs.map { ($0.id, $0) })
+        var restored: [TabState] = []
+        restored.reserveCapacity(snapshotTabs.count)
+        for snap in snapshotTabs {
+            if var live = currentByID[snap.id] {
+                live.splitWeight = snap.splitWeight
+                restored.append(live)
+            }
+        }
+        for tab in tabs where !restored.contains(where: { $0.id == tab.id }) {
+            restored.append(tab)
+        }
+        tabs = restored
+        updateTabOrder()
+        if let activeTabID, tabs.contains(where: { $0.id == activeTabID }) {
+            uiState.activeTabID = activeTabID
+        }
+        if let focusedPaneID, tabs.contains(where: { $0.id == focusedPaneID }) {
+            uiState.focusedPaneID = focusedPaneID
+        }
+        preferredLeadingPaneID = nil
+        persistTabsAndUI()
+    }
+
+    @discardableResult
+    func moveTabStep(_ tabID: UUID, direction: Int) -> Bool {
+        guard direction != 0, let tab = tabs.first(where: { $0.id == tabID }) else { return false }
+        let entries = TabBarEntry.build(from: tabs)
+
+        if let groupID = tab.splitGroupID {
+            let members = splitTabs(in: groupID)
+            if members.count > 1, let subIdx = members.firstIndex(where: { $0.id == tabID }) {
+                let targetSubIdx = subIdx + (direction > 0 ? 1 : -1)
+                if members.indices.contains(targetSubIdx) {
+                    reorderTab(tabID, relativeTo: members[targetSubIdx].id, after: direction > 0)
+                    return true
+                }
+            }
+            guard let entryIdx = entries.firstIndex(where: {
+                if case .splitCluster(let gid, _) = $0 { return gid == groupID }
+                return false
+            }) else { return false }
+            let targetEntryIdx = entryIdx + (direction > 0 ? 1 : -1)
+            guard entries.indices.contains(targetEntryIdx),
+                  entries[targetEntryIdx].isPinned == tab.isPinned else { return false }
+            reorderTab(tabID, relativeTo: entries[targetEntryIdx].primaryTabID, after: direction > 0)
+            return true
+        }
+
+        guard let entryIdx = entries.firstIndex(where: { $0.primaryTabID == tabID }) else { return false }
+        let targetEntryIdx = entryIdx + (direction > 0 ? 1 : -1)
+        guard entries.indices.contains(targetEntryIdx),
+              entries[targetEntryIdx].isPinned == tab.isPinned else { return false }
+        reorderTab(tabID, relativeTo: entries[targetEntryIdx].primaryTabID, after: direction > 0)
+        return true
+    }
+
+    func canMoveTabStep(_ tabID: UUID, direction: Int) -> Bool {
+        guard direction != 0, let tab = tabs.first(where: { $0.id == tabID }) else { return false }
+        let entries = TabBarEntry.build(from: tabs)
+        if let groupID = tab.splitGroupID {
+            let members = splitTabs(in: groupID)
+            if members.count > 1, let subIdx = members.firstIndex(where: { $0.id == tabID }),
+               members.indices.contains(subIdx + (direction > 0 ? 1 : -1)) {
+                return true
+            }
+            guard let entryIdx = entries.firstIndex(where: {
+                if case .splitCluster(let gid, _) = $0 { return gid == groupID }
+                return false
+            }) else { return false }
+            let targetIdx = entryIdx + (direction > 0 ? 1 : -1)
+            return entries.indices.contains(targetIdx) && entries[targetIdx].isPinned == tab.isPinned
+        }
+        guard let entryIdx = entries.firstIndex(where: { $0.primaryTabID == tabID }) else { return false }
+        let targetIdx = entryIdx + (direction > 0 ? 1 : -1)
+        return entries.indices.contains(targetIdx) && entries[targetIdx].isPinned == tab.isPinned
     }
 
     public var activeTabIndex: Int? {
@@ -559,6 +712,7 @@ public final class WorkspaceSessionController {
 
         refreshFileTree()
         loadDocumentsForPanes()
+        updateFileWatcher()
     }
 
     public func setWorkspaceFolder(_ url: URL) {
@@ -704,6 +858,64 @@ public final class WorkspaceSessionController {
             externalFilePaths.removeAll { $0 == source.path }
             if !externalFilePaths.contains(destination.path) { externalFilePaths.append(destination.path) }
         }
+        if selectedSidebarPaths.remove(source.path) != nil {
+            selectedSidebarPaths.insert(destination.path)
+        }
+        if lastSelectedSidebarPath == source.path {
+            lastSelectedSidebarPath = destination.path
+        }
+        persistTabsAndUI()
+        refreshFileTree()
+    }
+
+    func didRenameWorkspaceFolder(from oldFolder: URL, to newFolder: URL) {
+        let oldPath = oldFolder.standardizedFileURL.path
+        let newPath = newFolder.standardizedFileURL.path
+        let oldPrefix = oldPath.hasSuffix("/") ? oldPath : oldPath + "/"
+        let newPrefix = newPath.hasSuffix("/") ? newPath : newPath + "/"
+
+        for index in tabs.indices where tabs[index].filePath.hasPrefix(oldPrefix) {
+            let suffix = String(tabs[index].filePath.dropFirst(oldPrefix.count))
+            tabs[index].filePath = newPrefix + suffix
+            tabs[index].title = URL(fileURLWithPath: tabs[index].filePath).lastPathComponent
+        }
+
+        if let group = activeGroup {
+            activeGroup = coordinator.groups.first(where: { $0.id == group.id }) ?? group
+        }
+
+        var updatedTags: [String: DocumentTag] = [:]
+        for (path, tag) in tagsByPath {
+            if path.hasPrefix(oldPrefix) {
+                updatedTags[newPrefix + String(path.dropFirst(oldPrefix.count))] = tag
+            } else {
+                updatedTags[path] = tag
+            }
+        }
+        tagsByPath = updatedTags
+
+        expandedFolderPaths = Set(expandedFolderPaths.map { path in
+            if path == oldPath { return newPath }
+            if path.hasPrefix(oldPrefix) { return newPrefix + String(path.dropFirst(oldPrefix.count)) }
+            return path
+        })
+
+        externalFilePaths = externalFilePaths.map { path in
+            if path.hasPrefix(oldPrefix) { return newPrefix + String(path.dropFirst(oldPrefix.count)) }
+            return path
+        }
+
+        selectedSidebarPaths = Set(selectedSidebarPaths.map { path in
+            if path == oldPath { return newPath }
+            if path.hasPrefix(oldPrefix) { return newPrefix + String(path.dropFirst(oldPrefix.count)) }
+            return path
+        })
+        if let last = lastSelectedSidebarPath {
+            if last == oldPath { lastSelectedSidebarPath = newPath }
+            else if last.hasPrefix(oldPrefix) { lastSelectedSidebarPath = newPrefix + String(last.dropFirst(oldPrefix.count)) }
+        }
+
+        persistTabsAndUI()
         refreshFileTree()
     }
 
@@ -715,6 +927,19 @@ public final class WorkspaceSessionController {
     }
 
     // MARK: - Sidebars & Layout
+
+    func createWorkspaceFolder(named name: String) throws -> URL {
+        guard activeGroup == nil, let root = workspace.rootURL else {
+            throw CocoaError(.fileNoSuchFile, userInfo: [NSLocalizedDescriptionKey: "Open a workspace folder first."])
+        }
+        let folder = try coordinator.fileSystem.createFolder(named: name, in: root)
+        if uiState.activeTagFilter != nil {
+            setTagFilter(nil)
+        } else {
+            refreshFileTree()
+        }
+        return folder
+    }
 
     public func toggleLeftSidebar() {
         uiState.isLeftSidebarVisible.toggle()
@@ -753,6 +978,7 @@ public final class WorkspaceSessionController {
     }
 
     public func selectSidebarSpace(_ space: SidebarSpace) {
+        guard !coordinator.appSettings.hiddenSidebarSpaces.contains(space) else { return }
         sidebarSpace = space
         if !uiState.isLeftSidebarVisible {
             uiState.isLeftSidebarVisible = true
@@ -761,6 +987,14 @@ public final class WorkspaceSessionController {
     }
 
     public func searchCurrentWorkspaceFiles(query: String) -> [WorkspaceSearchResult] {
+        if let scopedFolder = scopedSearchFolderURL {
+            return coordinator.fileSystem.searchWorkspaceFiles(
+                query: query,
+                in: scopedFolder,
+                additionalURLs: [],
+                kinds: coordinator.appSettings.searchKinds
+            )
+        }
         if let group = activeGroup {
             let groupURLs = group.filePaths.map { URL(fileURLWithPath: $0) }
             return coordinator.fileSystem.searchWorkspaceFiles(
@@ -778,9 +1012,15 @@ public final class WorkspaceSessionController {
         )
     }
 
+    public func openSearch(inFolder folderURL: URL? = nil) {
+        scopedSearchFolderURL = folderURL?.standardizedFileURL
+        isQuickOpenPresented = true
+    }
+
     // MARK: - Split Panes
 
     public func focusPane(_ paneID: UUID) {
+        isSidebarInteractionActive = false
         guard uiState.focusedPaneID != paneID, panes.contains(where: { $0.tabID == paneID }) else { return }
         let visiblePanes = resolvedSplitLayout.visiblePanes
         activateTab(paneID)
@@ -890,7 +1130,7 @@ public final class WorkspaceSessionController {
             ?? tabs.prefix(index).last(where: { $0.splitGroupID == groupID })?.id
     }
 
-    private func clearSplitMembership(at index: Int) {
+    func clearSplitMembership(at index: Int) {
         tabs[index].splitGroupID = nil
         tabs[index].splitWeight = nil
     }
@@ -1667,7 +1907,7 @@ public final class WorkspaceSessionController {
     }
 
     @discardableResult
-    private func saveDocument(_ tabID: UUID) -> Bool {
+    func saveDocument(_ tabID: UUID) -> Bool {
         guard let tab = tabs.first(where: { $0.id == tabID }) else { return false }
         if activeFreeTextSession?.tabID == tabID { finishFreeTextEditing() }
         if draftMarkdownTabs.contains(tabID) { return saveDocumentAs(tab) }
@@ -1794,8 +2034,7 @@ public final class WorkspaceSessionController {
 
     // MARK: - Undo / Redo, Zoom, Navigation, Find, Print & Export
 
-    public var canUndoActiveDocument: Bool {
-        _ = undoStateVersion
+    private var hasDocumentUndo: Bool {
         guard let tab = activeTab else { return false }
         switch tab.kind {
         case .pdf:
@@ -1805,6 +2044,11 @@ public final class WorkspaceSessionController {
         case .epub, .image, .unsupported:
             return false
         }
+    }
+
+    public var canUndoActiveDocument: Bool {
+        _ = undoStateVersion
+        return hasDocumentUndo || !trashedUndoStack.isEmpty
     }
 
     public var canRedoActiveDocument: Bool {
@@ -1821,19 +2065,23 @@ public final class WorkspaceSessionController {
     }
 
     public func undoActiveDocument() {
-        guard let tab = activeTab else { return }
-        switch tab.kind {
-        case .pdf:
-            guard let manager = pdfUndoManagers[tab.id], manager.canUndo else { return }
-            manager.undo()
-            undoStateVersion += 1
-            markPDFDirty(tab.id, reloadView: true)
-            showStatus("Undid \(manager.undoActionName.isEmpty ? "action" : manager.undoActionName)")
-        case .markdown:
-            markdownController(for: tab.id).undo()
-        case .epub, .image, .unsupported:
-            break
+        if hasDocumentUndo, let tab = activeTab {
+            switch tab.kind {
+            case .pdf:
+                guard let manager = pdfUndoManagers[tab.id], manager.canUndo else { return }
+                manager.undo()
+                undoStateVersion += 1
+                markPDFDirty(tab.id, reloadView: true)
+                showStatus("Undid \(manager.undoActionName.isEmpty ? "action" : manager.undoActionName)")
+                return
+            case .markdown:
+                markdownController(for: tab.id).undo()
+                return
+            case .epub, .image, .unsupported:
+                break
+            }
         }
+        _ = undoLastFileOperation()
     }
 
     public func redoActiveDocument() {
@@ -2838,7 +3086,7 @@ public final class WorkspaceSessionController {
         setActiveTab(selected?.id)
     }
 
-    private func updateTabOrder() {
+    func updateTabOrder() {
         for index in tabs.indices {
             tabs[index].orderIndex = index
         }
@@ -2959,7 +3207,7 @@ public final class WorkspaceSessionController {
         recordRecentTab(tabID)
     }
 
-    private func activateTab(_ tabID: UUID?) {
+    func activateTab(_ tabID: UUID?) {
         setActiveTab(tabID)
         activePDFSelection = nil
         loadDocumentsForPanes()
@@ -2978,7 +3226,7 @@ public final class WorkspaceSessionController {
         return state
     }
 
-    private func persistTabsAndUI() {
+    func persistTabsAndUI() {
         guard !isTemporaryWindow else { return }
         var persistedTabs = tabs.filter { !draftMarkdownTabs.contains($0.id) }
         let groups = Dictionary(grouping: persistedTabs.compactMap(\.splitGroupID)) { $0 }

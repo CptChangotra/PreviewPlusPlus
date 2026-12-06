@@ -314,6 +314,11 @@ struct WorkspaceWindowView: View {
         .sheet(isPresented: $session.isNewGroupSheetPresented) {
             NewGroupSheet(session: session)
         }
+        .sheet(item: $session.renamingTab) { tab in
+            TabRenameSheet(originalURL: tab.fileURL) { newName in
+                session.renameSidebarItem(at: tab.fileURL, to: newName)
+            }
+        }
         .confirmationDialog(
             "Save changes to “\(session.tabPendingUnsavedClose?.title ?? "Document")”?",
             isPresented: Binding(
@@ -346,10 +351,13 @@ struct WorkspaceWindowView: View {
                     session.fullScreenTopInset = topInset
                     if !isFS { isHoveringFullScreenTop = false }
                 },
-                shouldMaximizeOnDoubleClick: {
-                    session.hoveredTitlebarItemIDs.isEmpty
+                shouldMaximizeOnDoubleClick: { point in
+                    session.canDragWindow(at: point)
                 },
                 onEscapePressed: {
+                    if session.tabDragController.cancelDrag(session: session) {
+                        return true
+                    }
                     if session.isTabSwitcherPresented {
                         session.cancelTabSwitcher()
                         return true
@@ -391,6 +399,10 @@ struct WorkspaceWindowView: View {
                     guard session.tabs.count >= 2 else { return false }
                     session.stepTabSwitcher(backward: backward)
                     return true
+                },
+                onCtrlShiftArrow: { direction in
+                    guard let activeID = session.uiState.activeTabID else { return false }
+                    return session.moveTabStep(activeID, direction: direction)
                 },
                 onControlReleased: {
                     session.commitTabSwitcherSelection()

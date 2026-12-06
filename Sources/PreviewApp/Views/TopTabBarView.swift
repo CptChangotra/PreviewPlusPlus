@@ -1,5 +1,6 @@
 import PreviewCore
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// Chrome-style protruding tab shape: rounded at the top, flaring outward smoothly onto the bottom seam.
 struct ChromeTabShape: Shape {
@@ -74,10 +75,64 @@ struct ChromeTabOutlineShape: Shape {
     }
 }
 
+struct TitleBarHitRegion: Equatable, Sendable {
+    enum Kind: Equatable, Sendable { case bar, control, tabViewport, tabStrip, tabItem }
+
+    let kind: Kind
+    let frame: CGRect
+
+    static func isEmptySpace(at point: CGPoint, regions: [Self]) -> Bool {
+        guard regions.contains(where: { $0.kind == .bar && $0.frame.contains(point) }),
+              !regions.contains(where: { $0.kind == .control && $0.frame.contains(point) }) else { return false }
+        let inTabViewport = regions.contains { $0.kind == .tabViewport && $0.frame.contains(point) }
+        guard inTabViewport else { return true }
+        if regions.contains(where: { ($0.kind == .tabItem || $0.kind == .tabStrip) && $0.frame.contains(point) }) {
+            return false
+        }
+        // Treat small horizontal gaps between adjacent tab items as tab edge, not window drag.
+        let tabItems = regions.filter { $0.kind == .tabItem }.sorted { $0.frame.minX < $1.frame.minX }
+        for index in 0..<max(0, tabItems.count - 1) {
+            let left = tabItems[index].frame
+            let right = tabItems[index + 1].frame
+            let yRange = min(left.minY, right.minY)...max(left.maxY, right.maxY)
+            if yRange.contains(point.y),
+               point.x >= left.maxX,
+               point.x <= right.minX,
+               (right.minX - left.maxX) <= 8 {
+                return false
+            }
+        }
+        return true
+    }
+}
+
+private struct TitleBarHitRegionKey: PreferenceKey {
+    static let defaultValue: [TitleBarHitRegion] = []
+
+    static func reduce(value: inout [TitleBarHitRegion], nextValue: () -> [TitleBarHitRegion]) {
+        value.append(contentsOf: nextValue())
+    }
+}
+
+private extension View {
+    func registerTitleBarRegion(_ kind: TitleBarHitRegion.Kind) -> some View {
+        background {
+            GeometryReader { proxy in
+                Color.clear
+                    .preference(key: TitleBarHitRegionKey.self, value: [
+                        TitleBarHitRegion(kind: kind, frame: proxy.frame(in: .named("previewTitleBar")))
+                    ])
+                    .allowsHitTesting(false)
+            }
+        }
+    }
+}
+
 /// Top title bar with vertically centered traffic lights & workspace pill and Chrome-style protruding tabs.
 struct TopTabBarView: View {
     static let barHeight: CGFloat = 42
     static let standardTabWidth: CGFloat = 216
+    static let tabSpacing: CGFloat = 3
     static let splitSlotInnerPadding: CGFloat = 8
     static let splitSlotInnerGap: CGFloat = 3
 
@@ -103,16 +158,33 @@ struct TopTabBarView: View {
             bar(availableWidth: geometry.size.width)
         }
         .frame(height: Self.barHeight)
+        .registerTitleBarRegion(.bar)
+        .coordinateSpace(name: "previewTitleBar")
+        .onPreferenceChange(TitleBarHitRegionKey.self) { regions in
+            session.titleBarHitRegions = regions
+        }
     }
 
     private func bar(availableWidth: CGFloat) -> some View {
-        let entries = showHorizontalTabs ? buildTabBarEntries() : []
+        let dragController = session.tabDragController
+        let liveEntries = showHorizontalTabs ? TabBarEntry.build(from: session.tabs) : []
+        let isDraggingOrSettling = dragController.isDragging || dragController.isSettling
+        let displayedEntries = isDraggingOrSettling ? (dragController.frozenEntries ?? liveEntries) : liveEntries
         let slotCapacity = max(0, availableWidth - 350)
-        let tabWidth = max(104, min(Self.standardTabWidth, slotCapacity / CGFloat(max(1, entries.count)) + 9))
-        let stripWidth = entries.reduce(CGFloat.zero) { total, entry in
-            total + entry.width(tabWidth: tabWidth) - 9
+        let gaps = Self.tabSpacing * CGFloat(max(0, displayedEntries.count - 1))
+        let liveTabWidth = max(104, min(Self.standardTabWidth, (slotCapacity - gaps) / CGFloat(max(1, displayedEntries.count))))
+        let tabWidth = isDraggingOrSettling ? dragController.frozenTabWidth : liveTabWidth
+        let stripWidth = displayedEntries.reduce(gaps) { total, entry in
+            total + entry.width(tabWidth: tabWidth)
         }
         let overflow = showHorizontalTabs && stripWidth > slotCapacity
+        let stripInteractive = showHorizontalTabs
+            && !session.isWorkspaceSwitcherPresented
+            && !session.isQuickOpenPresented
+            && !session.isTabSwitcherPresented
+            && !(session.isWorkspaceAutoOpenActive && session.tabs.isEmpty)
+        dragController.updateLayout(entries: liveEntries, tabWidth: liveTabWidth, isInteractive: stripInteractive)
+
         return ZStack(alignment: .bottom) {
             // Subtle titlebar track + bottom seam behind tabs; active Chrome tab paints over the seam.
             Rectangle()
@@ -128,10 +200,8 @@ struct TopTabBarView: View {
                 Spacer().frame(width: session.isFullScreen ? 12 : 78)
 
                 workspaceMenuPill
+                    .registerTitleBarRegion(.control)
                     .frame(maxHeight: .infinity, alignment: .center)
-                    .onHover { hovering in
-                        setTitlebarHover("workspace-pill", hovering: hovering)
-                    }
 
                 Divider()
                     .frame(height: 16)
@@ -139,35 +209,77 @@ struct TopTabBarView: View {
 
                 // Chrome-style protruding tabs (or subdivided split-pane group) + quick-open '+' + hover 't.square'
                 ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(alignment: .bottom, spacing: entries.isEmpty ? 0 : 1) {
-                        if !entries.isEmpty {
-                            HStack(alignment: .bottom, spacing: -9) {
-                                ForEach(Array(entries.enumerated()), id: \.element.id) { index, entry in
-                                    switch entry {
-                                    case .singleTab(let tab):
-                                        let nextSingleTab: TabState? = {
-                                            guard index + 1 < entries.count, case .singleTab(let next) = entries[index + 1] else { return nil }
-                                            return next
-                                        }()
-                                        chromeTabItem(tab, nextSingleTab: nextSingleTab, width: tabWidth)
-                                            .transition(
-                                                .asymmetric(
-                                                    insertion: .opacity.combined(with: .scale(scale: 0.94, anchor: .leading)),
-                                                    removal: .opacity.combined(with: .scale(scale: 0.85, anchor: .leading))
-                                                )
-                                            )
-                                    case .splitCluster(let groupID, let members):
-                                        splitClusterTabItem(
-                                            groupID: groupID, members: members,
-                                            width: entry.width(tabWidth: tabWidth)
+                    HStack(alignment: .bottom, spacing: displayedEntries.isEmpty ? 0 : 1) {
+                        if !displayedEntries.isEmpty {
+                            HStack(alignment: .bottom, spacing: Self.tabSpacing) {
+                                ForEach(Array(displayedEntries.enumerated()), id: \.element.id) { index, entry in
+                                    let isDraggedEntry = dragController.isDraggedEntry(entry.id)
+                                    let entryOffsetX = isDraggedEntry
+                                        ? dragController.draggedOffsetX
+                                        : dragController.neighborOffsetX(
+                                            for: entry,
+                                            liveEntries: liveEntries,
+                                            tabWidth: tabWidth
                                         )
+                                    let disableEntryOffsetAnimation = dragController.isDragging && isDraggedEntry
+
+                                    Group {
+                                        switch entry {
+                                        case .singleTab(let tab):
+                                            let nextSingleTab: TabState? = {
+                                                guard index + 1 < displayedEntries.count,
+                                                      case .singleTab(let next) = displayedEntries[index + 1] else { return nil }
+                                                return next
+                                            }()
+                                            chromeTabItem(
+                                                tab,
+                                                nextSingleTab: nextSingleTab,
+                                                width: tabWidth,
+                                                isDragged: isDraggedEntry
+                                            )
                                             .transition(
                                                 .asymmetric(
                                                     insertion: .opacity.combined(with: .scale(scale: 0.94, anchor: .leading)),
                                                     removal: .opacity.combined(with: .scale(scale: 0.85, anchor: .leading))
                                                 )
                                             )
+                                        case .splitCluster(let groupID, let members):
+                                            splitClusterTabItem(
+                                                groupID: groupID,
+                                                members: members,
+                                                width: entry.width(tabWidth: tabWidth),
+                                                isClusterDragged: isDraggedEntry
+                                            )
+                                            .transition(
+                                                .asymmetric(
+                                                    insertion: .opacity.combined(with: .scale(scale: 0.94, anchor: .leading)),
+                                                    removal: .opacity.combined(with: .scale(scale: 0.85, anchor: .leading))
+                                                )
+                                            )
+                                        }
                                     }
+                                    .registerTitleBarRegion(.tabItem)
+                                    .onGeometryChange(for: CGRect.self) { proxy in
+                                        proxy.frame(in: .named("previewTitleBar"))
+                                    } action: { frame in
+                                        if !dragController.isDragging && !dragController.isSettling {
+                                            dragController.entryFramesInTitleBar[entry.id] = frame
+                                        }
+                                    }
+                                    .scaleEffect(isDraggedEntry ? 1.02 : 1.0)
+                                    .shadow(color: isDraggedEntry ? .black.opacity(0.28) : .clear, radius: 8, y: 3)
+                                    .offset(x: entryOffsetX)
+                                    .animation(disableEntryOffsetAnimation ? nil : .snappy(duration: 0.20), value: entryOffsetX)
+                                    .animation(.easeOut(duration: 0.14), value: isDraggedEntry)
+                                    .zIndex(isDraggedEntry ? 100 : (entryZIndex(entry)))
+                                }
+                            }
+                            .registerTitleBarRegion(.tabStrip)
+                            .onGeometryChange(for: CGRect.self) { proxy in
+                                proxy.frame(in: .named("previewTitleBar"))
+                            } action: { frame in
+                                if !dragController.isDragging && !dragController.isSettling {
+                                    dragController.stripFrameInTitleBar = frame
                                 }
                             }
                         }
@@ -202,28 +314,41 @@ struct TopTabBarView: View {
                                 .transition(.opacity.combined(with: .scale(scale: 0.85)))
                             }
                         }
+                        .registerTitleBarRegion(.tabItem)
                         .frame(height: session.tabs.isEmpty ? Self.barHeight : 34, alignment: .center)
                         .offset(y: session.tabs.isEmpty ? 0 : -1.5)
                         .padding(.leading, session.tabs.isEmpty ? 4 : 0)
-                        .onHover { hovering in
-                            setTitlebarHover("tab-actions", hovering: hovering)
-                        }
                     }
-                    .animation(.easeInOut(duration: 0.18), value: session.tabs.map(\.id))
-                    .animation(.easeInOut(duration: 0.18), value: entries.map(\.id))
+                    .animation(isDraggingOrSettling ? nil : .easeInOut(duration: 0.18), value: session.tabs.map(\.id))
+                    .animation(isDraggingOrSettling ? nil : .easeInOut(duration: 0.18), value: displayedEntries.map(\.id))
                     .padding(.horizontal, 4)
                     .frame(height: Self.barHeight, alignment: .bottom)
+                    .background {
+                        TabStripScrollViewProbe(dragController: dragController)
+                            .allowsHitTesting(false)
+                    }
                 }
                 .frame(height: Self.barHeight, alignment: .bottom)
+                .onGeometryChange(for: CGRect.self) { proxy in
+                    proxy.frame(in: .named("previewTitleBar"))
+                } action: { frame in
+                    dragController.viewportFrameInTitleBar = frame
+                }
+                .registerTitleBarRegion(.tabViewport)
                 .onHover { hovering in
                     withAnimation(.easeOut(duration: 0.14)) {
                         isHoveringTabStrip = hovering
                     }
                 }
 
-                Spacer(minLength: 8)
+                Color.clear
+                    .frame(minWidth: 8, maxWidth: .infinity, maxHeight: .infinity)
+                    .contentShape(Rectangle())
+                    .contextMenu {
+                        TabStripEmptyContextMenu(session: session)
+                    }
 
-                if overflow {
+                if overflow && !coordinator.appSettings.hiddenSidebarSpaces.contains(.verticalTabs) {
                     Button {
                         session.selectSidebarSpace(.verticalTabs)
                     } label: {
@@ -232,27 +357,18 @@ struct TopTabBarView: View {
                     .buttonStyle(.borderless)
                     .help("Show all tabs in the left pane")
                     .accessibilityLabel("Show all tabs")
+                    .registerTitleBarRegion(.control)
                 }
 
                 // Trailing utility controls vertically centered in the titlebar
                 trailingControls
+                    .registerTitleBarRegion(.control)
                     .frame(maxHeight: .infinity, alignment: .center)
                     .padding(.trailing, 10)
-                    .onHover { hovering in
-                        setTitlebarHover("trailing-controls", hovering: hovering)
-                    }
             }
             .frame(height: Self.barHeight)
         }
         .frame(height: Self.barHeight)
-    }
-
-    private func setTitlebarHover(_ id: String, hovering: Bool) {
-        if hovering {
-            session.hoveredTitlebarItemIDs.insert(id)
-        } else {
-            session.hoveredTitlebarItemIDs.remove(id)
-        }
     }
 
     private var trailingControls: some View {
@@ -381,40 +497,29 @@ struct TopTabBarView: View {
         }
     }
 
-    private enum TabBarEntry: Identifiable {
-        case singleTab(TabState)
-        case splitCluster(UUID, [TabState])
-
-        var id: String {
-            switch self {
-            case .singleTab(let tab): "tab-\(tab.id.uuidString)"
-            case .splitCluster(let groupID, _): "split-\(groupID.uuidString)"
-            }
-        }
-
-        @MainActor
-        func width(tabWidth: CGFloat) -> CGFloat {
-            guard case .splitCluster(_, let members) = self else { return tabWidth }
-            let count = CGFloat(members.count)
-            let minimumWidth = 72 * count + splitSlotInnerGap * (count - 1) + 2 * splitSlotInnerPadding
-            return max(tabWidth, minimumWidth)
+    private func entryZIndex(_ entry: TabBarEntry) -> Double {
+        switch entry {
+        case .singleTab(let tab):
+            if session.uiState.activeTabID == tab.id { return 2 }
+            if hoveredTabID == tab.id { return 1 }
+            return 0
+        case .splitCluster(let groupID, let members):
+            if session.activeTab?.splitGroupID == groupID { return 2 }
+            if members.contains(where: { session.tabDragController.isDraggedSubTab($0.id) }) { return 2 }
+            return 0
         }
     }
 
-    private func buildTabBarEntries() -> [TabBarEntry] {
-        let groups = Dictionary(grouping: session.tabs.filter { $0.splitGroupID != nil }) { $0.splitGroupID }
-        var seen: Set<UUID> = []
-        return session.tabs.compactMap { tab in
-            guard let groupID = tab.splitGroupID, let members = groups[groupID], members.count > 1 else {
-                return .singleTab(tab)
-            }
-            return seen.insert(groupID).inserted ? .splitCluster(groupID, members) : nil
-        }
-    }
-
-    private func splitClusterTabItem(groupID: UUID, members: [TabState], width: CGFloat) -> some View {
+    private func splitClusterTabItem(
+        groupID: UUID,
+        members: [TabState],
+        width: CGFloat,
+        isClusterDragged: Bool
+    ) -> some View {
         let subWidth = Self.splitSubTabWidth(forPaneCount: members.count, slotWidth: width)
         let isActive = session.activeTab?.splitGroupID == groupID
+        let liveMembers = session.splitTabs(in: groupID)
+        let dragController = session.tabDragController
 
         return ZStack {
             ChromeTabShape()
@@ -426,17 +531,38 @@ struct TopTabBarView: View {
 
             HStack(spacing: Self.splitSlotInnerGap) {
                 ForEach(members) { tab in
-                    splitSubTab(tab, width: subWidth)
+                    let isDraggedSub = dragController.isDraggedSubTab(tab.id)
+                    let subOffsetX = dragController.subTabOffsetX(
+                        for: tab,
+                        inGroup: groupID,
+                        liveMembers: liveMembers,
+                        subWidth: subWidth
+                    )
+                    let disableSubAnimation = dragController.isDragging && isDraggedSub
+                    splitSubTab(tab, width: subWidth, isDragged: isDraggedSub)
+                        .onGeometryChange(for: CGRect.self) { proxy in
+                            proxy.frame(in: .named("previewTitleBar"))
+                        } action: { frame in
+                            if !dragController.isDragging && !dragController.isSettling {
+                                dragController.subTabFramesInTitleBar[tab.id] = frame
+                            }
+                        }
+                        .scaleEffect(isDraggedSub ? 1.03 : 1.0)
+                        .shadow(color: isDraggedSub ? .black.opacity(0.24) : .clear, radius: 5, y: 2)
+                        .offset(x: subOffsetX)
+                        .animation(disableSubAnimation ? nil : .snappy(duration: 0.20), value: subOffsetX)
+                        .animation(.easeOut(duration: 0.14), value: isDraggedSub)
+                        .zIndex(isDraggedSub ? 50 : (session.uiState.activeTabID == tab.id ? 2 : 0))
                 }
             }
             .padding(.horizontal, Self.splitSlotInnerPadding)
             .offset(y: -1.5)
         }
         .frame(width: width, height: 34)
-        .zIndex(isActive ? 2 : 0)
+        .zIndex(isClusterDragged ? 100 : (isActive ? 2 : 0))
     }
 
-    private func splitSubTab(_ tab: TabState, width: CGFloat) -> some View {
+    private func splitSubTab(_ tab: TabState, width: CGFloat, isDragged: Bool = false) -> some View {
         let isFocused = session.uiState.activeTabID == tab.id
         let isHovered = hoveredPaneID == tab.id
         let isDirty = session.pdfDirtyTabs.contains(tab.id) || session.markdownDirtyTabs.contains(tab.id)
@@ -465,7 +591,7 @@ struct TopTabBarView: View {
                 .frame(width: width, height: 26)
                 .background(
                     RoundedRectangle(cornerRadius: 6)
-                        .fill(isHovered ? Color.primary.opacity(0.07) : Color.clear)
+                        .fill(isFocused ? Color(nsColor: AppSurfaceColors.sidePanelBackground) : (isHovered ? Color.primary.opacity(0.07) : Color.clear))
                 )
                 .overlay(
                     RoundedRectangle(cornerRadius: 6)
@@ -478,6 +604,12 @@ struct TopTabBarView: View {
             }
             .buttonStyle(.plain)
             .help(tab.title)
+            .accessibilityAction(named: "Move Left") {
+                session.moveTabStep(tab.id, direction: -1)
+            }
+            .accessibilityAction(named: "Move Right") {
+                session.moveTabStep(tab.id, direction: 1)
+            }
 
             Button {
                 session.closeSplitPane(tab.id)
@@ -492,25 +624,31 @@ struct TopTabBarView: View {
             .padding(.trailing, 6)
             .opacity(isFocused || isHovered ? 0.85 : 0.45)
             .help("Close Pane from Split")
+            .onGeometryChange(for: CGRect.self) { proxy in
+                proxy.frame(in: .named("previewTitleBar"))
+            } action: { frame in
+                if !session.tabDragController.isDragging && !session.tabDragController.isSettling {
+                    session.tabDragController.closeButtonFramesInTitleBar[tab.id] = frame
+                }
+            }
         }
         .onHover { hovering in
             hoveredPaneID = hovering ? tab.id : (hoveredPaneID == tab.id ? nil : hoveredPaneID)
-            setTitlebarHover("split-pane-\(tab.id.uuidString)", hovering: hovering)
         }
         .onDisappear {
             if hoveredPaneID == tab.id { hoveredPaneID = nil }
-            session.hoveredTitlebarItemIDs.remove("split-pane-\(tab.id.uuidString)")
         }
         .contextMenu {
-            SplitTabMenuItems(session: session, tab: tab)
-            Divider()
-            Button("Close Tab", systemImage: "xmark") {
-                session.requestCloseTab(tab.id)
-            }
+            TabContextMenu(session: session, tab: tab)
         }
     }
 
-    private func chromeTabItem(_ tab: TabState, nextSingleTab: TabState?, width: CGFloat) -> some View {
+    private func chromeTabItem(
+        _ tab: TabState,
+        nextSingleTab: TabState?,
+        width: CGFloat,
+        isDragged: Bool = false
+    ) -> some View {
         let isActive = session.uiState.activeTabID == tab.id
         let isHovered = hoveredTabID == tab.id
         let isDirty = session.pdfDirtyTabs.contains(tab.id) || session.markdownDirtyTabs.contains(tab.id)
@@ -518,13 +656,20 @@ struct TopTabBarView: View {
 
         let nextIsActive = nextSingleTab?.id == session.uiState.activeTabID
         let nextIsHovered = nextSingleTab?.id == hoveredTabID
-        let showTrailingSeparator = !isActive && !isHovered && !nextIsActive && !nextIsHovered && nextSingleTab != nil
+        let showTrailingSeparator = !isDragged && !isActive && !isHovered && !nextIsActive && !nextIsHovered && nextSingleTab != nil
 
         return ZStack(alignment: .trailing) {
             Button {
                 session.selectTab(tab.id)
             } label: {
                 HStack(spacing: 6) {
+                    if tab.isPinned {
+                        Image(systemName: "pin.fill")
+                            .font(.system(size: 8.5, weight: .semibold))
+                            .foregroundStyle(session.headerColor.swiftUIColor)
+                            .help("Pinned tab")
+                    }
+
                     FileTypeIconView(
                         kind: tab.kind,
                         url: tab.fileURL,
@@ -578,6 +723,12 @@ struct TopTabBarView: View {
                 .contentShape(ChromeTabShape())
             }
             .buttonStyle(.plain)
+            .accessibilityAction(named: "Move Left") {
+                session.moveTabStep(tab.id, direction: -1)
+            }
+            .accessibilityAction(named: "Move Right") {
+                session.moveTabStep(tab.id, direction: 1)
+            }
 
             // Close button placed above the tab button so it never triggers tab selection
             Button {
@@ -598,6 +749,13 @@ struct TopTabBarView: View {
             .opacity(isActive || isHovered ? 0.85 : 0.40)
             .offset(y: -1.5)
             .padding(.trailing, 12)
+            .onGeometryChange(for: CGRect.self) { proxy in
+                proxy.frame(in: .named("previewTitleBar"))
+            } action: { frame in
+                if !session.tabDragController.isDragging && !session.tabDragController.isSettling {
+                    session.tabDragController.closeButtonFramesInTitleBar[tab.id] = frame
+                }
+            }
 
             if showTrailingSeparator {
                 Rectangle()
@@ -607,23 +765,114 @@ struct TopTabBarView: View {
                     .allowsHitTesting(false)
             }
         }
-        .zIndex(isActive ? 2 : (isHovered ? 1 : 0))
         .onHover { hovering in
             hoveredTabID = hovering ? tab.id : (hoveredTabID == tab.id ? nil : hoveredTabID)
-            setTitlebarHover("tab-\(tab.id.uuidString)", hovering: hovering)
         }
         .onDisappear {
             hoveredTabID = (hoveredTabID == tab.id) ? nil : hoveredTabID
-            session.hoveredTitlebarItemIDs.remove("tab-\(tab.id.uuidString)")
         }
         .contextMenu {
-            SplitTabMenuItems(session: session, tab: tab)
-            Button("Open in New Window (Independent)", systemImage: "macwindow.badge.plus") {
-                coordinator.openInNewIndependentWindow(tab.fileURL, from: session)
+            TabContextMenu(session: session, tab: tab)
+        }
+    }
+}
+
+struct TabReorderDrag: Codable, Sendable {
+    static let contentType = UTType(exportedAs: "com.previewplusplus.tab-reorder", conformingTo: .data)
+
+    let tabID: UUID
+    let sessionID: UUID
+
+    static func provider(for tabID: UUID, in sessionID: UUID) -> NSItemProvider {
+        let provider = NSItemProvider()
+        let drag = Self(tabID: tabID, sessionID: sessionID)
+        guard let data = try? JSONEncoder().encode(drag) else { return provider }
+        provider.registerDataRepresentation(forTypeIdentifier: contentType.identifier, visibility: .ownProcess) { completion in
+            completion(data, nil)
+            return nil
+        }
+        return provider
+    }
+}
+
+struct TabReorderDropTarget: ViewModifier {
+    let tab: TabState
+    let session: WorkspaceSessionController
+    let axis: Axis
+
+    @State private var size: CGSize = .zero
+    @State private var dropAfter: Bool?
+
+    func body(content: Content) -> some View {
+        let indicatorAlignment: Alignment = switch (axis, dropAfter == true) {
+        case (.horizontal, false): .leading
+        case (.horizontal, true): .trailing
+        case (.vertical, false): .top
+        case (.vertical, true): .bottom
+        }
+
+        content
+            .onGeometryChange(for: CGSize.self) { $0.size } action: { size = $0 }
+            .onDrop(of: [TabReorderDrag.contentType], delegate: TabReorderDropDelegate(
+                targetID: tab.id, session: session, axis: axis, size: size, dropAfter: $dropAfter
+            ))
+            .overlay(alignment: indicatorAlignment) {
+                if dropAfter != nil {
+                    if tab.splitGroupID != nil {
+                        RoundedRectangle(cornerRadius: 6)
+                            .strokeBorder(Color.accentColor.opacity(0.65), lineWidth: 1.5)
+                            .allowsHitTesting(false)
+                    } else {
+                        Capsule()
+                            .fill(Color.accentColor)
+                            .frame(width: axis == .horizontal ? 2 : nil, height: axis == .vertical ? 2 : nil)
+                            .padding(.horizontal, axis == .horizontal ? 7 : 6)
+                            .padding(.vertical, axis == .horizontal ? 5 : 0)
+                            .allowsHitTesting(false)
+                    }
+                }
             }
-            Button("Close Tab", systemImage: "xmark") {
-                session.requestCloseTab(tab.id)
+    }
+}
+
+private struct TabReorderDropDelegate: DropDelegate {
+    let targetID: UUID
+    let session: WorkspaceSessionController
+    let axis: Axis
+    let size: CGSize
+    @Binding var dropAfter: Bool?
+
+    func dropEntered(info: DropInfo) {
+        dropAfter = isAfter(info.location)
+    }
+
+    func dropUpdated(info: DropInfo) -> DropProposal? {
+        dropAfter = isAfter(info.location)
+        return DropProposal(operation: .move)
+    }
+
+    func dropExited(info: DropInfo) {
+        dropAfter = nil
+    }
+
+    func performDrop(info: DropInfo) -> Bool {
+        dropAfter = nil
+        guard let provider = info.itemProviders(for: [TabReorderDrag.contentType]).first else { return false }
+        let after = isAfter(info.location)
+        provider.loadDataRepresentation(forTypeIdentifier: TabReorderDrag.contentType.identifier) { [weak session] data, _ in
+            guard let data, let drag = try? JSONDecoder().decode(TabReorderDrag.self, from: data) else { return }
+            Task { @MainActor in
+                guard let session, drag.sessionID == session.tabDragSessionID else { return }
+                session.reorderTab(drag.tabID, relativeTo: targetID, after: after)
             }
+        }
+        return true
+    }
+
+    private func isAfter(_ location: CGPoint) -> Bool {
+        switch axis {
+        case .horizontal: location.x >= size.width / 2
+        case .vertical: location.y >= size.height / 2
         }
     }
 }

@@ -1,0 +1,715 @@
+import AppKit
+import PreviewCore
+import SwiftUI
+
+enum TabBarEntry: Identifiable, Equatable {
+    case singleTab(TabState)
+    case splitCluster(UUID, [TabState])
+
+    var id: String {
+        switch self {
+        case .singleTab(let tab): "tab-\(tab.id.uuidString)"
+        case .splitCluster(let groupID, _): "split-\(groupID.uuidString)"
+        }
+    }
+
+    var isPinned: Bool {
+        switch self {
+        case .singleTab(let tab): tab.isPinned
+        case .splitCluster: false
+        }
+    }
+
+    var primaryTabID: UUID {
+        switch self {
+        case .singleTab(let tab): tab.id
+        case .splitCluster(_, let members): members.first?.id ?? UUID()
+        }
+    }
+
+    var tabIDs: [UUID] {
+        switch self {
+        case .singleTab(let tab): [tab.id]
+        case .splitCluster(_, let members): members.map(\.id)
+        }
+    }
+
+    @MainActor
+    func width(tabWidth: CGFloat) -> CGFloat {
+        guard case .splitCluster(_, let members) = self else { return tabWidth }
+        let count = CGFloat(members.count)
+        let minimumWidth = 72 * count
+            + TopTabBarView.splitSlotInnerGap * (count - 1)
+            + 2 * TopTabBarView.splitSlotInnerPadding
+        return max(tabWidth, minimumWidth)
+    }
+
+    static func build(from tabs: [TabState]) -> [TabBarEntry] {
+        let groups = Dictionary(grouping: tabs.filter { $0.splitGroupID != nil }) { $0.splitGroupID }
+        var seen: Set<UUID> = []
+        return tabs.compactMap { tab in
+            guard let groupID = tab.splitGroupID, let members = groups[groupID], members.count > 1 else {
+                return .singleTab(tab)
+            }
+            return seen.insert(groupID).inserted ? .splitCluster(groupID, members) : nil
+        }
+    }
+}
+
+/// Pure geometric helpers for live tab reordering, midpoint swaps, and gap hit-testing.
+enum TabStripDragMath {
+    struct Slot: Equatable {
+        let id: String
+        let minX: CGFloat
+        let width: CGFloat
+
+        var maxX: CGFloat { minX + width }
+        var centerX: CGFloat { minX + width * 0.5 }
+    }
+
+    static func buildSlots(widths: [(id: String, width: CGFloat)], spacing: CGFloat) -> [Slot] {
+        var slots: [Slot] = []
+        slots.reserveCapacity(widths.count)
+        var cursor: CGFloat = 0
+        for item in widths {
+            slots.append(Slot(id: item.id, minX: cursor, width: item.width))
+            cursor += item.width + spacing
+        }
+        return slots
+    }
+
+    /// Returns the target index if the dragged item's visual bounds crossed a neighbor's midpoint.
+    static func nextSwapIndex(
+        currentIndex: Int,
+        visualMinX: CGFloat,
+        visualWidth: CGFloat,
+        slots: [Slot]
+    ) -> Int? {
+        guard slots.indices.contains(currentIndex) else { return nil }
+        let visualMaxX = visualMinX + visualWidth
+
+        if currentIndex + 1 < slots.count {
+            let rightNeighbor = slots[currentIndex + 1]
+            if visualMaxX > rightNeighbor.centerX {
+                return currentIndex + 1
+            }
+        }
+        if currentIndex - 1 >= 0 {
+            let leftNeighbor = slots[currentIndex - 1]
+            if visualMinX < leftNeighbor.centerX {
+                return currentIndex - 1
+            }
+        }
+        return nil
+    }
+
+    /// Resolves a title-bar click inside an entry or the small horizontal gap between adjacent entries.
+    static func hitEntryID(
+        at point: CGPoint,
+        entryFrames: [(id: String, frame: CGRect)],
+        maxGap: CGFloat
+    ) -> String? {
+        if let direct = entryFrames.first(where: { $0.frame.contains(point) }) {
+            return direct.id
+        }
+        let sorted = entryFrames.sorted { $0.frame.minX < $1.frame.minX }
+        for index in 0..<max(0, sorted.count - 1) {
+            let left = sorted[index]
+            let right = sorted[index + 1]
+            let yRange = min(left.frame.minY, right.frame.minY)...max(left.frame.maxY, right.frame.maxY)
+            guard yRange.contains(point.y) else { continue }
+            let gap = right.frame.minX - left.frame.maxX
+            guard gap >= 0, gap <= maxGap + 2,
+                  point.x >= left.frame.maxX, point.x <= right.frame.minX else { continue }
+            let distLeft = abs(point.x - left.frame.maxX)
+            let distRight = abs(right.frame.minX - point.x)
+            return distLeft <= distRight ? left.id : right.id
+        }
+        return nil
+    }
+}
+
+/// Manages 60fps AppKit-driven live tab dragging, neighbor spring offsets, edge auto-scroll, and Esc cancel.
+@MainActor
+@Observable
+final class TabStripDragController {
+    enum DragTarget: Equatable {
+        case entry(entryID: String)
+        case subTab(tabID: UUID, groupID: UUID)
+    }
+
+    private struct ActiveDragSession {
+        var target: DragTarget
+        let startScreenPoint: NSPoint
+        let startWindowPointX: CGFloat
+        var pointerOffsetInItem: CGFloat
+        let initialTabs: [TabState]
+        let initialActiveTabID: UUID?
+        let initialFocusedPaneID: UUID?
+        let frozenEntries: [TabBarEntry]
+        let frozenTabWidth: CGFloat
+        let frozenSlots: [TabStripDragMath.Slot]
+        let initialStripOriginXInTitleBar: CGFloat
+        let initialScrollOffsetX: CGFloat
+        var lastWindowPointX: CGFloat
+        var hasCrossedThreshold: Bool = false
+        var cancelledByEsc: Bool = false
+    }
+
+    private(set) var isDragging = false
+    private(set) var isSettling = false
+    private(set) var activeTarget: DragTarget?
+    private(set) var draggedOffsetX: CGFloat = 0
+    private(set) var frozenEntries: [TabBarEntry]?
+    private(set) var frozenTabWidth: CGFloat = TopTabBarView.standardTabWidth
+
+    @ObservationIgnored var isStripInteractive = false
+    @ObservationIgnored var liveEntries: [TabBarEntry] = []
+    @ObservationIgnored var liveTabWidth: CGFloat = TopTabBarView.standardTabWidth
+    @ObservationIgnored var viewportFrameInTitleBar: CGRect = .zero
+    @ObservationIgnored var stripFrameInTitleBar: CGRect = .zero
+    @ObservationIgnored var entryFramesInTitleBar: [String: CGRect] = [:]
+    @ObservationIgnored var subTabFramesInTitleBar: [UUID: CGRect] = [:]
+    @ObservationIgnored var closeButtonFramesInTitleBar: [UUID: CGRect] = [:]
+    @ObservationIgnored weak var scrollView: NSScrollView?
+
+    @ObservationIgnored private var dragSession: ActiveDragSession?
+    @ObservationIgnored private var autoScrollTimer: Timer?
+    @ObservationIgnored private var settleTask: Task<Void, Never>?
+    @ObservationIgnored private weak var activeWindow: NSWindow?
+    @ObservationIgnored private weak var activeSession: WorkspaceSessionController?
+
+    private static let dragThreshold: CGFloat = 4.0
+    private static let autoScrollMargin: CGFloat = 34.0
+    private static let settleDuration: TimeInterval = 0.20
+
+    var isTrackingMouse: Bool {
+        dragSession != nil
+    }
+
+    func updateLayout(
+        entries: [TabBarEntry],
+        tabWidth: CGFloat,
+        isInteractive: Bool
+    ) {
+        self.liveEntries = entries
+        self.liveTabWidth = tabWidth
+        self.isStripInteractive = isInteractive
+        let validEntryIDs = Set(entries.map(\.id))
+        let validTabIDs = Set(entries.flatMap(\.tabIDs))
+        entryFramesInTitleBar = entryFramesInTitleBar.filter { validEntryIDs.contains($0.key) }
+        subTabFramesInTitleBar = subTabFramesInTitleBar.filter { validTabIDs.contains($0.key) }
+        closeButtonFramesInTitleBar = closeButtonFramesInTitleBar.filter { validTabIDs.contains($0.key) }
+    }
+
+    func isDraggedEntry(_ entryID: String) -> Bool {
+        (isDragging || isSettling) && activeTarget == .entry(entryID: entryID)
+    }
+
+    func isDraggedSubTab(_ tabID: UUID) -> Bool {
+        guard isDragging || isSettling else { return false }
+        if case .subTab(let draggedID, _) = activeTarget {
+            return draggedID == tabID
+        }
+        return false
+    }
+
+    func neighborOffsetX(for entry: TabBarEntry, liveEntries: [TabBarEntry], tabWidth: CGFloat) -> CGFloat {
+        guard (isDragging || isSettling),
+              let frozenEntries,
+              !isDraggedEntry(entry.id),
+              let frozenIndex = frozenEntries.firstIndex(where: { $0.id == entry.id }),
+              let liveIndex = liveEntries.firstIndex(where: { $0.id == entry.id }) else {
+            return 0
+        }
+        let frozenSlots = slots(for: frozenEntries, tabWidth: frozenTabWidth)
+        let liveSlots = slots(for: liveEntries, tabWidth: tabWidth)
+        guard frozenSlots.indices.contains(frozenIndex), liveSlots.indices.contains(liveIndex) else {
+            return 0
+        }
+        return liveSlots[liveIndex].minX - frozenSlots[frozenIndex].minX
+    }
+
+    func subTabOffsetX(
+        for subTab: TabState,
+        inGroup groupID: UUID,
+        liveMembers: [TabState],
+        subWidth: CGFloat
+    ) -> CGFloat {
+        if isDraggedSubTab(subTab.id) {
+            return draggedOffsetX
+        }
+        guard (isDragging || isSettling),
+              case .subTab(_, let activeGroupID) = activeTarget,
+              activeGroupID == groupID,
+              let frozenCluster = frozenEntries?.first(where: {
+                  if case .splitCluster(let gid, _) = $0 { return gid == groupID }
+                  return false
+              }),
+              case .splitCluster(_, let frozenMembers) = frozenCluster,
+              let frozenIndex = frozenMembers.firstIndex(where: { $0.id == subTab.id }),
+              let liveIndex = liveMembers.firstIndex(where: { $0.id == subTab.id }) else {
+            return 0
+        }
+        let step = subWidth + TopTabBarView.splitSlotInnerGap
+        return CGFloat(liveIndex - frozenIndex) * step
+    }
+
+    func handleMouseDown(
+        atTitleBarPoint point: CGPoint,
+        screenPoint: NSPoint,
+        window: NSWindow,
+        session: WorkspaceSessionController
+    ) -> Bool {
+        guard isStripInteractive,
+              !liveEntries.isEmpty,
+              !isOverCloseButton(point) else {
+            return false
+        }
+
+        // Resolve sub-tab first (inside split clusters), then entry or gap between entries.
+        let hit = resolveHitTarget(at: point)
+        guard let (target, selectedTabID) = hit else { return false }
+
+        // Clean up any prior settle before starting a new interaction.
+        cancelSettleImmediately()
+
+        // Focus immediately on mouseDown (standard browser tab feel, before drag threshold).
+        session.selectTab(selectedTabID)
+
+        let frozenSlots = slots(for: liveEntries, tabWidth: liveTabWidth)
+        let currentScrollX = scrollView?.contentView.bounds.origin.x ?? 0
+        let stripOriginX = stripOriginXInTitleBar(frozenSlots: frozenSlots)
+
+        let pointerOffset: CGFloat
+        switch target {
+        case .entry(let entryID):
+            if let slot = frozenSlots.first(where: { $0.id == entryID }) {
+                let pointerInStrip = point.x - stripOriginX
+                pointerOffset = min(max(0, pointerInStrip - slot.minX), slot.width)
+            } else {
+                pointerOffset = liveTabWidth * 0.5
+            }
+        case .subTab(let tabID, let groupID):
+            if let subFrame = subTabFramesInTitleBar[tabID] {
+                pointerOffset = min(max(0, point.x - subFrame.minX), subFrame.width)
+            } else if let entryFrame = entryFramesInTitleBar["split-\(groupID.uuidString)"] {
+                pointerOffset = min(max(0, point.x - entryFrame.minX), entryFrame.width)
+            } else {
+                pointerOffset = 44
+            }
+        }
+
+        activeWindow = window
+        activeSession = session
+        dragSession = ActiveDragSession(
+            target: target,
+            startScreenPoint: screenPoint,
+            startWindowPointX: point.x,
+            pointerOffsetInItem: pointerOffset,
+            initialTabs: session.tabs,
+            initialActiveTabID: session.uiState.activeTabID,
+            initialFocusedPaneID: session.uiState.focusedPaneID,
+            frozenEntries: liveEntries,
+            frozenTabWidth: liveTabWidth,
+            frozenSlots: frozenSlots,
+            initialStripOriginXInTitleBar: stripOriginX,
+            initialScrollOffsetX: currentScrollX,
+            lastWindowPointX: point.x
+        )
+        return true
+    }
+
+    func handleMouseDragged(
+        screenPoint: NSPoint,
+        window: NSWindow,
+        session: WorkspaceSessionController
+    ) {
+        guard var current = dragSession, !current.cancelledByEsc else { return }
+
+        let windowPoint = window.convertPoint(fromScreen: screenPoint)
+        current.lastWindowPointX = windowPoint.x
+
+        if !current.hasCrossedThreshold {
+            let dx = screenPoint.x - current.startScreenPoint.x
+            let dy = screenPoint.y - current.startScreenPoint.y
+            guard hypot(dx, dy) >= Self.dragThreshold else {
+                dragSession = current
+                return
+            }
+            current.hasCrossedThreshold = true
+            dragSession = current
+            frozenEntries = current.frozenEntries
+            frozenTabWidth = current.frozenTabWidth
+            activeTarget = current.target
+            isDragging = true
+            startAutoScrollTimer()
+        } else {
+            dragSession = current
+        }
+
+        updateDragPosition(windowPointX: windowPoint.x, session: session)
+    }
+
+    func handleMouseUp(session: WorkspaceSessionController) {
+        stopAutoScrollTimer()
+        guard let current = dragSession else { return }
+        dragSession = nil
+
+        if current.cancelledByEsc || !current.hasCrossedThreshold {
+            return
+        }
+
+        // Animate dragged item smoothly into its live resting slot.
+        let targetOffsetX: CGFloat
+        switch current.target {
+        case .entry(let entryID):
+            let liveSlots = slots(for: liveEntries, tabWidth: liveTabWidth)
+            if let frozenIdx = current.frozenEntries.firstIndex(where: { $0.id == entryID }),
+               let liveIdx = liveEntries.firstIndex(where: { $0.id == entryID }),
+               current.frozenSlots.indices.contains(frozenIdx),
+               liveSlots.indices.contains(liveIdx) {
+                targetOffsetX = liveSlots[liveIdx].minX - current.frozenSlots[frozenIdx].minX
+            } else {
+                targetOffsetX = 0
+            }
+        case .subTab(let tabID, let groupID):
+            if let frozenCluster = current.frozenEntries.first(where: {
+                if case .splitCluster(let gid, _) = $0 { return gid == groupID }
+                return false
+            }),
+               case .splitCluster(_, let frozenMembers) = frozenCluster,
+               let liveCluster = liveEntries.first(where: {
+                   if case .splitCluster(let gid, _) = $0 { return gid == groupID }
+                   return false
+               }),
+               case .splitCluster(_, let liveMembers) = liveCluster,
+               let frozenIdx = frozenMembers.firstIndex(where: { $0.id == tabID }),
+               let liveIdx = liveMembers.firstIndex(where: { $0.id == tabID }) {
+                let clusterWidth = liveCluster.width(tabWidth: liveTabWidth)
+                let subWidth = TopTabBarView.splitSubTabWidth(forPaneCount: liveMembers.count, slotWidth: clusterWidth)
+                let step = subWidth + TopTabBarView.splitSlotInnerGap
+                targetOffsetX = CGFloat(liveIdx - frozenIdx) * step
+            } else {
+                targetOffsetX = 0
+            }
+        }
+
+        session.persistTabsAndUI()
+        beginSettle(to: targetOffsetX)
+    }
+
+    @discardableResult
+    func cancelDrag(session: WorkspaceSessionController) -> Bool {
+        guard var current = dragSession else { return false }
+        stopAutoScrollTimer()
+        current.cancelledByEsc = true
+        dragSession = current
+
+        if !current.hasCrossedThreshold {
+            dragSession = nil
+            return false
+        }
+
+        withAnimation(.snappy(duration: Self.settleDuration)) {
+            session.restoreTabOrderSnapshot(
+                current.initialTabs,
+                activeTabID: current.initialActiveTabID,
+                focusedPaneID: current.initialFocusedPaneID
+            )
+            draggedOffsetX = 0
+        }
+        isDragging = false
+        isSettling = true
+        scheduleSettleCompletion()
+        return true
+    }
+
+    // MARK: - Private Drag Mechanics
+
+    private func updateDragPosition(windowPointX: CGFloat, session: WorkspaceSessionController) {
+        guard var current = dragSession, current.hasCrossedThreshold, !current.cancelledByEsc else { return }
+
+        let currentScrollX = scrollView?.contentView.bounds.origin.x ?? 0
+        let stripOriginX = current.initialStripOriginXInTitleBar - (currentScrollX - current.initialScrollOffsetX)
+        let pointerInStrip = windowPointX - stripOriginX
+
+        switch current.target {
+        case .entry(let entryID):
+            guard let frozenIdx = current.frozenEntries.firstIndex(where: { $0.id == entryID }),
+                  current.frozenSlots.indices.contains(frozenIdx) else { return }
+            let frozenSlot = current.frozenSlots[frozenIdx]
+            let totalWidth = current.frozenSlots.last?.maxX ?? frozenSlot.width
+            let minBound: CGFloat = -6
+            let maxBound: CGFloat = max(minBound, totalWidth - frozenSlot.width + 6)
+            let desiredVisualMinX = min(max(pointerInStrip - current.pointerOffsetInItem, minBound), maxBound)
+            draggedOffsetX = desiredVisualMinX - frozenSlot.minX
+
+            // Perform all crossed midpoint swaps in order (supports fast flicks across 10+ tabs).
+            var currentEntries = TabBarEntry.build(from: session.tabs)
+            var currentSlots = slots(for: currentEntries, tabWidth: current.frozenTabWidth)
+            while let liveIdx = currentEntries.firstIndex(where: { $0.id == entryID }),
+                  let swapIdx = TabStripDragMath.nextSwapIndex(
+                      currentIndex: liveIdx,
+                      visualMinX: desiredVisualMinX,
+                      visualWidth: frozenSlot.width,
+                      slots: currentSlots
+                  ),
+                  currentEntries[swapIdx].isPinned == currentEntries[liveIdx].isPinned {
+                let sourceTabID = currentEntries[liveIdx].primaryTabID
+                let targetTabID = currentEntries[swapIdx].primaryTabID
+                let after = swapIdx > liveIdx
+                withAnimation(.snappy(duration: 0.20)) {
+                    session.reorderTab(sourceTabID, relativeTo: targetTabID, after: after, persist: false)
+                }
+                currentEntries = TabBarEntry.build(from: session.tabs)
+                currentSlots = slots(for: currentEntries, tabWidth: current.frozenTabWidth)
+            }
+
+        case .subTab(let tabID, let groupID):
+            let clusterID = "split-\(groupID.uuidString)"
+            guard let frozenClusterIdx = current.frozenEntries.firstIndex(where: { $0.id == clusterID }),
+                  case .splitCluster(_, let frozenMembers) = current.frozenEntries[frozenClusterIdx],
+                  let frozenSubIdx = frozenMembers.firstIndex(where: { $0.id == tabID }),
+                  current.frozenSlots.indices.contains(frozenClusterIdx) else { return }
+
+            let clusterSlot = current.frozenSlots[frozenClusterIdx]
+            let subWidth = TopTabBarView.splitSubTabWidth(forPaneCount: frozenMembers.count, slotWidth: clusterSlot.width)
+            let subSlots = TabStripDragMath.buildSlots(
+                widths: frozenMembers.map { ($0.id.uuidString, subWidth) },
+                spacing: TopTabBarView.splitSlotInnerGap
+            )
+            guard subSlots.indices.contains(frozenSubIdx) else { return }
+
+            let clusterContentStartX = clusterSlot.minX + TopTabBarView.splitSlotInnerPadding
+            let frozenSubMinX = clusterContentStartX + subSlots[frozenSubIdx].minX
+            let desiredSubVisualMinX = pointerInStrip - current.pointerOffsetInItem
+
+            // If dragged well past the split cluster edge and other top-level entries exist, promote to whole-cluster drag.
+            let clusterExitMargin: CGFloat = 18
+            if current.frozenEntries.count > 1,
+               (desiredSubVisualMinX < clusterSlot.minX - clusterExitMargin
+                || desiredSubVisualMinX + subWidth > clusterSlot.maxX + clusterExitMargin) {
+                let promotedOffset = min(max(0, pointerInStrip - clusterSlot.minX), clusterSlot.width)
+                current.target = .entry(entryID: clusterID)
+                current.pointerOffsetInItem = promotedOffset
+                dragSession = current
+                activeTarget = current.target
+                updateDragPosition(windowPointX: windowPointX, session: session)
+                return
+            }
+
+            let minSubBound = clusterContentStartX - 2
+            let maxSubBound = clusterSlot.maxX - TopTabBarView.splitSlotInnerPadding - subWidth + 2
+            let clampedSubMinX = min(max(desiredSubVisualMinX, minSubBound), maxSubBound)
+            draggedOffsetX = clampedSubMinX - frozenSubMinX
+
+            let relativeSubMinX = clampedSubMinX - clusterContentStartX
+            var liveMembers = session.splitTabs(in: groupID)
+            var currentSubSlots = TabStripDragMath.buildSlots(
+                widths: liveMembers.map { ($0.id.uuidString, subWidth) },
+                spacing: TopTabBarView.splitSlotInnerGap
+            )
+            while let liveSubIdx = liveMembers.firstIndex(where: { $0.id == tabID }),
+                  let swapIdx = TabStripDragMath.nextSwapIndex(
+                      currentIndex: liveSubIdx,
+                      visualMinX: relativeSubMinX,
+                      visualWidth: subWidth,
+                      slots: currentSubSlots
+                  ) {
+                let targetID = liveMembers[swapIdx].id
+                let after = swapIdx > liveSubIdx
+                withAnimation(.snappy(duration: 0.20)) {
+                    session.reorderTab(tabID, relativeTo: targetID, after: after, persist: false)
+                }
+                liveMembers = session.splitTabs(in: groupID)
+                currentSubSlots = TabStripDragMath.buildSlots(
+                    widths: liveMembers.map { ($0.id.uuidString, subWidth) },
+                    spacing: TopTabBarView.splitSlotInnerGap
+                )
+            }
+        }
+    }
+
+    private func beginSettle(to targetOffsetX: CGFloat) {
+        isDragging = false
+        isSettling = true
+        withAnimation(.snappy(duration: Self.settleDuration)) {
+            draggedOffsetX = targetOffsetX
+        }
+        scheduleSettleCompletion()
+    }
+
+    private func scheduleSettleCompletion() {
+        settleTask?.cancel()
+        settleTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(220))
+            guard let self, !Task.isCancelled else { return }
+            self.finishSettleImmediately()
+        }
+    }
+
+    private func finishSettleImmediately() {
+        settleTask?.cancel()
+        settleTask = nil
+        var tx = Transaction()
+        tx.disablesAnimations = true
+        withTransaction(tx) {
+            isDragging = false
+            isSettling = false
+            activeTarget = nil
+            draggedOffsetX = 0
+            frozenEntries = nil
+        }
+    }
+
+    private func cancelSettleImmediately() {
+        guard isSettling || settleTask != nil else { return }
+        finishSettleImmediately()
+    }
+
+    private func isOverCloseButton(_ point: CGPoint) -> Bool {
+        closeButtonFramesInTitleBar.values.contains { $0.insetBy(dx: -2, dy: -2).contains(point) }
+    }
+
+    private func resolveHitTarget(at point: CGPoint) -> (DragTarget, UUID)? {
+        // Check sub-tabs inside split clusters first.
+        for entry in liveEntries {
+            guard case .splitCluster(let groupID, let members) = entry else { continue }
+            let subFrames = members.compactMap { member -> (id: String, frame: CGRect)? in
+                guard let frame = subTabFramesInTitleBar[member.id] else { return nil }
+                return (member.id.uuidString, frame)
+            }
+            if let hitSubID = TabStripDragMath.hitEntryID(
+                at: point,
+                entryFrames: subFrames,
+                maxGap: TopTabBarView.splitSlotInnerGap
+            ), let uuid = UUID(uuidString: hitSubID) {
+                return (.subTab(tabID: uuid, groupID: groupID), uuid)
+            }
+        }
+
+        let orderedEntryFrames = liveEntries.compactMap { entry -> (id: String, frame: CGRect)? in
+            guard let frame = entryFramesInTitleBar[entry.id] else { return nil }
+            return (entry.id, frame)
+        }
+        if let hitEntryID = TabStripDragMath.hitEntryID(
+            at: point,
+            entryFrames: orderedEntryFrames,
+            maxGap: TopTabBarView.tabSpacing
+        ), let entry = liveEntries.first(where: { $0.id == hitEntryID }) {
+            return (.entry(entryID: entry.id), entry.primaryTabID)
+        }
+        return nil
+    }
+
+    private func slots(for entries: [TabBarEntry], tabWidth: CGFloat) -> [TabStripDragMath.Slot] {
+        TabStripDragMath.buildSlots(
+            widths: entries.map { ($0.id, $0.width(tabWidth: tabWidth)) },
+            spacing: TopTabBarView.tabSpacing
+        )
+    }
+
+    private func stripOriginXInTitleBar(frozenSlots: [TabStripDragMath.Slot]) -> CGFloat {
+        if let firstSlot = frozenSlots.first, let frame = entryFramesInTitleBar[firstSlot.id] {
+            return frame.minX - firstSlot.minX
+        }
+        if stripFrameInTitleBar != .zero {
+            return stripFrameInTitleBar.minX
+        }
+        let scrollX = scrollView?.contentView.bounds.origin.x ?? 0
+        return viewportFrameInTitleBar.minX + 4 - scrollX
+    }
+
+    // MARK: - Edge Auto-Scroll
+
+    private func startAutoScrollTimer() {
+        stopAutoScrollTimer()
+        let timer = Timer(timeInterval: 1.0 / 60.0, repeats: true) { [weak self] _ in
+            Task { @MainActor in
+                self?.stepAutoScroll()
+            }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        autoScrollTimer = timer
+    }
+
+    private func stopAutoScrollTimer() {
+        autoScrollTimer?.invalidate()
+        autoScrollTimer = nil
+    }
+
+    private func stepAutoScroll() {
+        guard let current = dragSession,
+              current.hasCrossedThreshold,
+              !current.cancelledByEsc,
+              let scrollView,
+              let documentView = scrollView.documentView,
+              let session = activeSession,
+              viewportFrameInTitleBar.width > 0 else {
+            return
+        }
+
+        let clipView = scrollView.contentView
+        let maxScrollX = max(0, documentView.frame.width - clipView.bounds.width)
+        guard maxScrollX > 0.5 else { return }
+
+        let x = current.lastWindowPointX
+        let leftEdge = viewportFrameInTitleBar.minX + Self.autoScrollMargin
+        let rightEdge = viewportFrameInTitleBar.maxX - Self.autoScrollMargin
+
+        var deltaX: CGFloat = 0
+        if x < leftEdge {
+            let ratio = min(1.5, max(0.15, (leftEdge - x) / Self.autoScrollMargin))
+            deltaX = -9.0 * ratio
+        } else if x > rightEdge {
+            let ratio = min(1.5, max(0.15, (x - rightEdge) / Self.autoScrollMargin))
+            deltaX = 9.0 * ratio
+        }
+
+        guard deltaX != 0 else { return }
+        let currentOrigin = clipView.bounds.origin
+        let nextX = min(max(0, currentOrigin.x + deltaX), maxScrollX)
+        guard abs(nextX - currentOrigin.x) > 0.05 else { return }
+
+        clipView.setBoundsOrigin(NSPoint(x: nextX, y: currentOrigin.y))
+        scrollView.reflectScrolledClipView(clipView)
+        updateDragPosition(windowPointX: x, session: session)
+    }
+}
+
+/// Captures the enclosing NSScrollView of the horizontal tab strip for 60fps edge auto-scrolling.
+struct TabStripScrollViewProbe: NSViewRepresentable {
+    let dragController: TabStripDragController
+
+    func makeNSView(context: Context) -> ProbeNSView {
+        let view = ProbeNSView()
+        view.onScrollViewFound = { [weak dragController] scrollView in
+            dragController?.scrollView = scrollView
+        }
+        return view
+    }
+
+    func updateNSView(_ nsView: ProbeNSView, context: Context) {
+        nsView.onScrollViewFound = { [weak dragController] scrollView in
+            dragController?.scrollView = scrollView
+        }
+        nsView.reportScrollView()
+    }
+
+    final class ProbeNSView: NSView {
+        var onScrollViewFound: ((NSScrollView?) -> Void)?
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            reportScrollView()
+        }
+
+        func reportScrollView() {
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                self.onScrollViewFound?(self.enclosingScrollView)
+            }
+        }
+    }
+}

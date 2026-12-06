@@ -145,6 +145,7 @@ Select the **PreviewPlusPlus** scheme and press `⌘R`.
 - **5-Second Startup Switcher**: Launching Preview++ or pressing `⌘N` opens a foremost blurred countdown overlay listing your numbered workspaces and independent groups — pick one immediately, wait 5 seconds to resume your last workspace, or press `Esc` / **Stay Independent** (`⌘⇧N` skips straight to an independent window).
 - **Nested Workspace & Group Switcher**: Top-left numbered workspace pill (`1`, `2`, …) with hover/chevron expansion showing nested groups underneath each workspace, plus independent groups (`Workspace >> Group`) and SQLite persistence.
 - **Persistent Split Tabs**: Use `⌘\` or the tab context menu to pair open documents. Selecting another tab opens it full-width. Click either split tab to return to the saved layout. Right-click a tab to add it to a split, swap it into a pane, or separate a split. Narrow windows park panes that cannot fit at the `340 pt` minimum width.
+- **Reorder Tabs**: Click and drag a tab in the tab strip or vertical tab list. Drag a split tab within its group to reorder panes, or drag it to another tab to move the whole group.
 - **Quick Open**: Press `⌘T` or click `+` to open a file in a new tab. Press `⌫` on an empty query to switch search scopes. **Settings → Search** controls which file types appear in results.
 
 ### PDF Viewer & Persistent Editor

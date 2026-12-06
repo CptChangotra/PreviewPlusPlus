@@ -387,26 +387,31 @@ struct PreviewCommands: Commands {
                 activeSession?.selectSidebarSpace(.directory)
             }
             .keyboardShortcut("1", modifiers: .option)
+            .disabled(coordinator.appSettings.hiddenSidebarSpaces.contains(.directory))
 
             Button("Sidebar: Pages Grid") {
                 activeSession?.selectSidebarSpace(.pdfPages)
             }
             .keyboardShortcut("2", modifiers: .option)
+            .disabled(coordinator.appSettings.hiddenSidebarSpaces.contains(.pdfPages))
 
             Button("Sidebar: Highlights & Notes") {
                 activeSession?.selectSidebarSpace(.notes)
             }
             .keyboardShortcut("3", modifiers: .option)
+            .disabled(coordinator.appSettings.hiddenSidebarSpaces.contains(.notes))
 
             Button("Sidebar: Table of Sections") {
                 activeSession?.selectSidebarSpace(.outline)
             }
             .keyboardShortcut("4", modifiers: .option)
+            .disabled(coordinator.appSettings.hiddenSidebarSpaces.contains(.outline))
 
             Button("Sidebar: Vertical Tabs") {
                 activeSession?.selectSidebarSpace(.verticalTabs)
             }
             .keyboardShortcut("5", modifiers: .option)
+            .disabled(coordinator.appSettings.hiddenSidebarSpaces.contains(.verticalTabs))
 
             Divider()
 

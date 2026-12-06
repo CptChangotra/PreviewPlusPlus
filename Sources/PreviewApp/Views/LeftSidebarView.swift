@@ -4,8 +4,7 @@ import PreviewPDF
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// Left sidebar (`Cmd+B`) with an Arc-style 3-space bottom switcher:
-/// 1. Directory View (dot), 2. PDF Pages Grid with drag-drop (pencil), 3. Highlights & Notes (brain).
+/// Workspace files, document navigation, and tabs in the left pane.
 struct LeftSidebarView: View {
     @Environment(AppCoordinator.self) private var coordinator
     @Bindable var session: WorkspaceSessionController
@@ -14,7 +13,7 @@ struct LeftSidebarView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             Group {
-                switch session.sidebarSpace {
+                switch session.visibleSidebarSpace {
                 case .directory:
                     directorySpaceView
                 case .pdfPages:
@@ -25,12 +24,20 @@ struct LeftSidebarView: View {
                     TableOfSectionsSpaceView(session: session)
                 case .verticalTabs:
                     VerticalTabsSpaceView(session: session)
+                case nil:
+                    ContentUnavailableView(
+                        "No Left Pane Spaces",
+                        systemImage: "sidebar.left",
+                        description: Text("Enable a space in Settings → Panels & Views.")
+                    )
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
 
-            Divider().opacity(0.45)
-            bottomSpaceSwitcher
+            if !coordinator.appSettings.visibleSidebarSpaces.isEmpty {
+                Divider().opacity(0.45)
+                bottomSpaceSwitcher
+            }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color(nsColor: AppSurfaceColors.sidePanelBackground))
@@ -40,79 +47,52 @@ struct LeftSidebarView: View {
         .overlay {
             if isDropTargeted { SidebarDropBorder() }
         }
+        .onChange(of: session.workspace.rootURL) { _, _ in
+            session.pendingSidebarDraft = nil
+            session.renamingSidebarPath = nil
+        }
+        .onChange(of: session.activeGroup?.id) { _, _ in
+            session.pendingSidebarDraft = nil
+            session.renamingSidebarPath = nil
+        }
+        .onChange(of: session.pendingSidebarDraft?.id) { _, _ in
+            if let draft = session.pendingSidebarDraft {
+                session.expandedFolderPaths.insert(draft.parentDirectoryURL.standardizedFileURL.path)
+            }
+        }
+        .background(
+            SidebarShortcutMonitor(session: session)
+                .frame(width: 0, height: 0)
+        )
     }
 
-    // MARK: - Bottom Arc-Style Space Switcher
-
     private var bottomSpaceSwitcher: some View {
-        HStack(spacing: 14) {
-            let isDirectoryActive = session.sidebarSpace == .directory
-            Button {
-                withAnimation(.easeOut(duration: 0.14)) {
-                    session.sidebarSpace = .directory
+        HStack(spacing: 6) {
+            ForEach(coordinator.appSettings.visibleSidebarSpaces) { space in
+                let isActive = session.visibleSidebarSpace == space
+                Button {
+                    withAnimation(.easeOut(duration: 0.14)) {
+                        session.selectSidebarSpace(space)
+                    }
+                } label: {
+                    Image(systemName: space.symbolName)
+                        .font(.system(size: 10, weight: isActive ? .semibold : .regular))
+                        .foregroundStyle(isActive ? session.workspace.color.swiftUIColor : .secondary)
+                        .frame(width: 26, height: 24)
+                        .background(
+                            RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                .fill(isActive ? session.workspace.color.swiftUIColor.opacity(0.15) : Color.clear)
+                        )
+                        .contentShape(Rectangle())
                 }
-            } label: {
-                Text("📚")
-                    .font(.system(size: 12.5))
-                    .opacity(isDirectoryActive ? 1.0 : 0.6)
-                    .frame(width: 30, height: 24)
-                    .background(
-                        RoundedRectangle(cornerRadius: 7, style: .continuous)
-                            .fill(isDirectoryActive ? session.workspace.color.swiftUIColor.opacity(0.15) : Color.clear)
-                    )
-                    .contentShape(Rectangle())
+                .buttonStyle(.plain)
+                .accessibilityLabel(space.title)
+                .help(space.title)
             }
-            .buttonStyle(.plain)
-            .help("Workspace Directory")
-
-            spaceButton(
-                space: .pdfPages,
-                icon: "pencil",
-                iconSize: 12.5,
-                help: "PDF Pages Grid (Drag & Drop)"
-            )
-            spaceButton(
-                space: .notes,
-                icon: "brain",
-                iconSize: 12.5,
-                help: "Highlights & Notes (⌥3)"
-            )
-            spaceButton(
-                space: .outline,
-                icon: "pin",
-                iconSize: 12.5,
-                help: "Table of Sections (⌥4)"
-            )
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 8)
         .background(Color(nsColor: AppSurfaceColors.sidePanelBackground))
-    }
-
-    private func spaceButton(
-        space: SidebarSpace,
-        icon: String,
-        iconSize: CGFloat,
-        help: String
-    ) -> some View {
-        let isActive = session.sidebarSpace == space
-        return Button {
-            withAnimation(.easeOut(duration: 0.14)) {
-                session.sidebarSpace = space
-            }
-        } label: {
-            Image(systemName: icon)
-                .font(.system(size: iconSize, weight: isActive ? .semibold : .regular))
-                .foregroundStyle(isActive ? session.workspace.color.swiftUIColor : .secondary)
-                .frame(width: 30, height: 24)
-                .background(
-                    RoundedRectangle(cornerRadius: 7, style: .continuous)
-                        .fill(isActive ? session.workspace.color.swiftUIColor.opacity(0.15) : Color.clear)
-                )
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .help(help)
     }
 
     // MARK: - Space 1: Directory View
@@ -157,7 +137,7 @@ struct LeftSidebarView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if session.activeGroup == nil && session.workspace.rootURL == nil && session.fileTree.isEmpty {
                 emptyFolderState
-            } else if session.fileTree.isEmpty {
+            } else if session.fileTree.isEmpty && session.pendingSidebarDraft == nil {
                 ContentUnavailableView(
                     session.activeGroup != nil
                         ? (session.uiState.activeTagFilter == nil ? "Empty Group" : "No Matching Files")
@@ -170,23 +150,72 @@ struct LeftSidebarView: View {
                     )
                 )
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else {
-                ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 2) {
-                        ForEach(session.fileTree) { node in
-                            FileTreeRow(node: node, depth: 0, session: session)
-                        }
-                    }
-                    .padding(.vertical, 8)
-                    .padding(.horizontal, 6)
-                    .persistVerticalScrollOffset(
-                        contextKey: "left:\(session.workspace.id.uuidString):\(session.activeGroup?.id.uuidString ?? "ws"):directory",
-                        storedOffsetY: session.uiState.leftScrollOffsetY,
-                        onScrollOffsetChanged: { session.updateLeftSidebarScrollOffset($0) }
-                    )
+                .contentShape(Rectangle())
+                .contextMenu {
+                    WorkspaceContextMenu(session: session)
                 }
+            } else {
+                directoryRows
             }
         }
+    }
+
+    private var directoryRows: some View {
+        ScrollViewReader { reader in
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 2) {
+                    if let draft = session.pendingSidebarDraft,
+                       let root = session.workspace.rootURL,
+                       draft.parentDirectoryURL.standardizedFileURL.path == root.standardizedFileURL.path {
+                        SidebarInlineDraftRow(draft: draft, depth: 0, session: session)
+                            .id(draft.id)
+                    }
+                    ForEach(session.fileTree.filter(\.isDirectory)) { node in
+                        FileTreeRow(node: node, depth: 0, session: session)
+                    }
+                    ForEach(session.fileTree.filter { !$0.isDirectory }) { node in
+                        FileTreeRow(node: node, depth: 0, session: session)
+                    }
+                }
+                .padding(.vertical, 8)
+                .padding(.horizontal, 6)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .persistVerticalScrollOffset(
+                    contextKey: "left:\(session.workspace.id.uuidString):\(session.activeGroup?.id.uuidString ?? "ws"):directory",
+                    storedOffsetY: session.uiState.leftScrollOffsetY,
+                    onScrollOffsetChanged: { session.updateLeftSidebarScrollOffset($0) }
+                )
+            }
+            .background(
+                Color.clear
+                    .contentShape(Rectangle())
+                    .onTapGesture {
+                        session.isSidebarInteractionActive = true
+                        session.selectedSidebarPaths.removeAll()
+                    }
+                    .contextMenu {
+                        WorkspaceContextMenu(session: session)
+                    }
+            )
+            .task(id: session.pendingSidebarDraft?.id) {
+                guard let id = session.pendingSidebarDraft?.id else { return }
+                await Task.yield()
+                guard !Task.isCancelled, session.pendingSidebarDraft?.id == id else { return }
+                reader.scrollTo(id, anchor: .center)
+            }
+            .onChange(of: session.revealScrollTargetPath) { _, path in
+                guard let path else { return }
+                withAnimation(.easeOut(duration: 0.16)) {
+                    reader.scrollTo(path, anchor: .center)
+                }
+                session.revealScrollTargetPath = nil
+            }
+        }
+    }
+
+    private func startFolderDraft() {
+        guard session.activeGroup == nil, let root = session.workspace.rootURL else { return }
+        session.pendingSidebarDraft = SidebarDraftRequest(kind: .folder, parentDirectoryURL: root)
     }
 
     private var directoryHeaderBar: some View {
@@ -248,19 +277,19 @@ struct LeftSidebarView: View {
             .buttonStyle(.borderless)
             .help("New Document (.md or .pdf) (⌘N)")
 
-            Button {
-                session.refreshFileTree()
-            } label: {
-                Image(systemName: "arrow.clockwise")
-                    .font(.system(size: 11.5))
-                    .foregroundStyle(.secondary)
-                    .frame(width: 20, height: 20, alignment: .center)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.borderless)
-            .help("Refresh")
-
             if session.activeGroup == nil {
+                Button(action: startFolderDraft) {
+                    Image(systemName: "folder.badge.plus")
+                        .font(.system(size: 12))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 20, height: 20, alignment: .center)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.borderless)
+                .disabled(session.workspace.rootURL == nil || session.permissionDeniedFolderURL != nil)
+                .accessibilityLabel("New Folder")
+                .help("New Folder")
+
                 Button {
                     session.openFolderPanel()
                 } label: {
@@ -276,6 +305,10 @@ struct LeftSidebarView: View {
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 9)
+        .contentShape(Rectangle())
+        .contextMenu {
+            WorkspaceContextMenu(session: session)
+        }
     }
 
     private var tagFilterStrip: some View {
@@ -325,6 +358,10 @@ struct LeftSidebarView: View {
             .controlSize(.small)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .contentShape(Rectangle())
+        .contextMenu {
+            WorkspaceContextMenu(session: session)
+        }
     }
 }
 
@@ -687,52 +724,156 @@ private struct NotesAndHighlightsSpaceView: View {
 
 // MARK: - Directory Tree Row
 
+private struct SidebarInlineDraftRow: View {
+    let draft: SidebarDraftRequest
+    let depth: Int
+    @Bindable var session: WorkspaceSessionController
+
+    @State private var name = ""
+    @State private var errorMessage: String?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            HStack(spacing: 6) {
+                if draft.kind == .folder {
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 9.5, weight: .semibold))
+                        .foregroundStyle(.tertiary)
+                        .frame(width: 10)
+                } else {
+                    Spacer().frame(width: 10)
+                }
+
+                InlineRenameTextField(
+                    text: $name,
+                    isDirectory: draft.kind == .folder,
+                    placeholder: draft.kind == .folder ? "New Folder (or a/b/c)" : "File name (e.g. notes.md)",
+                    onCommit: commit,
+                    onCancel: { session.pendingSidebarDraft = nil }
+                )
+                .frame(height: 22)
+                .onChange(of: name) { _, _ in
+                    errorMessage = nil
+                }
+
+                Button(action: commit) {
+                    Image(systemName: "checkmark")
+                }
+                .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                .accessibilityLabel(draft.kind == .folder ? "Create Folder" : "Create File")
+
+                Button {
+                    session.pendingSidebarDraft = nil
+                } label: {
+                    Image(systemName: "xmark")
+                }
+                .accessibilityLabel("Cancel")
+            }
+            .font(.system(size: 10))
+            .buttonStyle(.borderless)
+            .foregroundStyle(AppSurfaceColors.sidebarLabel)
+
+            if let errorMessage {
+                Text(errorMessage)
+                    .font(.caption2)
+                    .foregroundStyle(.red)
+                    .padding(.leading, 18)
+            }
+        }
+        .padding(.leading, CGFloat(depth) * 14 + 6)
+        .padding(.trailing, 6)
+        .padding(.vertical, 4)
+    }
+
+    private func commit() {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else {
+            session.pendingSidebarDraft = nil
+            return
+        }
+        let result: Result<URL, Error> = switch draft.kind {
+        case .folder:
+            session.createSidebarFolder(named: trimmed, in: draft.parentDirectoryURL)
+        case .file:
+            session.createSidebarFile(named: trimmed, in: draft.parentDirectoryURL)
+        }
+        switch result {
+        case .success:
+            session.pendingSidebarDraft = nil
+        case .failure(let error):
+            errorMessage = error.localizedDescription
+        }
+    }
+}
+
 private struct FileTreeRow: View {
     @Environment(AppCoordinator.self) private var coordinator
     @State private var isHovered = false
+    @State private var renameText = ""
+    @State private var renameError: String?
+    @State private var rowWindowFrame: CGRect = .zero
     let node: FileTreeNode
     let depth: Int
     @Bindable var session: WorkspaceSessionController
 
+    private var stdPath: String { node.url.standardizedFileURL.path }
+    private var isSelected: Bool { session.selectedSidebarPaths.contains(stdPath) }
+    private var isRenaming: Bool { session.renamingSidebarPath == stdPath }
+
     var body: some View {
         if node.isDirectory {
             let isExpanded = session.isFolderExpanded(node.url)
+            let hasNestedDraft = session.pendingSidebarDraft?.parentDirectoryURL.standardizedFileURL.path == stdPath
             VStack(alignment: .leading, spacing: 1) {
-                Button {
-                    withAnimation(.easeOut(duration: 0.14)) {
-                        session.toggleFolderExpanded(node.url)
+                if isRenaming {
+                    inlineRenameRow(isDirectory: true)
+                } else {
+                    Button {
+                        let modifiers = NSEvent.modifierFlags
+                        session.isSidebarInteractionActive = true
+                        session.handleSidebarSelectionClick(for: node, modifiers: modifiers)
+                        if !modifiers.contains(.shift) && !modifiers.contains(.option) {
+                            withAnimation(.easeOut(duration: 0.14)) {
+                                session.toggleFolderExpanded(node.url)
+                            }
+                        }
+                    } label: {
+                        HStack(spacing: 6) {
+                            Image(systemName: isExpanded ? "chevron.down" : "chevron.right")
+                                .font(.system(size: 9.5, weight: .semibold))
+                                .foregroundStyle(.tertiary)
+                                .frame(width: 10)
+                            Text(node.name)
+                                .font(.system(size: 12.5))
+                                .foregroundStyle(isHovered ? AppSurfaceColors.sidebarLabelHovered : AppSurfaceColors.sidebarLabel)
+                                .lineLimit(1)
+                            Spacer()
+                        }
+                        .padding(.leading, CGFloat(depth) * 14 + 6)
+                        .padding(.trailing, 6)
+                        .padding(.vertical, 4)
+                        .background(rowBackground)
+                        .contentShape(Rectangle())
                     }
-                } label: {
-                    HStack(spacing: 6) {
-                        Image(systemName: isExpanded ? "chevron.down" : "chevron.right")
-                            .font(.system(size: 9.5, weight: .semibold))
-                            .foregroundStyle(.tertiary)
-                            .frame(width: 10)
-                        Text(node.name)
-                            .font(.system(size: 12.5))
-                            .foregroundStyle(isHovered ? AppSurfaceColors.sidebarLabelHovered : AppSurfaceColors.sidebarLabel)
-                            .lineLimit(1)
-                        Spacer()
+                    .buttonStyle(.plain)
+                    .id(stdPath)
+                    .onGeometryChange(for: CGRect.self) { proxy in
+                        proxy.frame(in: .named("workspaceWindow"))
+                    } action: { frame in
+                        rowWindowFrame = frame
                     }
-                    .padding(.leading, CGFloat(depth) * 14 + 6)
-                    .padding(.trailing, 6)
-                    .padding(.vertical, 4)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .onHover(perform: updateHover)
-                .modifier(SidebarMoveTarget(session: session, folder: node.url))
-                .contextMenu {
-                    Button("Open in New Window (Independent)") {
-                        coordinator.openDirectoryInNewIndependentWindow(node.url)
-                    }
-                    Divider()
-                    Button("Reveal in Finder") {
-                        NSWorkspace.shared.activateFileViewerSelecting([node.url])
+                    .onHover(perform: updateHover)
+                    .modifier(SidebarMoveTarget(session: session, folder: node.url))
+                    .contextMenu {
+                        FolderContextMenu(session: session, folderURL: node.url, anchorWindowRect: rowWindowFrame)
                     }
                 }
 
-                if isExpanded {
+                if isExpanded || hasNestedDraft {
+                    if let draft = session.pendingSidebarDraft, hasNestedDraft {
+                        SidebarInlineDraftRow(draft: draft, depth: depth + 1, session: session)
+                            .id(draft.id)
+                    }
                     ForEach(node.children) { child in
                         FileTreeRow(node: child, depth: depth + 1, session: session)
                     }
@@ -741,97 +882,292 @@ private struct FileTreeRow: View {
         } else {
             let tag = session.tag(for: node.url.path)
 
-            Button {
-                session.openFile(node.url, inNewTab: NSEvent.modifierFlags.contains(.command))
-            } label: {
-                HStack(spacing: 6) {
+            if isRenaming {
+                inlineRenameRow(isDirectory: false)
+            } else {
+                Button {
+                    let modifiers = NSEvent.modifierFlags
+                    session.isSidebarInteractionActive = true
+                    session.handleSidebarSelectionClick(for: node, modifiers: modifiers)
+                    if !modifiers.contains(.shift) && !modifiers.contains(.option) {
+                        session.openFile(node.url, inNewTab: modifiers.contains(.command))
+                    }
+                } label: {
+                    HStack(spacing: 6) {
+                        Spacer().frame(width: 10)
+                        Text(node.url.deletingPathExtension().lastPathComponent)
+                            .font(.system(size: 12.5))
+                            .foregroundStyle(isHovered ? AppSurfaceColors.sidebarLabelHovered : AppSurfaceColors.sidebarLabel)
+                            .lineLimit(1)
+                        Spacer(minLength: 4)
+                        FileExtensionBadgeView(url: node.url)
+                        if tag != .none {
+                            Circle()
+                                .fill(tag.swiftUIColor)
+                                .frame(width: 7, height: 7)
+                                .help(tag.displayName)
+                        }
+                    }
+                    .padding(.leading, CGFloat(depth) * 14 + 6)
+                    .padding(.trailing, 8)
+                    .padding(.vertical, 4.5)
+                    .background(rowBackground)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .id(stdPath)
+                .onGeometryChange(for: CGRect.self) { proxy in
+                    proxy.frame(in: .named("workspaceWindow"))
+                } action: { frame in
+                    rowWindowFrame = frame
+                }
+                .accessibilityLabel(node.name)
+                .onHover(perform: updateHover)
+                .onDrag {
+                    let provider = NSItemProvider(object: node.url as NSURL)
+                    let payload = SidebarFilePayload(workspaceID: session.workspace.id, url: node.url)
+                    guard let data = try? JSONEncoder().encode(payload) else { return provider }
+                    provider.registerDataRepresentation(
+                        forTypeIdentifier: SidebarFileDrop.workspaceFile, visibility: .ownProcess
+                    ) { completion in
+                        completion(data, nil)
+                        return nil
+                    }
+                    return provider
+                }
+                .contextMenu {
+                    FileContextMenu(session: session, fileURL: node.url, anchorWindowRect: rowWindowFrame)
+                }
+            }
+        }
+    }
+
+    private var rowBackground: some View {
+        let isActiveOpenFile = !node.isDirectory
+            && session.activeTab.map { URL(fileURLWithPath: $0.filePath).standardizedFileURL.path == stdPath } == true
+        let fill: Color = if isSelected {
+            session.headerColor.swiftUIColor.opacity(0.20)
+        } else if isActiveOpenFile {
+            Color.primary.opacity(0.06)
+        } else if isHovered {
+            Color.primary.opacity(0.04)
+        } else {
+            Color.clear
+        }
+        return RoundedRectangle(cornerRadius: 6, style: .continuous)
+            .fill(fill)
+    }
+
+    @ViewBuilder
+    private func inlineRenameRow(isDirectory: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            HStack(spacing: 6) {
+                if isDirectory {
+                    Image(systemName: session.isFolderExpanded(node.url) ? "chevron.down" : "chevron.right")
+                        .font(.system(size: 9.5, weight: .semibold))
+                        .foregroundStyle(.tertiary)
+                        .frame(width: 10)
+                } else {
                     Spacer().frame(width: 10)
-                    Text(node.url.deletingPathExtension().lastPathComponent)
-                        .font(.system(size: 12.5))
-                        .foregroundStyle(isHovered ? AppSurfaceColors.sidebarLabelHovered : AppSurfaceColors.sidebarLabel)
-                        .lineLimit(1)
-                    Spacer(minLength: 4)
-                    FileExtensionBadgeView(url: node.url)
-                    if tag != .none {
-                        Circle()
-                            .fill(tag.swiftUIColor)
-                            .frame(width: 7, height: 7)
-                            .help(tag.displayName)
+                }
+
+                InlineRenameTextField(
+                    text: $renameText,
+                    isDirectory: isDirectory,
+                    placeholder: node.name,
+                    onCommit: commitRename,
+                    onCancel: {
+                        renameError = nil
+                        session.renamingSidebarPath = nil
                     }
-                }
-                .padding(.leading, CGFloat(depth) * 14 + 6)
-                .padding(.trailing, 8)
-                .padding(.vertical, 4.5)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel(node.name)
-            .onHover(perform: updateHover)
-            .onDrag {
-                let provider = NSItemProvider(object: node.url as NSURL)
-                let payload = SidebarFilePayload(workspaceID: session.workspace.id, url: node.url)
-                guard let data = try? JSONEncoder().encode(payload) else { return provider }
-                provider.registerDataRepresentation(
-                    forTypeIdentifier: SidebarFileDrop.workspaceFile, visibility: .ownProcess
-                ) { completion in
-                    completion(data, nil)
-                    return nil
-                }
-                return provider
-            }
-            .contextMenu {
-                Button("Open (Overwrite Tab)") {
-                    session.openFile(node.url, inNewTab: false)
-                }
-                Button("Open in New Tab") {
-                    session.openFile(node.url, inNewTab: true)
-                }
-                Button("Open in Split Pane") {
-                    session.openFileInSplitPane(node.url)
-                }
-                Button("Open in New Window (Independent)") {
-                    coordinator.openInNewIndependentWindow(node.url, from: session)
-                }
-                if session.externalFilePaths.contains(node.url.standardizedFileURL.path) {
-                    Divider()
-                    Button("Remove External File from Workspace") {
-                        session.removeExternalFile(node.url)
-                    }
-                }
-                if session.activeGroup != nil {
-                    Button("Remove from Group") {
-                        session.removeFileFromActiveGroup(node.url)
-                    }
-                } else if !coordinator.groups.isEmpty {
-                    Menu("Add to Group") {
-                        ForEach(coordinator.groups) { group in
-                            Button(group.headerTitle(parentWorkspaceName: session.workspace.name)) {
-                                session.addFile(node.url, toGroup: group)
-                            }
-                        }
-                    }
-                }
-                Divider()
-                Menu("Tag") {
-                    ForEach(DocumentTag.allCases) { option in
-                        Button {
-                            session.setTag(option, for: node.url)
-                        } label: {
-                            Label(option.displayName, systemImage: option.symbolName)
-                        }
-                    }
-                }
-                Divider()
-                Button("Reveal in Finder") {
-                    NSWorkspace.shared.activateFileViewerSelecting([node.url])
+                )
+                .frame(height: 22)
+                .onChange(of: renameText) { _, _ in
+                    renameError = nil
                 }
             }
+            .padding(.leading, CGFloat(depth) * 14 + 6)
+            .padding(.trailing, 6)
+            .padding(.vertical, 3)
+
+            if let renameError {
+                Text(renameError)
+                    .font(.caption2)
+                    .foregroundStyle(.red)
+                    .padding(.leading, CGFloat(depth) * 14 + 24)
+            }
+        }
+        .onAppear {
+            renameText = node.name
+            renameError = nil
+        }
+        .id(stdPath)
+    }
+
+    private func commitRename() {
+        switch session.renameSidebarItem(at: node.url, to: renameText) {
+        case .success:
+            renameError = nil
+        case .failure(let error):
+            renameError = error.localizedDescription
         }
     }
 
     private func updateHover(_ hovering: Bool) {
         withAnimation(.easeOut(duration: 0.14)) {
             isHovered = hovering
+        }
+    }
+}
+
+private struct SidebarShortcutMonitor: NSViewRepresentable {
+    let session: WorkspaceSessionController
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(session: session)
+    }
+
+    func makeNSView(context: Context) -> MonitorView {
+        let view = MonitorView()
+        view.coordinator = context.coordinator
+        return view
+    }
+
+    func updateNSView(_ nsView: MonitorView, context: Context) {
+        context.coordinator.session = session
+        context.coordinator.attach(to: nsView.window)
+    }
+
+    final class MonitorView: NSView {
+        weak var coordinator: Coordinator?
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            coordinator?.attach(to: window)
+        }
+    }
+
+    @MainActor
+    final class Coordinator {
+        weak var session: WorkspaceSessionController?
+        private weak var observedWindow: NSWindow?
+        nonisolated(unsafe) private var monitor: Any?
+
+        init(session: WorkspaceSessionController) {
+            self.session = session
+        }
+
+        deinit {
+            if let monitor {
+                NSEvent.removeMonitor(monitor)
+            }
+        }
+
+        func attach(to window: NSWindow?) {
+            guard let window, observedWindow !== window else { return }
+            observedWindow = window
+            if monitor == nil {
+                monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+                    guard let self,
+                          let win = self.observedWindow,
+                          event.window === win,
+                          let session = self.session,
+                          session.uiState.isLeftSidebarVisible,
+                          session.visibleSidebarSpace == .directory,
+                          !session.isQuickOpenPresented,
+                          !session.isWorkspaceSwitcherPresented,
+                          !session.isTabSwitcherPresented,
+                          session.renamingSidebarPath == nil,
+                          session.pendingSidebarDraft == nil,
+                          !(win.firstResponder is NSTextView) else {
+                        return event
+                    }
+
+                    let modifiers = event.modifierFlags
+                        .intersection(.deviceIndependentFlagsMask)
+                        .intersection([.command, .option, .control, .shift])
+
+                    let selectedURLs = session.visibleSidebarNodePaths()
+                        .filter { session.selectedSidebarPaths.contains($0) }
+                        .map { URL(fileURLWithPath: $0) }
+
+                    // Ctrl+Cmd+N: New Folder in workspace root (or selected folder)
+                    if modifiers == [.control, .command],
+                       event.charactersIgnoringModifiers?.lowercased() == "n",
+                       session.activeGroup == nil {
+                        let parent = selectedURLs.first(where: {
+                            var isDir: ObjCBool = false
+                            return FileManager.default.fileExists(atPath: $0.path, isDirectory: &isDir) && isDir.boolValue
+                        }) ?? session.workspace.rootURL
+                        if let parent {
+                            session.pendingSidebarDraft = SidebarDraftRequest(kind: .folder, parentDirectoryURL: parent)
+                            return nil
+                        }
+                    }
+
+                    guard !selectedURLs.isEmpty || (session.isSidebarInteractionActive && modifiers == .command && event.charactersIgnoringModifiers?.lowercased() == "v") else {
+                        return event
+                    }
+
+                    // Return (keyCode 36): inline rename single selected row when sidebar was interacted with
+                    if modifiers.isEmpty && event.keyCode == 36 && session.isSidebarInteractionActive && selectedURLs.count == 1 {
+                        session.renamingSidebarPath = selectedURLs[0].standardizedFileURL.path
+                        return nil
+                    }
+
+                    // Cmd+Backspace (keyCode 51): Move to Trash
+                    if modifiers == .command && event.keyCode == 51 && !selectedURLs.isEmpty {
+                        session.trashSidebarItems(selectedURLs)
+                        return nil
+                    }
+
+                    // Cmd+D: Duplicate
+                    if modifiers == .command && event.charactersIgnoringModifiers?.lowercased() == "d" && !selectedURLs.isEmpty {
+                        session.duplicateSidebarItems(selectedURLs)
+                        return nil
+                    }
+
+                    // Opt+Cmd+C: Copy Path
+                    if modifiers == [.option, .command] && event.charactersIgnoringModifiers?.lowercased() == "c" && !selectedURLs.isEmpty {
+                        FilePasteboardHelper.copyStrings(selectedURLs.map { $0.standardizedFileURL.path })
+                        session.showStatus("Copied path")
+                        return nil
+                    }
+
+                    // Opt+Cmd+R: Reveal in Finder
+                    if modifiers == [.option, .command] && event.charactersIgnoringModifiers?.lowercased() == "r" && !selectedURLs.isEmpty {
+                        NSWorkspace.shared.activateFileViewerSelecting(selectedURLs)
+                        return nil
+                    }
+
+                    // Cmd+C / Cmd+V when sidebar is active and PDF doesn't hold a text selection
+                    if session.isSidebarInteractionActive && session.activePDFSelection == nil && modifiers == .command {
+                        let ch = event.charactersIgnoringModifiers?.lowercased()
+                        if ch == "c", !selectedURLs.isEmpty {
+                            FilePasteboardHelper.copyFiles(selectedURLs)
+                            session.showStatus("Copied \(selectedURLs.count == 1 ? selectedURLs[0].lastPathComponent : "\(selectedURLs.count) items")")
+                            return nil
+                        }
+                        if ch == "v", FilePasteboardHelper.hasFileURLsOnPasteboard {
+                            let targetDir: URL? = if let first = selectedURLs.first {
+                                {
+                                    var isDir: ObjCBool = false
+                                    let exists = FileManager.default.fileExists(atPath: first.path, isDirectory: &isDir)
+                                    return (exists && isDir.boolValue) ? first : first.deletingLastPathComponent()
+                                }()
+                            } else {
+                                session.workspace.rootURL
+                            }
+                            if let targetDir {
+                                session.pasteSidebarItems(into: targetDir)
+                                return nil
+                            }
+                        }
+                    }
+
+                    return event
+                }
+            }
         }
     }
 }
@@ -1312,15 +1648,10 @@ struct VerticalTabsSpaceView: View {
         .onTapGesture {
             session.selectTab(tab.id)
         }
+        .onDrag { TabReorderDrag.provider(for: tab.id, in: session.tabDragSessionID) }
+        .modifier(TabReorderDropTarget(tab: tab, session: session, axis: .vertical))
         .contextMenu {
-            SplitTabMenuItems(session: session, tab: tab)
-            Button("Open in New Window (Independent)") {
-                coordinator.openInNewIndependentWindow(tab.fileURL, from: session)
-            }
-            Divider()
-            Button("Close Tab") {
-                session.requestCloseTab(tab.id)
-            }
+            TabContextMenu(session: session, tab: tab)
         }
     }
 }
