@@ -40,9 +40,9 @@ Measured on one Apple Silicon test Mac (`du -sk` excludes shared frameworks and 
 
 Save time opening up your Workspaces and vaults using The [Preview++ launcher extension](https://github.com/CptChangotra/raycast-previewplusplus).  
 Searches and opens saved workspaces and groups on both **Raycast** and **Tinycast**.  
-Automatically detects the Workspaces and Groups. Plug & Play!
-Raycast: you can clone [this repo](https://github.com/CptChangotra/raycast-previewplusplus) and import it in Raycast (**Import Extension**) as a dev extension.  
-Tinycast: install it on [Tinycast](https://tinycast.dev/docs/extensions/).
+Automatically detects the Workspaces and Groups. Plug & Play!  
+Raycast: you can clone [this repo](https://github.com/CptChangotra/raycast-previewplusplus) and import it in Raycast (**Import Extension**) as a dev extension. *Once the PR is merged, you could simply search the Extension and install it from Raycast Store itself*  
+Tinycast: clone [this repo](https://github.com/CptChangotra/raycast-previewplusplus)'s **tinycast branch** and choose import form folder in tinycast's extensions panel. Simply choose the repo root and you're done.
 
 ## Status
 
