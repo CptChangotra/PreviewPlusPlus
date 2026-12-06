@@ -24,7 +24,7 @@ struct FreeTextInspectorMiniPane: View {
                     } label: {
                         Image(systemName: "trash")
                             .font(.system(size: 11.5))
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(AppSurfaceColors.sidebarLabel)
                     }
                     .buttonStyle(.borderless)
                     .help("Delete Text Box")
@@ -48,7 +48,9 @@ struct FreeTextInspectorMiniPane: View {
                         }
                     )) {
                         ForEach(PDFFontFamily.allCases) { family in
-                            Text(family.displayName).tag(family)
+                            Text(family.displayName)
+                                .foregroundStyle(AppSurfaceColors.sidebarLabel)
+                                .tag(family)
                         }
                     }
                     .labelsHidden()
@@ -170,6 +172,7 @@ struct FreeTextInspectorMiniPane: View {
                     Spacer()
                 }
             }
+            .foregroundStyle(AppSurfaceColors.sidebarLabel)
             .padding(14)
             .frame(width: 268)
             .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
@@ -185,7 +188,7 @@ struct FreeTextInspectorMiniPane: View {
         Button(action: action) {
             Image(systemName: icon)
                 .font(.system(size: 11, weight: isSelected ? .semibold : .regular))
-                .foregroundStyle(isSelected ? Color.accentColor : .secondary)
+                .foregroundStyle(isSelected ? Color.accentColor.opacity(0.76) : AppSurfaceColors.sidebarLabel)
                 .frame(width: 24, height: 22)
                 .background(
                     RoundedRectangle(cornerRadius: 5, style: .continuous)

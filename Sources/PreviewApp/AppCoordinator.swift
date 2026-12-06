@@ -366,7 +366,7 @@ public final class AppCoordinator {
                 }
                 restoredSession.uiState.isLeftSidebarVisible = snapshot.isLeftSidebarVisible
                 restoredSession.uiState.isRightInspectorVisible = snapshot.isRightInspectorVisible
-                restoredSession.restoreClosedSessionTabs(existingFiles, activeIndex: snapshot.activeTabIndex)
+                restoredSession.restoreClosedSessionTabs(snapshot.tabs, activeIndex: snapshot.activeTabIndex)
                 sessions[restoredID] = restoredSession
                 focusedSession = restoredSession
                 pendingFrontWindowID = restoredID
@@ -398,7 +398,9 @@ public final class AppCoordinator {
                 scrollOffsetY: tab.scrollOffsetY,
                 zoomScale: tab.zoomScale,
                 epubChapterIndex: session.epubChapterIndices[tab.id],
-                orderIndex: idx
+                orderIndex: idx,
+                splitGroupID: tab.splitGroupID,
+                splitWeight: tab.splitWeight
             )
         }
         let activeIdx = session.uiState.activeTabID.flatMap { activeID in

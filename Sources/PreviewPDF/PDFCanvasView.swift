@@ -126,6 +126,7 @@ public struct PDFCanvasView: NSViewRepresentable {
     public var openZoom: (portrait: PDFOpenZoom, landscape: PDFOpenZoom)?
     public var onOpenZoomApplied: (() -> Void)?
     public var onFitPage: ((PDFOpenZoom) -> Void)?
+    public var onDocumentClick: (() -> Void)?
 
     public var activeFreeTextAnnotation: PDFAnnotation?
     public var activeFreeTextPageIndex: Int?
@@ -194,7 +195,8 @@ public struct PDFCanvasView: NSViewRepresentable {
         onImageDropped: ((NSImage, Int, CGRect) -> Void)? = nil,
         onSearchMatchCountChanged: ((Int) -> Void)? = nil,
         onEscapePressed: (() -> Void)? = nil,
-        onFitMetricsChanged: ((PDFZoomFitMetrics) -> Void)? = nil
+        onFitMetricsChanged: ((PDFZoomFitMetrics) -> Void)? = nil,
+        onDocumentClick: (() -> Void)? = nil
     ) {
         self.document = document
         self._currentPageIndex = currentPageIndex
@@ -238,6 +240,7 @@ public struct PDFCanvasView: NSViewRepresentable {
         self.onSearchMatchCountChanged = onSearchMatchCountChanged
         self.onEscapePressed = onEscapePressed
         self.onFitMetricsChanged = onFitMetricsChanged
+        self.onDocumentClick = onDocumentClick
     }
 
     public func makeCoordinator() -> Coordinator {
@@ -246,6 +249,7 @@ public struct PDFCanvasView: NSViewRepresentable {
 
     public func makeNSView(context: Context) -> InteractivePDFView {
         let pdfView = InteractivePDFView()
+        context.coordinator.clickMonitor = DocumentClickMonitor(view: pdfView, onClick: onDocumentClick)
         pdfView.autoScales = true
         pdfView.displayMode = .singlePageContinuous
         pdfView.displaysPageBreaks = true
@@ -290,6 +294,7 @@ public struct PDFCanvasView: NSViewRepresentable {
 
     public func updateNSView(_ pdfView: InteractivePDFView, context: Context) {
         context.coordinator.parent = self
+        context.coordinator.clickMonitor?.onClick = onDocumentClick
         context.coordinator.updateRedactionOverlays()
         pdfView.interactionMode = interactionMode
         pdfView.inkColor = inkColor
@@ -419,6 +424,7 @@ public struct PDFCanvasView: NSViewRepresentable {
             }
         }
         var parent: PDFCanvasView
+        var clickMonitor: DocumentClickMonitor?
         var lastRevision: Int = -1
         var lastAnnotationRevision: Int = -1
         var lastZoomRevision: Int = 0

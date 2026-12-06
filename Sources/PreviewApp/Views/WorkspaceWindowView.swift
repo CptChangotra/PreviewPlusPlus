@@ -463,12 +463,7 @@ struct WorkspaceWindowView: View {
 
     @ViewBuilder
     private func splitPanesCanvas(availableWidth: CGFloat) -> some View {
-        let layout = session.layoutCalculator.resolveLayout(
-            panes: session.panes,
-            focusedPaneID: session.uiState.focusedPaneID,
-            availableWidth: max(availableWidth, session.minimumPaneWidth),
-            minimumPaneWidth: session.minimumPaneWidth
-        )
+        let layout = session.resolveSplitLayout(availableWidth: availableWidth)
 
         if session.tabs.isEmpty {
             emptyWelcomeCanvas
@@ -476,23 +471,20 @@ struct WorkspaceWindowView: View {
             ZStack(alignment: .topTrailing) {
                 HStack(spacing: 0) {
                     ForEach(Array(layout.visiblePanes.enumerated()), id: \.element.id) { index, resolved in
-                        VStack(spacing: 0) {
-                            if layout.visiblePanes.count > 1 {
-                                paneHeaderBar(resolved: resolved)
-                            }
-                            paneContentView(for: resolved.pane)
-                                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        }
-                        .frame(width: resolved.width)
-                        .contentShape(Rectangle())
-                        .simultaneousGesture(
-                            TapGesture().onEnded {
-                                if session.uiState.focusedPaneID != resolved.id {
-                                    session.focusPane(resolved.id)
+                        paneContentView(for: resolved.pane)
+                            .frame(width: resolved.width)
+                            .frame(maxHeight: .infinity)
+                            .overlay(alignment: .top) {
+                                if layout.visiblePanes.count > 1, session.uiState.focusedPaneID == resolved.id {
+                                    session.headerColor.swiftUIColor.opacity(0.65)
+                                        .frame(height: 1.5)
+                                        .allowsHitTesting(false)
                                 }
                             }
-                        )
-
+                            .contentShape(Rectangle())
+                            .simultaneousGesture(TapGesture().onEnded {
+                                focusClickedPane(resolved.id)
+                            })
                         if index + 1 < layout.visiblePanes.count {
                             SplitPaneResizeDivider { deltaX in
                                 session.updatePaneWeightsAfterDrag(leftIndex: index, deltaX: deltaX)
@@ -509,70 +501,10 @@ struct WorkspaceWindowView: View {
         }
     }
 
-    private func paneHeaderBar(resolved: ResolvedSplitPane) -> some View {
-        let pane = resolved.pane
-        let isFocused = session.uiState.focusedPaneID == pane.id
-        let paneTab = pane.tabID.flatMap { id in session.tabs.first(where: { $0.id == id }) }
-        let ratioPercent = Int((resolved.effectiveRatio * 100).rounded())
-
-        return HStack(spacing: 6) {
-            Circle()
-                .fill(isFocused ? session.workspace.color.swiftUIColor : Color.secondary.opacity(0.35))
-                .frame(width: 6, height: 6)
-
-            Menu {
-                ForEach(session.tabs) { tab in
-                    Button {
-                        session.assignTab(tab.id, toPane: pane.id)
-                    } label: {
-                        Label(tab.title, systemImage: tab.kind.systemImage)
-                    }
-                }
-            } label: {
-                HStack(spacing: 5) {
-                    if let paneTab {
-                        Image(systemName: paneTab.kind.systemImage)
-                            .font(.system(size: 10.5))
-                            .foregroundStyle(isFocused ? session.workspace.color.swiftUIColor : .secondary)
-                        Text(paneTab.title)
-                            .font(.system(size: 11.5, weight: isFocused ? .semibold : .regular))
-                            .lineLimit(1)
-                    } else {
-                        Text("Empty Pane")
-                            .font(.system(size: 11.5))
-                            .foregroundStyle(.secondary)
-                    }
-                    Image(systemName: "chevron.down")
-                        .font(.system(size: 8.5))
-                        .foregroundStyle(.tertiary)
-                }
-            }
-            .menuStyle(.borderlessButton)
-            .fixedSize()
-
-            Spacer()
-
-            Text("\(ratioPercent)%")
-                .font(.caption2.monospacedDigit())
-                .foregroundStyle(.tertiary)
-
-            Button {
-                session.closeSplitPane(pane.id)
-            } label: {
-                Image(systemName: "xmark")
-                    .font(.system(size: 9.5, weight: .semibold))
-                    .foregroundStyle(.secondary)
-                    .frame(width: 16, height: 16)
-            }
-            .buttonStyle(.plain)
-            .help("Close Split Pane")
-        }
-        .padding(.horizontal, 10)
-        .frame(height: 26)
-        .background(Color(nsColor: .controlBackgroundColor).opacity(isFocused ? 0.9 : 0.45))
-        .overlay(alignment: .bottom) {
-            Divider().opacity(0.45)
-        }
+    private func focusClickedPane(_ paneID: UUID) {
+        guard !session.isQuickOpenPresented, !session.isWorkspaceSwitcherPresented,
+              !session.isTabSwitcherPresented else { return }
+        session.focusPane(paneID)
     }
 
     private func parkedPanesPill(hiddenPanes: [SplitPaneState]) -> some View {
@@ -672,13 +604,17 @@ struct WorkspaceWindowView: View {
                 title: tab.title,
                 baseDirectoryURL: tab.fileURL.deletingLastPathComponent(),
                 workspaceFileNames: session.workspaceFileNames,
-                viewMode: $session.markdownViewMode,
-                controller: session.markdownController,
-                armedFormat: $session.armedMarkdownFormat,
+                viewMode: Binding(
+                    get: { session.markdownViewMode(for: tab.id) },
+                    set: { session.setMarkdownViewMode($0, for: tab.id) }
+                ),
+                controller: session.markdownController(for: tab.id),
+                armedFormat: isFocusedPane ? $session.armedMarkdownFormat : .constant(nil),
                 onWikiLink: { session.openWikiLink($0, from: tab) },
                 onImageDrop: { urls, data in
                     session.insertMarkdownAttachments(urls: urls, imageData: data, into: tab.id)
-                }
+                },
+                onDocumentClick: { focusClickedPane(pane.id) }
             )
             .id(tab.id)
 
@@ -707,7 +643,10 @@ struct WorkspaceWindowView: View {
                     get: { session.epubChapterIndices[tab.id, default: 0] },
                     set: { session.epubChapterIndices[tab.id] = $0 }
                 )
-                EPUBReaderView(document: epub, chapterIndex: chapterBinding, isFocused: isFocusedPane)
+                EPUBReaderView(
+                    document: epub, chapterIndex: chapterBinding, isFocused: isFocusedPane,
+                    onDocumentClick: { focusClickedPane(pane.id) }
+                )
             } else {
                 ProgressView("Opening EPUB…")
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -779,7 +718,7 @@ struct WorkspaceWindowView: View {
                         ? (session.pendingImageForPlacement ?? session.pendingSignatureForPlacement.flatMap { NSImage(data: $0.pngData) })
                         : nil,
                     onSelectionChanged: { selection in
-                        if isFocusedPane {
+                        if session.uiState.focusedPaneID == pane.id {
                             session.activePDFSelection = selection
                         }
                     },
@@ -847,7 +786,8 @@ struct WorkspaceWindowView: View {
                     },
                     onFitMetricsChanged: { metrics in
                         session.updatePDFFitMetrics(metrics, for: tab.id)
-                    }
+                    },
+                    onDocumentClick: { focusClickedPane(pane.id) }
                 )
 
                 if isFocusedPane && session.isPDFSearchPresented {
@@ -897,7 +837,7 @@ struct WorkspaceWindowView: View {
                             }
                             Text("\(index + 1)")
                                 .font(.caption2.monospacedDigit())
-                                .foregroundStyle(isSelected ? .primary : .secondary)
+                                .foregroundStyle(AppSurfaceColors.sidebarLabel)
                         }
                         .padding(4)
                     }

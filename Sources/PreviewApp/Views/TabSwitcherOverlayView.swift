@@ -87,6 +87,7 @@ struct TabSwitcherOverlayView: View {
                 LazyVStack(alignment: .leading, spacing: 3) {
                     ForEach(tabs) { tab in
                         let isSelected = tab.id == selectedTab?.id
+                        let isActive = tab.id == session.uiState.activeTabID
                         let isDirty = session.markdownDirtyTabs.contains(tab.id) || session.pdfDirtyTabs.contains(tab.id)
                         Button {
                             session.tabSwitcherSelectedID = tab.id
@@ -101,7 +102,7 @@ struct TabSwitcherOverlayView: View {
                                 VStack(alignment: .leading, spacing: 1.5) {
                                     HStack(spacing: 4) {
                                         Text(tab.title)
-                                            .font(.system(size: 12.5, weight: isSelected ? .semibold : .medium))
+                                            .font(.system(size: 12.5, weight: isSelected || isActive ? .semibold : .medium))
                                             .lineLimit(1)
                                         if isDirty {
                                             Circle()
@@ -116,6 +117,16 @@ struct TabSwitcherOverlayView: View {
                                 }
 
                                 Spacer()
+                                if tab.splitGroupID != nil {
+                                    Image(systemName: "rectangle.split.2x1")
+                                        .foregroundStyle(.tertiary)
+                                        .help("Part of a split group")
+                                }
+                                if isActive {
+                                    Image(systemName: "checkmark")
+                                        .foregroundStyle(.secondary)
+                                        .help("Active tab")
+                                }
                             }
                             .padding(.horizontal, 10)
                             .padding(.vertical, 7)

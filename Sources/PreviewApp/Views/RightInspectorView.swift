@@ -36,7 +36,7 @@ struct RightInspectorView: View {
                 } else {
                     Text("Open a PDF, Markdown note, or image to see editing tools.")
                         .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(AppSurfaceColors.sidebarLabel)
                         .padding(.top, 8)
                 }
 
@@ -50,6 +50,7 @@ struct RightInspectorView: View {
                 onScrollOffsetChanged: { session.updateRightInspectorScrollOffset($0) }
             )
         }
+        .foregroundStyle(AppSurfaceColors.sidebarLabel)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color(nsColor: AppSurfaceColors.sidePanelBackground))
     }
@@ -79,7 +80,7 @@ struct RightInspectorView: View {
                             RoundedRectangle(cornerRadius: 6, style: .continuous)
                                 .fill(isSelected ? tag.swiftUIColor.opacity(0.20) : Color.primary.opacity(0.05))
                         )
-                        .foregroundStyle(isSelected ? tag.swiftUIColor : .secondary)
+                        .foregroundStyle(isSelected ? tag.swiftUIColor : AppSurfaceColors.sidebarLabel)
                     }
                     .buttonStyle(.plain)
                     .help("Tag as \(tag.displayName) (\(shortcuts[tag] ?? ""))")
@@ -245,7 +246,7 @@ struct RightInspectorView: View {
                                 .frame(height: 36)
                             Text(style.rawValue.capitalized)
                                 .font(.system(size: 10, weight: .medium))
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(AppSurfaceColors.sidebarLabel)
                         }
                         .frame(maxWidth: .infinity)
                         .padding(4)
@@ -278,6 +279,7 @@ struct RightInspectorView: View {
                 } label: {
                     Image(systemName: "plus")
                         .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(AppSurfaceColors.sidebarLabel)
                 }
                 .buttonStyle(.borderless)
                 .help("Draw New Signature")
@@ -342,9 +344,14 @@ struct RightInspectorView: View {
                 Spacer()
                 KeycapShortcutView(shortcut: "⌘⇧P", isActive: false)
             }
-            Picker("Mode", selection: $session.markdownViewMode) {
+            Picker("Mode", selection: Binding(
+                get: { session.markdownViewMode(for: tab.id) },
+                set: { session.setMarkdownViewMode($0, for: tab.id) }
+            )) {
                 ForEach(MarkdownViewMode.allCases) { mode in
-                    Text(mode.displayName).tag(mode)
+                    Text(mode.displayName)
+                        .foregroundStyle(AppSurfaceColors.sidebarLabel)
+                        .tag(mode)
                 }
             }
             .pickerStyle(.segmented)
@@ -381,13 +388,13 @@ struct RightInspectorView: View {
                 session.triggerMarkdownFormat(.inlineCode)
             }
             compactActionRow(icon: "number", title: "Heading (## )", shortcut: "⌘⇧1") {
-                session.markdownController.insertPrefixAtCurrentLine("## ")
+                session.markdownController(for: tab.id).insertPrefixAtCurrentLine("## ")
             }
             compactActionRow(icon: "checklist", title: "Checklist (- [ ] )", shortcut: "⌘⇧L") {
-                session.markdownController.insertPrefixAtCurrentLine("- [ ] ")
+                session.markdownController(for: tab.id).insertPrefixAtCurrentLine("- [ ] ")
             }
             compactActionRow(icon: "tablecells", title: "Insert Table", shortcut: "⌘⇧K") {
-                session.markdownController.insertSnippet("\n| Column 1 | Column 2 |\n| --- | --- |\n|  |  |\n")
+                session.markdownController(for: tab.id).insertSnippet("\n| Column 1 | Column 2 |\n| --- | --- |\n|  |  |\n")
             }
             compactActionRow(icon: "square.and.arrow.down", title: "Save Note", shortcut: "⌘S") {
                 session.saveMarkdown(for: tab.id)
@@ -432,15 +439,15 @@ struct RightInspectorView: View {
             HStack(spacing: 8) {
                 Image(systemName: "sparkles")
                     .font(.system(size: 12))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(AppSurfaceColors.sidebarLabel)
                     .frame(width: 16)
                 VStack(alignment: .leading, spacing: 2) {
                     Text("AI Features")
                         .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(AppSurfaceColors.sidebarLabel)
                     Text("coming soon! let vaasu know you want it!")
                         .font(.system(size: 10.5))
-                        .foregroundStyle(.tertiary)
+                        .foregroundStyle(AppSurfaceColors.sidebarMetadata)
                 }
                 Spacer()
             }
@@ -461,7 +468,7 @@ struct RightInspectorView: View {
         Text(title.uppercased())
             .font(.system(size: 10, weight: .semibold))
             .tracking(0.5)
-            .foregroundStyle(.secondary)
+            .foregroundStyle(AppSurfaceColors.sidebarLabel)
             .padding(.horizontal, 4)
             .padding(.top, 2)
     }
@@ -477,11 +484,11 @@ struct RightInspectorView: View {
             HStack(spacing: 8) {
                 Image(systemName: icon)
                     .font(.system(size: 12))
-                    .foregroundStyle(isActive ? Color.accentColor : .secondary)
+                    .foregroundStyle(isActive ? Color.accentColor.opacity(0.76) : AppSurfaceColors.sidebarLabel)
                     .frame(width: 18)
                 Text(title)
                     .font(.system(size: 12))
-                    .foregroundStyle(isActive ? Color.accentColor : .primary)
+                    .foregroundStyle(AppSurfaceColors.sidebarLabel)
                     .lineLimit(1)
                 Spacer()
                 if let shortcut {
@@ -506,14 +513,14 @@ private struct MiniPageStylePreview: View {
     var body: some View {
         ZStack {
             RoundedRectangle(cornerRadius: 4, style: .continuous)
-                .fill(Color(red: 0.99, green: 0.985, blue: 0.96))
+                .fill(Color.primary.opacity(0.10))
                 .overlay(
                     RoundedRectangle(cornerRadius: 4, style: .continuous)
                         .strokeBorder(Color.primary.opacity(0.14), lineWidth: 0.75)
                 )
 
             Canvas { ctx, size in
-                let lineColor = Color(red: 0.65, green: 0.74, blue: 0.85, opacity: 0.5)
+                let lineColor = Color.primary.opacity(0.24)
                 switch style {
                 case .blank:
                     break

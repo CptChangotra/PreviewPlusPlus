@@ -15,6 +15,10 @@ enum AppSurfaceColors {
     static let darkMiddleCanvasRGB:  (r: CGFloat, g: CGFloat, b: CGFloat) = (0.094, 0.094, 0.096)
     static let darkSidePanelRGB:     (r: CGFloat, g: CGFloat, b: CGFloat) = (0.122, 0.122, 0.126)
 
+    static let sidebarLabel = Color.primary.opacity(0.62)
+    static let sidebarLabelHovered = Color.primary.opacity(0.86)
+    static let sidebarMetadata = Color.primary.opacity(0.45)
+
     static let middleCanvasBackground = NSColor(name: nil) { appearance in
         let c = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
             ? darkMiddleCanvasRGB
@@ -48,7 +52,7 @@ extension DocumentTag {
     }
 }
 
-/// VS Code-inspired distinct file-type icon and accent color per file extension / DocumentKind.
+/// Monochrome file-type glyphs for compact navigation controls.
 struct FileTypeIconView: View {
     let kind: DocumentKind
     let fileExtension: String
@@ -62,17 +66,10 @@ struct FileTypeIconView: View {
         self.isDimmed = isDimmed
     }
 
-    init(kind: DocumentKind, fileName: String, size: CGFloat = 12, isDimmed: Bool = false) {
-        self.kind = kind
-        self.fileExtension = (fileName as NSString).pathExtension.lowercased()
-        self.size = size
-        self.isDimmed = isDimmed
-    }
-
     var body: some View {
         Image(systemName: symbolName)
             .font(.system(size: size, weight: .medium))
-            .foregroundStyle(iconColor.opacity(isDimmed ? 0.72 : 1.0))
+            .foregroundStyle(Color.primary.opacity(isDimmed ? 0.48 : 0.72))
     }
 
     private var symbolName: String {
@@ -99,24 +96,20 @@ struct FileTypeIconView: View {
             }
         }
     }
+}
 
-    private var iconColor: Color {
-        switch kind {
-        case .pdf:
-            return Color(red: 0.89, green: 0.32, blue: 0.28)
-        case .markdown:
-            return Color(red: 0.25, green: 0.62, blue: 0.96)
-        case .epub:
-            return Color(red: 0.62, green: 0.42, blue: 0.88)
-        case .image:
-            return Color(red: 0.24, green: 0.70, blue: 0.44)
-        case .unsupported:
-            switch fileExtension {
-            case "swift": return Color(red: 0.94, green: 0.42, blue: 0.22)
-            case "json", "yaml", "yml": return Color(red: 0.86, green: 0.68, blue: 0.20)
-            case "csv", "tsv": return Color(red: 0.25, green: 0.72, blue: 0.56)
-            default: return .secondary
-            }
+struct FileExtensionBadgeView: View {
+    let url: URL
+
+    var body: some View {
+        let fileExtension = url.pathExtension.lowercased()
+        if !fileExtension.isEmpty {
+            Text(fileExtension)
+                .font(.system(size: 9.5, weight: .medium))
+                .foregroundStyle(AppSurfaceColors.sidebarMetadata)
+                .padding(.horizontal, 5)
+                .padding(.vertical, 1.5)
+                .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 4))
         }
     }
 }

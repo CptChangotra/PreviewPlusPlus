@@ -169,13 +169,222 @@ final class DocumentPersistenceTests: XCTestCase {
     }
 
     @MainActor
-    private func withSession(_ run: (WorkspaceSessionController, URL) throws -> Void) throws {
+    func testMarkdownViewModeAndFindTargetTheFocusedSplitPane() throws {
+        try withSession { session, folder in
+            let ids = try openMarkdownTabs(["A", "B"], in: session, folder: folder)
+            let (a, b) = (ids[0], ids[1])
+            session.selectTab(a)
+            session.splitFocusedPane(withTabID: b)
+            XCTAssertEqual(session.markdownViewMode(for: a), .split)
+            XCTAssertEqual(session.markdownViewMode(for: b), .split)
+            XCTAssertFalse(session.markdownController(for: a) === session.markdownController(for: b))
+
+            session.cycleMarkdownViewMode()
+            XCTAssertEqual(session.markdownViewMode(for: a), .split)
+            XCTAssertEqual(session.markdownViewMode(for: b), .preview)
+
+            session.focusPane(a)
+            session.cycleMarkdownViewMode()
+            session.cycleMarkdownViewMode()
+            XCTAssertEqual(session.markdownViewMode(for: a), .edit)
+            XCTAssertEqual(session.markdownViewMode(for: b), .preview)
+            XCTAssertTrue(session.activeMarkdownController === session.markdownController(for: a))
+
+            session.focusPane(b)
+            session.openFind()
+            XCTAssertEqual(session.markdownViewMode(for: a), .edit)
+            XCTAssertEqual(session.markdownViewMode(for: b), .split)
+        }
+    }
+
+    @MainActor
+    func testSplitTabSelectionRestoresPairAndWeights() throws {
+        try withSession { session, folder in
+            let ids = try openMarkdownTabs(["A", "B", "C", "D"], in: session, folder: folder)
+            let (a, b, c, d) = (ids[0], ids[1], ids[2], ids[3])
+            session.selectTab(a)
+            session.splitFocusedPane(withTabID: b)
+            let groupID = try XCTUnwrap(session.activeTab?.splitGroupID)
+            session.updatePaneWeightsAfterDrag(leftIndex: 0, deltaX: 90)
+            let weights = session.panes.map(\.weight)
+            XCTAssertGreaterThan(weights[0], weights[1])
+
+            session.selectTab(c)
+            XCTAssertEqual(session.resolvedSplitLayout.visiblePanes.map(\.id), [c])
+            XCTAssertEqual(session.splitTabs(in: groupID).map(\.id), [a, b])
+            session.splitFocusedPane(withTabID: d)
+            XCTAssertEqual(session.panes.map(\.id), [c, d])
+            XCTAssertNotEqual(session.activeTab?.splitGroupID, groupID)
+
+            for id in [a, b] {
+                session.selectTab(id)
+                XCTAssertEqual(session.resolvedSplitLayout.visiblePanes.map(\.id), [a, b])
+                XCTAssertEqual(session.panes.map(\.weight), weights)
+                XCTAssertEqual(session.uiState.focusedPaneID, id)
+            }
+
+            try Data("# New".utf8).write(to: folder.appendingPathComponent("New.md"))
+            session.openFile(folder.appendingPathComponent("New.md"))
+            XCTAssertEqual(session.panes.count, 1)
+            XCTAssertEqual(session.splitTabs(in: groupID).map(\.id), [a, b])
+        }
+    }
+
+    @MainActor
+    func testSwapFromStandaloneAndSeparateSplitPanes() throws {
+        try withSession { session, folder in
+            let ids = try openMarkdownTabs(["A", "B", "C", "D"], in: session, folder: folder)
+            let (a, b, c, d) = (ids[0], ids[1], ids[2], ids[3])
+            session.selectTab(a)
+            session.splitFocusedPane(withTabID: b)
+            session.updatePaneWeightsAfterDrag(leftIndex: 0, deltaX: 80)
+            let groupID = try XCTUnwrap(session.activeTab?.splitGroupID)
+            let weights = session.panes.map(\.weight)
+
+            session.selectTab(c)
+            session.swapSplitPaneTab(atPaneIndex: 0, withTabID: c)
+            XCTAssertEqual(session.panes.map(\.id), [c, b])
+            XCTAssertEqual(session.panes.map(\.weight), weights)
+            XCTAssertEqual(session.uiState.activeTabID, c)
+            XCTAssertNil(session.tabs.first(where: { $0.id == a })?.splitGroupID)
+
+            session.addTabToSplitGroup(d, groupID: groupID)
+            XCTAssertEqual(session.panes.map(\.id), [c, b])
+            session.availableCanvasWidth = 1400
+            session.addTabToSplitGroup(d, groupID: groupID)
+            XCTAssertEqual(session.panes.map(\.id), [c, b, d])
+
+            session.swapOuterSplitPanes(in: groupID)
+            XCTAssertEqual(session.panes.map(\.id), [d, b, c])
+            session.availableCanvasWidth = 700
+            XCTAssertEqual(session.resolvedSplitLayout.hiddenPanes.count, 1)
+            session.selectTab(d)
+            XCTAssertEqual(session.resolvedSplitLayout.visiblePanes.map(\.id), [d, b])
+            session.focusPane(b)
+            XCTAssertEqual(session.uiState.focusedPaneID, b)
+            XCTAssertEqual(session.resolvedSplitLayout.visiblePanes.map(\.id), [d, b])
+            session.availableCanvasWidth = 500
+            XCTAssertEqual(session.resolvedSplitLayout.visiblePanes.map(\.id), [b])
+            session.availableCanvasWidth = 700
+
+            session.closeSplitPane(b)
+            XCTAssertEqual(session.panes.map(\.id), [d, c])
+            XCTAssertTrue(session.tabs.contains(where: { $0.id == b && $0.splitGroupID == nil }))
+            session.breakSplitGroup(groupID)
+            XCTAssertEqual(session.panes.map(\.id), [c])
+            XCTAssertTrue(session.tabs.allSatisfy { $0.splitGroupID == nil && $0.splitWeight == nil })
+        }
+    }
+
+    @MainActor
+    func testSplitPairPersistsAndCloseDissolvesItAcrossRestart() throws {
+        try withSession(persistent: true) { session, folder in
+            let ids = try openMarkdownTabs(["A", "B", "C"], in: session, folder: folder)
+            let (a, b, c) = (ids[0], ids[1], ids[2])
+            session.selectTab(a)
+            session.splitFocusedPane(withTabID: b)
+            session.updatePaneWeightsAfterDrag(leftIndex: 0, deltaX: 84)
+            let weights = session.panes.map(\.weight)
+            let groupID = try XCTUnwrap(session.activeTab?.splitGroupID)
+            session.selectTab(c)
+
+            let databaseURL = folder.appendingPathComponent("workspace.sqlite")
+            let coordinator = AppCoordinator(store: try WorkspaceStore(databaseURL: databaseURL))
+            let restored = WorkspaceSessionController(workspace: session.workspace, coordinator: coordinator)
+            XCTAssertEqual(restored.panes.map(\.id), [c])
+            XCTAssertEqual(restored.splitTabs(in: groupID).map(\.id), [a, b])
+            restored.selectTab(b)
+            XCTAssertEqual(restored.panes.map(\.weight), weights)
+            restored.closeTab(b)
+            XCTAssertEqual(restored.panes.map(\.id), [a])
+
+            let store = try WorkspaceStore(databaseURL: databaseURL)
+            let savedTabs = try store.fetchTabs(for: session.workspace.id)
+            XCTAssertEqual(savedTabs.map(\.id), [a, c])
+            XCTAssertTrue(savedTabs.allSatisfy { $0.splitGroupID == nil && $0.splitWeight == nil })
+            XCTAssertEqual(try store.fetchUIState(for: session.workspace.id).activeTabID, a)
+            XCTAssertTrue(try store.fetchSplitPanes(for: session.workspace.id).isEmpty)
+
+            XCTAssertTrue(coordinator.restoreLastClosed(preferringSession: restored))
+            XCTAssertEqual(restored.activeTab?.title, "B.md")
+            XCTAssertNil(restored.activeTab?.splitGroupID)
+            XCTAssertEqual(restored.panes.count, 1)
+        }
+    }
+
+    @MainActor
+    func testLegacySplitsMigrateInWorkspacesAndWorkspaceGroups() throws {
+        try withSession(persistent: true) { session, folder in
+            let ids = try openMarkdownTabs(["A", "B", "C"], in: session, folder: folder)
+            let (a, b, c) = (ids[0], ids[1], ids[2])
+            let coordinator = session.coordinator
+            let store = coordinator.store
+            let workspaceID = session.workspace.id
+            let group = coordinator.createGroup(name: "Notes", workspaceID: workspaceID, color: .sage)
+            try store.saveGroupTabs(session.tabs, for: group.id)
+
+            let legacyPanes = [
+                SplitPaneState(workspaceID: workspaceID, tabID: b, weight: 0.65),
+                SplitPaneState(workspaceID: workspaceID, tabID: b),
+                SplitPaneState(workspaceID: workspaceID, tabID: a, weight: 0.35),
+                SplitPaneState(workspaceID: workspaceID, tabID: UUID())
+            ]
+            try store.saveSplitPanes(legacyPanes, for: workspaceID)
+            try store.saveGroupSplitPanes(legacyPanes, for: group.id)
+            try store.saveGroupUIState(WorkspaceUIState(workspaceID: group.id, activeTabID: a), for: group.id)
+            for table in ["workspace_tabs", "group_tabs"] {
+                try store.db.execute("ALTER TABLE \(table) DROP COLUMN split_group_id;")
+                try store.db.execute("ALTER TABLE \(table) DROP COLUMN split_weight;")
+            }
+            try store.db.execute("DELETE FROM schema_version WHERE version = 8;")
+
+            let migrated = try WorkspaceStore(databaseURL: folder.appendingPathComponent("workspace.sqlite"))
+            for tabs in [try migrated.fetchTabs(for: workspaceID), try migrated.fetchGroupTabs(for: group.id)] {
+                XCTAssertEqual(tabs.map(\.id), [b, a, c])
+                let groupID = try XCTUnwrap(tabs[0].splitGroupID)
+                XCTAssertEqual(tabs[1].splitGroupID, groupID)
+                XCTAssertNil(tabs[2].splitGroupID)
+                XCTAssertEqual(tabs.map(\.splitWeight), [0.65, 0.35, nil])
+            }
+            XCTAssertTrue(try migrated.fetchSplitPanes(for: workspaceID).isEmpty)
+            XCTAssertTrue(try migrated.fetchGroupSplitPanes(for: group.id).isEmpty)
+
+            let restoredCoordinator = AppCoordinator(store: migrated)
+            let restored = WorkspaceSessionController(workspace: session.workspace, coordinator: restoredCoordinator)
+            restored.switchToGroup(group)
+            XCTAssertEqual(restored.panes.map(\.id), [b, a])
+            XCTAssertEqual(restored.uiState.focusedPaneID, a)
+            restored.closeTab(a)
+            XCTAssertEqual(restored.panes.map(\.id), [b])
+            XCTAssertTrue(try migrated.fetchGroupTabs(for: group.id).allSatisfy { $0.splitGroupID == nil })
+        }
+    }
+
+    @MainActor
+    private func openMarkdownTabs(
+        _ names: [String], in session: WorkspaceSessionController, folder: URL
+    ) throws -> [UUID] {
+        try names.map { name in
+            let url = folder.appendingPathComponent("\(name).md")
+            try Data("# \(name)".utf8).write(to: url)
+            session.openFile(url, inNewTab: true, allowOutsideWorkspacePrompt: false)
+            return try XCTUnwrap(session.activeTab?.id)
+        }
+    }
+
+    @MainActor
+    private func withSession(
+        persistent: Bool = false, _ run: (WorkspaceSessionController, URL) throws -> Void
+    ) throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
         defer { try? FileManager.default.removeItem(at: folder) }
-        let coordinator = AppCoordinator(store: try WorkspaceStore(inMemory: true))
+        let store = try persistent
+            ? WorkspaceStore(databaseURL: folder.appendingPathComponent("workspace.sqlite"))
+            : WorkspaceStore(inMemory: true)
+        let coordinator = AppCoordinator(store: store)
         let workspace = try XCTUnwrap(coordinator.workspaces.first)
-        let session = WorkspaceSessionController(workspace: workspace, coordinator: coordinator, isTemporaryWindow: true)
+        let session = WorkspaceSessionController(workspace: workspace, coordinator: coordinator, isTemporaryWindow: !persistent)
         try run(session, folder)
     }
 

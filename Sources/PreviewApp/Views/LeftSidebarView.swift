@@ -343,18 +343,19 @@ private struct PDFPagesGridSpaceView: View {
             HStack {
                 Text("PDF Pages")
                     .font(.system(size: 11.5, weight: .semibold))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(AppSurfaceColors.sidebarLabel)
                 Spacer()
                 if let (_, doc) = session.activePDFDocument() {
                     Text("\(doc.pageCount)")
                         .font(.caption2.monospacedDigit())
-                        .foregroundStyle(.tertiary)
+                        .foregroundStyle(AppSurfaceColors.sidebarMetadata)
                 }
                 Button {
                     session.isSlideInSheetPresented = true
                 } label: {
                     Image(systemName: "rectangle.stack.badge.plus")
                         .font(.system(size: 12))
+                        .foregroundStyle(AppSurfaceColors.sidebarLabel)
                 }
                 .buttonStyle(.borderless)
                 .disabled(session.activeTab?.kind != .pdf)
@@ -388,6 +389,7 @@ private struct PDFPagesGridSpaceView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
+        .foregroundStyle(AppSurfaceColors.sidebarLabel)
     }
 
     private func pageGridCard(tab: TabState, doc: PDFDocument, index: Int) -> some View {
@@ -422,7 +424,7 @@ private struct PDFPagesGridSpaceView: View {
 
                 Text("Page \(index + 1)")
                     .font(.caption2.monospacedDigit())
-                    .foregroundStyle(isCurrent ? .primary : .secondary)
+                    .foregroundStyle(AppSurfaceColors.sidebarLabel)
             }
             .padding(5)
             .background(
@@ -479,10 +481,10 @@ private struct PDFPagesGridSpaceView: View {
         VStack(spacing: 4) {
             Image(systemName: "plus.rectangle.on.rectangle")
                 .font(.system(size: 15, weight: .light))
-                .foregroundStyle(isDropZoneTargeted ? Color.accentColor : .secondary)
+                .foregroundStyle(AppSurfaceColors.sidebarLabel)
             Text("Drop a PDF here to slide in pages")
                 .font(.caption2)
-                .foregroundStyle(isDropZoneTargeted ? Color.accentColor : .secondary)
+                .foregroundStyle(AppSurfaceColors.sidebarLabel)
                 .multilineTextAlignment(.center)
         }
         .frame(maxWidth: .infinity)
@@ -533,12 +535,12 @@ private struct NotesAndHighlightsSpaceView: View {
             HStack {
                 Text(session.activeTab?.kind == .markdown ? "Outline & Tasks" : "Highlights & Notes")
                     .font(.system(size: 11.5, weight: .semibold))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(AppSurfaceColors.sidebarLabel)
                 Spacer()
                 if session.activeTab?.kind == .pdf {
                     Text("\(session.activePDFAnnotations().count)")
                         .font(.caption2.monospacedDigit())
-                        .foregroundStyle(.tertiary)
+                        .foregroundStyle(AppSurfaceColors.sidebarMetadata)
                 }
             }
             .padding(.horizontal, 12)
@@ -585,11 +587,11 @@ private struct NotesAndHighlightsSpaceView: View {
                                         if item.isTask {
                                             Image(systemName: item.isCompleted ? "checkmark.square.fill" : "square")
                                                 .font(.system(size: 11))
-                                                .foregroundStyle(item.isCompleted ? Color.green : .secondary)
+                                                .foregroundStyle(item.isCompleted ? Color.green : AppSurfaceColors.sidebarLabel)
                                         } else {
                                             Text("H\(item.level)")
                                                 .font(.system(size: 9.5, weight: .bold, design: .monospaced))
-                                                .foregroundStyle(session.workspace.color.swiftUIColor)
+                                                .foregroundStyle(AppSurfaceColors.sidebarMetadata)
                                                 .frame(width: 18)
                                         }
                                         Text(item.title)
@@ -623,6 +625,7 @@ private struct NotesAndHighlightsSpaceView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
+        .foregroundStyle(AppSurfaceColors.sidebarLabel)
     }
 
     private func pdfAnnotationRow(_ entry: PDFAnnotationEntry) -> some View {
@@ -639,19 +642,19 @@ private struct NotesAndHighlightsSpaceView: View {
                         .frame(width: 7, height: 7)
                     Image(systemName: entry.symbolName)
                         .font(.system(size: 10.5))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(AppSurfaceColors.sidebarLabel)
                     Text(entry.kindLabel)
                         .font(.system(size: 10.5, weight: .semibold))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(AppSurfaceColors.sidebarLabel)
                     Spacer()
                     Text("p.\(entry.pageIndex + 1)")
                         .font(.caption2.monospacedDigit())
-                        .foregroundStyle(.tertiary)
+                        .foregroundStyle(AppSurfaceColors.sidebarMetadata)
                 }
 
                 Text(entry.excerpt)
                     .font(.system(size: 12))
-                    .foregroundStyle(.primary)
+                    .foregroundStyle(AppSurfaceColors.sidebarLabel)
                     .lineLimit(3)
                     .multilineTextAlignment(.leading)
             }
@@ -686,6 +689,7 @@ private struct NotesAndHighlightsSpaceView: View {
 
 private struct FileTreeRow: View {
     @Environment(AppCoordinator.self) private var coordinator
+    @State private var isHovered = false
     let node: FileTreeNode
     let depth: Int
     @Bindable var session: WorkspaceSessionController
@@ -704,11 +708,9 @@ private struct FileTreeRow: View {
                             .font(.system(size: 9.5, weight: .semibold))
                             .foregroundStyle(.tertiary)
                             .frame(width: 10)
-                        Image(systemName: "folder")
-                            .font(.system(size: 12))
-                            .foregroundStyle(session.workspace.color.swiftUIColor)
                         Text(node.name)
-                            .font(.system(size: 12.5, weight: .medium))
+                            .font(.system(size: 12.5))
+                            .foregroundStyle(isHovered ? AppSurfaceColors.sidebarLabelHovered : AppSurfaceColors.sidebarLabel)
                             .lineLimit(1)
                         Spacer()
                     }
@@ -718,6 +720,7 @@ private struct FileTreeRow: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .onHover(perform: updateHover)
                 .modifier(SidebarMoveTarget(session: session, folder: node.url))
                 .contextMenu {
                     Button("Open in New Window (Independent)") {
@@ -736,7 +739,6 @@ private struct FileTreeRow: View {
                 }
             }
         } else {
-            let isActive = session.activeTab?.filePath == node.url.path
             let tag = session.tag(for: node.url.path)
 
             Button {
@@ -744,16 +746,12 @@ private struct FileTreeRow: View {
             } label: {
                 HStack(spacing: 6) {
                     Spacer().frame(width: 10)
-                    FileTypeIconView(
-                        kind: node.kind,
-                        url: node.url,
-                        size: 12,
-                        isDimmed: !isActive
-                    )
-                    Text(node.name)
-                        .font(.system(size: 12.5, weight: isActive ? .medium : .regular))
+                    Text(node.url.deletingPathExtension().lastPathComponent)
+                        .font(.system(size: 12.5))
+                        .foregroundStyle(isHovered ? AppSurfaceColors.sidebarLabelHovered : AppSurfaceColors.sidebarLabel)
                         .lineLimit(1)
-                    Spacer()
+                    Spacer(minLength: 4)
+                    FileExtensionBadgeView(url: node.url)
                     if tag != .none {
                         Circle()
                             .fill(tag.swiftUIColor)
@@ -764,13 +762,11 @@ private struct FileTreeRow: View {
                 .padding(.leading, CGFloat(depth) * 14 + 6)
                 .padding(.trailing, 8)
                 .padding(.vertical, 4.5)
-                .background(
-                    RoundedRectangle(cornerRadius: 6, style: .continuous)
-                        .fill(isActive ? session.workspace.color.swiftUIColor.opacity(0.15) : Color.clear)
-                )
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .accessibilityLabel(node.name)
+            .onHover(perform: updateHover)
             .onDrag {
                 let provider = NSItemProvider(object: node.url as NSURL)
                 let payload = SidebarFilePayload(workspaceID: session.workspace.id, url: node.url)
@@ -830,6 +826,12 @@ private struct FileTreeRow: View {
                     NSWorkspace.shared.activateFileViewerSelecting([node.url])
                 }
             }
+        }
+    }
+
+    private func updateHover(_ hovering: Bool) {
+        withAnimation(.easeOut(duration: 0.14)) {
+            isHovered = hovering
         }
     }
 }
@@ -929,7 +931,7 @@ private struct TableOfSectionsSpaceView: View {
             HStack {
                 Label("Table of Sections", systemImage: "pin")
                     .font(.system(size: 11.5, weight: .semibold))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(AppSurfaceColors.sidebarLabel)
                 Spacer()
                 if let activeTab, hasNestedBranches {
                     let branchIDs = collectBranchIDs(roots)
@@ -944,7 +946,7 @@ private struct TableOfSectionsSpaceView: View {
                     } label: {
                         Image(systemName: allCollapsed ? "chevron.down.square" : "chevron.up.square")
                             .font(.system(size: 11))
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(AppSurfaceColors.sidebarLabel)
                             .frame(width: 20, height: 20, alignment: .center)
                     }
                     .buttonStyle(.borderless)
@@ -988,6 +990,7 @@ private struct TableOfSectionsSpaceView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
+        .foregroundStyle(AppSurfaceColors.sidebarLabel)
     }
 
     private func isCollapsed(_ sectionID: String, in tabID: UUID) -> Bool {
@@ -1020,7 +1023,7 @@ private struct TableOfSectionsSpaceView: View {
                         } label: {
                             Image(systemName: collapsed ? "chevron.right" : "chevron.down")
                                 .font(.system(size: 9, weight: .semibold))
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(AppSurfaceColors.sidebarLabel)
                                 .frame(width: 14, height: 18, alignment: .center)
                                 .contentShape(Rectangle())
                         }
@@ -1035,7 +1038,7 @@ private struct TableOfSectionsSpaceView: View {
                         HStack(spacing: 6) {
                             Image(systemName: depth == 0 ? "pin.fill" : "circle.fill")
                                 .font(.system(size: depth == 0 ? 8.5 : 4.5))
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(AppSurfaceColors.sidebarLabel)
                             Text(node.title)
                                 .font(.system(size: 12, weight: depth == 0 ? .medium : .regular))
                                 .lineLimit(1)
@@ -1043,7 +1046,7 @@ private struct TableOfSectionsSpaceView: View {
                             if let pageIndex = node.pageIndex {
                                 Text("p.\(pageIndex + 1)")
                                     .font(.caption2.monospacedDigit())
-                                    .foregroundStyle(.tertiary)
+                                    .foregroundStyle(AppSurfaceColors.sidebarMetadata)
                             }
                         }
                         .contentShape(Rectangle())
@@ -1166,7 +1169,7 @@ private struct TableOfSectionsSpaceView: View {
             session.updateTabPDFPosition(tabID: tab.id, pageIndex: pageIndex, zoomScale: session.tabs[idx].zoomScale)
         } else if let chapterIndex = item.chapterIndex {
             session.epubChapterIndices[tab.id] = chapterIndex
-        } else if tab.kind == .markdown, let textView = session.markdownController.textView {
+        } else if tab.kind == .markdown, let textView = session.markdownController(for: tab.id).textView {
             let nsString = textView.string as NSString
             let range = nsString.range(of: item.title)
             if range.location != NSNotFound {
@@ -1233,21 +1236,16 @@ struct VerticalTabsSpaceView: View {
     }
 
     private func verticalTabRow(tab: TabState, index: Int) -> some View {
-        let isActive = session.uiState.activeTabID == tab.id
         let isDirty = session.markdownDirtyTabs.contains(tab.id) || session.pdfDirtyTabs.contains(tab.id)
         let isHovered = hoveredTabID == tab.id
         let tag = session.tag(for: tab.filePath)
 
         return HStack(spacing: 6) {
-            Image(systemName: tab.kind.systemImage)
-                .font(.system(size: 11))
-                .foregroundStyle(isActive ? session.headerColor.swiftUIColor : .secondary)
-                .frame(width: 14)
-
             VStack(alignment: .leading, spacing: 1) {
                 HStack(spacing: 4) {
-                    Text(tab.title)
-                        .font(.system(size: 12, weight: isActive ? .semibold : .regular))
+                    Text((tab.title as NSString).deletingPathExtension)
+                        .font(.system(size: 12.5))
+                        .foregroundStyle(isHovered ? AppSurfaceColors.sidebarLabelHovered : AppSurfaceColors.sidebarLabel)
                         .lineLimit(1)
                     if isDirty {
                         Circle()
@@ -1263,10 +1261,18 @@ struct VerticalTabsSpaceView: View {
 
             Spacer(minLength: 4)
 
+            if tab.splitGroupID != nil {
+                Image(systemName: "rectangle.split.2x1")
+                    .font(.system(size: 10))
+                    .foregroundStyle(.tertiary)
+                    .help("Part of a split group")
+            }
+            FileExtensionBadgeView(url: tab.fileURL)
             if tag != .none {
-                Image(systemName: tag.symbolName)
-                    .font(.system(size: 9.5))
-                    .foregroundStyle(tag.swiftUIColor)
+                Circle()
+                    .fill(tag.swiftUIColor)
+                    .frame(width: 7, height: 7)
+                    .help(tag.displayName)
             }
 
             if index < 9 && !isHovered {
@@ -1293,19 +1299,21 @@ struct VerticalTabsSpaceView: View {
         .padding(.vertical, 5)
         .background(
             RoundedRectangle(cornerRadius: 6, style: .continuous)
-                .fill(isActive ? session.headerColor.swiftUIColor.opacity(0.16) : (isHovered ? Color.primary.opacity(0.05) : .clear))
+                .fill(isHovered ? Color.primary.opacity(0.05) : Color.clear)
         )
         .contentShape(Rectangle())
         .onHover { hovering in
-            hoveredTabID = hovering ? tab.id : (hoveredTabID == tab.id ? nil : hoveredTabID)
+            withAnimation(.easeOut(duration: 0.14)) {
+                if hovering || hoveredTabID == tab.id {
+                    hoveredTabID = hovering ? tab.id : nil
+                }
+            }
         }
         .onTapGesture {
             session.selectTab(tab.id)
         }
         .contextMenu {
-            Button("Open in Split Pane") {
-                session.splitFocusedPane(withTabID: tab.id)
-            }
+            SplitTabMenuItems(session: session, tab: tab)
             Button("Open in New Window (Independent)") {
                 coordinator.openInNewIndependentWindow(tab.fileURL, from: session)
             }

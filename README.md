@@ -5,50 +5,17 @@ PDF reader, annotator and Markdown notes in one native macOS window.
 Read lecture slides left, write .md/LaTeX notes right.  
 Less context/app switches -> more focus study sessions.  
 Swift 6 with an offline Mermaid bundle.
-  
+
 [![CI](https://github.com/CptChangotra/PreviewPlusPlus/actions/workflows/ci.yml/badge.svg)](https://github.com/CptChangotra/PreviewPlusPlus/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 ![macOS 15+](https://img.shields.io/badge/macOS-15%2B-lightgrey)
-![Swift 6](https://img.shields.io/badge/Swift-6-orange)
-
+![Swift 6](https://img.shields.io/badge/Swift-6-orange) 
 
 ## Why
 
 Preview.app annotates PDFs but has no notes. Obsidian has notes but weak PDFs.  
-Preview++ puts both side by side, with workspaces per course.  
-
-## Preview++ vs. Preview vs. Obsidian
-
-| Capability / Metric | Preview++ | Apple Preview | Obsidian |
-| :--- | :---: | :---: | :---: |
-| Annotate, edit, sign & redact PDFs | ✅ | ✅ | ❌ |
-| Native Markdown, LaTeX & offline Mermaid editor | ✅ | ❌ | ✅ |
-| Edit & annotate PDFs side-by-side with Markdown notes | ✅ | ❌ | ❌ |
-| Built-in EPUB reader & image viewer | ✅ | ❌ | ❌ |
-| Instant independent windows (zero vault setup) | ✅ | ✅ | ❌ |
-| Persistent PDF & file groups (saved across restarts) | ✅ | ❌ | ✅ |
-| Numbered workspaces & split-pane layouts | ✅ | ❌ | ❌ |
-| Native Swift 6 macOS app (no Electron) | ✅ | ✅ | ❌ |
-| Free & open source (MIT) | ✅ | ❌ | ❌ |
-| App bundle size (`du -sk`) | ~27 MiB univ. | ~7.6 MiB | ~525 MiB |
-| Cold open PDF to window (3-run median) | **~344 ms** | ~457 ms | vault required |
-| Resident memory (RSS) | ~227 MiB | ~190 MiB | ~513 MiB (idle vault) |
-
-Measured on one Apple Silicon test Mac (`du -sk` excludes shared frameworks and user data; cold launch times `NSWorkspace.open` to first visible `CGWindow` layer-0 frame across 3 runs; Obsidian renders its empty Electron shell frame before vault JS finishes loading).
-
-## Raycast & Tinycast extension
-
-Save time opening up your Workspaces and vaults using The [Preview++ launcher extension](https://github.com/CptChangotra/raycast-previewplusplus).  
-Searches and opens saved workspaces and groups on both **Raycast** and **Tinycast**.  
-Automatically detects the Workspaces and Groups. Plug & Play!  
-Raycast: you can clone [this repo](https://github.com/CptChangotra/raycast-previewplusplus) and import it in Raycast (**Import Extension**) as a dev extension. *Once the PR is merged, you could simply search the Extension and install it from Raycast Store itself*  
-Tinycast: clone [this repo](https://github.com/CptChangotra/raycast-previewplusplus)'s **tinycast branch** and choose import form folder in tinycast's extensions panel. Simply choose the repo root and you're done.
-
-## Status
-
-v0.2.0, early. Tested on Apple Silicon, macOS 15. Intel build compiles, untested. Ad-hoc signed, not notarized.  
-I don't wanna pay €100 to Apple. Will do it though if the project gains traction.  
-See [Install](#install).
+Preview++ puts both side by side, with workspaces per course. 
+  
 
 ---
 
@@ -76,6 +43,46 @@ See [Install](#install).
 </table>
 
 ---
+
+
+## Preview++ vs. Preview vs. Obsidian
+
+| Capability / Metric | Preview++ | Apple Preview | Obsidian |
+| :--- | :---: | :---: | :---: |
+| Annotate, edit, sign & redact PDFs | ✅ | ✅ | ❌ |
+| Native Markdown, LaTeX & offline Mermaid editor | ✅ | ❌ | ✅ |
+| Edit & annotate PDFs side-by-side with Markdown notes | ✅ | ❌ | ❌ |
+| Built-in EPUB reader & image viewer | ✅ | ❌ | ❌ |
+| Instant independent windows (zero vault setup) | ✅ | ✅ | ❌ |
+| Persistent PDF & file groups (saved across restarts) | ✅ | ❌ | ✅ |
+| Numbered workspaces & split-pane layouts | ✅ | ❌ | ❌ |
+| Native Swift 6 macOS app (no Electron) | ✅ | ✅ | ❌ |
+| Free & open source (MIT) | ✅ | ❌ | ❌ |
+| App bundle size (`du -sk`) | ~27 MiB univ. | ~7.6 MiB | ~525 MiB |
+| Cold open PDF to window (3-run median) | **~344 ms** | ~457 ms | vault required |
+| Resident memory (RSS) | ~227 MiB | ~190 MiB | ~513 MiB (idle vault) |
+
+Measured on one Apple Silicon test Mac (`du -sk` excludes shared frameworks and user data; cold launch times `NSWorkspace.open` to first visible `CGWindow` layer-0 frame across 3 runs; Obsidian renders its empty Electron shell frame before vault JS finishes loading).
+
+
+
+
+## Raycast & Tinycast extension
+
+Save time opening up your Workspaces and vaults using The [Preview++ launcher extension](https://github.com/CptChangotra/raycast-previewplusplus).  
+Searches and opens saved workspaces and groups on both **Raycast** and **Tinycast**.  
+Automatically detects the Workspaces and Groups. Plug & Play!  
+Raycast: you can clone [this repo](https://github.com/CptChangotra/raycast-previewplusplus) and import it in Raycast (**Import Extension**) as a dev extension. *Once the PR is merged, you could simply search the Extension and install it from Raycast Store itself*  
+Tinycast: clone [this repo](https://github.com/CptChangotra/raycast-previewplusplus)'s **tinycast branch** and choose import form folder in tinycast's extensions panel. Simply choose the repo root and you're done.
+
+## Status
+
+v0.5.0. Requires macOS 15 or newer. The archive includes Apple Silicon and Intel builds. Ad-hoc signed, not notarized.
+
+I don't wanna pay €100 to Apple. Will do it though if the project gains traction.  
+See [Install](#install).
+
+
 
 ## Install
 
@@ -114,10 +121,10 @@ Requires Xcode (or Swift 6.0+ toolchain):
 ./scripts/install.sh
 ```
 
-To build a universal release archive (`dist/PreviewPlusPlus-v0.1.0-macos.zip`) and update `Casks/previewplusplus.rb` + `dist/homebrew-tap/`:
+To build a universal release archive (`dist/PreviewPlusPlus-v0.5.0-macos.zip`) and update `Casks/previewplusplus.rb` + `dist/homebrew-tap/`:
 
 ```zsh
-./scripts/release.sh 0.1.0 --universal
+./scripts/release.sh 0.5.0 --universal
 ```
 
 ### Option 3: Run from Xcode
@@ -137,7 +144,8 @@ Select the **PreviewPlusPlus** scheme and press `⌘R`.
 - **Finder & Independent Windows**: Double-clicking a file in Finder — or right-clicking any PDF / `.md` file → **Services → Open in Preview++** — opens it cleanly in its own independent window without forcing you into a workspace.
 - **5-Second Startup Switcher**: Launching Preview++ or pressing `⌘N` opens a foremost blurred countdown overlay listing your numbered workspaces and independent groups — pick one immediately, wait 5 seconds to resume your last workspace, or press `Esc` / **Stay Independent** (`⌘⇧N` skips straight to an independent window).
 - **Nested Workspace & Group Switcher**: Top-left numbered workspace pill (`1`, `2`, …) with hover/chevron expansion showing nested groups underneath each workspace, plus independent groups (`Workspace >> Group`) and SQLite persistence.
-- **Tabs & Dynamic Split Panes**: VS Code Dark 2026–inspired dark surfaces, Chrome-style tabs, `⌘T` / `+` Quick Open in a new tab, and dynamic split panes (`340 pt` min width with automatic overflow parking). Press `⌫` on an empty query to switch search scopes. **Settings → Search** controls whether PDF, Markdown, EPUB, and images appear in results.
+- **Persistent Split Tabs**: Use `⌘\` or the tab context menu to pair open documents. Selecting another tab opens it full-width. Click either split tab to return to the saved layout. Right-click a tab to add it to a split, swap it into a pane, or separate a split. Narrow windows park panes that cannot fit at the `340 pt` minimum width.
+- **Quick Open**: Press `⌘T` or click `+` to open a file in a new tab. Press `⌫` on an empty query to switch search scopes. **Settings → Search** controls which file types appear in results.
 
 ### PDF Viewer & Persistent Editor
 - **Redaction**: Choose **PDF Tools → Mark Redaction**, drag over sensitive content, then choose **Export Redacted Copy**. The export replaces marked pixels and writes a new image-only PDF. The original stays intact. The copy drops selectable text, annotations, and original metadata on every page.

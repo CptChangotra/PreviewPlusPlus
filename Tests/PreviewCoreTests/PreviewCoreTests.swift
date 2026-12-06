@@ -1,5 +1,8 @@
+import AppKit
 import Foundation
+import PDFKit
 @testable import PreviewCore
+import WebKit
 import XCTest
 
 final class PreviewCoreTests: XCTestCase {
@@ -13,6 +16,50 @@ final class PreviewCoreTests: XCTestCase {
 
     override func tearDownWithError() throws {
         try? FileManager.default.removeItem(at: tempDir)
+    }
+
+    @MainActor
+    func testDocumentClicksReachOnlyTheNativeViewUnderThePointer() throws {
+        _ = NSApplication.shared
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 400, height: 100),
+            styleMask: [.titled], backing: .buffered, defer: false
+        )
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        let content = try XCTUnwrap(window.contentView)
+        let markdownEditor = NSScrollView()
+        markdownEditor.documentView = NSTextView(frame: NSRect(x: 0, y: 0, width: 90, height: 100))
+        let documents: [NSView] = [PDFView(), markdownEditor, WKWebView(), WKWebView()]
+        var clicked: [Int] = []
+        let monitors = documents.enumerated().map { index, view in
+            view.frame = NSRect(x: index * 100, y: 0, width: 90, height: 100)
+            content.addSubview(view)
+            return DocumentClickMonitor(view: view, onClick: { clicked.append(index) })
+        }
+
+        for (index, document) in documents.enumerated() {
+            let point = document.convert(NSPoint(x: 40, y: 40), to: nil)
+            let click = try XCTUnwrap(NSEvent.mouseEvent(
+                with: .leftMouseDown, location: point, modifierFlags: [], timestamp: 0,
+                windowNumber: window.windowNumber, context: nil, eventNumber: index, clickCount: 1, pressure: 1
+            ))
+            for monitor in monitors {
+                XCTAssertTrue(monitor.handle(click) === click)
+            }
+            XCTAssertEqual(clicked, Array(0...index))
+        }
+
+        // A control above a reader owns the click at that location.
+        let overlay = NSButton(frame: NSRect(x: 325, y: 25, width: 30, height: 30))
+        content.addSubview(overlay)
+        let point = overlay.convert(NSPoint(x: 15, y: 15), to: nil)
+        let click = try XCTUnwrap(NSEvent.mouseEvent(
+            with: .leftMouseDown, location: point, modifierFlags: [], timestamp: 0,
+            windowNumber: window.windowNumber, context: nil, eventNumber: 4, clickCount: 1, pressure: 1
+        ))
+        XCTAssertTrue(monitors[3].handle(click) === click)
+        XCTAssertEqual(clicked, [0, 1, 2, 3])
     }
 
     func testWorkspaceAndTabPersistenceAcrossReopen() throws {
@@ -652,7 +699,7 @@ final class PreviewCoreTests: XCTestCase {
             try store.db.execute("DROP INDEX idx_workspace_number;")
             try store.db.execute("ALTER TABLE workspaces DROP COLUMN workspace_number;")
             try store.db.execute("DELETE FROM app_settings WHERE key = 'last_workspace_number';")
-            try store.db.execute("DELETE FROM schema_version WHERE version = 7;")
+            try store.db.execute("DELETE FROM schema_version WHERE version >= 7;")
         }
         let migrated = try WorkspaceStore(databaseURL: url)
         let workspaces = try migrated.fetchWorkspaces()

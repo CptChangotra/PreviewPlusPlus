@@ -292,6 +292,55 @@ public final class WorkspaceStore: @unchecked Sendable {
                 try db.execute("INSERT INTO schema_version (version) VALUES (7);")
             }
         }
+        if currentVersion < 8 {
+            try db.inTransaction {
+                for (tabs, panes, scope) in [
+                    ("workspace_tabs", "workspace_split_panes", "workspace_id"),
+                    ("group_tabs", "group_split_panes", "group_id")
+                ] {
+                    try addColumnIfMissing(table: tabs, column: "split_group_id", definition: "TEXT")
+                    try addColumnIfMissing(table: tabs, column: "split_weight", definition: "REAL")
+                    try migrateLegacySplit(tabs: tabs, panes: panes, scope: scope)
+                }
+                try db.execute("INSERT INTO schema_version (version) VALUES (8);")
+            }
+        }
+    }
+
+    private func migrateLegacySplit(tabs: String, panes: String, scope: String) throws {
+        let owners = try db.query("SELECT DISTINCT \(scope) FROM \(panes);") { $0.string(at: 0) ?? "" }
+        for owner in owners {
+            let bindings: [SQLiteValue] = [.text(owner)]
+            var seen: Set<String> = []
+            let members = try db.query("""
+                SELECT t.id, p.weight FROM \(panes) p
+                JOIN \(tabs) t ON t.id = p.tab_id AND t.\(scope) = p.\(scope)
+                WHERE p.\(scope) = ?
+                ORDER BY p.order_index, p.id;
+                """, bindings: bindings) { ($0.string(at: 0) ?? "", $0.double(at: 1)) }
+                .filter { seen.insert($0.0).inserted }
+            guard members.count > 1 else { continue }
+
+            let groupID = UUID().uuidString
+            for (id, weight) in members {
+                try db.execute("UPDATE \(tabs) SET split_group_id = ?, split_weight = ? WHERE id = ?;",
+                    bindings: [.text(groupID), .real(weight), .text(id)])
+            }
+
+            var order = try db.query("""
+                SELECT id FROM \(tabs) WHERE \(scope) = ?
+                ORDER BY order_index, last_accessed_at DESC, id;
+                """, bindings: bindings) { $0.string(at: 0) ?? "" }
+            if let anchor = order.firstIndex(where: { seen.contains($0) }) {
+                order.removeAll { seen.contains($0) }
+                order.insert(contentsOf: members.map(\.0), at: anchor)
+            }
+            for (index, id) in order.enumerated() {
+                try db.execute("UPDATE \(tabs) SET order_index = ? WHERE id = ?;",
+                    bindings: [.integer(Int64(index)), .text(id)])
+            }
+        }
+        try db.execute("DELETE FROM \(panes);")
     }
 
     private func addColumnIfMissing(table: String, column: String, definition: String) throws {
@@ -395,7 +444,7 @@ public final class WorkspaceStore: @unchecked Sendable {
     public func fetchTabs(for workspaceID: UUID) throws -> [TabState] {
         try db.query("""
             SELECT id, workspace_id, file_path, title, kind, pdf_page_index, scroll_offset_y,
-                   zoom_scale, is_pinned, order_index, last_accessed_at
+                   zoom_scale, is_pinned, order_index, last_accessed_at, split_group_id, split_weight
             FROM workspace_tabs
             WHERE workspace_id = ?
             ORDER BY order_index ASC, last_accessed_at DESC;
@@ -411,12 +460,16 @@ public final class WorkspaceStore: @unchecked Sendable {
                 zoomScale: row.double(at: 7),
                 isPinned: row.bool(at: 8),
                 orderIndex: row.int(at: 9),
-                lastAccessedAt: Date(timeIntervalSince1970: row.double(at: 10))
+                lastAccessedAt: Date(timeIntervalSince1970: row.double(at: 10)),
+                splitGroupID: row.string(at: 11).flatMap(UUID.init(uuidString:)),
+                splitWeight: row.string(at: 12) == nil ? nil : row.double(at: 12)
             )
         }
     }
 
-    public func saveTabs(_ tabs: [TabState], for workspaceID: UUID) throws {
+    public func saveTabs(
+        _ tabs: [TabState], for workspaceID: UUID, uiState: WorkspaceUIState? = nil
+    ) throws {
         try db.inTransaction {
             try db.execute(
                 "DELETE FROM workspace_tabs WHERE workspace_id = ?;",
@@ -426,8 +479,9 @@ public final class WorkspaceStore: @unchecked Sendable {
                 try db.execute("""
                     INSERT INTO workspace_tabs (
                         id, workspace_id, file_path, title, kind, pdf_page_index,
-                        scroll_offset_y, zoom_scale, is_pinned, order_index, last_accessed_at
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+                        scroll_offset_y, zoom_scale, is_pinned, order_index, last_accessed_at,
+                        split_group_id, split_weight
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
                     """, bindings: [
                         .text(tab.id.uuidString),
                         .text(workspaceID.uuidString),
@@ -439,9 +493,12 @@ public final class WorkspaceStore: @unchecked Sendable {
                         .real(tab.zoomScale),
                         .integer(tab.isPinned ? 1 : 0),
                         .integer(Int64(index)),
-                        .real(tab.lastAccessedAt.timeIntervalSince1970)
+                        .real(tab.lastAccessedAt.timeIntervalSince1970),
+                        tab.splitGroupID.map { .text($0.uuidString) } ?? .null,
+                        tab.splitWeight.map { .real($0) } ?? .null
                     ])
             }
+            if let uiState { try saveUIState(uiState) }
         }
     }
 
@@ -738,7 +795,7 @@ public final class WorkspaceStore: @unchecked Sendable {
     public func fetchGroupTabs(for groupID: UUID) throws -> [TabState] {
         try db.query("""
             SELECT id, group_id, file_path, title, kind, pdf_page_index, scroll_offset_y,
-                   zoom_scale, is_pinned, order_index, last_accessed_at
+                   zoom_scale, is_pinned, order_index, last_accessed_at, split_group_id, split_weight
             FROM group_tabs
             WHERE group_id = ?
             ORDER BY order_index ASC, last_accessed_at DESC;
@@ -754,20 +811,25 @@ public final class WorkspaceStore: @unchecked Sendable {
                 zoomScale: row.double(at: 7),
                 isPinned: row.bool(at: 8),
                 orderIndex: row.int(at: 9),
-                lastAccessedAt: Date(timeIntervalSince1970: row.double(at: 10))
+                lastAccessedAt: Date(timeIntervalSince1970: row.double(at: 10)),
+                splitGroupID: row.string(at: 11).flatMap(UUID.init(uuidString:)),
+                splitWeight: row.string(at: 12) == nil ? nil : row.double(at: 12)
             )
         }
     }
 
-    public func saveGroupTabs(_ tabs: [TabState], for groupID: UUID) throws {
+    public func saveGroupTabs(
+        _ tabs: [TabState], for groupID: UUID, uiState: WorkspaceUIState? = nil
+    ) throws {
         try db.inTransaction {
             try db.execute("DELETE FROM group_tabs WHERE group_id = ?;", bindings: [.text(groupID.uuidString)])
             for (index, tab) in tabs.enumerated() {
                 try db.execute("""
                     INSERT INTO group_tabs (
                         id, group_id, file_path, title, kind, pdf_page_index,
-                        scroll_offset_y, zoom_scale, is_pinned, order_index, last_accessed_at
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+                        scroll_offset_y, zoom_scale, is_pinned, order_index, last_accessed_at,
+                        split_group_id, split_weight
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
                     """, bindings: [
                         .text(tab.id.uuidString),
                         .text(groupID.uuidString),
@@ -779,9 +841,12 @@ public final class WorkspaceStore: @unchecked Sendable {
                         .real(tab.zoomScale),
                         .integer(tab.isPinned ? 1 : 0),
                         .integer(Int64(index)),
-                        .real(tab.lastAccessedAt.timeIntervalSince1970)
+                        .real(tab.lastAccessedAt.timeIntervalSince1970),
+                        tab.splitGroupID.map { .text($0.uuidString) } ?? .null,
+                        tab.splitWeight.map { .real($0) } ?? .null
                     ])
             }
+            if let uiState { try saveGroupUIState(uiState, for: groupID) }
         }
     }
 

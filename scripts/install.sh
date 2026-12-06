@@ -6,14 +6,16 @@ APP_NAME="Preview++"
 EXECUTABLE_NAME="Preview++"
 BUNDLE_ID="com.previewplusplus.app"
 MIN_MACOS="15.0"
-APP_VERSION="${PREVIEW_VERSION:-0.4.0}"
+APP_VERSION="${PREVIEW_VERSION:-0.5.0}"
 BUILD_NUMBER="${PREVIEW_BUILD_NUMBER:-1}"
 
 BUILD_ONLY=false
+LAUNCH=true
 ARCH_FLAGS=()
 for arg in "$@"; do
     case "${arg}" in
         --build-only) BUILD_ONLY=true ;;
+        --no-launch) LAUNCH=false ;;
         --universal) ARCH_FLAGS=(--arch arm64 --arch x86_64) ;;
     esac
 done
@@ -90,9 +92,9 @@ sed \
     -e "s/\$(EXECUTABLE_NAME)/${EXECUTABLE_NAME}/g" \
     -e "s/\$(PRODUCT_BUNDLE_IDENTIFIER)/${BUNDLE_ID}/g" \
     -e "s/\$(MACOSX_DEPLOYMENT_TARGET)/${MIN_MACOS}/g" \
-    -e "s/<string>0\.3\.0<\/string>/<string>${APP_VERSION}<\/string>/g" \
-    -e "s/<string>1<\/string>/<string>${BUILD_NUMBER}<\/string>/g" \
     "${ROOT_DIR}/Sources/PreviewApp/Resources/Info.plist" > "${CONTENTS_DIR}/Info.plist"
+/usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString ${APP_VERSION}" "${CONTENTS_DIR}/Info.plist"
+/usr/libexec/PlistBuddy -c "Set :CFBundleVersion ${BUILD_NUMBER}" "${CONTENTS_DIR}/Info.plist"
 
 printf "APPL????" > "${CONTENTS_DIR}/PkgInfo"
 
@@ -136,4 +138,6 @@ fi
 ln -sf "${DEST_APP}/Contents/MacOS/ppp" "${CLI_TARGET}"
 echo "Installed CLI to ${CLI_TARGET}"
 
-open "${DEST_APP}"
+if [[ "${LAUNCH}" == true ]]; then
+    open "${DEST_APP}"
+fi
