@@ -11,12 +11,11 @@ Read lecture slides on the left, write `.md` / LaTeX / Mermaid notes on the righ
 
 ## Why
 
-**Apple Preview** handles PDFs quickly, but stops there — no Markdown/LaTeX notes, no split study panes, and no persistent workspaces. **Obsidian** excels at Markdown vaults, but ships ~525 MiB of Electron overhead, forces vault setup just to open a file, and treats PDFs and EPUBs as second-class viewers.
+**Apple Preview** — no Markdown/LaTeX notes, no split study panes, and no persistent workspaces.  
+**Obsidian** treats PDFs and EPUBs as second-class viewers, ships non-native ~525 MiB of Electron overhead, forces vault setup just to open a file.  
 
-**Preview++** does what neither tool can do alone, and runs **better, lighter, and faster** than juggling both:
-- **True side-by-side PDF + Markdown workflows**: Highlight, ink, sign, redact, insert pages, and drag annotations on PDFs right next to live LaTeX, offline Mermaid diagrams, EPUBs, and images in persistent split panes.
-- **Instant standalone windows *or* workspaces**: Open any file directly from Finder with zero vault setup, or switch between numbered workspaces and persistent file groups saved in SQLite.
-- **Native speed, fraction of the footprint**: Pure Swift 6, AppKit, PDFKit, and WebKit (~27 MiB universal app, ~344 ms cold PDF launch, ~227 MiB RSS — faster to open a PDF than Preview itself and under half the memory of an idle Obsidian vault), wrapped in a native macOS 26 interface.
+**Preview++** does what neither tool can do alone, and runs **better, lighter, and faster** than juggling both  
+Less context/app switching -- more focused study sessions!
 
 ---
 
