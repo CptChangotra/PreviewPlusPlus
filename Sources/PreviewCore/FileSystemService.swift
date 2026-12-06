@@ -454,6 +454,18 @@ public struct FileSystemService: Sendable {
         }
     }
 
+    public func createFolder(named name: String, in directory: URL) throws -> URL {
+        let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedName.isEmpty, !trimmedName.hasPrefix("."),
+              !trimmedName.contains("/"), !trimmedName.contains(":"), !trimmedName.contains("\0") else {
+            throw CocoaError(.fileWriteInvalidFileName, userInfo: [NSLocalizedDescriptionKey:
+                "Enter a visible folder name without a slash or colon."])
+        }
+        let folder = directory.appendingPathComponent(trimmedName, isDirectory: true).standardizedFileURL
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+        return folder
+    }
+
     /// Flattens supported document file URLs under a workspace root (for autocomplete / quick-open).
     public func listSupportedFiles(at rootURL: URL, maxDepth: Int = 8) -> [URL] {
         var result: [URL] = []

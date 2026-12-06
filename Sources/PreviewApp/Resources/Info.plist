@@ -28,6 +28,8 @@
 	<string>$(MACOSX_DEPLOYMENT_TARGET)</string>
 	<key>NSHumanReadableCopyright</key>
 	<string>Open Source — Preview++</string>
+	<key>NSAppleEventsUsageDescription</key>
+	<string>Preview++ opens Finder’s Get Info window when you choose Get Info.</string>
 	<key>CFBundleDocumentTypes</key>
 	<array>
 		<dict>
@@ -109,6 +111,16 @@
 			<string>com.previewplusplus.workspace-file</string>
 			<key>UTTypeDescription</key>
 			<string>Preview++ Workspace File Drag</string>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>public.data</string>
+			</array>
+		</dict>
+		<dict>
+			<key>UTTypeIdentifier</key>
+			<string>com.previewplusplus.tab-reorder</string>
+			<key>UTTypeDescription</key>
+			<string>Preview++ Tab Reorder</string>
 			<key>UTTypeConformsTo</key>
 			<array>
 				<string>public.data</string>

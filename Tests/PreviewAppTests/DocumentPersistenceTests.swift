@@ -6,6 +6,40 @@ import PDFKit
 import XCTest
 
 final class DocumentPersistenceTests: XCTestCase {
+    func testTitleBarDragSpaceExcludesTabsControlsAndTabGaps() {
+        let regions: [TitleBarHitRegion] = [
+            .init(kind: .bar, frame: CGRect(x: 0, y: 0, width: 400, height: 42)),
+            .init(kind: .control, frame: CGRect(x: 80, y: 8, width: 50, height: 24)),
+            .init(kind: .tabViewport, frame: CGRect(x: 136, y: 0, width: 220, height: 42)),
+            .init(kind: .tabItem, frame: CGRect(x: 136, y: 8, width: 88, height: 34)),
+            .init(kind: .tabItem, frame: CGRect(x: 227, y: 8, width: 110, height: 34))
+        ]
+        XCTAssertFalse(TitleBarHitRegion.isEmptySpace(at: CGPoint(x: 175, y: 20), regions: regions))
+        XCTAssertFalse(TitleBarHitRegion.isEmptySpace(at: CGPoint(x: 100, y: 20), regions: regions))
+        XCTAssertFalse(TitleBarHitRegion.isEmptySpace(at: CGPoint(x: 175, y: 46), regions: regions))
+        XCTAssertTrue(TitleBarHitRegion.isEmptySpace(at: CGPoint(x: 175, y: 4), regions: regions))
+        XCTAssertFalse(TitleBarHitRegion.isEmptySpace(at: CGPoint(x: 225, y: 20), regions: regions))
+        XCTAssertTrue(TitleBarHitRegion.isEmptySpace(at: CGPoint(x: 345, y: 20), regions: regions))
+    }
+
+    @MainActor
+    func testCreatingWorkspaceFolderRefreshesAlphabeticalOrder() throws {
+        try withSession { session, folder in
+            session.workspace.rootPath = folder.path
+            try FileManager.default.createDirectory(at: folder.appendingPathComponent("Zebra"), withIntermediateDirectories: false)
+            try FileManager.default.createDirectory(at: folder.appendingPathComponent("Alpha"), withIntermediateDirectories: false)
+            try Data("# Note".utf8).write(to: folder.appendingPathComponent("Note.md"))
+            session.setTagFilter(.todo)
+
+            let created = try session.createWorkspaceFolder(named: "  Middle  ")
+            XCTAssertEqual(created.lastPathComponent, "Middle")
+            XCTAssertNil(session.uiState.activeTagFilter)
+            XCTAssertEqual(session.fileTree.map(\.name), ["Alpha", "Middle", "Zebra", "Note.md"])
+            XCTAssertThrowsError(try session.createWorkspaceFolder(named: "Middle"))
+            XCTAssertThrowsError(try session.createWorkspaceFolder(named: "../Outside"))
+        }
+    }
+
     @MainActor
     func testFailedSaveAndCloseRetainsBothFormats() throws {
         for kind in [DocumentKind.markdown, .pdf] {
@@ -273,6 +307,54 @@ final class DocumentPersistenceTests: XCTestCase {
             session.breakSplitGroup(groupID)
             XCTAssertEqual(session.panes.map(\.id), [c])
             XCTAssertTrue(session.tabs.allSatisfy { $0.splitGroupID == nil && $0.splitWeight == nil })
+        }
+    }
+
+    @MainActor
+    func testReorderingTabsPreservesSplitGroupsFocusAndSavedOrder() throws {
+        try withSession(persistent: true) { session, folder in
+            let ids = try openMarkdownTabs(["A", "B", "C", "D", "E", "F"], in: session, folder: folder)
+            let (a, b, c, d, e, f) = (ids[0], ids[1], ids[2], ids[3], ids[4], ids[5])
+            session.selectTab(a)
+            session.splitFocusedPane(withTabID: b)
+            session.updatePaneWeightsAfterDrag(leftIndex: 0, deltaX: 85)
+            let firstGroup = try XCTUnwrap(session.activeTab?.splitGroupID)
+            let widths = session.panes.map(\.weight)
+            XCTAssertGreaterThan(widths[0], widths[1])
+
+            session.selectTab(d)
+            session.splitFocusedPane(withTabID: e)
+            let secondGroup = try XCTUnwrap(session.activeTab?.splitGroupID)
+
+            session.reorderTab(c, relativeTo: b, after: false)
+            XCTAssertEqual(session.tabs.map(\.id), [c, a, b, d, e, f])
+
+            session.reorderTab(b, relativeTo: e, after: true)
+            XCTAssertEqual(session.tabs.map(\.id), [c, d, e, a, b, f])
+            XCTAssertEqual(session.uiState.focusedPaneID, e)
+            XCTAssertEqual(session.panes.map(\.id), [d, e])
+
+            session.reorderTab(e, relativeTo: f, after: true)
+            XCTAssertEqual(session.tabs.map(\.id), [c, a, b, f, d, e])
+            session.selectTab(b)
+            session.reorderTab(b, relativeTo: a, after: false)
+            XCTAssertEqual(session.panes.map(\.id), [b, a])
+            XCTAssertEqual(session.panes.map(\.weight), widths)
+            XCTAssertEqual(session.uiState.focusedPaneID, b)
+
+            session.reorderTab(b, relativeTo: b, after: true)
+            session.reorderTab(UUID(), relativeTo: a, after: true)
+            XCTAssertEqual(session.tabs.map(\.id), [c, b, a, f, d, e])
+            XCTAssertEqual(session.tabs.map(\.orderIndex), Array(0..<ids.count))
+
+            let databaseURL = folder.appendingPathComponent("workspace.sqlite")
+            let coordinator = AppCoordinator(store: try WorkspaceStore(databaseURL: databaseURL))
+            let restored = WorkspaceSessionController(workspace: session.workspace, coordinator: coordinator)
+            XCTAssertEqual(restored.tabs.map(\.id), [c, b, a, f, d, e])
+            XCTAssertEqual(restored.uiState.activeTabID, b)
+            XCTAssertEqual(restored.splitTabs(in: firstGroup).map(\.id), [b, a])
+            XCTAssertEqual(restored.splitTabs(in: secondGroup).map(\.id), [d, e])
+            XCTAssertEqual(restored.panes.map(\.weight), widths)
         }
     }
 

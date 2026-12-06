@@ -22,6 +22,9 @@ struct QuickOpenAddressBar: View {
     private var emptyResultsMessage: String {
         if searchKinds.isEmpty { return "Enable a file format in Settings → Search." }
         if isMacWideSearch { return "No matching files on this Mac." }
+        if let scopedFolder = session.scopedSearchFolderURL {
+            return "No matching files in \(scopedFolder.lastPathComponent)"
+        }
         if !hasWorkspaceScope && session.tabs.isEmpty {
             return "Open files or link a workspace folder (⌘⇧O) to search."
         }
@@ -67,6 +70,31 @@ struct QuickOpenAddressBar: View {
                         }
                         .buttonStyle(.plain)
                         .help("Press ⌫ on empty query or click to return to workspace search")
+                    } else if let scopedFolder = session.scopedSearchFolderURL {
+                        Button {
+                            session.scopedSearchFolderURL = nil
+                            selectedIndex = 0
+                        } label: {
+                            HStack(alignment: .center, spacing: 5) {
+                                Image(systemName: "folder.fill")
+                                    .font(.system(size: 11, weight: .semibold))
+                                Text(scopedFolder.lastPathComponent)
+                                    .font(.caption.weight(.semibold))
+                                    .lineLimit(1)
+                                Image(systemName: "xmark")
+                                    .font(.system(size: 9, weight: .bold))
+                                    .opacity(0.75)
+                            }
+                            .padding(.horizontal, 9)
+                            .padding(.vertical, 4)
+                            .background(wsColor.opacity(0.20), in: Capsule())
+                            .overlay(
+                                Capsule()
+                                    .strokeBorder(wsColor.opacity(0.85), lineWidth: 1.25)
+                            )
+                        }
+                        .buttonStyle(.plain)
+                        .help("Click or press ⌫ on empty query to search the whole workspace")
                     } else {
                         Button {
                             toggleMacWideSearch()
@@ -99,7 +127,8 @@ struct QuickOpenAddressBar: View {
                     TextField(
                         isMacWideSearch
                             ? "Search files on this Mac…"
-                            : "Search files in \(session.headerTitle) (⌫ for Mac)…",
+                            : (session.scopedSearchFolderURL.map { "Search in \($0.lastPathComponent) (⌫ for Workspace)…" }
+                                ?? "Search files in \(session.headerTitle) (⌫ for Mac)…"),
                         text: $query
                     )
                         .textFieldStyle(.plain)
@@ -211,9 +240,12 @@ struct QuickOpenAddressBar: View {
                     }
                     if hasWorkspaceScope || !session.tabs.isEmpty {
                         Button {
-                            toggleMacWideSearch()
+                            handleBackspaceScopeStep()
                         } label: {
-                            hint("⌫", isMacWideSearch ? (hasWorkspaceScope ? "Workspace" : "Open Tabs") : "Search Mac")
+                            let label = isMacWideSearch
+                                ? (hasWorkspaceScope ? "Workspace" : "Open Tabs")
+                                : (session.scopedSearchFolderURL != nil ? "Workspace" : "Search Mac")
+                            hint("⌫", label)
                         }
                         .buttonStyle(.plain)
                     }
@@ -236,7 +268,7 @@ struct QuickOpenAddressBar: View {
             QuickOpenKeyMonitor(
                 canToggleMacSearch: { query.isEmpty },
                 onBackspaceOnEmpty: {
-                    toggleMacWideSearch()
+                    handleBackspaceScopeStep()
                 }
             )
             .frame(width: 0, height: 0)
@@ -244,13 +276,14 @@ struct QuickOpenAddressBar: View {
         .onAppear {
             selectedIndex = 0
             isSearchFocused = true
-            if !hasWorkspaceScope {
+            if !hasWorkspaceScope && session.scopedSearchFolderURL == nil {
                 isMacWideSearch = true
                 macRunner.search(query: query, kinds: searchKinds)
             }
         }
         .onDisappear {
             macRunner.stop()
+            session.scopedSearchFolderURL = nil
         }
         .onChange(of: query) { _, newValue in
             selectedIndex = 0
@@ -343,6 +376,15 @@ struct QuickOpenAddressBar: View {
         } else {
             session.openFile(target.url, inNewTab: inNewTab)
         }
+    }
+
+    private func handleBackspaceScopeStep() {
+        if !isMacWideSearch, session.scopedSearchFolderURL != nil {
+            session.scopedSearchFolderURL = nil
+            selectedIndex = 0
+            return
+        }
+        toggleMacWideSearch()
     }
 
     private func toggleMacWideSearch() {

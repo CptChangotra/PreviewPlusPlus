@@ -9,6 +9,66 @@ import SwiftUI
 @MainActor
 private final class WorkspaceWindow: NSWindow, NSWindowDelegate {
     weak var session: WorkspaceSessionController?
+    private var titleBarDrag: (mouse: NSPoint, origin: NSPoint)?
+
+    override func sendEvent(_ event: NSEvent) {
+        switch event.type {
+        case .leftMouseDown:
+            titleBarDrag = nil
+            let point = NSPoint(x: event.locationInWindow.x, y: frame.height - event.locationInWindow.y)
+            let isTrafficLightHit = [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton].contains { type in
+                guard let button = standardWindowButton(type) else { return false }
+                return button.bounds.contains(button.convert(event.locationInWindow, from: nil))
+            }
+            if attachedSheet == nil, !isTrafficLightHit {
+                if !styleMask.contains(.fullScreen),
+                   !event.modifierFlags.contains(.control),
+                   let session,
+                   session.tabDragController.handleMouseDown(
+                       atTitleBarPoint: point,
+                       screenPoint: NSEvent.mouseLocation,
+                       window: self,
+                       session: session
+                   ) {
+                    makeKeyAndOrderFront(nil)
+                    return
+                }
+                if event.clickCount == 1, !styleMask.contains(.fullScreen),
+                   session?.canDragWindow(at: point) == true {
+                    titleBarDrag = (convertPoint(toScreen: event.locationInWindow), frame.origin)
+                    makeKeyAndOrderFront(nil)
+                    return
+                }
+            }
+        case .leftMouseDragged:
+            if let session, session.tabDragController.isTrackingMouse {
+                session.tabDragController.handleMouseDragged(
+                    screenPoint: NSEvent.mouseLocation,
+                    window: self,
+                    session: session
+                )
+                return
+            }
+            if let drag = titleBarDrag {
+                let point = convertPoint(toScreen: event.locationInWindow)
+                setFrameOrigin(NSPoint(x: drag.origin.x + point.x - drag.mouse.x,
+                                       y: drag.origin.y + point.y - drag.mouse.y))
+                return
+            }
+        case .leftMouseUp:
+            if let session, session.tabDragController.isTrackingMouse {
+                session.tabDragController.handleMouseUp(session: session)
+                return
+            }
+            if titleBarDrag != nil {
+                titleBarDrag = nil
+                return
+            }
+        default:
+            break
+        }
+        super.sendEvent(event)
+    }
 
     func windowShouldClose(_ sender: NSWindow) -> Bool {
         session?.confirmLeavingDocuments(action: "Close Window") ?? true
@@ -473,6 +533,8 @@ public final class AppCoordinator {
         window.minSize = NSSize(width: minimumSize.width, height: minimumSize.height)
         window.isReleasedWhenClosed = false
         window.isRestorable = false
+        window.isMovable = false
+        window.isMovableByWindowBackground = false
         window.appearance = NSAppearance(named: .darkAqua)
         window.backgroundColor = NSColor(calibratedRed: 0.094, green: 0.094, blue: 0.096, alpha: 1.0)
         window.titleVisibility = .hidden
@@ -728,6 +790,48 @@ public final class AppCoordinator {
         rememberWorkspaceFile(destination)
         for session in sessions.values {
             session.didMoveWorkspaceFile(from: source, to: destination, sourceVersion: sourceVersion)
+        }
+    }
+
+    func renameWorkspaceItem(_ source: URL, to newName: String) throws -> URL {
+        let stdSource = source.standardizedFileURL
+        var isDir: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: stdSource.path, isDirectory: &isDir) else {
+            throw FileOperationError.sourceMissing
+        }
+        let sourceVersion: DocumentFileVersion? = isDir.boolValue ? nil : (try? DocumentFileVersion.read(at: stdSource))
+        let result = FileOperationsService().renameItem(at: stdSource, to: newName)
+        let destination = try result.get()
+        guard destination.path != stdSource.path else { return destination }
+
+        do {
+            if isDir.boolValue {
+                try store.replaceFolderPathPrefix(stdSource, with: destination)
+            } else {
+                try store.replaceFilePath(stdSource, with: destination)
+            }
+        } catch {
+            try? FileManager.default.moveItem(at: destination, to: stdSource)
+            throw error
+        }
+
+        groups = (try? store.fetchGroups()) ?? groups
+        if !isDir.boolValue {
+            rememberWorkspaceFile(destination)
+        }
+        for session in sessions.values {
+            if isDir.boolValue {
+                session.didRenameWorkspaceFolder(from: stdSource, to: destination)
+            } else {
+                session.didMoveWorkspaceFile(from: stdSource, to: destination, sourceVersion: sourceVersion)
+            }
+        }
+        return destination
+    }
+
+    func notifySessionsFolderTreeChanged() {
+        for session in sessions.values {
+            session.refreshFileTree()
         }
     }
 

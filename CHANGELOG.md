@@ -5,6 +5,8 @@ All notable changes to **Preview++** are documented in this file.
 ## [0.5.0] - 2026-12-06
 
 - Split tabs stay together while you switch to another tab. Click either split tab to restore the layout and its saved widths, or use the tab menu to add, swap, or separate panes.
+- Drag tabs to reorder them in the tab strip or vertical list. Split groups move together, and dragging within a split reorders its panes. Drag empty space in the tab bar to move the window.
+- The left pane has five configurable spaces, including an eye button for vertical tabs. Create folders directly in the file list, and press Tab in the new-document sheet to switch between Markdown and PDF.
 - Click a document to focus its pane. The focused pane has a thin accent line and receives the Markdown view-mode shortcut (⌘⇧P). The tab strip also handles pane switching and closing.
 - File and folder names, thumbnail captions, section titles, notes, and inspector labels use muted text. File extensions appear in lowercase badges. Folder rows use disclosure chevrons, and status tags retain their colors. The open file has no selection highlight in the sidebar.
 

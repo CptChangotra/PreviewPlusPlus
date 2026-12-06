@@ -360,16 +360,18 @@ private struct PanelsAndViewsSettingsTab: View {
                 Toggle("Show Right Tools Inspector by Default", isOn: binding(\.defaultShowRightInspector))
             }
 
-            Section("Default Left Pane Space") {
-                Picker("Workspaces", selection: binding(\.defaultWorkspaceSidebarSpace)) {
-                    ForEach(SidebarSpace.allCases) { space in
-                        Label(space.title, systemImage: space.symbolName).tag(space)
+            Section("Left Pane") {
+                ForEach(SidebarSpace.allCases) { space in
+                    Toggle(isOn: sidebarVisibility(space)) {
+                        Label(space.title, systemImage: space.symbolName)
                     }
                 }
-                Picker("Independent Windows", selection: binding(\.defaultIndependentSidebarSpace)) {
-                    ForEach(SidebarSpace.allCases) { space in
-                        Label(space.title, systemImage: space.symbolName).tag(space)
-                    }
+            }
+
+            if !settingsBinding.visibleSidebarSpaces.isEmpty {
+                Section("Default Left Pane Space") {
+                    sidebarSpacePicker("Workspaces", keyPath: \.defaultWorkspaceSidebarSpace)
+                    sidebarSpacePicker("Independent Windows", keyPath: \.defaultIndependentSidebarSpace)
                 }
             }
 
@@ -442,6 +444,35 @@ private struct PanelsAndViewsSettingsTab: View {
                 coordinator.updateAppSettings { $0[keyPath: keyPath] = newValue }
             }
         )
+    }
+
+    private func sidebarVisibility(_ space: SidebarSpace) -> Binding<Bool> {
+        Binding(
+            get: { !settingsBinding.hiddenSidebarSpaces.contains(space) },
+            set: { visible in
+                coordinator.updateAppSettings { settings in
+                    if visible {
+                        settings.hiddenSidebarSpaces.remove(space)
+                    } else {
+                        settings.hiddenSidebarSpaces.insert(space)
+                    }
+                }
+            }
+        )
+    }
+
+    private func sidebarSpacePicker(_ title: String, keyPath: WritableKeyPath<AppSettings, SidebarSpace>) -> some View {
+        Picker(title, selection: Binding(
+            get: {
+                let preferred = settingsBinding[keyPath: keyPath]
+                return settingsBinding.visibleSidebarSpace(preferred: preferred) ?? preferred
+            },
+            set: { space in coordinator.updateAppSettings { $0[keyPath: keyPath] = space } }
+        )) {
+            ForEach(settingsBinding.visibleSidebarSpaces) { space in
+                Label(space.title, systemImage: space.symbolName).tag(space)
+            }
+        }
     }
 }
 

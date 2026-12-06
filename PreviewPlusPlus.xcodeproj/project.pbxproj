@@ -28,6 +28,10 @@
 		AA000101000000000000000E /* ScrollOffsetPersistenceView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB000101000000000000000F /* ScrollOffsetPersistenceView.swift */; };
 		AA000101000000000000000F /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0001010000000000000010 /* SettingsView.swift */; };
 		AA0001010000000000000010 /* TabSwitcherOverlayView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0001010000000000000011 /* TabSwitcherOverlayView.swift */; };
+		AA0001010000000000000011 /* TabStripDragController.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0001010000000000000013 /* TabStripDragController.swift */; };
+		AA0001010000000000000012 /* FileOperationHelpers.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0001010000000000000014 /* FileOperationHelpers.swift */; };
+		AA0001010000000000000013 /* WorkspaceSessionController+FileOps.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0001010000000000000015 /* WorkspaceSessionController+FileOps.swift */; };
+		AA0001010000000000000014 /* ContextMenuBuilders.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0001010000000000000016 /* ContextMenuBuilders.swift */; };
 		AA0002010000000000000006 /* PreviewEPUB in Frameworks */ = {isa = PBXBuildFile; productRef = DD0001010000000000000006 /* PreviewEPUB */; };
 		AA0003010000000000000001 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = BB0001010000000000000012 /* Assets.xcassets */; };
 /* End PBXBuildFile section */
@@ -52,6 +56,10 @@
 		BB0001010000000000000010 /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
 		BB0001010000000000000011 /* TabSwitcherOverlayView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TabSwitcherOverlayView.swift; sourceTree = "<group>"; };
 		BB0001010000000000000012 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		BB0001010000000000000013 /* TabStripDragController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TabStripDragController.swift; sourceTree = "<group>"; };
+		BB0001010000000000000014 /* FileOperationHelpers.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FileOperationHelpers.swift; sourceTree = "<group>"; };
+		BB0001010000000000000015 /* WorkspaceSessionController+FileOps.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "WorkspaceSessionController+FileOps.swift"; sourceTree = "<group>"; };
+		BB0001010000000000000016 /* ContextMenuBuilders.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContextMenuBuilders.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -95,6 +103,8 @@
 				BB0001010000000000000003 /* WorkspaceSessionController.swift */,
 				BB0001010000000000000004 /* ThemeHelpers.swift */,
 				BB000101000000000000000E /* LocationPermissionPrompter.swift */,
+				BB0001010000000000000014 /* FileOperationHelpers.swift */,
+				BB0001010000000000000015 /* WorkspaceSessionController+FileOps.swift */,
 				EE0001010000000000000004 /* Views */,
 				EE0001010000000000000005 /* Resources */,
 			);
@@ -115,6 +125,8 @@
 				BB0001010000000000000010 /* SettingsView.swift */,
 				BB0001010000000000000011 /* TabSwitcherOverlayView.swift */,
 				BB000101000000000000000D /* FreeTextPopoverView.swift */,
+				BB0001010000000000000013 /* TabStripDragController.swift */,
+				BB0001010000000000000016 /* ContextMenuBuilders.swift */,
 			);
 			path = Views;
 			sourceTree = "<group>";
@@ -227,6 +239,10 @@
 				AA000101000000000000000F /* SettingsView.swift in Sources */,
 				AA0001010000000000000010 /* TabSwitcherOverlayView.swift in Sources */,
 				AA000101000000000000000C /* FreeTextPopoverView.swift in Sources */,
+				AA0001010000000000000011 /* TabStripDragController.swift in Sources */,
+				AA0001010000000000000012 /* FileOperationHelpers.swift in Sources */,
+				AA0001010000000000000013 /* WorkspaceSessionController+FileOps.swift in Sources */,
+				AA0001010000000000000014 /* ContextMenuBuilders.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

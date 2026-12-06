@@ -367,6 +367,40 @@ public final class WorkspaceStore: @unchecked Sendable {
         }
     }
 
+    public func replaceFolderPathPrefix(_ oldFolderURL: URL, with newFolderURL: URL) throws {
+        let oldPath = oldFolderURL.standardizedFileURL.path
+        let newPath = newFolderURL.standardizedFileURL.path
+        guard oldPath != newPath else { return }
+        let oldPrefix = oldPath.hasSuffix("/") ? oldPath : oldPath + "/"
+        let newPrefix = newPath.hasSuffix("/") ? newPath : newPath + "/"
+        let prefixLen = Int64(oldPrefix.count)
+        let exactLen = Int64(oldPath.count)
+
+        try db.inTransaction {
+            for table in ["workspace_tabs", "group_tabs"] {
+                try db.execute(
+                    "UPDATE \(table) SET file_path = ? || SUBSTR(file_path, ? + 1) WHERE SUBSTR(file_path, 1, ?) = ?;",
+                    bindings: [.text(newPrefix), .integer(prefixLen), .integer(prefixLen), .text(oldPrefix)]
+                )
+            }
+            for table in ["document_tags", "group_document_tags", "group_files", "workspace_external_files"] {
+                try db.execute(
+                    "UPDATE OR REPLACE \(table) SET file_path = ? || SUBSTR(file_path, ? + 1) WHERE SUBSTR(file_path, 1, ?) = ?;",
+                    bindings: [.text(newPrefix), .integer(prefixLen), .integer(prefixLen), .text(oldPrefix)]
+                )
+            }
+            try db.execute(
+                "UPDATE OR REPLACE workspace_expanded_folders SET folder_path = ? WHERE folder_path = ?;",
+                bindings: [.text(newPath), .text(oldPath)]
+            )
+            try db.execute(
+                "UPDATE OR REPLACE workspace_expanded_folders SET folder_path = ? || SUBSTR(folder_path, ? + 1) WHERE SUBSTR(folder_path, 1, ?) = ?;",
+                bindings: [.text(newPrefix), .integer(prefixLen), .integer(prefixLen), .text(oldPrefix)]
+            )
+            _ = exactLen
+        }
+    }
+
     // MARK: - Workspaces
 
     public func fetchWorkspaces() throws -> [Workspace] {
@@ -1023,6 +1057,8 @@ public final class WorkspaceStore: @unchecked Sendable {
             defaultMarkdownViewMode: dict["md_view_mode"].flatMap(MarkdownViewMode.init(rawValue:)) ?? .split,
             defaultWorkspaceSidebarSpace: dict["default_ws_sidebar_space"].flatMap(SidebarSpace.init(rawValue:)) ?? .directory,
             defaultIndependentSidebarSpace: dict["default_ind_sidebar_space"].flatMap(SidebarSpace.init(rawValue:)) ?? .outline,
+            hiddenSidebarSpaces: Set((dict["hidden_sidebar_spaces"] ?? "").split(separator: ",")
+                .compactMap { SidebarSpace(rawValue: String($0)) }),
             defaultShowLeftSidebar: dict["default_left_sidebar_visible"].map { $0 == "1" } ?? true,
             defaultShowRightInspector: dict["default_right_inspector_visible"] == "1",
             defaultPDFDisplayMode: dict["default_pdf_display_mode"].flatMap(DefaultPDFDisplayMode.init(rawValue:)) ?? .singlePageContinuous,
@@ -1044,6 +1080,8 @@ public final class WorkspaceStore: @unchecked Sendable {
             try upsertSetting(key: "md_view_mode", value: settings.defaultMarkdownViewMode.rawValue)
             try upsertSetting(key: "default_ws_sidebar_space", value: settings.defaultWorkspaceSidebarSpace.rawValue)
             try upsertSetting(key: "default_ind_sidebar_space", value: settings.defaultIndependentSidebarSpace.rawValue)
+            try upsertSetting(key: "hidden_sidebar_spaces", value: SidebarSpace.allCases
+                .filter(settings.hiddenSidebarSpaces.contains).map(\.rawValue).joined(separator: ","))
             try upsertSetting(key: "default_left_sidebar_visible", value: settings.defaultShowLeftSidebar ? "1" : "0")
             try upsertSetting(key: "default_right_inspector_visible", value: settings.defaultShowRightInspector ? "1" : "0")
             try upsertSetting(key: "default_pdf_display_mode", value: settings.defaultPDFDisplayMode.rawValue)
