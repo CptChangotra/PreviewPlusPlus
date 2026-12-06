@@ -1,9 +1,9 @@
 # Preview++
 
 What if Apple Preview and Obsidian had a kid together? **Preview++**  
-A fast, native, beautiful PDF annotator, Markdown/LaTeX workspace, EPUB reader, and image viewer — all built natively in **Swift**.
-Annotate lecture slides on the left, write `.md` / LaTeX / Mermaid notes on the right.
-One window handles all your Assignment and Coursework flow! So you focus on what matters, not on the logistics!
+A fast, native, beautiful PDF annotator, Markdown/LaTeX workspace, EPUB reader, and image viewer — all built natively in **Swift**.  
+Annotate lecture slides on the left, write `.md` / LaTeX / Mermaid notes on the right. Also has CLI commands for the Terminal Lovers!  
+One window handles all your Assignment and Coursework flow! So you focus on what matters, not on the logistics!  
 
 [![CI](https://github.com/CptChangotra/PreviewPlusPlus/actions/workflows/ci.yml/badge.svg)](https://github.com/CptChangotra/PreviewPlusPlus/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
