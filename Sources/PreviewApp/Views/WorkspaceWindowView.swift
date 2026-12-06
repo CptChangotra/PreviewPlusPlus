@@ -1139,109 +1139,7 @@ struct WorkspaceWindowView: View {
                     }
                     .frame(height: 3.5)
 
-                    let ordered = coordinator.previousWorkspacesForSelection
-                    let independentGroups = coordinator.independentGroups
-
-                    ScrollView {
-                        VStack(spacing: 5) {
-                            ForEach(ordered) { ws in
-                                let isDefault = ws.id == defaultWS?.id
-                                let number = coordinator.workspaceNumber(for: ws.id)
-                                Button {
-                                    session.chooseStartupWorkspace(ws)
-                                } label: {
-                                    HStack(spacing: 8) {
-                                        if let number {
-                                            Text("\(number)")
-                                                .font(.system(size: 10, weight: .bold, design: .rounded))
-                                                .monospacedDigit()
-                                                .foregroundStyle(.secondary)
-                                                .frame(minWidth: 16, minHeight: 16)
-                                                .background(
-                                                    RoundedRectangle(cornerRadius: 4, style: .continuous)
-                                                        .fill(Color.primary.opacity(0.08))
-                                                )
-                                        }
-                                        Circle()
-                                            .fill(ws.color.swiftUIColor)
-                                            .frame(width: 8, height: 8)
-                                        Text(ws.name)
-                                            .font(.system(size: 12.5, weight: isDefault ? .semibold : .medium))
-                                            .foregroundStyle(.primary)
-                                            .lineLimit(1)
-                                        if let folderName = ws.rootURL?.lastPathComponent {
-                                            Text(folderName)
-                                                .font(.caption2)
-                                                .foregroundStyle(.tertiary)
-                                                .lineLimit(1)
-                                        }
-                                        Spacer()
-                                        if isDefault {
-                                            Text("Last used")
-                                                .font(.caption2.weight(.medium))
-                                                .foregroundStyle(.secondary)
-                                        }
-                                        Image(systemName: "chevron.right")
-                                            .font(.system(size: 10, weight: .semibold))
-                                            .foregroundStyle(.tertiary)
-                                    }
-                                    .padding(.horizontal, 10)
-                                    .padding(.vertical, 7)
-                                    .background(
-                                        RoundedRectangle(cornerRadius: 7, style: .continuous)
-                                            .fill(isDefault ? Color.primary.opacity(0.08) : Color.primary.opacity(0.035))
-                                    )
-                                    .contentShape(Rectangle())
-                                }
-                                .buttonStyle(.plain)
-                            }
-
-                            if !independentGroups.isEmpty {
-                                HStack {
-                                    Text("INDEPENDENT GROUPS")
-                                        .font(.system(size: 9.5, weight: .semibold))
-                                        .tracking(0.5)
-                                        .foregroundStyle(.tertiary)
-                                    Spacer()
-                                }
-                                .padding(.top, 6)
-                                .padding(.horizontal, 2)
-
-                                ForEach(independentGroups.prefix(4)) { group in
-                                    Button {
-                                        session.chooseStartupGroup(group)
-                                    } label: {
-                                        HStack(spacing: 8) {
-                                            Image(systemName: "t.square")
-                                                .font(.system(size: 11, weight: .semibold))
-                                                .foregroundStyle(group.color.swiftUIColor)
-                                                .frame(width: 16)
-                                            Text(group.name)
-                                                .font(.system(size: 12.5, weight: .medium))
-                                                .foregroundStyle(.primary)
-                                                .lineLimit(1)
-                                            Spacer()
-                                            Text("\(group.filePaths.count) \(group.filePaths.count == 1 ? "file" : "files")")
-                                                .font(.caption2)
-                                                .foregroundStyle(.tertiary)
-                                            Image(systemName: "chevron.right")
-                                                .font(.system(size: 10, weight: .semibold))
-                                                .foregroundStyle(.tertiary)
-                                        }
-                                        .padding(.horizontal, 10)
-                                        .padding(.vertical, 6.5)
-                                        .background(
-                                            RoundedRectangle(cornerRadius: 7, style: .continuous)
-                                                .fill(Color.primary.opacity(0.035))
-                                        )
-                                        .contentShape(Rectangle())
-                                    }
-                                    .buttonStyle(.plain)
-                                }
-                            }
-                        }
-                    }
-                    .frame(height: min(385, CGFloat(max(1, ordered.count) * 39 + independentGroups.prefix(4).count * 36 + (independentGroups.isEmpty ? 0 : 23))))
+                    countdownSelectionList(defaultID: defaultWS?.id)
                 }
                 .padding(18)
                 .frame(maxWidth: 460)
@@ -1256,6 +1154,124 @@ struct WorkspaceWindowView: View {
                 .shadow(color: .black.opacity(0.35), radius: 28, y: 12)
             }
         }
+    }
+
+    @ViewBuilder
+    private func countdownSelectionList(defaultID: UUID?) -> some View {
+        let ordered = coordinator.previousWorkspacesForSelection
+        let independentGroups = Array(coordinator.independentGroups.prefix(4))
+        let listHeight = min(
+            385,
+            CGFloat(max(1, ordered.count) * 39 + independentGroups.count * 36 + (independentGroups.isEmpty ? 0 : 23))
+        )
+
+        ScrollView {
+            VStack(spacing: 5) {
+                ForEach(ordered) { ws in
+                    countdownWorkspaceRow(ws, isDefault: ws.id == defaultID)
+                }
+
+                if !independentGroups.isEmpty {
+                    HStack {
+                        Text("INDEPENDENT GROUPS")
+                            .font(.system(size: 9.5, weight: .semibold))
+                            .tracking(0.5)
+                            .foregroundStyle(.tertiary)
+                        Spacer()
+                    }
+                    .padding(.top, 6)
+                    .padding(.horizontal, 2)
+
+                    ForEach(independentGroups) { group in
+                        countdownGroupRow(group)
+                    }
+                }
+            }
+        }
+        .frame(height: listHeight)
+    }
+
+    private func countdownWorkspaceRow(_ ws: Workspace, isDefault: Bool) -> some View {
+        let number = coordinator.workspaceNumber(for: ws.id)
+        return Button {
+            session.chooseStartupWorkspace(ws)
+        } label: {
+            HStack(spacing: 8) {
+                if let number {
+                    Text("\(number)")
+                        .font(.system(size: 10, weight: .bold, design: .rounded))
+                        .monospacedDigit()
+                        .foregroundStyle(.secondary)
+                        .frame(minWidth: 16, minHeight: 16)
+                        .background(
+                            RoundedRectangle(cornerRadius: 4, style: .continuous)
+                                .fill(Color.primary.opacity(0.08))
+                        )
+                }
+                Circle()
+                    .fill(ws.color.swiftUIColor)
+                    .frame(width: 8, height: 8)
+                Text(ws.name)
+                    .font(.system(size: 12.5, weight: isDefault ? .semibold : .medium))
+                    .foregroundStyle(.primary)
+                    .lineLimit(1)
+                if let folderName = ws.rootURL?.lastPathComponent {
+                    Text(folderName)
+                        .font(.caption2)
+                        .foregroundStyle(.tertiary)
+                        .lineLimit(1)
+                }
+                Spacer()
+                if isDefault {
+                    Text("Last used")
+                        .font(.caption2.weight(.medium))
+                        .foregroundStyle(.secondary)
+                }
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(.tertiary)
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 7)
+            .background(
+                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                    .fill(isDefault ? Color.primary.opacity(0.08) : Color.primary.opacity(0.035))
+            )
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func countdownGroupRow(_ group: WorkspaceGroup) -> some View {
+        Button {
+            session.chooseStartupGroup(group)
+        } label: {
+            HStack(spacing: 8) {
+                Image(systemName: "t.square")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(group.color.swiftUIColor)
+                    .frame(width: 16)
+                Text(group.name)
+                    .font(.system(size: 12.5, weight: .medium))
+                    .foregroundStyle(.primary)
+                    .lineLimit(1)
+                Spacer()
+                Text("\(group.filePaths.count) \(group.filePaths.count == 1 ? "file" : "files")")
+                    .font(.caption2)
+                    .foregroundStyle(.tertiary)
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(.tertiary)
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6.5)
+            .background(
+                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                    .fill(Color.primary.opacity(0.035))
+            )
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 
     private func shortcutHint(_ keys: String, label: String, action: @escaping () -> Void) -> some View {
