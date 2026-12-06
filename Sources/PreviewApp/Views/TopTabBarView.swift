@@ -170,7 +170,7 @@ struct TopTabBarView: View {
         let liveEntries = showHorizontalTabs ? TabBarEntry.build(from: session.tabs) : []
         let isDraggingOrSettling = dragController.isDragging || dragController.isSettling
         let displayedEntries = isDraggingOrSettling ? (dragController.frozenEntries ?? liveEntries) : liveEntries
-        let reservedWidth: CGFloat = showLeftSidebarControls ? 360 : 150
+        let reservedWidth: CGFloat = showLeftSidebarControls ? 350 : 140
         let slotCapacity = max(0, availableWidth - reservedWidth)
         let gaps = Self.tabSpacing * CGFloat(max(0, displayedEntries.count - 1))
         let liveTabWidth = max(104, min(Self.standardTabWidth, (slotCapacity - gaps) / CGFloat(max(1, displayedEntries.count))))
@@ -194,6 +194,9 @@ struct TopTabBarView: View {
                     Rectangle()
                         .fill(AppSurfaceColors.tabOutlineStroke.opacity(0.55))
                         .frame(height: 1)
+                }
+                .contextMenu {
+                    TabStripEmptyContextMenu(session: session)
                 }
 
             HStack(alignment: .center, spacing: 8) {
@@ -347,7 +350,8 @@ struct TopTabBarView: View {
                             .allowsHitTesting(false)
                     }
                 }
-                .frame(height: Self.barHeight, alignment: .bottom)
+                .frame(maxWidth: .infinity, minHeight: Self.barHeight, maxHeight: Self.barHeight, alignment: .bottomLeading)
+                .layoutPriority(1)
                 .onGeometryChange(for: CGRect.self) { proxy in
                     proxy.frame(in: .named("previewTitleBar"))
                 } action: { frame in
@@ -359,13 +363,6 @@ struct TopTabBarView: View {
                         isHoveringTabStrip = hovering
                     }
                 }
-
-                Color.clear
-                    .frame(minWidth: 8, maxWidth: .infinity, maxHeight: .infinity)
-                    .contentShape(Rectangle())
-                    .contextMenu {
-                        TabStripEmptyContextMenu(session: session)
-                    }
 
                 if overflow && !coordinator.appSettings.hiddenSidebarSpaces.contains(.verticalTabs) {
                     Button {
