@@ -672,4 +672,31 @@ final class DocumentPersistenceTests: XCTestCase {
         XCTAssertFalse(coordinator.hasOpenWorkspaceWindows)
         XCTAssertEqual(coordinator.restoreClosedMenuTitle, "Reopen Closed Tab")
     }
+
+    @MainActor
+    func testCLIOpenFilesOpensSingleIndependentWindowWithoutOpeningWorkspace() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: folder) }
+
+        let note1URL = folder.appendingPathComponent("Alpha.md")
+        let note2URL = folder.appendingPathComponent("Beta.md")
+        try Data("# Alpha\n".utf8).write(to: note1URL)
+        try Data("# Beta\n".utf8).write(to: note2URL)
+
+        let store = try WorkspaceStore(inMemory: true)
+        let coordinator = AppCoordinator(store: store)
+        let defaultWS = try XCTUnwrap(coordinator.workspaces.first)
+        var openedWindowIDs: [UUID] = []
+        coordinator.onRequestOpenWindow = { openedWindowIDs.append($0) }
+
+        coordinator.handleCLICommand(.openFiles(paths: [note1URL.path, note2URL.path]))
+
+        XCTAssertEqual(openedWindowIDs.count, 1)
+        let openedID = try XCTUnwrap(openedWindowIDs.first)
+        XCTAssertNotEqual(openedID, defaultWS.id)
+        let openedSession = coordinator.session(for: openedID)
+        XCTAssertTrue(openedSession.isTemporaryWindow)
+        XCTAssertEqual(openedSession.tabs.map(\.fileURL.lastPathComponent), ["Alpha.md", "Beta.md"])
+    }
 }

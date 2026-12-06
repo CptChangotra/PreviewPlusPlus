@@ -15,8 +15,16 @@ final class PreviewAppDelegate: NSObject, NSApplicationDelegate {
     private static var didHandleExternalOpen = false
     private static var suppressUntitledUntil: Date?
 
+    static func markExternalOpenHandled() {
+        didHandleExternalOpen = true
+        suppressUntitledUntil = Date().addingTimeInterval(1.5)
+    }
+
     static func attachCoordinator(_ coordinator: AppCoordinator) {
         self.coordinator = coordinator
+        coordinator.onCLICommandHandled = {
+            Self.markExternalOpenHandled()
+        }
         let queuedFiles = pendingFinderOpenURLs
         pendingFinderOpenURLs.removeAll()
         if !queuedFiles.isEmpty {
@@ -148,6 +156,7 @@ final class PreviewAppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         if !flag {
+            Self.coordinator?.processPendingCLICommands()
             if let until = Self.suppressUntitledUntil, Date() < until {
                 return false
             }

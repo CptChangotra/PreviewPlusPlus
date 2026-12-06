@@ -16,7 +16,7 @@ All notable changes to **Preview++** are documented in this file.
 - **Safer File Conflict & External Sync**: Replaced volatile metadata timestamp checks in `DocumentFileVersion` with SHA-256 content digests to eliminate false `"changed on disk"` errors, auto-reloading clean tabs when disk changes occur and adding **Overwrite** (`forceSaveDocument`) for real dirty conflicts.
 - **Subtle Split-Pane Sub-Tabs**: Muted inactive split sub-tabs so the active sub-tab stands out subtly alongside the top pane accent bar.
 - **LaTeX-Aware Markdown Spell Check & Centered Writing**: Spell check now ignores LaTeX commands (e.g. `\chevron`), math blocks, code blocks, wikilinks, and URLs, and centered editor padding keeps notes readable around `~80ch`.
-- **`ppp` CLI Reliability**: Fixed persistent service initialization and `windowKey` routing so `ppp` opens files, groups, and workspaces reliably on both cold launch and running sessions.
+- **`ppp` CLI & Tab Strip Layout**: Fixed `ppp` multi-file launch opening an extra/default workspace window (now opens files together in a clean independent window), fixed persistent service initialization & `windowKey` routing, and fixed horizontal tab strip clipping past the titlebar midpoint.
 
 ## [0.5.0] - 2026-12-06
 

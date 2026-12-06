@@ -218,6 +218,7 @@ public final class WorkspaceSessionController {
 
     let fileOps = FileOperationsService()
     @ObservationIgnored var fileWatcher: WorkspaceFileWatcher?
+    @ObservationIgnored private var statusTask: Task<Void, Never>?
     @ObservationIgnored var trashedUndoStack: [(records: [TrashedFileRecord], closedTabs: [ClosedTabSnapshot])] = []
 
     public var headerTitle: String {
@@ -310,6 +311,7 @@ public final class WorkspaceSessionController {
     deinit {
         workspaceAutoOpenTask?.cancel()
         scrollSaveTask?.cancel()
+        statusTask?.cancel()
     }
 
     public var resolvedSplitLayout: SplitPaneLayoutResult {
@@ -2645,7 +2647,8 @@ public final class WorkspaceSessionController {
             let baseDir = tab.fileURL.deletingLastPathComponent()
             let title = tab.title
             let controller = markdownController(for: tab.id)
-            Task {
+            Task { @MainActor [weak self] in
+                guard let self else { return }
                 do {
                     try await controller.exportPDF(
                         markdown: rawMarkdown,
@@ -2653,10 +2656,10 @@ public final class WorkspaceSessionController {
                         baseDirectoryURL: baseDir,
                         to: dest
                     )
-                    refreshFileTree()
-                    showStatus("Exported \(dest.lastPathComponent)")
+                    self.refreshFileTree()
+                    self.showStatus("Exported \(dest.lastPathComponent)")
                 } catch {
-                    showStatus("Export PDF failed: \(error.localizedDescription)")
+                    self.showStatus("Export PDF failed: \(error.localizedDescription)")
                 }
             }
         case .epub, .image, .unsupported:
@@ -3121,8 +3124,9 @@ public final class WorkspaceSessionController {
         let originalPageCount = document.pageCount
         isExportingRedactedCopy = true
         showStatus("Exporting redacted PDF…")
-        Task {
-            defer { isExportingRedactedCopy = false }
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            defer { self.isExportingRedactedCopy = false }
             do {
                 try await Task.detached(priority: .userInitiated) {
                     guard let copy = PDFDocument(data: snapshot), copy.pageCount == originalPageCount else {
@@ -3134,10 +3138,10 @@ public final class WorkspaceSessionController {
                     }
                     try PDFDocumentEngine().exportRedactedCopy(of: copy, redactions: pending, to: destination)
                 }.value
-                refreshFileTree()
-                showStatus("Exported \(destination.lastPathComponent)", duration: 6)
+                self.refreshFileTree()
+                self.showStatus("Exported \(destination.lastPathComponent)", duration: 6)
             } catch {
-                showStatus(error.localizedDescription, duration: 8)
+                self.showStatus(error.localizedDescription, duration: 8)
             }
         }
     }
@@ -3682,8 +3686,10 @@ public final class WorkspaceSessionController {
 
     public func showStatus(_ message: String, duration: TimeInterval = 2.8) {
         statusMessage = message
-        Task {
+        statusTask?.cancel()
+        statusTask = Task { @MainActor [weak self] in
             try? await Task.sleep(for: .seconds(duration))
+            guard !Task.isCancelled, let self else { return }
             if self.statusMessage == message {
                 self.statusMessage = nil
             }

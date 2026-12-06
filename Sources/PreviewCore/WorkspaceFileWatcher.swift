@@ -7,7 +7,7 @@ public final class WorkspaceFileWatcher {
     nonisolated(unsafe) private var stream: FSEventStreamRef?
     private var watchedPath: String?
     private var suppressUntil: Date = .distantPast
-    private var pendingDebounceTask: Task<Void, Never>?
+    nonisolated(unsafe) private var pendingDebounceTask: Task<Void, Never>?
     private let onChange: @MainActor () -> Void
 
     public init(onChange: @escaping @MainActor () -> Void) {
@@ -15,6 +15,7 @@ public final class WorkspaceFileWatcher {
     }
 
     deinit {
+        pendingDebounceTask?.cancel()
         if let stream {
             FSEventStreamStop(stream)
             FSEventStreamInvalidate(stream)
@@ -39,7 +40,7 @@ public final class WorkspaceFileWatcher {
         let callback: FSEventStreamCallback = { _, clientCallBackInfo, _, _, _, _ in
             guard let clientCallBackInfo else { return }
             let watcher = Unmanaged<WorkspaceFileWatcher>.fromOpaque(clientCallBackInfo).takeUnretainedValue()
-            Task { @MainActor in
+            MainActor.assumeIsolated {
                 watcher.handleStreamEvent()
             }
         }

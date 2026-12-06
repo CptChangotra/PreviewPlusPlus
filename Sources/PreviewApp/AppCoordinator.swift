@@ -94,6 +94,7 @@ public final class AppCoordinator {
     public var closedRestoreHistory: [ClosedRestoreEntry] = []
     public weak var focusedSession: WorkspaceSessionController?
     public var onRequestOpenWindow: ((UUID) -> Void)?
+    public var onCLICommandHandled: (() -> Void)?
 
     private var sessions: [UUID: WorkspaceSessionController] = [:]
     private var openWindowsBySessionID: [UUID: WeakWindowBox] = [:]
@@ -177,7 +178,7 @@ public final class AppCoordinator {
             queue: .main
         ) { [weak self] _ in
             MainActor.assumeIsolated {
-                self?.processPendingCLICommands()
+                _ = self?.processPendingCLICommands()
             }
         }
     }
@@ -731,6 +732,8 @@ public final class AppCoordinator {
         openFilesFromFinder([url], now: now)
     }
 
+    /// Handles files opened externally (Finder Open With or `ppp <files>`), reusing an untouched startup
+    /// countdown window when fresh, or opening all files together in one clean independent window.
     public func openFilesFromFinder(_ urls: [URL], now: Date = Date()) {
         let freshURLs: [URL] = urls.compactMap { raw in
             let standardized = raw.standardizedFileURL
@@ -742,7 +745,12 @@ public final class AppCoordinator {
             recentFinderOpenTimestamps[standardized.path] = now
             return standardized
         }
-        guard !freshURLs.isEmpty else { return }
+        openFilesInIndependentWindowOrFreshStartup(freshURLs, now: now)
+    }
+
+    private func openFilesInIndependentWindowOrFreshStartup(_ urls: [URL], now: Date = Date()) {
+        let validURLs = urls.map(\.standardizedFileURL).filter(\.isFileURL)
+        guard !validURLs.isEmpty else { return }
 
         if let startupID = initialLaunchWindowID,
            openWindowsBySessionID[startupID]?.window != nil,
@@ -751,7 +759,7 @@ public final class AppCoordinator {
            !isPersistedWorkspace(startupSession.workspace.id),
            now.timeIntervalSince(startupSession.createdAt) < 6.0 {
             startupSession.becomeIndependentWindow()
-            for (idx, fileURL) in freshURLs.enumerated() {
+            for (idx, fileURL) in validURLs.enumerated() {
                 startupSession.openFile(fileURL, inNewTab: idx > 0, allowOutsideWorkspacePrompt: false)
             }
             focusedSession = startupSession
@@ -759,7 +767,7 @@ public final class AppCoordinator {
             return
         }
 
-        openFilesIndependently(freshURLs)
+        openFilesIndependently(validURLs)
     }
 
     /// Leaves the active workspace and opens a single file in a new independent window.
@@ -1036,12 +1044,15 @@ public final class AppCoordinator {
 
     // MARK: - CLI Command Processing
 
-    public func processPendingCLICommands() {
+    @discardableResult
+    public func processPendingCLICommands() -> Bool {
         let envelopes = cliQueue.dequeueAll()
-        guard !envelopes.isEmpty else { return }
+        guard !envelopes.isEmpty else { return false }
         for envelope in envelopes {
             handleCLICommand(envelope.command)
         }
+        onCLICommandHandled?()
+        return true
     }
 
     public func handleCLICommand(_ command: CLICommand) {
@@ -1055,13 +1066,8 @@ public final class AppCoordinator {
             requestOpenWindow(id)
 
         case .openFiles(let paths):
-            let targetSession = activeSession ?? session(for: defaultWorkspaceID)
-            for (idx, path) in paths.enumerated() {
-                targetSession.openFile(URL(fileURLWithPath: path), inNewTab: idx > 0)
-            }
-            let targetKey = windowKey(for: targetSession)
-            bringWindowToFront(targetKey)
-            requestOpenWindow(targetKey)
+            let urls = paths.map { URL(fileURLWithPath: $0).standardizedFileURL }
+            openFilesInIndependentWindowOrFreshStartup(urls)
 
         case .openWorkspaceByID(let workspaceID, let newWindow):
             openWorkspaceByID(workspaceID, newWindow: newWindow)
