@@ -1,0 +1,211 @@
+import Foundation
+import PreviewCore
+import XCTest
+
+final class WorkspaceLinkingAndGraphTests: XCTestCase {
+    func testWorkspaceScopeGateEnforcesRootAndResolvesSymlinks() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let root = dir.appendingPathComponent("Workspace", isDirectory: true)
+        let outside = dir.appendingPathComponent("Outside", isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: outside, withIntermediateDirectories: true)
+
+        let insideNote = root.appendingPathComponent("Note.md")
+        let outsideNote = outside.appendingPathComponent("External.md")
+        let escapeSymlink = root.appendingPathComponent("Escape.md")
+        let validSymlink = root.appendingPathComponent("Alias.md")
+        try Data("# Inside".utf8).write(to: insideNote)
+        try Data("# Outside".utf8).write(to: outsideNote)
+        try FileManager.default.createSymbolicLink(at: escapeSymlink, withDestinationURL: outsideNote)
+        try FileManager.default.createSymbolicLink(at: validSymlink, withDestinationURL: insideNote)
+
+        XCTAssertTrue(WorkspaceScopeGate.isInsideWorkspace(fileURL: insideNote, workspaceRootURL: root))
+        XCTAssertTrue(WorkspaceScopeGate.isInsideWorkspace(fileURL: validSymlink, workspaceRootURL: root))
+        XCTAssertFalse(WorkspaceScopeGate.isInsideWorkspace(fileURL: outsideNote, workspaceRootURL: root))
+        XCTAssertFalse(WorkspaceScopeGate.isInsideWorkspace(fileURL: escapeSymlink, workspaceRootURL: root))
+        XCTAssertFalse(WorkspaceScopeGate.isInsideWorkspace(fileURL: insideNote, workspaceRootURL: nil))
+    }
+
+    func testAttachmentHelpersSanitizeCollideAndDeduplicate() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+
+        let fs = FileSystemService()
+        XCTAssertEqual(fs.sanitizeAttachmentStem("a:b/c"), "a-b-c")
+        XCTAssertEqual(fs.sanitizeAttachmentStem("   "), "Image")
+
+        let data1 = Data("image-one".utf8)
+        let data2 = Data("image-two".utf8)
+        let data3 = Data("image-three".utf8)
+
+        let first = try fs.writeAttachmentAtomically(data: data1, preferredStem: "Screen:Shot/1", extension: "png", to: dir)
+        XCTAssertEqual(first.lastPathComponent, "Screen-Shot-1.png")
+
+        // Identical SHA-256 content reuses the existing file instead of creating a duplicate.
+        let reused = try fs.writeAttachmentAtomically(data: data1, preferredStem: "Screen:Shot/1", extension: "png", to: dir)
+        XCTAssertEqual(reused.lastPathComponent, "Screen-Shot-1.png")
+
+        // Different content collides with ` 1` and ` 2` case-insensitively.
+        let second = try fs.writeAttachmentAtomically(data: data2, preferredStem: "screen-shot-1", extension: "png", to: dir)
+        XCTAssertEqual(second.lastPathComponent, "screen-shot-1 1.png")
+
+        let third = try fs.writeAttachmentAtomically(data: data3, preferredStem: "Screen-Shot-1", extension: "png", to: dir)
+        XCTAssertEqual(third.lastPathComponent, "Screen-Shot-1 2.png")
+
+        let note = dir.deletingLastPathComponent().appendingPathComponent("Notes/Sub/Note.md")
+        XCTAssertEqual(fs.formatAttachmentLink(to: second, from: note, format: .wikilink), "![[screen-shot-1 1.png]]")
+        XCTAssertEqual(
+            fs.formatAttachmentLink(to: second, from: note, format: .markdown),
+            "![screen-shot-1 1](<../../\(dir.lastPathComponent)/screen-shot-1 1.png>)"
+        )
+    }
+
+    func testWorkspaceLinkParserIgnoresCodeAndParsesImagesLinksHeadings() {
+        let md = """
+        # Intro Heading
+
+        See [[Target Note#Deep Section|Alias Text]] and [Rel](sub/other.md#tip).
+        Image 1: ![[chart.png|320]]
+        Image 2: ![Caption|240](<assets/my image.png>)
+        Remote: ![Alt](https://example.com/pic.png)
+
+        ```markdown
+        [[CodeBlockLink]]
+        ![[CodeImage.png]]
+        ```
+
+        Inline code `[[InlineCodeLink]]` and indented:
+
+            [[IndentedLink]]
+        """
+
+        let parsed = WorkspaceLinkParser.parse(markdown: md)
+        XCTAssertEqual(parsed.headings.map(\.slug), ["intro-heading"])
+        XCTAssertEqual(parsed.links.map(\.rawTarget), ["Target Note#Deep Section", "sub/other.md#tip"])
+        XCTAssertEqual(parsed.images.map(\.destination), ["chart.png", "assets/my image.png", "https://example.com/pic.png"])
+        XCTAssertEqual(parsed.images[0].requestedWidthPt, 320)
+        XCTAssertEqual(parsed.images[1].requestedWidthPt, 240)
+        XCTAssertTrue(parsed.images[2].isRemote)
+    }
+
+    @MainActor
+    func testWorkspaceLinkIndexResolutionBacklinksAndIncrementalUpdates() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let root = dir.appendingPathComponent("Vault", isDirectory: true)
+        let sub = root.appendingPathComponent("Projects", isDirectory: true)
+        let archive = root.appendingPathComponent("Archive/Deep", isDirectory: true)
+        let cacheDir = dir.appendingPathComponent("Cache", isDirectory: true)
+        try FileManager.default.createDirectory(at: sub, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: archive, withIntermediateDirectories: true)
+
+        let alpha = root.appendingPathComponent("Alpha.md")
+        let subBeta = sub.appendingPathComponent("Beta.md")
+        let sameFolderShared = sub.appendingPathComponent("Shared.md")
+        let deepShared = archive.appendingPathComponent("Shared.md")
+        let photo = root.appendingPathComponent("attachments/Cafe\u{0301}.png") // NFD
+        try FileManager.default.createDirectory(at: photo.deletingLastPathComponent(), withIntermediateDirectories: true)
+
+        try Data("# Alpha\nLinks to [[Beta]] and [[Shared]] and ![[Caf\u{00E9}.png]]\n".utf8).write(to: alpha) // NFC
+        try Data("# Beta\n## Target Section\nLink back to [[Alpha]] and [[Shared]].\n".utf8).write(to: subBeta)
+        try Data("# Sub Shared".utf8).write(to: sameFolderShared)
+        try Data("# Deep Shared".utf8).write(to: deepShared)
+        try Data("png".utf8).write(to: photo)
+
+        let index = WorkspaceLinkIndex(workspaceID: UUID(), rootURL: root, cacheDirectoryURL: cacheDir)
+        index.rebuildSynchronously()
+
+        // Unique basename resolution
+        if case .resolved(let url, _, let isAmbiguous, _) = index.resolveLink(rawTarget: "Beta", isWikilink: true, from: alpha) {
+            XCTAssertEqual(WorkspaceScopeGate.resolveCanonicalURL(url), WorkspaceScopeGate.resolveCanonicalURL(subBeta))
+            XCTAssertFalse(isAmbiguous)
+        } else {
+            XCTFail("Expected unique match for Beta")
+        }
+
+        // Step 1 exact relative match in same folder (`subBeta` -> `Projects/Shared.md`) wins cleanly
+        if case .resolved(let chosen, _, let isAmbiguous, _) = index.resolveLink(rawTarget: "Shared", isWikilink: true, from: subBeta) {
+            XCTAssertFalse(isAmbiguous)
+            XCTAssertEqual(WorkspaceScopeGate.resolveCanonicalURL(chosen), WorkspaceScopeGate.resolveCanonicalURL(sameFolderShared))
+        } else {
+            XCTFail("Expected exact same-folder match for Shared from Projects/Beta.md")
+        }
+
+        // From root (`Alpha.md`), `Shared` matches multiple subfolders ambiguously with shortest-path deterministic ordering
+        if case .resolved(let chosen, _, let isAmbiguous, let candidates) = index.resolveLink(rawTarget: "Shared", isWikilink: true, from: alpha) {
+            XCTAssertTrue(isAmbiguous)
+            XCTAssertEqual(candidates.count, 2)
+            XCTAssertEqual(WorkspaceScopeGate.resolveCanonicalURL(chosen), WorkspaceScopeGate.resolveCanonicalURL(sameFolderShared))
+        } else {
+            XCTFail("Expected ambiguous resolution with deterministic first choice from root")
+        }
+
+        // Heading match
+        XCTAssertEqual(index.headingMatch(anchor: "target-section", in: subBeta)?.title, "Target Section")
+
+        // Backlinks for Alpha
+        let alphaBacklinks = index.backlinks(for: alpha)
+        XCTAssertEqual(alphaBacklinks.map(\.sourceTitle), ["Beta"])
+
+        // Image NFD/NFC normalization match
+        XCTAssertNotNil(index.resolveImageURL(destination: "Caf\u{00E9}.png", isWikilink: true, from: alpha))
+
+        // Incremental rename & remove
+        let renamedAlpha = root.appendingPathComponent("Alpha Renamed.md")
+        try FileManager.default.moveItem(at: alpha, to: renamedAlpha)
+        index.renameFile(from: alpha, to: renamedAlpha)
+        if case .resolved(let url, _, _, _) = index.resolveLink(rawTarget: "Alpha Renamed", isWikilink: true, from: subBeta) {
+            XCTAssertEqual(WorkspaceScopeGate.resolveCanonicalURL(url), WorkspaceScopeGate.resolveCanonicalURL(renamedAlpha))
+        } else {
+            XCTFail("Expected renamed note to be indexed")
+        }
+
+        index.removeFile(at: subBeta)
+        if case .unresolved = index.resolveLink(rawTarget: "Beta", isWikilink: true, from: renamedAlpha) {
+        } else {
+            XCTFail("Expected removed file to become unresolved")
+        }
+    }
+
+    @MainActor
+    func testGraphLayoutEngineFilteringLocalModeAndSettlesQuickly() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let root = dir.appendingPathComponent("GraphVault", isDirectory: true)
+        let cacheDir = dir.appendingPathComponent("Cache", isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+
+        let a = root.appendingPathComponent("A.md")
+        let b = root.appendingPathComponent("B.md")
+        let c = root.appendingPathComponent("C.md")
+        let orphan = root.appendingPathComponent("Orphan.md")
+        try Data("[[B]] [[GhostNote]]".utf8).write(to: a)
+        try Data("[[C]]".utf8).write(to: b)
+        try Data("# C".utf8).write(to: c)
+        try Data("# Lonely".utf8).write(to: orphan)
+
+        let index = WorkspaceLinkIndex(workspaceID: UUID(), rootURL: root, cacheDirectoryURL: cacheDir)
+        index.rebuildSynchronously()
+
+        var filters = GraphFilterOptions()
+        filters.showOrphans = false
+        filters.showUnresolved = true
+        let snapshotNoOrphans = GraphLayoutEngine.buildSnapshot(index: index, filters: filters, localCenterURL: a, savedPositions: [:])
+        XCTAssertFalse(snapshotNoOrphans.nodes.contains { $0.label == "Orphan" })
+        XCTAssertTrue(snapshotNoOrphans.nodes.contains { $0.label == "GhostNote" && $0.isUnresolved })
+
+        filters.isLocalMode = true
+        filters.localDepth = 1
+        filters.showUnresolved = false
+        let localDepth1 = GraphLayoutEngine.buildSnapshot(index: index, filters: filters, localCenterURL: a, savedPositions: [:])
+        let labels = Set(localDepth1.nodes.map(\.label))
+        XCTAssertEqual(labels, ["A", "B"])
+
+        let settled = GraphLayoutEngine.simulate(nodes: snapshotNoOrphans.nodes, edges: snapshotNoOrphans.edges, maxIterations: 220)
+        XCTAssertTrue(settled.isSettled)
+    }
+}

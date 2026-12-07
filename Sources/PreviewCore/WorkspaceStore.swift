@@ -1104,7 +1104,12 @@ public final class WorkspaceStore: @unchecked Sendable {
                     .intersection(DocumentKind.searchableKinds)
             } ?? DocumentKind.defaultSearchKinds,
             lastActiveWorkspaceID: dict["last_workspace_id"].flatMap(UUID.init(uuidString:)),
-            lastActiveGroupID: dict["last_group_id"].flatMap(UUID.init(uuidString:))
+            lastActiveGroupID: dict["last_group_id"].flatMap(UUID.init(uuidString:)),
+            attachmentFolderMode: dict["attachment_folder_mode"].flatMap(AttachmentFolderMode.init(rawValue:)) ?? .rootAttachments,
+            customAttachmentFolderName: dict["custom_attachment_folder_name"] ?? "attachments",
+            markdownLinkFormat: dict["md_link_format"].flatMap(MarkdownAttachmentLinkFormat.init(rawValue:)) ?? .wikilink,
+            loadRemoteMarkdownImages: dict["load_remote_md_images"] == "1",
+            livePreviewImagesInEditMode: dict["live_preview_images_in_edit"].map { $0 == "1" } ?? true
         )
     }
 
@@ -1134,6 +1139,11 @@ public final class WorkspaceStore: @unchecked Sendable {
             } else {
                 try db.execute("DELETE FROM app_settings WHERE key = 'last_group_id';")
             }
+            try upsertSetting(key: "attachment_folder_mode", value: settings.attachmentFolderMode.rawValue)
+            try upsertSetting(key: "custom_attachment_folder_name", value: settings.customAttachmentFolderName)
+            try upsertSetting(key: "md_link_format", value: settings.markdownLinkFormat.rawValue)
+            try upsertSetting(key: "load_remote_md_images", value: settings.loadRemoteMarkdownImages ? "1" : "0")
+            try upsertSetting(key: "live_preview_images_in_edit", value: settings.livePreviewImagesInEditMode ? "1" : "0")
         }
     }
 

@@ -98,6 +98,7 @@ public final class AppCoordinator {
 
     private var sessions: [UUID: WorkspaceSessionController] = [:]
     private var openWindowsBySessionID: [UUID: WeakWindowBox] = [:]
+    private var linkIndicesByRootPath: [String: WorkspaceLinkIndex] = [:]
     private weak var aboutWindow: NSWindow?
     private var pendingFrontWindowID: UUID?
     private var initialLaunchWindowID: UUID?
@@ -197,6 +198,22 @@ public final class AppCoordinator {
 
     public func isPersistedWorkspace(_ id: UUID) -> Bool {
         workspaces.contains(where: { $0.id == id })
+    }
+
+    public func linkIndex(for workspace: Workspace) -> WorkspaceLinkIndex? {
+        guard let rootURL = workspace.rootURL else { return nil }
+        let canonical = WorkspaceScopeGate.resolveCanonicalURL(rootURL)
+        if let existing = linkIndicesByRootPath[canonical.path] {
+            return existing
+        }
+        let cacheDir = usesPersistentAppServices
+            ? nil
+            : FileManager.default.temporaryDirectory
+                .appendingPathComponent("preview-linkindex-\(workspace.id.uuidString)", isDirectory: true)
+        let index = WorkspaceLinkIndex(workspaceID: workspace.id, rootURL: canonical, cacheDirectoryURL: cacheDir)
+        index.scheduleRebuild()
+        linkIndicesByRootPath[canonical.path] = index
+        return index
     }
 
     public func workspaceNumber(for id: UUID) -> Int? {

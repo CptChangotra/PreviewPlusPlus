@@ -13,6 +13,8 @@ struct RightInspectorView: View {
     var onRequestSlideInSheet: () -> Void
     var onRequestSignaturePad: () -> Void
 
+    @State private var isBacklinksExpanded = true
+
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
@@ -28,8 +30,13 @@ struct RightInspectorView: View {
                         pdfPageToolsSection
                     case .markdown:
                         markdownSection(for: tab)
+                        if session.isTabInsideWorkspace(tab) {
+                            backlinksSection(for: tab)
+                        }
                     case .image:
                         imageSection(for: tab)
+                    case .graph:
+                        graphSection
                     case .epub, .unsupported:
                         EmptyView()
                     }
@@ -404,6 +411,112 @@ struct RightInspectorView: View {
             compactActionRow(icon: "printer", title: "Print…", shortcut: "⌘P") {
                 session.printActiveDocument()
             }
+        }
+    }
+
+    // MARK: - Backlinks (Linked Mentions)
+
+    private func backlinksSection(for tab: TabState) -> some View {
+        let mentions = session.activeBacklinks()
+        let grouped = Dictionary(grouping: mentions) { $0.sourceURL }
+        let orderedSources = grouped.keys.sorted {
+            $0.deletingPathExtension().lastPathComponent.localizedStandardCompare($1.deletingPathExtension().lastPathComponent) == .orderedAscending
+        }
+
+        return VStack(alignment: .leading, spacing: 6) {
+            Divider().opacity(0.45)
+
+            Button {
+                isBacklinksExpanded.toggle()
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: isBacklinksExpanded ? "chevron.down" : "chevron.right")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(AppSurfaceColors.sidebarLabel)
+                    Text("LINKED MENTIONS")
+                        .font(.system(size: 10.5, weight: .semibold))
+                        .foregroundStyle(AppSurfaceColors.sidebarLabel)
+                    Spacer()
+                    Text("\(mentions.count)")
+                        .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 1)
+                        .background(Capsule().fill(AppSurfaceColors.sidebarButtonFill))
+                        .foregroundStyle(AppSurfaceColors.sidebarLabel)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .padding(.top, 2)
+
+            if isBacklinksExpanded {
+                if mentions.isEmpty {
+                    Text("No notes in this workspace link here yet.")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .padding(.vertical, 4)
+                } else {
+                    VStack(alignment: .leading, spacing: 6) {
+                        ForEach(orderedSources, id: \.path) { sourceURL in
+                            if let groupMentions = grouped[sourceURL], let first = groupMentions.first {
+                                VStack(alignment: .leading, spacing: 4) {
+                                    HStack(spacing: 5) {
+                                        Image(systemName: "doc.text")
+                                            .font(.system(size: 10))
+                                            .foregroundStyle(Color.accentColor)
+                                        Text(first.sourceTitle)
+                                            .font(.system(size: 11.5, weight: .semibold))
+                                            .lineLimit(1)
+                                        Spacer()
+                                        Text("\(groupMentions.count)")
+                                            .font(.system(size: 9.5, design: .monospaced))
+                                            .foregroundStyle(.secondary)
+                                    }
+                                    .help(first.relativePath)
+
+                                    ForEach(groupMentions) { mention in
+                                        Button {
+                                            let commandHeld = NSEvent.modifierFlags.contains(.command)
+                                            session.openBacklink(mention, inNewTab: commandHeld)
+                                        } label: {
+                                            HStack(alignment: .top, spacing: 6) {
+                                                Text("L\(mention.lineNumber)")
+                                                    .font(.system(size: 9.5, design: .monospaced))
+                                                    .foregroundStyle(.secondary)
+                                                    .frame(minWidth: 26, alignment: .leading)
+                                                Text(mention.snippet)
+                                                    .font(.system(size: 11))
+                                                    .foregroundStyle(.primary.opacity(0.88))
+                                                    .lineLimit(2)
+                                                    .multilineTextAlignment(.leading)
+                                            }
+                                            .frame(maxWidth: .infinity, alignment: .leading)
+                                            .padding(.horizontal, 7)
+                                            .padding(.vertical, 4)
+                                            .background(
+                                                RoundedRectangle(cornerRadius: 5, style: .continuous)
+                                                    .fill(AppSurfaceColors.sidebarButtonFill)
+                                            )
+                                        }
+                                        .buttonStyle(.plain)
+                                        .help("Open \(first.relativePath):\(mention.lineNumber) (⌘Click for new tab)")
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private var graphSection: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            sectionHeader("Knowledge Graph")
+            Text("Click any node to open the note. ⌘Click opens it in a background tab. Drag nodes to pin their layout.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
 

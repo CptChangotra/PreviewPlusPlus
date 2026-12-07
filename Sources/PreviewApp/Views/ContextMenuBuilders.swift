@@ -37,6 +37,12 @@ struct WorkspaceContextMenu: View {
             session.openSearch(inFolder: nil)
         }
 
+        Button("Open Graph View", systemImage: "point.3.connected.trianglepath.dotted") {
+            session.openGraphTab()
+        }
+        .disabled(!session.isWorkspaceGraphEnabled)
+        .help("Open a workspace to use the graph")
+
         if let rootURL {
             Button("Reveal in Finder", systemImage: "finder") {
                 NSWorkspace.shared.activateFileViewerSelecting([rootURL])

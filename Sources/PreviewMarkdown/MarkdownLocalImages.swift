@@ -1,7 +1,9 @@
+import Foundation
 import UniformTypeIdentifiers
 import WebKit
 
-/// Serves explicitly linked local images without granting the preview general file access.
+/// Serves explicitly linked local images without granting the preview general file access,
+/// downsampling oversized bitmaps and respecting macOS Reduce Motion for animated GIFs.
 final class MarkdownLocalImages: NSObject, WKURLSchemeHandler {
     nonisolated static let scheme = "previewpp-image"
 
@@ -13,15 +15,27 @@ final class MarkdownLocalImages: NSObject, WKURLSchemeHandler {
         let file = URL(fileURLWithPath: url.path)
         do {
             let values = try file.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey])
-            guard values.isRegularFile == true, let size = values.fileSize, size <= 32 * 1024 * 1024,
-                  let type = UTType(filenameExtension: file.pathExtension), type.conforms(to: .image),
-                  let mime = type.preferredMIMEType else {
+            guard values.isRegularFile == true, let size = values.fileSize, size <= 64 * 1024 * 1024,
+                  let type = UTType(filenameExtension: file.pathExtension),
+                  (type.conforms(to: .image) || file.pathExtension.lowercased() == "svg") else {
                 throw URLError(.cannotDecodeContentData)
             }
-            let data = try Data(contentsOf: file)
-            task.didReceive(URLResponse(url: url, mimeType: mime, expectedContentLength: data.count, textEncodingName: nil))
-            task.didReceive(data)
-            task.didFinish()
+            let reduceMotion = UserDefaults(suiteName: "com.apple.universalaccess")?.bool(forKey: "reduceMotion") ?? false
+            if let rendered = MarkdownImageCache.downsampledDataForWebPreview(
+                at: file,
+                maxPixelDimension: 2400,
+                reduceMotion: reduceMotion
+            ) {
+                task.didReceive(URLResponse(url: url, mimeType: rendered.mimeType, expectedContentLength: rendered.data.count, textEncodingName: nil))
+                task.didReceive(rendered.data)
+                task.didFinish()
+            } else {
+                guard let mime = type.preferredMIMEType else { throw URLError(.cannotDecodeContentData) }
+                let data = try Data(contentsOf: file)
+                task.didReceive(URLResponse(url: url, mimeType: mime, expectedContentLength: data.count, textEncodingName: nil))
+                task.didReceive(data)
+                task.didFinish()
+            }
         } catch {
             task.didFailWithError(error)
         }

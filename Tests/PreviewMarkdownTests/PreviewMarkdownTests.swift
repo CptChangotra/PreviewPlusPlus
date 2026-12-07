@@ -31,7 +31,7 @@ final class PreviewMarkdownTests: XCTestCase {
         XCTAssertTrue(html.contains("<code>code</code>"))
         XCTAssertTrue(html.contains("<a class=\"wikilink\" href=\"previewpp-note:Syllabus\">Syllabus</a>"))
         XCTAssertTrue(html.contains("<table><thead><tr><th>Topic</th><th>Status</th></tr></thead>"))
-        XCTAssertTrue(html.contains("<pre><code class=\"language-swift\">let x = 42</code></pre>"))
+        XCTAssertTrue(html.contains("<pre><code class=\"language-swift\"><span class=\"code-keyword\">let</span> x <span class=\"code-operator\">=</span> <span class=\"code-number\">42</span></code></pre>"))
     }
 
     func testPreviewRendersNestedListsHeadingsLinksAndBreaks() {
@@ -245,5 +245,114 @@ final class PreviewMarkdownTests: XCTestCase {
 
         let proseRange = nsText.range(of: "prose")
         XCTAssertFalse(ignored.contains { NSIntersectionRange($0, proseRange).length > 0 })
+    }
+
+    @MainActor
+    func testSpellCheckIgnoresFencedTildeIndentedAndMultiBacktickCodeBlocksWhileKeepingListProse() {
+        let highlighter = MarkdownSyntaxHighlighter()
+        let md = """
+        Prose with a mispelledd word here.
+
+        ```swift
+        let tehBadIdentifier = foooBar()
+        // mispelledComment
+        ```
+
+        - List item
+          ```python
+          def baad_func():
+              pass
+          ```
+            - Nested list proseWord
+
+        ~~~bash
+        echo tehTildeCode
+        ~~~
+
+            let indentedBadVar = 42
+
+        Multi ``code with ` baadTick`` and normalWord.
+        """
+        let ignored = highlighter.ignoredSpellCheckRanges(in: md)
+        let ns = md as NSString
+
+        func isFullyIgnored(_ needle: String) -> Bool {
+            let r = ns.range(of: needle)
+            XCTAssertNotEqual(r.location, NSNotFound)
+            return ignored.contains { NSIntersectionRange($0, r).length == r.length }
+        }
+
+        XCTAssertTrue(isFullyIgnored("tehBadIdentifier"))
+        XCTAssertTrue(isFullyIgnored("mispelledComment"))
+        XCTAssertTrue(isFullyIgnored("baad_func"))
+        XCTAssertTrue(isFullyIgnored("tehTildeCode"))
+        XCTAssertTrue(isFullyIgnored("indentedBadVar"))
+        XCTAssertTrue(isFullyIgnored("baadTick"))
+
+        // Prose and nested list prose must still be spell-checked
+        XCTAssertFalse(ignored.contains { NSIntersectionRange($0, ns.range(of: "mispelledd")).length > 0 })
+        XCTAssertFalse(ignored.contains { NSIntersectionRange($0, ns.range(of: "proseWord")).length > 0 })
+        XCTAssertFalse(ignored.contains { NSIntersectionRange($0, ns.range(of: "normalWord")).length > 0 })
+
+        // Verify Coordinator delegate filters .spelling, .grammar, and .correction inside code blocks
+        let editor = MarkdownEditorView(text: .constant(md), controller: MarkdownEditorController())
+        let coordinator = editor.makeCoordinator()
+        let tv = NSTextView()
+        tv.string = md
+        let results: [NSTextCheckingResult] = [
+            NSTextCheckingResult.spellCheckingResult(range: ns.range(of: "tehBadIdentifier")),
+            NSTextCheckingResult.grammarCheckingResult(range: ns.range(of: "baad_func"), details: []),
+            NSTextCheckingResult.correctionCheckingResult(range: ns.range(of: "tehTildeCode"), replacementString: "test"),
+            NSTextCheckingResult.spellCheckingResult(range: ns.range(of: "mispelledd"))
+        ]
+        let filtered = coordinator.textView(
+            tv,
+            didCheckTextIn: NSRange(location: 0, length: ns.length),
+            types: NSTextCheckingAllSystemTypes,
+            options: [:],
+            results: results,
+            orthography: NSOrthography.defaultOrthography(forLanguage: "en"),
+            wordCount: 30
+        )
+        XCTAssertEqual(filtered.count, 1)
+        XCTAssertEqual(filtered.first?.range, ns.range(of: "mispelledd"))
+    }
+
+    @MainActor
+    func testAyuMidasCodeSyntaxHighlightingInEditorAndHTMLPreview() {
+        let md = """
+        ```swift
+        // Build user
+        func greetUser(count: Int) -> String {
+            let label = "hi"
+            return "\\(label) \\(42)"
+        }
+        ```
+        """
+
+        let html = MarkdownHTMLRenderer().renderDocument(md, title: "Code")
+        XCTAssertTrue(html.contains("background: #0d1017;"))
+        XCTAssertTrue(html.contains("<span class=\"code-comment\">// Build user</span>"))
+        XCTAssertTrue(html.contains("<span class=\"code-keyword\">func</span>"))
+        XCTAssertTrue(html.contains("<span class=\"code-function\">greetUser</span>"))
+        XCTAssertTrue(html.contains("<span class=\"code-type\">Int</span>"))
+        XCTAssertTrue(html.contains("<span class=\"code-string\">&quot;hi&quot;</span>"))
+
+        let highlighter = MarkdownSyntaxHighlighter()
+        let storage = NSTextStorage(string: md)
+        highlighter.applyHighlighting(to: storage, cursorLocation: 0, isDarkAppearance: true)
+
+        let ns = md as NSString
+        func fgColor(of needle: String) -> NSColor? {
+            let r = ns.range(of: needle)
+            XCTAssertNotEqual(r.location, NSNotFound)
+            return storage.attribute(.foregroundColor, at: r.location, effectiveRange: nil) as? NSColor
+        }
+
+        XCTAssertEqual(fgColor(of: "func"), CodeSyntaxHighlighter.nsColor(for: .keyword, isDarkAppearance: true))
+        XCTAssertEqual(fgColor(of: "greetUser"), CodeSyntaxHighlighter.nsColor(for: .function, isDarkAppearance: true))
+        XCTAssertEqual(fgColor(of: "Int"), CodeSyntaxHighlighter.nsColor(for: .type, isDarkAppearance: true))
+        XCTAssertEqual(fgColor(of: "\"hi\""), CodeSyntaxHighlighter.nsColor(for: .string, isDarkAppearance: true))
+        XCTAssertEqual(fgColor(of: "// Build user"), CodeSyntaxHighlighter.nsColor(for: .comment, isDarkAppearance: true))
     }
 }

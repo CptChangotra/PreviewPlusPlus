@@ -175,6 +175,8 @@ struct FileTypeIconView: View {
             case "gif": return "play.square.fill"
             default: return "photo.fill"
             }
+        case .graph:
+            return "point.3.connected.trianglepath.dotted"
         case .unsupported:
             switch fileExtension {
             case "swift": return "swift"

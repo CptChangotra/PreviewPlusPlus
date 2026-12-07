@@ -67,8 +67,8 @@ final class WorkspaceFileDropTests: XCTestCase {
 
             let link = session.insertMarkdownAttachments(urls: [image], imageData: nil, into: tabID)
 
-            XCTAssertEqual(link, "![slide 1](../Attachments/slide%201.png)")
-            XCTAssertEqual(try Data(contentsOf: root.appendingPathComponent("Attachments/slide 1.png")), data)
+            XCTAssertEqual(link, "![[slide 1.png]]")
+            XCTAssertEqual(try Data(contentsOf: root.appendingPathComponent("attachments/slide 1.png")), data)
             XCTAssertEqual(try Data(contentsOf: image), data)
         }
     }

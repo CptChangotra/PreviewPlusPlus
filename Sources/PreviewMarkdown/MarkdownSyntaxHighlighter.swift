@@ -43,7 +43,6 @@ public final class MarkdownSyntaxHighlighter: @unchecked Sendable {
 
     public init() {
         let specs: [(MarkdownTokenKind, String, NSRegularExpression.Options)] = [
-            (.fencedCodeBlock, #"^```[\s\S]*?(?:^```[^\n]*|\z)"#, [.anchorsMatchLines]),
             (.heading1, #"^#\s+.*$"#, [.anchorsMatchLines]),
             (.heading2, #"^##\s+.*$"#, [.anchorsMatchLines]),
             (.heading3OrMore, #"^#{3,6}\s+.*$"#, [.anchorsMatchLines]),
@@ -52,7 +51,7 @@ public final class MarkdownSyntaxHighlighter: @unchecked Sendable {
             (.callout, #"^>\s?\[![A-Za-z]+\].*$"#, [.anchorsMatchLines]),
             (.checkbox, #"^\s*[-*]\s+\[[ xX]\]"#, [.anchorsMatchLines]),
             (.listMarker, #"^\s*(?:[-*]|\d+\.)\s+"#, [.anchorsMatchLines]),
-            (.inlineCode, #"`[^`\n]+`"#, []),
+            (.inlineCode, #"(?<!`)(`+)(?!`)(.+?)(?<!`)\1(?!`)"#, []),
             (.bold, #"\*\*[^*\n]+\*\*|__[^_\n]+__"#, []),
             (.italic, #"(?<!\*)\*(?!\*)[^*\n]+(?<!\*)\*(?!\*)"#, []),
             (.highlight, "==[^=\\n]+==", []),
@@ -96,26 +95,123 @@ public final class MarkdownSyntaxHighlighter: @unchecked Sendable {
         return ranges
     }
 
+    /// Scans fenced (` ``` ` and `~~~`, top-level or indented) and standalone indented (`4 spaces` / `\t`) code blocks.
+    private func scanCodeBlockRanges(in text: String) -> [NSRange] {
+        let ns = text as NSString
+        let totalLength = ns.length
+        guard totalLength > 0 else { return [] }
+
+        var ranges: [NSRange] = []
+        var fenceChar: Character?
+        var fenceLength = 0
+        var fenceStart = 0
+
+        var indentedStart: Int?
+        var indentedEnd = 0
+        var prevWasBlankOrStart = true
+        var inIndentedCode = false
+
+        var offset = 0
+        while offset < totalLength {
+            let lineRange = ns.lineRange(for: NSRange(location: offset, length: 0))
+            var contentRange = lineRange
+            while contentRange.length > 0 {
+                let last = ns.character(at: contentRange.location + contentRange.length - 1)
+                if last == 10 || last == 13 { contentRange.length -= 1 } else { break }
+            }
+            let line = ns.substring(with: contentRange)
+            let trimmed = line.trimmingCharacters(in: .whitespaces)
+
+            if let activeChar = fenceChar {
+                let runLength = trimmed.prefix { $0 == activeChar }.count
+                if runLength >= fenceLength && trimmed.dropFirst(runLength).allSatisfy(\.isWhitespace) {
+                    ranges.append(NSRange(location: fenceStart, length: lineRange.upperBound - fenceStart))
+                    fenceChar = nil
+                    fenceLength = 0
+                }
+                prevWasBlankOrStart = false
+                inIndentedCode = false
+            } else if !trimmed.isEmpty,
+                      let first = trimmed.first,
+                      first == "`" || first == "~",
+                      case let runLength = trimmed.prefix(while: { $0 == first }).count,
+                      runLength >= 3,
+                      first != "`" || !trimmed.dropFirst(runLength).contains("`") {
+                if let start = indentedStart {
+                    ranges.append(NSRange(location: start, length: indentedEnd - start))
+                    indentedStart = nil
+                }
+                fenceChar = first
+                fenceLength = runLength
+                fenceStart = lineRange.location
+                prevWasBlankOrStart = false
+                inIndentedCode = false
+            } else if trimmed.isEmpty {
+                if inIndentedCode {
+                    // Blank line continues indented code only if followed by more indented code; defer closing.
+                }
+                prevWasBlankOrStart = true
+            } else if (line.hasPrefix("    ") || line.hasPrefix("\t")) && !Self.isListMarkerLine(trimmed) {
+                if inIndentedCode || prevWasBlankOrStart {
+                    if indentedStart == nil {
+                        indentedStart = lineRange.location
+                    }
+                    indentedEnd = lineRange.upperBound
+                    inIndentedCode = true
+                }
+                prevWasBlankOrStart = false
+            } else {
+                if let start = indentedStart {
+                    ranges.append(NSRange(location: start, length: indentedEnd - start))
+                    indentedStart = nil
+                }
+                inIndentedCode = false
+                prevWasBlankOrStart = false
+            }
+
+            offset = lineRange.upperBound
+        }
+
+        if fenceChar != nil {
+            ranges.append(NSRange(location: fenceStart, length: totalLength - fenceStart))
+        }
+        if let start = indentedStart {
+            ranges.append(NSRange(location: start, length: indentedEnd - start))
+        }
+        return ranges
+    }
+
+    private static func isListMarkerLine(_ trimmed: String) -> Bool {
+        if let first = trimmed.first, (first == "-" || first == "*" || first == "+"),
+           trimmed.dropFirst().first?.isWhitespace == true {
+            return true
+        }
+        let digits = trimmed.prefix { $0.isNumber }
+        if !digits.isEmpty {
+            let rest = trimmed.dropFirst(digits.count)
+            if let punct = rest.first, (punct == "." || punct == ")"),
+               rest.dropFirst().first?.isWhitespace == true {
+                return true
+            }
+        }
+        return false
+    }
+
     /// Pure-Swift tokenization for both `NSTextStorage` styling and unit tests.
     public func tokenize(_ text: String) -> [MarkdownToken] {
         let fullRange = NSRange(location: 0, length: (text as NSString).length)
         guard fullRange.length > 0 else { return [] }
 
-        var tokens: [MarkdownToken] = []
-        var fencedRanges: [NSRange] = []
+        let codeBlockRanges = scanCodeBlockRanges(in: text)
+        var tokens = codeBlockRanges.map { MarkdownToken(kind: .fencedCodeBlock, range: $0) }
 
         for rule in rules {
             rule.regex.enumerateMatches(in: text, options: [], range: fullRange) { match, _, _ in
                 guard let match else { return }
                 let range = match.range
-                if rule.kind == .fencedCodeBlock {
-                    fencedRanges.append(range)
+                let insideCodeBlock = codeBlockRanges.contains { NSIntersectionRange($0, range).length > 0 }
+                if !insideCodeBlock {
                     tokens.append(MarkdownToken(kind: rule.kind, range: range))
-                } else {
-                    let insideCodeBlock = fencedRanges.contains { NSIntersectionRange($0, range).length > 0 }
-                    if !insideCodeBlock {
-                        tokens.append(MarkdownToken(kind: rule.kind, range: range))
-                    }
                 }
             }
         }
@@ -126,7 +222,8 @@ public final class MarkdownSyntaxHighlighter: @unchecked Sendable {
     public func applyHighlighting(
         to textStorage: NSTextStorage,
         baseFont: NSFont = .monospacedSystemFont(ofSize: 14, weight: .regular),
-        cursorLocation: Int? = nil
+        cursorLocation: Int? = nil,
+        isDarkAppearance: Bool = true
     ) {
         let text = textStorage.string
         let fullRange = NSRange(location: 0, length: (text as NSString).length)
@@ -210,11 +307,13 @@ public final class MarkdownSyntaxHighlighter: @unchecked Sendable {
                     dimDelimiters(in: textStorage, range: token.range, markerLength: 1, font: hiddenSyntaxFont)
                 }
             case .fencedCodeBlock:
-                textStorage.addAttributes([
-                    .font: monoFont,
-                    .backgroundColor: codeBackground,
-                    .foregroundColor: sageGreen
-                ], range: token.range)
+                applyFencedCodeBlockHighlighting(
+                    in: textStorage,
+                    fullNSString: text as NSString,
+                    range: token.range,
+                    monoFont: monoFont,
+                    isDarkAppearance: isDarkAppearance
+                )
             case .blockquote:
                 textStorage.addAttributes([
                     .foregroundColor: mutedColor
@@ -249,6 +348,83 @@ public final class MarkdownSyntaxHighlighter: @unchecked Sendable {
         }
 
         textStorage.endEditing()
+    }
+
+    @MainActor
+    private func applyFencedCodeBlockHighlighting(
+        in textStorage: NSTextStorage,
+        fullNSString ns: NSString,
+        range: NSRange,
+        monoFont: NSFont,
+        isDarkAppearance: Bool
+    ) {
+        let baseForeground = CodeSyntaxHighlighter.nsColor(for: nil, isDarkAppearance: isDarkAppearance)
+        let blockBackground = CodeSyntaxHighlighter.codeBlockBackgroundNSColor(isDarkAppearance: isDarkAppearance)
+        textStorage.addAttributes([
+            .font: monoFont,
+            .backgroundColor: blockBackground,
+            .foregroundColor: baseForeground
+        ], range: range)
+
+        let rawBlock = ns.substring(with: range)
+        let blockNS = rawBlock as NSString
+        guard blockNS.length > 0 else { return }
+
+        var language = ""
+        var bodyStart = 0
+        var bodyEnd = blockNS.length
+
+        let firstLineRange = blockNS.lineRange(for: NSRange(location: 0, length: 0))
+        let firstTrimmed = blockNS.substring(with: firstLineRange).trimmingCharacters(in: .whitespacesAndNewlines)
+        let fenceChar = firstTrimmed.first
+        let fenceLen = fenceChar.map { ch in firstTrimmed.prefix { $0 == ch }.count } ?? 0
+
+        if let fenceChar, (fenceChar == "`" || fenceChar == "~"), fenceLen >= 3 {
+            language = firstTrimmed.dropFirst(fenceLen).trimmingCharacters(in: .whitespaces)
+            let mutedFence = CodeSyntaxHighlighter.nsColor(for: .comment, isDarkAppearance: isDarkAppearance)
+            let openingDocRange = NSRange(location: range.location + firstLineRange.location, length: firstLineRange.length)
+            textStorage.addAttribute(.foregroundColor, value: mutedFence, range: openingDocRange)
+            bodyStart = NSMaxRange(firstLineRange)
+
+            if bodyStart < blockNS.length {
+                let lastCharIdx = max(bodyStart, blockNS.length - 1)
+                let lastLineRange = blockNS.lineRange(for: NSRange(location: lastCharIdx, length: 0))
+                if lastLineRange.location >= bodyStart {
+                    let lastTrimmed = blockNS.substring(with: lastLineRange).trimmingCharacters(in: .whitespacesAndNewlines)
+                    let closeLen = lastTrimmed.prefix { $0 == fenceChar }.count
+                    if closeLen >= fenceLen && lastTrimmed.dropFirst(closeLen).allSatisfy(\.isWhitespace) {
+                        bodyEnd = lastLineRange.location
+                        let closingDocRange = NSRange(location: range.location + lastLineRange.location, length: lastLineRange.length)
+                        textStorage.addAttribute(.foregroundColor, value: mutedFence, range: closingDocRange)
+                    }
+                }
+            }
+        }
+
+        let bodyLength = bodyEnd - bodyStart
+        guard bodyLength > 0 else { return }
+        let body = blockNS.substring(with: NSRange(location: bodyStart, length: bodyLength))
+        let tokens = CodeSyntaxHighlighter.tokenize(body, language: language)
+        guard !tokens.isEmpty else { return }
+
+        let keywordFont = NSFont.monospacedSystemFont(ofSize: monoFont.pointSize, weight: .medium)
+        let commentDescriptor = monoFont.fontDescriptor.withSymbolicTraits(.italic)
+        let commentFont = NSFont(descriptor: commentDescriptor, size: monoFont.pointSize) ?? monoFont
+
+        for codeToken in tokens {
+            let docRange = NSRange(
+                location: range.location + bodyStart + codeToken.range.location,
+                length: codeToken.range.length
+            )
+            guard NSMaxRange(docRange) <= NSMaxRange(range) else { continue }
+            let color = CodeSyntaxHighlighter.nsColor(for: codeToken.kind, isDarkAppearance: isDarkAppearance)
+            textStorage.addAttribute(.foregroundColor, value: color, range: docRange)
+            if codeToken.kind == .keyword {
+                textStorage.addAttribute(.font, value: keywordFont, range: docRange)
+            } else if codeToken.kind == .comment {
+                textStorage.addAttribute(.font, value: commentFont, range: docRange)
+            }
+        }
     }
 
     @MainActor

@@ -32,9 +32,11 @@ final class MarkdownLocalImageTests: XCTestCase {
 
         let width = try await view.evaluateJavaScript("document.images[0].naturalWidth") as? Int
         let height = try await view.evaluateJavaScript("document.images[0].naturalHeight") as? Int
-        let parent = try await view.evaluateJavaScript("document.images[0].parentElement.tagName") as? String
+        let parent = try await view.evaluateJavaScript("document.images[0].closest('p')?.tagName") as? String
+        let anchorClass = try await view.evaluateJavaScript("document.images[0].parentElement.className") as? String
         XCTAssertEqual(width, 2)
         XCTAssertEqual(height, 3)
         XCTAssertEqual(parent, "P")
+        XCTAssertEqual(anchorClass, "image-click")
     }
 }

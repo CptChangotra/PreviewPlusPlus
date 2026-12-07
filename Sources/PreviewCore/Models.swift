@@ -82,6 +82,7 @@ public enum DocumentKind: String, Codable, Sendable {
     case markdown
     case epub
     case image
+    case graph
     case unsupported
 
     public static let searchableKinds: [Self] = [.pdf, .markdown, .epub, .image]
@@ -96,6 +97,7 @@ public enum DocumentKind: String, Codable, Sendable {
         case .markdown: "Markdown"
         case .epub: "EPUB"
         case .image: "Images"
+        case .graph: "Graph"
         case .unsupported: "Unsupported"
         }
     }
@@ -105,7 +107,8 @@ public enum DocumentKind: String, Codable, Sendable {
         case .pdf: ["pdf"]
         case .markdown: ["md", "markdown", "mdown", "mkd"]
         case .epub: ["epub"]
-        case .image: ["png", "jpg", "jpeg", "heic", "heif", "tiff", "tif", "gif", "webp", "bmp"]
+        case .image: ["png", "jpg", "jpeg", "heic", "heif", "tiff", "tif", "gif", "webp", "bmp", "svg"]
+        case .graph: []
         case .unsupported: []
         }
     }
@@ -116,11 +119,15 @@ public enum DocumentKind: String, Codable, Sendable {
         case .markdown: "doc.text"
         case .epub: "book.closed"
         case .image: "photo"
+        case .graph: "point.3.connected.trianglepath.dotted"
         case .unsupported: "doc"
         }
     }
 
     public static func detect(for url: URL) -> DocumentKind {
+        if url.scheme?.lowercased() == "previewpp", url.host?.lowercased() == "graph" {
+            return .graph
+        }
         let ext = url.pathExtension.lowercased()
         if let kind = kindsByExtension[ext] {
             return kind
@@ -212,8 +219,9 @@ public struct TabState: Identifiable, Codable, Hashable, Sendable {
         self.id = id
         self.workspaceID = workspaceID
         self.filePath = filePath
-        self.title = title ?? url.lastPathComponent
-        self.kind = kind ?? DocumentKind.detect(for: url)
+        let resolvedKind = kind ?? DocumentKind.detect(for: url)
+        self.title = title ?? (resolvedKind == .graph ? "Graph" : url.lastPathComponent)
+        self.kind = resolvedKind
         self.pdfPageIndex = pdfPageIndex
         self.scrollOffsetY = scrollOffsetY
         self.zoomScale = zoomScale
@@ -226,7 +234,10 @@ public struct TabState: Identifiable, Codable, Hashable, Sendable {
     }
 
     public var fileURL: URL {
-        URL(fileURLWithPath: filePath)
+        if kind == .graph || filePath.hasPrefix("previewpp://"), let url = URL(string: filePath) {
+            return url
+        }
+        return URL(fileURLWithPath: filePath)
     }
 }
 
@@ -408,6 +419,36 @@ public enum PDFOpenZoom: String, CaseIterable, Identifiable, Codable, Sendable {
     }
 }
 
+public enum AttachmentFolderMode: String, CaseIterable, Identifiable, Codable, Sendable {
+    case rootAttachments
+    case customFolder
+    case sameAsNote
+
+    public var id: String { rawValue }
+
+    public var title: String {
+        switch self {
+        case .rootAttachments: "Workspace root (attachments/)"
+        case .customFolder: "Custom folder in workspace"
+        case .sameAsNote: "Same folder as note"
+        }
+    }
+}
+
+public enum MarkdownAttachmentLinkFormat: String, CaseIterable, Identifiable, Codable, Sendable {
+    case wikilink
+    case markdown
+
+    public var id: String { rawValue }
+
+    public var title: String {
+        switch self {
+        case .wikilink: "Wikilink (![[file.png]])"
+        case .markdown: "Markdown (![](path))"
+        }
+    }
+}
+
 /// Global application preferences persisted in SQLite.
 public struct AppSettings: Codable, Hashable, Sendable {
     /// Global kill-switch to disable all AI features (Phase 2 Markitdown MCP & Phase 3 LLM).
@@ -425,6 +466,11 @@ public struct AppSettings: Codable, Hashable, Sendable {
     public var searchKinds: Set<DocumentKind>
     public var lastActiveWorkspaceID: UUID?
     public var lastActiveGroupID: UUID?
+    public var attachmentFolderMode: AttachmentFolderMode
+    public var customAttachmentFolderName: String
+    public var markdownLinkFormat: MarkdownAttachmentLinkFormat
+    public var loadRemoteMarkdownImages: Bool
+    public var livePreviewImagesInEditMode: Bool
 
     public init(
         isAIEnabled: Bool = false,
@@ -440,7 +486,12 @@ public struct AppSettings: Codable, Hashable, Sendable {
         defaultShowPDFThumbnails: Bool = false,
         searchKinds: Set<DocumentKind> = DocumentKind.defaultSearchKinds,
         lastActiveWorkspaceID: UUID? = nil,
-        lastActiveGroupID: UUID? = nil
+        lastActiveGroupID: UUID? = nil,
+        attachmentFolderMode: AttachmentFolderMode = .rootAttachments,
+        customAttachmentFolderName: String = "attachments",
+        markdownLinkFormat: MarkdownAttachmentLinkFormat = .wikilink,
+        loadRemoteMarkdownImages: Bool = false,
+        livePreviewImagesInEditMode: Bool = true
     ) {
         self.isAIEnabled = isAIEnabled
         self.defaultMarkdownViewMode = defaultMarkdownViewMode
@@ -456,6 +507,11 @@ public struct AppSettings: Codable, Hashable, Sendable {
         self.searchKinds = searchKinds
         self.lastActiveWorkspaceID = lastActiveWorkspaceID
         self.lastActiveGroupID = lastActiveGroupID
+        self.attachmentFolderMode = attachmentFolderMode
+        self.customAttachmentFolderName = customAttachmentFolderName
+        self.markdownLinkFormat = markdownLinkFormat
+        self.loadRemoteMarkdownImages = loadRemoteMarkdownImages
+        self.livePreviewImagesInEditMode = livePreviewImagesInEditMode
     }
 
     public var visibleSidebarSpaces: [SidebarSpace] {
@@ -567,7 +623,10 @@ public struct ClosedTabSnapshot: Codable, Equatable, Sendable {
     }
 
     public var fileURL: URL {
-        URL(fileURLWithPath: filePath)
+        if kind == .graph || filePath.hasPrefix("previewpp://"), let url = URL(string: filePath) {
+            return url
+        }
+        return URL(fileURLWithPath: filePath)
     }
 }
 

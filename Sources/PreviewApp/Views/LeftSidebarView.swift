@@ -647,7 +647,7 @@ private struct NotesAndHighlightsSpaceView: View {
                         }
                     }
 
-                case .epub, .image, .unsupported:
+                case .epub, .image, .graph, .unsupported:
                     ContentUnavailableView(
                         "No Notes Available",
                         systemImage: "brain",
@@ -1469,7 +1469,7 @@ private struct TableOfSectionsSpaceView: View {
                 SectionNode(id: "epub-\(idx):\(ch.title)", title: ch.title, level: 0, pageIndex: nil, chapterIndex: idx)
             }
 
-        case .image, .unsupported:
+        case .image, .graph, .unsupported:
             return []
         }
     }
