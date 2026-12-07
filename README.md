@@ -57,7 +57,8 @@ Obsidian lacks PDF annonation, ships ~525 MiB of Electron overhead, & requires v
 
 ## Install
 
-Requires **macOS 26.0 (Tahoe)** or newer (Universal Apple Silicon + Intel, ad-hoc signed with automatic quarantine clearing):
+Requires **macOS 26.0 (Tahoe)** or newer (Universal Apple Silicon + Intel)  
+Ad-hoc signed with automatic quarantine clearing) -- I don't wanna pay Apple €100 atm (I might if project gains traction)
 
 ```zsh
 brew trust --cask cptchangotra/tap/previewplusplus
@@ -70,7 +71,7 @@ Or build from source (`PreviewPlusPlus.xcodeproj` or CLI):
 ./scripts/install.sh
 ```
 
-> Also integrates with [Raycast & Tinycast](https://github.com/CptChangotra/raycast-previewplusplus) (`tinycast` branch for Tinycast) to search and jump straight into saved workspaces and groups.
+Also integrates with [Raycast & Tinycast](https://github.com/CptChangotra/raycast-previewplusplus) (`tinycast` branch for Tinycast) to search and jump straight into saved workspaces and groups.
 
 ## Features
 
