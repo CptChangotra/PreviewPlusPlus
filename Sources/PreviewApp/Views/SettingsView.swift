@@ -17,6 +17,11 @@ struct PreferencesSettingsView: View {
                     Label("Panels & Views", systemImage: "sidebar.squares.left")
                 }
 
+            MarkdownSettingsTab()
+                .tabItem {
+                    Label("Markdown", systemImage: "doc.text")
+                }
+
             SearchSettingsTab()
                 .tabItem {
                     Label("Search", systemImage: "magnifyingglass")
@@ -29,6 +34,82 @@ struct PreferencesSettingsView: View {
         }
         .frame(width: 620, height: 460)
         .background(Color(nsColor: AppSurfaceColors.sidePanelBackground))
+    }
+}
+
+private struct MarkdownSettingsTab: View {
+    @Environment(AppCoordinator.self) private var coordinator
+
+    var body: some View {
+        Form {
+            Section("Attachments") {
+                Picker(
+                    "Attachment folder",
+                    selection: Binding(
+                        get: { coordinator.appSettings.attachmentFolderMode },
+                        set: { mode in
+                            coordinator.updateAppSettings { $0.attachmentFolderMode = mode }
+                        }
+                    )
+                ) {
+                    ForEach(AttachmentFolderMode.allCases) { mode in
+                        Text(mode.title).tag(mode)
+                    }
+                }
+
+                if coordinator.appSettings.attachmentFolderMode == .customFolder {
+                    TextField(
+                        "Folder name",
+                        text: Binding(
+                            get: { coordinator.appSettings.customAttachmentFolderName },
+                            set: { value in
+                                coordinator.updateAppSettings { $0.customAttachmentFolderName = value }
+                            }
+                        )
+                    )
+                }
+
+                Picker(
+                    "Link format",
+                    selection: Binding(
+                        get: { coordinator.appSettings.markdownLinkFormat },
+                        set: { format in
+                            coordinator.updateAppSettings { $0.markdownLinkFormat = format }
+                        }
+                    )
+                ) {
+                    ForEach(MarkdownAttachmentLinkFormat.allCases) { format in
+                        Text(format.title).tag(format)
+                    }
+                }
+            }
+
+            Section("Rendering & Privacy") {
+                Toggle(
+                    "Live preview in edit mode",
+                    isOn: Binding(
+                        get: { coordinator.appSettings.livePreviewImagesInEditMode },
+                        set: { enabled in
+                            coordinator.updateAppSettings { $0.livePreviewImagesInEditMode = enabled }
+                        }
+                    )
+                )
+                Toggle(
+                    "Load remote images (https://)",
+                    isOn: Binding(
+                        get: { coordinator.appSettings.loadRemoteMarkdownImages },
+                        set: { enabled in
+                            coordinator.updateAppSettings { $0.loadRemoteMarkdownImages = enabled }
+                        }
+                    )
+                )
+                Text("Remote images are disabled by default to prevent tracking pixels in notes.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .formStyle(.grouped)
+        .scrollContentBackground(.hidden)
     }
 }
 

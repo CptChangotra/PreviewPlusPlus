@@ -1,13 +1,13 @@
 cask "previewplusplus" do
-  version "1.0.0"
-  sha256 "ce3c56fcc7d84fb5528035a9a6febca63e9f1cb2b1db851fdc989baed49f94ae"
+  version "1.1.0"
+  sha256 "641ccb747d575215df798a990afe5c8bcca7d018612775f02f287e23ee8c3942"
 
   url "https://github.com/CptChangotra/PreviewPlusPlus/releases/download/v#{version}/PreviewPlusPlus-v#{version}-macos.zip"
   name "Preview++"
   desc "Native Swift 6 PDF editor, Markdown/LaTeX workspace, EPUB & image viewer"
   homepage "https://github.com/CptChangotra/PreviewPlusPlus"
 
-  depends_on macos: ">= :tahoe"
+  depends_on macos: :tahoe
 
   app "Preview++.app"
   binary "#{appdir}/Preview++.app/Contents/MacOS/ppp"

@@ -26,18 +26,78 @@ public enum MarkdownArmedFormat: String, Sendable {
     }
 }
 
+public struct MarkdownHeadingScrollRequest: Equatable, Sendable {
+    public let id = UUID()
+    public let slug: String
+    public let lineNumber: Int?
+    public let characterLocation: Int?
+
+    public init(slug: String, lineNumber: Int? = nil, characterLocation: Int? = nil) {
+        self.slug = slug
+        self.lineNumber = lineNumber
+        self.characterLocation = characterLocation
+    }
+}
+
+public struct MarkdownRenderedLinkClick: Sendable {
+    public let target: String
+    public let isWikilink: Bool
+    public let openInNewTab: Bool
+
+    public init(target: String, isWikilink: Bool, openInNewTab: Bool) {
+        self.target = target
+        self.isWikilink = isWikilink
+        self.openInNewTab = openInNewTab
+    }
+}
+
 /// Controller bridge so the right inspector or menu commands can trigger Markdown formatting actions.
 @MainActor
 public final class MarkdownEditorController: ObservableObject {
     public weak var textView: NSTextView?
     public weak var webView: WKWebView?
     public var onUndoStateChanged: (() -> Void)?
+    @Published public var headingScrollRequest: MarkdownHeadingScrollRequest?
     private let autocompleteEngine = MarkdownAutocompleteEngine()
     private let highlighter = MarkdownSyntaxHighlighter()
     private let fallbackUndoManager = UndoManager()
     private var findOnEditorMount = false
 
     public init() {}
+
+    public func scrollToHeading(slug: String, lineNumber: Int? = nil, characterLocation: Int? = nil) {
+        headingScrollRequest = MarkdownHeadingScrollRequest(
+            slug: slug,
+            lineNumber: lineNumber,
+            characterLocation: characterLocation
+        )
+        if let textView {
+            scrollEditorToHeading(in: textView, slug: slug, lineNumber: lineNumber, characterLocation: characterLocation)
+        }
+    }
+
+    private func scrollEditorToHeading(in textView: NSTextView, slug: String, lineNumber: Int?, characterLocation: Int?) {
+        let ns = textView.string as NSString
+        var targetLoc: Int? = characterLocation
+        if targetLoc == nil, let lineNumber, lineNumber >= 1 {
+            var currentLine = 1
+            var offset = 0
+            while offset < ns.length && currentLine < lineNumber {
+                offset = ns.lineRange(for: NSRange(location: offset, length: 0)).upperBound
+                currentLine += 1
+            }
+            targetLoc = offset
+        }
+        if targetLoc == nil {
+            let parsed = WorkspaceLinkParser.parse(markdown: textView.string)
+            targetLoc = parsed.headings.first(where: { $0.slug == slug })?.characterLocation
+        }
+        guard let loc = targetLoc, loc <= ns.length else { return }
+        let lineRange = ns.lineRange(for: NSRange(location: loc, length: 0))
+        textView.scrollRangeToVisible(lineRange)
+        textView.setSelectedRange(NSRange(location: loc, length: 0))
+        textView.showFindIndicator(for: lineRange)
+    }
 
     public var hasSelection: Bool {
         (textView?.selectedRange().length ?? 0) > 0
@@ -254,6 +314,12 @@ final class MarkdownNSTextView: NSTextView {
     var onMouseUpWithSelection: (() -> Void)?
     var onEscapePressed: (() -> Void)?
     var onImageDrop: (([URL], Data?) -> String?)?
+    var onAsyncImageInsert: (([URL], Data?, NSRange, NSTextView) -> Void)?
+    var onBlockedImageDropOrPaste: (() -> Void)?
+    var onLinkClick: ((MarkdownRenderedLinkClick) -> Void)?
+    var onClearImageSelection: (() -> Void)?
+    var onQuickLookSelectedImage: (() -> Bool)?
+    var isInsideWorkspace = true
     let isolatedUndoManager = UndoManager()
 
     override func setFrameSize(_ newSize: NSSize) {
@@ -265,6 +331,33 @@ final class MarkdownNSTextView: NSTextView {
         }
     }
 
+    override func mouseDown(with event: NSEvent) {
+        if event.modifierFlags.contains(.command), let onLinkClick {
+            let point = convert(event.locationInWindow, from: nil)
+            let charIdx = characterIndexForInsertion(at: point)
+            let parsed = WorkspaceLinkParser.parse(markdown: string)
+            if let hit = parsed.links.first(where: {
+                charIdx >= $0.rangeLocation && charIdx < ($0.rangeLocation + $0.rangeLength)
+            }) {
+                onLinkClick(MarkdownRenderedLinkClick(
+                    target: hit.rawTarget,
+                    isWikilink: hit.isWikilink,
+                    openInNewTab: true
+                ))
+                return
+            }
+        }
+        onClearImageSelection?()
+        super.mouseDown(with: event)
+    }
+
+    override func keyDown(with event: NSEvent) {
+        if event.keyCode == 49, onQuickLookSelectedImage?() == true {
+            return
+        }
+        super.keyDown(with: event)
+    }
+
     override func mouseUp(with event: NSEvent) {
         super.mouseUp(with: event)
         if selectedRange().length > 0 {
@@ -274,6 +367,21 @@ final class MarkdownNSTextView: NSTextView {
 
     override func cancelOperation(_ sender: Any?) {
         onEscapePressed?()
+    }
+
+    override func paste(_ sender: Any?) {
+        let board = NSPasteboard.general
+        let files = imageFiles(on: board)
+        if !files.isEmpty {
+            handleImagePayload(files: files, imageData: nil, insertAt: selectedRange())
+            return
+        }
+        if board.availableType(from: [.string]) == nil,
+           let rawData = pastedImageData(from: board) {
+            handleImagePayload(files: [], imageData: rawData, insertAt: selectedRange())
+            return
+        }
+        super.paste(sender)
     }
 
     override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
@@ -290,30 +398,53 @@ final class MarkdownNSTextView: NSTextView {
 
     override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
         let board = sender.draggingPasteboard
-        guard acceptsImageDrop(board), let onImageDrop else { return super.performDragOperation(sender) }
+        guard acceptsImageDrop(board) else { return super.performDragOperation(sender) }
         let files = imageFiles(on: board)
-        let imageData = files.isEmpty
-            ? NSImage(pasteboard: board)?.tiffRepresentation
-                .flatMap { NSBitmapImageRep(data: $0)?.representation(using: .png, properties: [:]) }
-            : nil
-        guard let markdown = onImageDrop(files, imageData) else { return false }
+        let imageData = files.isEmpty ? pastedImageData(from: board) : nil
         let point = convert(sender.draggingLocation, from: nil)
         let index = min(characterIndexForInsertion(at: point), (string as NSString).length)
+        return handleImagePayload(files: files, imageData: imageData, insertAt: NSRange(location: index, length: 0))
+    }
+
+    @discardableResult
+    private func handleImagePayload(files: [URL], imageData: Data?, insertAt range: NSRange) -> Bool {
+        guard isInsideWorkspace else {
+            onBlockedImageDropOrPaste?()
+            return false
+        }
+        if let onAsyncImageInsert {
+            onAsyncImageInsert(files, imageData, range, self)
+            return true
+        }
+        guard let onImageDrop, let markdown = onImageDrop(files, imageData) else { return false }
         breakUndoCoalescing()
-        insertText(markdown, replacementRange: NSRange(location: index, length: 0))
+        insertText(markdown, replacementRange: range)
         return true
     }
 
     private func acceptsImageDrop(_ board: NSPasteboard) -> Bool {
-        onImageDrop != nil && (
+        (onAsyncImageInsert != nil || onImageDrop != nil || !isInsideWorkspace) && (
             !imageFiles(on: board).isEmpty ||
             (board.availableType(from: [.fileURL]) == nil && board.availableType(from: [.png, .tiff, .init("public.jpeg")]) != nil)
         )
     }
 
+    private func pastedImageData(from board: NSPasteboard) -> Data? {
+        if let png = board.data(forType: .png) { return png }
+        if let tiff = board.data(forType: .tiff) ?? NSImage(pasteboard: board)?.tiffRepresentation,
+           let rep = NSBitmapImageRep(data: tiff) {
+            return rep.representation(using: .png, properties: [:])
+        }
+        return nil
+    }
+
     private func imageFiles(on board: NSPasteboard) -> [URL] {
         let files = board.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []
-        return files.filter { UTType(filenameExtension: $0.pathExtension)?.conforms(to: .image) == true }
+        return files.filter {
+            let ext = $0.pathExtension.lowercased()
+            return WorkspaceLinkParser.isImageExtension(ext)
+                || (UTType(filenameExtension: ext)?.conforms(to: .image) == true)
+        }
     }
 }
 
@@ -322,9 +453,18 @@ public struct MarkdownEditorView: NSViewRepresentable {
     public var workspaceFileNames: [String]
     public var controller: MarkdownEditorController?
     public var armedFormat: MarkdownArmedFormat?
+    public var isInsideWorkspace: Bool
+    public var livePreviewImages: Bool
+    public var loadRemoteImages: Bool
+    public var assetRevision: Int
+    public var onResolveImage: ((String, Bool) -> URL?)?
+    public var onLinkClick: ((MarkdownRenderedLinkClick) -> Void)?
+    public var onImageAction: ((InlineImageContextAction) -> Void)?
     public var onCompletionMatchChanged: ((MarkdownCompletionMatch?) -> Void)?
     public var onEscapePressed: (() -> Void)?
     public var onImageDrop: (([URL], Data?) -> String?)?
+    public var onAsyncImageInsert: (([URL], Data?, NSRange, NSTextView) -> Void)?
+    public var onBlockedImageDropOrPaste: (() -> Void)?
     public var onDocumentClick: (() -> Void)?
 
     public init(
@@ -332,18 +472,36 @@ public struct MarkdownEditorView: NSViewRepresentable {
         workspaceFileNames: [String] = [],
         controller: MarkdownEditorController? = nil,
         armedFormat: MarkdownArmedFormat? = nil,
+        isInsideWorkspace: Bool = true,
+        livePreviewImages: Bool = true,
+        loadRemoteImages: Bool = false,
+        assetRevision: Int = 0,
+        onResolveImage: ((String, Bool) -> URL?)? = nil,
+        onLinkClick: ((MarkdownRenderedLinkClick) -> Void)? = nil,
+        onImageAction: ((InlineImageContextAction) -> Void)? = nil,
         onCompletionMatchChanged: ((MarkdownCompletionMatch?) -> Void)? = nil,
         onEscapePressed: (() -> Void)? = nil,
         onImageDrop: (([URL], Data?) -> String?)? = nil,
+        onAsyncImageInsert: (([URL], Data?, NSRange, NSTextView) -> Void)? = nil,
+        onBlockedImageDropOrPaste: (() -> Void)? = nil,
         onDocumentClick: (() -> Void)? = nil
     ) {
         self._text = text
         self.workspaceFileNames = workspaceFileNames
         self.controller = controller
         self.armedFormat = armedFormat
+        self.isInsideWorkspace = isInsideWorkspace
+        self.livePreviewImages = livePreviewImages
+        self.loadRemoteImages = loadRemoteImages
+        self.assetRevision = assetRevision
+        self.onResolveImage = onResolveImage
+        self.onLinkClick = onLinkClick
+        self.onImageAction = onImageAction
         self.onCompletionMatchChanged = onCompletionMatchChanged
         self.onEscapePressed = onEscapePressed
         self.onImageDrop = onImageDrop
+        self.onAsyncImageInsert = onAsyncImageInsert
+        self.onBlockedImageDropOrPaste = onBlockedImageDropOrPaste
         self.onDocumentClick = onDocumentClick
     }
 
@@ -366,11 +524,22 @@ public struct MarkdownEditorView: NSViewRepresentable {
             }
         }
         textView.onEscapePressed = {
+            context.coordinator.clearSelectedImage()
             context.coordinator.parent.onEscapePressed?()
         }
         textView.isRichText = false
         textView.registerForDraggedTypes(textView.registeredDraggedTypes + [.fileURL, .png, .tiff, .init("public.jpeg")])
         textView.onImageDrop = onImageDrop
+        textView.onAsyncImageInsert = onAsyncImageInsert
+        textView.onBlockedImageDropOrPaste = onBlockedImageDropOrPaste
+        textView.onLinkClick = onLinkClick
+        textView.isInsideWorkspace = isInsideWorkspace
+        textView.onClearImageSelection = { [weak coord = context.coordinator] in
+            coord?.clearSelectedImage()
+        }
+        textView.onQuickLookSelectedImage = { [weak coord = context.coordinator] in
+            coord?.quickLookSelectedImage() ?? false
+        }
         textView.allowsUndo = true
         textView.isAutomaticQuoteSubstitutionEnabled = false
         textView.isAutomaticDashSubstitutionEnabled = false
@@ -389,21 +558,35 @@ public struct MarkdownEditorView: NSViewRepresentable {
 
         textView.delegate = context.coordinator
         textView.string = text
+        scrollView.documentView = textView
+        context.coordinator.textView = textView
+        context.coordinator.observeScrollView(scrollView)
         context.coordinator.applyHighlighting(to: textView, cursor: 0)
 
-        scrollView.documentView = textView
         controller?.textView = textView
         context.coordinator.observeUndoManager(textView.isolatedUndoManager)
         controller?.editorDidMount()
-        context.coordinator.textView = textView
         return scrollView
     }
 
     public func updateNSView(_ scrollView: NSScrollView, context: Context) {
+        let needsLiveRelayout =
+            context.coordinator.parent.isInsideWorkspace != isInsideWorkspace
+            || context.coordinator.parent.livePreviewImages != livePreviewImages
+            || context.coordinator.parent.loadRemoteImages != loadRemoteImages
+            || context.coordinator.parent.assetRevision != assetRevision
         context.coordinator.parent = self
         context.coordinator.clickMonitor?.onClick = onDocumentClick
         guard let textView = scrollView.documentView as? NSTextView else { return }
-        (textView as? MarkdownNSTextView)?.onImageDrop = onImageDrop
+        let currentIsDark = textView.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        let appearanceChanged = context.coordinator.lastIsDarkAppearance != currentIsDark
+        if let mdTextView = textView as? MarkdownNSTextView {
+            mdTextView.onImageDrop = onImageDrop
+            mdTextView.onAsyncImageInsert = onAsyncImageInsert
+            mdTextView.onBlockedImageDropOrPaste = onBlockedImageDropOrPaste
+            mdTextView.onLinkClick = onLinkClick
+            mdTextView.isInsideWorkspace = isInsideWorkspace
+        }
         controller?.textView = textView
 
         if !textView.string.utf16.elementsEqual(text.utf16) {
@@ -412,11 +595,24 @@ public struct MarkdownEditorView: NSViewRepresentable {
             context.coordinator.applyHighlighting(to: textView, cursor: selected.location)
             let clampedLoc = min(selected.location, (text as NSString).length)
             textView.setSelectedRange(NSRange(location: clampedLoc, length: 0))
+        } else if needsLiveRelayout || appearanceChanged {
+            let selected = textView.selectedRange()
+            context.coordinator.applyHighlighting(to: textView, cursor: selected.location)
+            textView.setSelectedRange(selected)
+        } else {
+            context.coordinator.layoutVisibleImageCards()
         }
     }
 
     @MainActor
     public final class Coordinator: NSObject, NSTextViewDelegate {
+        struct LiveImageEntry {
+            let image: MarkdownParsedImage
+            let resolvedURL: URL?
+            let displaySize: CGSize
+            let paragraphRange: NSRange
+        }
+
         var parent: MarkdownEditorView
         var clickMonitor: DocumentClickMonitor?
         weak var textView: NSTextView?
@@ -424,7 +620,12 @@ public struct MarkdownEditorView: NSViewRepresentable {
         let autocomplete = MarkdownAutocompleteEngine()
         private var isUpdatingInternally = false
         private var previouslyHighlighted = false
+        var lastIsDarkAppearance: Bool?
+        private var liveImages: [LiveImageEntry] = []
+        private var activeCardViews: [Int: InlineMarkdownImageCardView] = [:]
+        private var selectedSyntaxRange: NSRange?
         nonisolated(unsafe) private var undoObservers: [NSObjectProtocol] = []
+        nonisolated(unsafe) private var layoutObservers: [NSObjectProtocol] = []
 
         init(parent: MarkdownEditorView) {
             self.parent = parent
@@ -434,6 +635,58 @@ public struct MarkdownEditorView: NSViewRepresentable {
             for token in undoObservers {
                 NotificationCenter.default.removeObserver(token)
             }
+            for token in layoutObservers {
+                NotificationCenter.default.removeObserver(token)
+            }
+        }
+
+        func observeScrollView(_ scrollView: NSScrollView) {
+            for token in layoutObservers {
+                NotificationCenter.default.removeObserver(token)
+            }
+            layoutObservers.removeAll()
+            scrollView.contentView.postsBoundsChangedNotifications = true
+            let boundsToken = NotificationCenter.default.addObserver(
+                forName: NSView.boundsDidChangeNotification,
+                object: scrollView.contentView,
+                queue: .main
+            ) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    self?.layoutVisibleImageCards()
+                }
+            }
+            layoutObservers.append(boundsToken)
+
+            if let docView = scrollView.documentView {
+                docView.postsFrameChangedNotifications = true
+                let frameToken = NotificationCenter.default.addObserver(
+                    forName: NSView.frameDidChangeNotification,
+                    object: docView,
+                    queue: .main
+                ) { [weak self] _ in
+                    MainActor.assumeIsolated {
+                        self?.relayoutLivePreviewHeightsAndCards()
+                    }
+                }
+                layoutObservers.append(frameToken)
+            }
+        }
+
+        func clearSelectedImage() {
+            guard selectedSyntaxRange != nil else { return }
+            selectedSyntaxRange = nil
+            layoutVisibleImageCards()
+        }
+
+        func quickLookSelectedImage() -> Bool {
+            guard let selectedSyntaxRange else { return false }
+            guard let entry = liveImages.first(where: {
+                NSEqualRanges(NSRange(location: $0.image.rangeLocation, length: $0.image.rangeLength), selectedSyntaxRange)
+            }), let url = entry.resolvedURL else {
+                return false
+            }
+            InlineImageQuickLookController.shared.preview(url)
+            return true
         }
 
         func observeUndoManager(_ manager: UndoManager) {
@@ -467,14 +720,196 @@ public struct MarkdownEditorView: NSViewRepresentable {
 
         func applyHighlighting(to view: NSTextView, cursor: Int) {
             guard let storage = view.textStorage else { return }
+            let isDark = view.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+            lastIsDarkAppearance = isDark
             if storage.length <= 200_000 {
-                highlighter.applyHighlighting(to: storage, cursorLocation: cursor)
+                highlighter.applyHighlighting(to: storage, cursorLocation: cursor, isDarkAppearance: isDark)
                 previouslyHighlighted = true
             } else if previouslyHighlighted {
                 storage.setAttributes([.font: NSFont.monospacedSystemFont(ofSize: 14, weight: .regular)],
                     range: NSRange(location: 0, length: storage.length))
                 previouslyHighlighted = false
             }
+            if let layoutManager = view.layoutManager, storage.length > 0 {
+                for range in highlighter.ignoredSpellCheckRanges(in: storage.string) {
+                    let clamped = NSIntersectionRange(range, NSRange(location: 0, length: storage.length))
+                    if clamped.length > 0 {
+                        layoutManager.removeTemporaryAttribute(.spellingState, forCharacterRange: clamped)
+                    }
+                }
+            }
+            applyLiveImageSpacingAndCards(in: view)
+        }
+
+        private func relayoutLivePreviewHeightsAndCards() {
+            guard let textView, !isUpdatingInternally else { return }
+            applyLiveImageSpacingAndCards(in: textView)
+        }
+
+        private func applyLiveImageSpacingAndCards(in view: NSTextView) {
+            guard parent.isInsideWorkspace, parent.livePreviewImages, let storage = view.textStorage else {
+                liveImages = []
+                clearAllCardViews()
+                return
+            }
+            let text = storage.string
+            let ns = text as NSString
+            let parsed = WorkspaceLinkParser.parse(markdown: text)
+            guard !parsed.images.isEmpty else {
+                liveImages = []
+                clearAllCardViews()
+                return
+            }
+
+            let columnWidth = max(240, min(680, view.bounds.width - view.textContainerInset.width * 2 - 12))
+            var nextEntries: [LiveImageEntry] = []
+            var spacingByParagraph: [Int: (range: NSRange, height: CGFloat)] = [:]
+
+            for img in parsed.images {
+                guard img.rangeLocation < ns.length else { continue }
+                let paraRange = ns.paragraphRange(for: NSRange(location: img.rangeLocation, length: 0))
+                let resolvedURL: URL?
+                let displaySize: CGSize
+                if img.isRemote {
+                    resolvedURL = nil
+                    displaySize = CGSize(width: min(360, columnWidth), height: 42)
+                } else if let candidate = parent.onResolveImage?(img.destination, img.isWikilink),
+                          let meta = MarkdownImageCache.shared.metadata(at: candidate) {
+                    resolvedURL = candidate
+                    let req = img.requestedWidthPt.map { CGFloat($0) }
+                    displaySize = meta.fittedSize(maxColumnWidth: columnWidth, requestedWidth: req)
+                } else {
+                    resolvedURL = nil
+                    displaySize = CGSize(width: min(340, columnWidth), height: 42)
+                }
+
+                nextEntries.append(LiveImageEntry(
+                    image: img,
+                    resolvedURL: resolvedURL,
+                    displaySize: displaySize,
+                    paragraphRange: paraRange
+                ))
+                let existing = spacingByParagraph[paraRange.location]
+                spacingByParagraph[paraRange.location] = (paraRange, (existing?.height ?? 0) + displaySize.height + 12)
+            }
+
+            liveImages = nextEntries
+            storage.beginEditing()
+            for (_, item) in spacingByParagraph {
+                guard item.range.location + item.range.length <= storage.length else { continue }
+                let existingStyle = storage.attribute(.paragraphStyle, at: item.range.location, effectiveRange: nil) as? NSParagraphStyle
+                let mutableStyle = (existingStyle?.mutableCopy() as? NSMutableParagraphStyle) ?? NSMutableParagraphStyle()
+                mutableStyle.lineHeightMultiple = 1.35
+                mutableStyle.paragraphSpacing = item.height + 6
+                storage.addAttribute(.paragraphStyle, value: mutableStyle, range: item.range)
+            }
+            storage.endEditing()
+
+            DispatchQueue.main.async { [weak self] in
+                self?.layoutVisibleImageCards()
+            }
+        }
+
+        func layoutVisibleImageCards() {
+            guard let textView, parent.isInsideWorkspace, parent.livePreviewImages, !liveImages.isEmpty,
+                  let layoutManager = textView.layoutManager,
+                  let textContainer = textView.textContainer else {
+                clearAllCardViews()
+                return
+            }
+
+            layoutManager.ensureLayout(for: textContainer)
+            let visibleBand = textView.visibleRect.insetBy(dx: 0, dy: -420)
+            let origin = textView.textContainerOrigin
+            let backingScale = textView.window?.backingScaleFactor ?? 2.0
+            let nsLen = (textView.string as NSString).length
+
+            var keptKeys = Set<Int>()
+            var paragraphExtraY: [Int: CGFloat] = [:]
+
+            for entry in liveImages {
+                let syntaxRange = NSRange(location: entry.image.rangeLocation, length: entry.image.rangeLength)
+                guard syntaxRange.location < nsLen else { continue }
+                let lineEndChar = max(syntaxRange.location, min(nsLen - 1, entry.paragraphRange.upperBound - 1))
+                let glyphRange = layoutManager.glyphRange(forCharacterRange: NSRange(location: syntaxRange.location, length: max(1, lineEndChar - syntaxRange.location + 1)), actualCharacterRange: nil)
+                guard glyphRange.length > 0 else { continue }
+                var lineRect = layoutManager.boundingRect(forGlyphRange: glyphRange, in: textContainer)
+                lineRect.origin.x += origin.x
+                lineRect.origin.y += origin.y
+
+                let yOffset = paragraphExtraY[entry.paragraphRange.location, default: 6]
+                let cardFrame = CGRect(
+                    x: origin.x + textContainer.lineFragmentPadding,
+                    y: lineRect.maxY + yOffset,
+                    width: entry.displaySize.width,
+                    height: entry.displaySize.height
+                )
+                paragraphExtraY[entry.paragraphRange.location] = yOffset + entry.displaySize.height + 10
+
+                guard cardFrame.intersects(visibleBand) else { continue }
+                let cardKey = entry.image.rangeLocation
+                keptKeys.insert(cardKey)
+
+                let cardView: InlineMarkdownImageCardView
+                if let existing = activeCardViews[cardKey] {
+                    cardView = existing
+                } else {
+                    cardView = InlineMarkdownImageCardView(frame: cardFrame)
+                    activeCardViews[cardKey] = cardView
+                    textView.addSubview(cardView)
+                }
+                cardView.frame = cardFrame
+                cardView.onSelectCard = { [weak self, weak textView] _, range in
+                    self?.selectedSyntaxRange = range
+                    if let textView {
+                        textView.window?.makeFirstResponder(textView)
+                    }
+                    self?.layoutVisibleImageCards()
+                }
+                cardView.onContextAction = { [weak self, weak textView] action in
+                    switch action {
+                    case .openInNewTab(let url):
+                        self?.parent.onImageAction?(.openInNewTab(url))
+                    case .revealInFinder(let url):
+                        NSWorkspace.shared.activateFileViewerSelecting([url])
+                    case .copyPath(let url):
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.setString(url.path, forType: .string)
+                    case .selectSourceRange(let range):
+                        if let textView {
+                            let safe = NSIntersectionRange(range, NSRange(location: 0, length: (textView.string as NSString).length))
+                            textView.window?.makeFirstResponder(textView)
+                            textView.setSelectedRange(safe)
+                            textView.scrollRangeToVisible(safe)
+                        }
+                    }
+                }
+                let isSelected = selectedSyntaxRange.map { NSEqualRanges($0, syntaxRange) } ?? false
+                let missingName = URL(fileURLWithPath: entry.image.destination).lastPathComponent
+                cardView.configure(
+                    resolvedURL: entry.resolvedURL,
+                    missingLabel: missingName,
+                    isBlockedRemote: entry.image.isRemote && !parent.loadRemoteImages,
+                    syntaxRange: syntaxRange,
+                    displaySize: entry.displaySize,
+                    isSelected: isSelected,
+                    backingScale: backingScale
+                )
+            }
+
+            for key in Array(activeCardViews.keys) where !keptKeys.contains(key) {
+                activeCardViews[key]?.prepareForReuse()
+                activeCardViews[key]?.removeFromSuperview()
+                activeCardViews.removeValue(forKey: key)
+            }
+        }
+
+        private func clearAllCardViews() {
+            for (_, view) in activeCardViews {
+                view.prepareForReuse()
+                view.removeFromSuperview()
+            }
+            activeCardViews.removeAll()
         }
 
         public func textDidChange(_ notification: Notification) {
@@ -532,7 +967,9 @@ public struct MarkdownEditorView: NSViewRepresentable {
             let ignored = highlighter.ignoredSpellCheckRanges(in: textView.string)
             guard !ignored.isEmpty else { return results }
             return results.filter { result in
-                guard result.resultType == .spelling || result.resultType == .grammar else {
+                guard result.resultType == .spelling
+                        || result.resultType == .grammar
+                        || result.resultType == .correction else {
                     return true
                 }
                 return !ignored.contains { NSIntersectionRange($0, result.range).length > 0 }
@@ -563,23 +1000,47 @@ public struct MarkdownWebPreviewView: NSViewRepresentable {
     public let markdown: String
     public let title: String
     public let baseDirectoryURL: URL?
+    public var workspaceRootURL: URL?
+    public var isInsideWorkspace: Bool
+    public var loadRemoteImages: Bool
+    public var assetRevision: Int
     public var controller: MarkdownEditorController?
+    public var resolveImageURL: (@Sendable (String, Bool) -> URL?)?
+    public var resolveLinkMeta: (@Sendable (String, Bool) -> MarkdownResolvedLinkMeta)?
     public var onWikiLink: ((String) -> Void)?
+    public var onLinkClick: ((MarkdownRenderedLinkClick) -> Void)?
+    public var onSelectMissingImageSyntax: ((String) -> Void)?
     public var onDocumentClick: (() -> Void)?
 
     public init(
         markdown: String,
         title: String,
         baseDirectoryURL: URL? = nil,
+        workspaceRootURL: URL? = nil,
+        isInsideWorkspace: Bool = true,
+        loadRemoteImages: Bool = false,
+        assetRevision: Int = 0,
         controller: MarkdownEditorController? = nil,
+        resolveImageURL: (@Sendable (String, Bool) -> URL?)? = nil,
+        resolveLinkMeta: (@Sendable (String, Bool) -> MarkdownResolvedLinkMeta)? = nil,
         onWikiLink: ((String) -> Void)? = nil,
+        onLinkClick: ((MarkdownRenderedLinkClick) -> Void)? = nil,
+        onSelectMissingImageSyntax: ((String) -> Void)? = nil,
         onDocumentClick: (() -> Void)? = nil
     ) {
         self.markdown = markdown
         self.title = title
         self.baseDirectoryURL = baseDirectoryURL
+        self.workspaceRootURL = workspaceRootURL
+        self.isInsideWorkspace = isInsideWorkspace
+        self.loadRemoteImages = loadRemoteImages
+        self.assetRevision = assetRevision
         self.controller = controller
+        self.resolveImageURL = resolveImageURL
+        self.resolveLinkMeta = resolveLinkMeta
         self.onWikiLink = onWikiLink
+        self.onLinkClick = onLinkClick
+        self.onSelectMissingImageSyntax = onSelectMissingImageSyntax
         self.onDocumentClick = onDocumentClick
     }
 
@@ -605,8 +1066,22 @@ public struct MarkdownWebPreviewView: NSViewRepresentable {
         context.coordinator.clickMonitor?.onClick = onDocumentClick
         controller?.webView = webView
         context.coordinator.onWikiLink = onWikiLink
-        guard context.coordinator.lastMarkdown != markdown || context.coordinator.lastTitle != title
-                || context.coordinator.lastBaseURL != baseDirectoryURL else {
+        context.coordinator.onLinkClick = onLinkClick
+        context.coordinator.onSelectMissingImageSyntax = onSelectMissingImageSyntax
+
+        if let scrollReq = controller?.headingScrollRequest,
+           context.coordinator.lastHeadingScrollID != scrollReq.id {
+            context.coordinator.lastHeadingScrollID = scrollReq.id
+            context.coordinator.pendingHeadingSlug = scrollReq.slug
+            context.coordinator.scrollToHeadingIfLoaded(slug: scrollReq.slug, in: webView)
+        }
+
+        guard context.coordinator.lastMarkdown != markdown
+                || context.coordinator.lastTitle != title
+                || context.coordinator.lastBaseURL != baseDirectoryURL
+                || context.coordinator.lastIsInsideWorkspace != isInsideWorkspace
+                || context.coordinator.lastLoadRemoteImages != loadRemoteImages
+                || context.coordinator.lastAssetRevision != assetRevision else {
             return
         }
         loadHTML(into: webView, coordinator: context.coordinator)
@@ -616,15 +1091,29 @@ public struct MarkdownWebPreviewView: NSViewRepresentable {
         coordinator.lastMarkdown = markdown
         coordinator.lastTitle = title
         coordinator.lastBaseURL = baseDirectoryURL
+        coordinator.lastIsInsideWorkspace = isInsideWorkspace
+        coordinator.lastLoadRemoteImages = loadRemoteImages
+        coordinator.lastAssetRevision = assetRevision
         coordinator.onWikiLink = onWikiLink
+        coordinator.onLinkClick = onLinkClick
+        coordinator.onSelectMissingImageSyntax = onSelectMissingImageSyntax
         coordinator.renderTask?.cancel()
         coordinator.diagramTask?.cancel()
+
+        let context = MarkdownHTMLRenderContext(
+            baseDirectoryURL: baseDirectoryURL,
+            workspaceRootURL: workspaceRootURL,
+            isInsideWorkspace: isInsideWorkspace,
+            loadRemoteImages: loadRemoteImages,
+            resolveImageURL: resolveImageURL,
+            resolveLinkMeta: resolveLinkMeta
+        )
         let (source, documentTitle, baseURL) = (markdown, title, baseDirectoryURL)
         coordinator.renderTask = Task { @MainActor [weak webView] in
             do { try await Task.sleep(for: .milliseconds(120)) }
             catch { return }
             let worker = Task.detached(priority: .userInitiated) {
-                MarkdownHTMLRenderer(baseDirectoryURL: baseURL).renderDocument(source, title: documentTitle)
+                MarkdownHTMLRenderer(context: context).renderDocument(source, title: documentTitle)
             }
             let html = await withTaskCancellationHandler {
                 await worker.value
@@ -636,6 +1125,8 @@ public struct MarkdownWebPreviewView: NSViewRepresentable {
             let navigation = webView?.loadHTMLString(html, baseURL: baseURL)
             if MermaidPreview.hasDiagrams(html) {
                 coordinator.diagramNavigation = navigation
+            } else {
+                coordinator.scrollNavigation = navigation
             }
         }
     }
@@ -651,13 +1142,42 @@ public struct MarkdownWebPreviewView: NSViewRepresentable {
         var lastMarkdown: String = ""
         var lastTitle: String = ""
         var lastBaseURL: URL?
+        var lastIsInsideWorkspace: Bool = true
+        var lastLoadRemoteImages: Bool = false
+        var lastAssetRevision: Int = 0
+        var lastHeadingScrollID: UUID?
+        var pendingHeadingSlug: String?
         var renderTask: Task<Void, Never>?
         var diagramTask: Task<Void, Never>?
         var diagramNavigation: WKNavigation?
+        var scrollNavigation: WKNavigation?
         var onWikiLink: ((String) -> Void)?
+        var onLinkClick: ((MarkdownRenderedLinkClick) -> Void)?
+        var onSelectMissingImageSyntax: ((String) -> Void)?
         var clickMonitor: DocumentClickMonitor?
 
+        func scrollToHeadingIfLoaded(slug: String, in webView: WKWebView) {
+            guard let encoded = try? JSONEncoder().encode(slug),
+                  let json = String(data: encoded, encoding: .utf8) else { return }
+            let script = """
+            (() => {
+              const el = document.getElementById(\(json));
+              if (!el) return;
+              el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+              const prev = el.style.backgroundColor;
+              el.style.transition = 'background-color 0.35s ease';
+              el.style.backgroundColor = 'rgba(116, 169, 196, 0.25)';
+              setTimeout(() => { el.style.backgroundColor = prev; }, 900);
+            })();
+            """
+            webView.evaluateJavaScript(script, completionHandler: nil)
+        }
+
         public func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+            if let slug = pendingHeadingSlug, !slug.isEmpty {
+                pendingHeadingSlug = nil
+                scrollToHeadingIfLoaded(slug: slug, in: webView)
+            }
             guard let navigation, navigation === diagramNavigation else { return }
             diagramNavigation = nil
             diagramTask = Task { @MainActor [weak webView] in
@@ -690,12 +1210,39 @@ public struct MarkdownWebPreviewView: NSViewRepresentable {
                 }
             }
             decisionHandler(.cancel)
+            let isCommandClick = navigationAction.modifierFlags.contains(.command)
+                || (NSApp.currentEvent?.modifierFlags.contains(.command) == true)
             switch url.scheme?.lowercased() {
             case "https", "http", "mailto":
                 NSWorkspace.shared.open(url)
             case "previewpp-note":
                 let target = String(url.absoluteString.dropFirst("previewpp-note:".count))
-                if let decoded = target.removingPercentEncoding { onWikiLink?(decoded) }
+                if let decoded = target.removingPercentEncoding {
+                    if let onLinkClick {
+                        onLinkClick(MarkdownRenderedLinkClick(target: decoded, isWikilink: true, openInNewTab: isCommandClick))
+                    } else {
+                        onWikiLink?(decoded)
+                    }
+                }
+            case "previewpp-mdlink":
+                let target = String(url.absoluteString.dropFirst("previewpp-mdlink:".count))
+                if let decoded = target.removingPercentEncoding {
+                    if let onLinkClick {
+                        onLinkClick(MarkdownRenderedLinkClick(target: decoded, isWikilink: false, openInNewTab: isCommandClick))
+                    } else {
+                        onWikiLink?(decoded)
+                    }
+                }
+            case "previewpp-image-click":
+                let rawPath = String(url.absoluteString.dropFirst("previewpp-image-click:".count))
+                if let decoded = rawPath.removingPercentEncoding {
+                    InlineImageQuickLookController.shared.preview(URL(fileURLWithPath: decoded))
+                }
+            case "previewpp-missing-image":
+                let rawSyntax = String(url.absoluteString.dropFirst("previewpp-missing-image:".count))
+                if let decoded = rawSyntax.removingPercentEncoding {
+                    onSelectMissingImageSyntax?(decoded)
+                }
             default:
                 break
             }
@@ -753,12 +1300,24 @@ public struct MarkdownWorkspaceView: View {
     @Binding public var text: String
     public let title: String
     public let baseDirectoryURL: URL?
+    public var workspaceRootURL: URL?
     public let workspaceFileNames: [String]
     @Binding public var viewMode: MarkdownViewMode
     @ObservedObject public var controller: MarkdownEditorController
     @Binding public var armedFormat: MarkdownArmedFormat?
+    public var isInsideWorkspace: Bool
+    public var livePreviewImages: Bool
+    public var loadRemoteImages: Bool
+    public var assetRevision: Int
+    public var resolveImageURL: (@Sendable (String, Bool) -> URL?)?
+    public var resolveLinkMeta: (@Sendable (String, Bool) -> MarkdownResolvedLinkMeta)?
     public var onWikiLink: ((String) -> Void)?
+    public var onLinkClick: ((MarkdownRenderedLinkClick) -> Void)?
+    public var onImageAction: ((InlineImageContextAction) -> Void)?
     public var onImageDrop: (([URL], Data?) -> String?)?
+    public var onAsyncImageInsert: (([URL], Data?, NSRange, NSTextView) -> Void)?
+    public var onRenderedImageDrop: (([URL], Data?) -> Void)?
+    public var onBlockedImageDropOrPaste: (() -> Void)?
     public var onDocumentClick: (() -> Void)?
 
     @State private var activeCompletions: MarkdownCompletionMatch?
@@ -767,23 +1326,47 @@ public struct MarkdownWorkspaceView: View {
         text: Binding<String>,
         title: String,
         baseDirectoryURL: URL? = nil,
+        workspaceRootURL: URL? = nil,
         workspaceFileNames: [String] = [],
         viewMode: Binding<MarkdownViewMode>,
         controller: MarkdownEditorController,
         armedFormat: Binding<MarkdownArmedFormat?> = .constant(nil),
+        isInsideWorkspace: Bool = true,
+        livePreviewImages: Bool = true,
+        loadRemoteImages: Bool = false,
+        assetRevision: Int = 0,
+        resolveImageURL: (@Sendable (String, Bool) -> URL?)? = nil,
+        resolveLinkMeta: (@Sendable (String, Bool) -> MarkdownResolvedLinkMeta)? = nil,
         onWikiLink: ((String) -> Void)? = nil,
+        onLinkClick: ((MarkdownRenderedLinkClick) -> Void)? = nil,
+        onImageAction: ((InlineImageContextAction) -> Void)? = nil,
         onImageDrop: (([URL], Data?) -> String?)? = nil,
+        onAsyncImageInsert: (([URL], Data?, NSRange, NSTextView) -> Void)? = nil,
+        onRenderedImageDrop: (([URL], Data?) -> Void)? = nil,
+        onBlockedImageDropOrPaste: (() -> Void)? = nil,
         onDocumentClick: (() -> Void)? = nil
     ) {
         self._text = text
         self.title = title
         self.baseDirectoryURL = baseDirectoryURL
+        self.workspaceRootURL = workspaceRootURL
         self.workspaceFileNames = workspaceFileNames
         self._viewMode = viewMode
         self.controller = controller
         self._armedFormat = armedFormat
+        self.isInsideWorkspace = isInsideWorkspace
+        self.livePreviewImages = livePreviewImages
+        self.loadRemoteImages = loadRemoteImages
+        self.assetRevision = assetRevision
+        self.resolveImageURL = resolveImageURL
+        self.resolveLinkMeta = resolveLinkMeta
         self.onWikiLink = onWikiLink
+        self.onLinkClick = onLinkClick
+        self.onImageAction = onImageAction
         self.onImageDrop = onImageDrop
+        self.onAsyncImageInsert = onAsyncImageInsert
+        self.onRenderedImageDrop = onRenderedImageDrop
+        self.onBlockedImageDropOrPaste = onBlockedImageDropOrPaste
         self.onDocumentClick = onDocumentClick
     }
 
@@ -797,6 +1380,13 @@ public struct MarkdownWorkspaceView: View {
                             workspaceFileNames: workspaceFileNames,
                             controller: controller,
                             armedFormat: armedFormat,
+                            isInsideWorkspace: isInsideWorkspace,
+                            livePreviewImages: livePreviewImages,
+                            loadRemoteImages: loadRemoteImages,
+                            assetRevision: assetRevision,
+                            onResolveImage: resolveImageURL,
+                            onLinkClick: onLinkClick,
+                            onImageAction: onImageAction,
                             onCompletionMatchChanged: { match in
                                 activeCompletions = match
                             },
@@ -804,6 +1394,8 @@ public struct MarkdownWorkspaceView: View {
                                 armedFormat = nil
                             },
                             onImageDrop: onImageDrop,
+                            onAsyncImageInsert: onAsyncImageInsert,
+                            onBlockedImageDropOrPaste: onBlockedImageDropOrPaste,
                             onDocumentClick: onDocumentClick
                         )
                         if let match = activeCompletions, !match.items.isEmpty {
@@ -837,11 +1429,89 @@ public struct MarkdownWorkspaceView: View {
                         markdown: text,
                         title: title,
                         baseDirectoryURL: baseDirectoryURL,
+                        workspaceRootURL: workspaceRootURL,
+                        isInsideWorkspace: isInsideWorkspace,
+                        loadRemoteImages: loadRemoteImages,
+                        assetRevision: assetRevision,
                         controller: controller,
+                        resolveImageURL: resolveImageURL,
+                        resolveLinkMeta: resolveLinkMeta,
                         onWikiLink: onWikiLink,
+                        onLinkClick: onLinkClick,
+                        onSelectMissingImageSyntax: { syntax in
+                            if viewMode == .preview {
+                                viewMode = .split
+                            }
+                            if let tv = controller.textView {
+                                let ns = tv.string as NSString
+                                let range = ns.range(of: syntax)
+                                if range.location != NSNotFound {
+                                    tv.window?.makeFirstResponder(tv)
+                                    tv.setSelectedRange(range)
+                                    tv.scrollRangeToVisible(range)
+                                }
+                            }
+                        },
                         onDocumentClick: onDocumentClick
                     )
+                    .onDrop(of: [UTType.fileURL, UTType.image, UTType.png, UTType.tiff], isTargeted: nil) { providers in
+                        handleRenderedViewDrop(providers: providers)
+                    }
                 }
+            }
+        }
+    }
+
+    private func handleRenderedViewDrop(providers: [NSItemProvider]) -> Bool {
+        let imageProviders = providers.filter {
+            $0.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier)
+                || $0.hasItemConformingToTypeIdentifier(UTType.image.identifier)
+        }
+        guard !imageProviders.isEmpty else { return false }
+        guard isInsideWorkspace else {
+            DispatchQueue.main.async { onBlockedImageDropOrPaste?() }
+            return true
+        }
+        Task { @MainActor in
+            var droppedURLs: [URL] = []
+            var rawData: Data?
+            for provider in imageProviders {
+                if provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) {
+                    if let url = await loadDroppedFileURL(from: provider),
+                       WorkspaceLinkParser.isImageExtension(url.pathExtension) {
+                        droppedURLs.append(url)
+                    }
+                } else if provider.hasItemConformingToTypeIdentifier(UTType.png.identifier) {
+                    rawData = await loadDroppedData(from: provider, type: UTType.png.identifier)
+                } else if provider.hasItemConformingToTypeIdentifier(UTType.image.identifier) {
+                    rawData = await loadDroppedData(from: provider, type: UTType.image.identifier)
+                }
+            }
+            if !droppedURLs.isEmpty || rawData != nil {
+                onRenderedImageDrop?(droppedURLs, rawData)
+            }
+        }
+        return true
+    }
+
+    private func loadDroppedFileURL(from provider: NSItemProvider) async -> URL? {
+        await withCheckedContinuation { continuation in
+            provider.loadItem(forTypeIdentifier: UTType.fileURL.identifier, options: nil) { item, _ in
+                if let data = item as? Data, let url = URL(dataRepresentation: data, relativeTo: nil) {
+                    continuation.resume(returning: url)
+                } else if let url = item as? URL {
+                    continuation.resume(returning: url)
+                } else {
+                    continuation.resume(returning: nil)
+                }
+            }
+        }
+    }
+
+    private func loadDroppedData(from provider: NSItemProvider, type: String) async -> Data? {
+        await withCheckedContinuation { continuation in
+            provider.loadDataRepresentation(forTypeIdentifier: type) { data, _ in
+                continuation.resume(returning: data)
             }
         }
     }

@@ -2,14 +2,24 @@ import Foundation
 
 /// A point within a single tab's in-document navigation history.
 public struct NavigationLocation: Equatable, Sendable {
+    public let filePath: String?
     public let pageIndex: Int?
     public let chapterIndex: Int?
     public let cursorLocation: Int?
+    public let headingAnchor: String?
 
-    public init(pageIndex: Int? = nil, chapterIndex: Int? = nil, cursorLocation: Int? = nil) {
+    public init(
+        filePath: String? = nil,
+        pageIndex: Int? = nil,
+        chapterIndex: Int? = nil,
+        cursorLocation: Int? = nil,
+        headingAnchor: String? = nil
+    ) {
+        self.filePath = filePath
         self.pageIndex = pageIndex
         self.chapterIndex = chapterIndex
         self.cursorLocation = cursorLocation
+        self.headingAnchor = headingAnchor
     }
 }
 

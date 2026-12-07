@@ -171,7 +171,50 @@ public final class WorkspaceSessionController {
     private var defaultMarkdownViewMode: MarkdownViewMode
     private var markdownViewModes: [UUID: MarkdownViewMode] = [:]
     @ObservationIgnored private var markdownControllers: [UUID: MarkdownEditorController] = [:]
+    public struct IndependentFileNotice: Identifiable, Equatable {
+        public let id = UUID()
+        public let noteURL: URL
+
+        public init(noteURL: URL) {
+            self.noteURL = noteURL
+        }
+    }
+
     public var armedMarkdownFormat: MarkdownArmedFormat?
+    public var markdownAssetRevision = 0
+    public var independentFileNotice: IndependentFileNotice?
+    private var shownWikilinkNoticePaths: Set<String> = []
+    @ObservationIgnored private var pendingUploadTokens: [String: UUID] = [:]
+
+    public var activeLinkIndex: WorkspaceLinkIndex? {
+        activeGroup == nil ? coordinator.linkIndex(for: workspace) : nil
+    }
+
+    public var isWorkspaceGraphEnabled: Bool {
+        activeGroup == nil && workspace.rootURL != nil
+    }
+
+    public func isTabInsideWorkspace(_ tab: TabState) -> Bool {
+        guard activeGroup == nil,
+              tab.kind != .graph,
+              !draftMarkdownTabs.contains(tab.id),
+              let rootURL = workspace.rootURL else {
+            return false
+        }
+        return WorkspaceScopeGate.isInsideWorkspace(fileURL: tab.fileURL, workspaceRootURL: rootURL)
+    }
+
+    public func presentIndependentFileNotice(for noteURL: URL) {
+        guard independentFileNotice == nil else { return }
+        independentFileNotice = IndependentFileNotice(noteURL: noteURL.standardizedFileURL)
+    }
+
+    public func openParentFolderAsWorkspaceForNotice() {
+        guard let notice = independentFileNotice else { return }
+        independentFileNotice = nil
+        let folderURL = notice.noteURL.deletingLastPathComponent()
+        setWorkspaceFolder(folderURL)
+    }
 
     public var activeMarkdownController: MarkdownEditorController? {
         guard let tab = activeTab, tab.kind == .markdown else { return nil }
@@ -496,21 +539,411 @@ public final class WorkspaceSessionController {
     }
 
     func openWikiLink(_ target: String, from tab: TabState) {
-        let name = target.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !name.isEmpty else { return }
-        let fileName = name.lowercased().hasSuffix(".md") ? name : name + ".md"
-        let nearby = tab.fileURL.deletingLastPathComponent().appendingPathComponent(fileName)
-        if !fileName.contains("/"), FileManager.default.fileExists(atPath: nearby.path) {
-            openFile(nearby, inNewTab: true)
+        openMarkdownLink(MarkdownRenderedLinkClick(target: target, isWikilink: true, openInNewTab: false), from: tab)
+    }
+
+    public func resolveMarkdownImageURL(destination: String, isWikilink: Bool, for tabID: UUID) -> URL? {
+        guard let tab = tabs.first(where: { $0.id == tabID }),
+              isTabInsideWorkspace(tab),
+              let index = activeLinkIndex else {
+            return nil
+        }
+        return index.resolveImageURL(destination: destination, isWikilink: isWikilink, from: tab.fileURL)
+    }
+
+    public func makeMarkdownImageResolver(for tabID: UUID) -> (@Sendable (String, Bool) -> URL?)? {
+        guard let tab = tabs.first(where: { $0.id == tabID }),
+              isTabInsideWorkspace(tab),
+              let snapshot = activeLinkIndex?.resolverSnapshot() else {
+            return nil
+        }
+        let noteURL = tab.fileURL
+        return { destination, isWikilink in
+            snapshot.resolveImageURL(destination: destination, isWikilink: isWikilink, from: noteURL)
+        }
+    }
+
+    public func makeMarkdownLinkMetaResolver(for tabID: UUID) -> (@Sendable (String, Bool) -> MarkdownResolvedLinkMeta)? {
+        guard let tab = tabs.first(where: { $0.id == tabID }) else {
+            return nil
+        }
+        guard isTabInsideWorkspace(tab), let snapshot = activeLinkIndex?.resolverSnapshot() else {
+            return { _, isWikilink in
+                MarkdownResolvedLinkMeta(isResolved: !isWikilink, tooltipPath: nil)
+            }
+        }
+        let noteURL = tab.fileURL
+        return { target, isWikilink in
+            switch snapshot.resolveLink(rawTarget: target, isWikilink: isWikilink, from: noteURL) {
+            case .resolved(let url, _, let isAmbiguous, let candidates):
+                if isAmbiguous && candidates.count > 1 {
+                    let rels = candidates.prefix(3).map { snapshot.relativePath(for: $0) }.joined(separator: ", ")
+                    return MarkdownResolvedLinkMeta(isResolved: true, tooltipPath: "Multiple matches: \(rels)")
+                }
+                return MarkdownResolvedLinkMeta(isResolved: true, tooltipPath: snapshot.relativePath(for: url))
+            case .unresolved(let clean, _):
+                return MarkdownResolvedLinkMeta(isResolved: false, tooltipPath: clean)
+            }
+        }
+    }
+
+    public func resolveMarkdownLinkMeta(target: String, isWikilink: Bool, for tabID: UUID) -> MarkdownResolvedLinkMeta {
+        guard let tab = tabs.first(where: { $0.id == tabID }) else {
+            return MarkdownResolvedLinkMeta(isResolved: false, tooltipPath: nil)
+        }
+        guard isTabInsideWorkspace(tab), let index = activeLinkIndex else {
+            return MarkdownResolvedLinkMeta(isResolved: !isWikilink, tooltipPath: nil)
+        }
+        switch index.resolveLink(rawTarget: target, isWikilink: isWikilink, from: tab.fileURL) {
+        case .resolved(let url, _, let isAmbiguous, let candidates):
+            if isAmbiguous && candidates.count > 1 {
+                let rels = candidates.prefix(3).map { relativePath(for: $0) }.joined(separator: ", ")
+                return MarkdownResolvedLinkMeta(isResolved: true, tooltipPath: "Multiple matches: \(rels)")
+            }
+            return MarkdownResolvedLinkMeta(isResolved: true, tooltipPath: relativePath(for: url))
+        case .unresolved(let clean, _):
+            return MarkdownResolvedLinkMeta(isResolved: false, tooltipPath: clean)
+        }
+    }
+
+    public func openMarkdownLink(_ click: MarkdownRenderedLinkClick, from sourceTab: TabState) {
+        let trimmed = click.target.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+
+        // Same-document heading jump works everywhere (both inside workspaces and in independent files).
+        if trimmed.hasPrefix("#") {
+            let anchor = String(trimmed.dropFirst())
+            scrollTabToHeading(sourceTab.id, anchor: anchor)
             return
         }
-        let matches = coordinator.fileSystem.searchWorkspaceFiles(query: name, in: workspace.rootURL,
-            additionalURLs: tabs.map(\.fileURL) + externalFilePaths.map { URL(fileURLWithPath: $0) })
-            .filter { $0.kind == .markdown && $0.fileName.localizedCaseInsensitiveCompare(fileName) == .orderedSame }
-        if matches.count == 1, let match = matches.first {
-            openFile(match.url, inNewTab: true)
+
+        guard isTabInsideWorkspace(sourceTab), let index = activeLinkIndex else {
+            if click.isWikilink {
+                let key = WorkspaceScopeGate.resolveCanonicalURL(sourceTab.fileURL).path
+                if !shownWikilinkNoticePaths.contains(key) {
+                    shownWikilinkNoticePaths.insert(key)
+                    presentIndependentFileNotice(for: sourceTab.fileURL)
+                } else {
+                    showStatus("Wikilinks are only available inside a workspace.")
+                }
+                return
+            }
+            let rawPath = trimmed.split(separator: "#", maxSplits: 1, omittingEmptySubsequences: false).first.map(String.init) ?? trimmed
+            let anchor = trimmed.split(separator: "#", maxSplits: 1, omittingEmptySubsequences: false).dropFirst().first.map(String.init)
+            let decoded = rawPath.removingPercentEncoding ?? rawPath
+            let candidate = URL(fileURLWithPath: decoded, relativeTo: sourceTab.fileURL.deletingLastPathComponent()).standardizedFileURL
+            if FileManager.default.fileExists(atPath: candidate.path), DocumentKind.detect(for: candidate) != .unsupported {
+                navigateFromMarkdownLink(to: candidate, headingAnchor: anchor, openInNewTab: click.openInNewTab, from: sourceTab)
+            } else {
+                showStatus("No file named “\(decoded)” was found.")
+            }
+            return
+        }
+
+        switch index.resolveLink(rawTarget: trimmed, isWikilink: click.isWikilink, from: sourceTab.fileURL) {
+        case .resolved(let targetURL, let headingAnchor, let isAmbiguous, let candidates):
+            let chosenURL: URL
+            if isAmbiguous && candidates.count > 1 && canPresentAlerts {
+                let alert = NSAlert()
+                alert.alertStyle = .informational
+                alert.messageText = "Multiple notes match “\(trimmed)”"
+                alert.informativeText = "Choose which note to open:"
+                let limited = Array(candidates.prefix(5))
+                for url in limited {
+                    alert.addButton(withTitle: relativePath(for: url))
+                }
+                alert.addButton(withTitle: "Cancel")
+                let response = alert.runModal()
+                let idx = response.rawValue - NSApplication.ModalResponse.alertFirstButtonReturn.rawValue
+                guard limited.indices.contains(idx) else { return }
+                chosenURL = limited[idx]
+            } else {
+                chosenURL = targetURL
+            }
+            navigateFromMarkdownLink(to: chosenURL, headingAnchor: headingAnchor, openInNewTab: click.openInNewTab, from: sourceTab)
+
+        case .unresolved(let cleanTarget, let headingAnchor):
+            guard click.isWikilink else {
+                showStatus("No file named “\(cleanTarget)” was found.")
+                return
+            }
+            let pathPart = cleanTarget.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !pathPart.isEmpty else { return }
+            let ext = URL(fileURLWithPath: pathPart).pathExtension.lowercased()
+            if !ext.isEmpty && ext != "md" && ext != "markdown" {
+                showStatus("File “\(pathPart)” was not found.")
+                return
+            }
+            guard let baseFolder = sourceTab.kind == .markdown ? sourceTab.fileURL.deletingLastPathComponent() : workspace.rootURL else {
+                return
+            }
+            let targetDir = (pathPart.contains("/") ? workspace.rootURL : baseFolder) ?? baseFolder
+            switch fileOps.createMarkdownFile(named: pathPart, in: targetDir, defaultExtension: "md", autoSuffixOnCollision: false) {
+            case .success(let createdURL):
+                expandAncestors(of: createdURL)
+                refreshFileTree()
+                activeLinkIndex?.updateFile(at: createdURL)
+                markdownAssetRevision += 1
+                navigateFromMarkdownLink(to: createdURL, headingAnchor: headingAnchor, openInNewTab: click.openInNewTab, from: sourceTab)
+                showStatus("Created “\(createdURL.lastPathComponent)”")
+            case .failure(let error):
+                showStatus("Could not create note “\(pathPart)”: \(error.localizedDescription)", duration: 5)
+            }
+        }
+    }
+
+    private func navigateFromMarkdownLink(
+        to targetURL: URL,
+        headingAnchor: String?,
+        openInNewTab: Bool,
+        from sourceTab: TabState
+    ) {
+        let canonical = WorkspaceScopeGate.resolveCanonicalURL(targetURL)
+        let targetKind = DocumentKind.detect(for: canonical)
+        guard targetKind != .unsupported, targetKind != .graph else {
+            showStatus("Unsupported file type: \(canonical.lastPathComponent)")
+            return
+        }
+
+        if openInNewTab {
+            if let existing = tabs.first(where: { WorkspaceScopeGate.resolveCanonicalURL($0.fileURL).path == canonical.path }) {
+                selectTab(existing.id)
+                if let headingAnchor {
+                    scheduleHeadingScroll(for: existing.id, anchor: headingAnchor)
+                }
+            } else {
+                openFile(canonical, inNewTab: true, allowOutsideWorkspacePrompt: false)
+                if let headingAnchor,
+                   let opened = tabs.first(where: { WorkspaceScopeGate.resolveCanonicalURL($0.fileURL).path == canonical.path }) {
+                    scheduleHeadingScroll(for: opened.id, anchor: headingAnchor)
+                }
+            }
+            return
+        }
+
+        let isSourceDirty = markdownDirtyTabs.contains(sourceTab.id) || pdfDirtyTabs.contains(sourceTab.id)
+        if sourceTab.kind == .markdown,
+           targetKind == .markdown,
+           !isSourceDirty,
+           let idx = tabs.firstIndex(where: { $0.id == sourceTab.id }) {
+            let sourceCanonical = WorkspaceScopeGate.resolveCanonicalURL(sourceTab.fileURL)
+            if sourceCanonical.path == canonical.path {
+                if let headingAnchor {
+                    scrollTabToHeading(sourceTab.id, anchor: headingAnchor)
+                }
+                return
+            }
+
+            let oldCursor = markdownController(for: sourceTab.id).textView?.selectedRange().location ?? 0
+            ensureHistoryInitialized(
+                for: sourceTab.id,
+                fallbackLocation: NavigationLocation(filePath: sourceCanonical.path, cursorLocation: oldCursor)
+            )
+            tabHistories[sourceTab.id]?.updateCurrentInPlace(
+                NavigationLocation(filePath: sourceCanonical.path, cursorLocation: oldCursor)
+            )
+
+            tabs[idx].filePath = canonical.path
+            tabs[idx].title = canonical.lastPathComponent
+            markdownTexts.removeValue(forKey: sourceTab.id)
+            documentVersions.removeValue(forKey: sourceTab.id)
+            documentLoadErrors.removeValue(forKey: sourceTab.id)
+            documentSaveErrors.removeValue(forKey: sourceTab.id)
+            documentConflicts.remove(sourceTab.id)
+            markdownController(for: sourceTab.id).resetUndoHistory()
+            loadDocumentIfNeeded(for: sourceTab.id)
+
+            let targetLocation = resolvedHeadingLocation(anchor: headingAnchor, in: canonical, tabID: sourceTab.id)
+            tabHistories[sourceTab.id]?.visit(
+                NavigationLocation(
+                    filePath: canonical.path,
+                    cursorLocation: targetLocation?.characterLocation ?? 0,
+                    headingAnchor: headingAnchor
+                )
+            )
+            persistTabsAndUI()
+            if let headingAnchor {
+                scheduleHeadingScroll(for: sourceTab.id, anchor: headingAnchor)
+            }
+            return
+        }
+
+        openFile(canonical, inNewTab: true, allowOutsideWorkspacePrompt: false)
+        if let headingAnchor,
+           let opened = tabs.first(where: { WorkspaceScopeGate.resolveCanonicalURL($0.fileURL).path == canonical.path }) {
+            scheduleHeadingScroll(for: opened.id, anchor: headingAnchor)
+        }
+    }
+
+    private func resolvedHeadingLocation(anchor: String?, in noteURL: URL, tabID: UUID) -> MarkdownHeadingInfo? {
+        guard let anchor, !anchor.isEmpty else { return nil }
+        if let text = markdownTexts[tabID] {
+            let headings = WorkspaceLinkParser.parse(markdown: text).headings
+            let normalized = WorkspaceLinkParser.headingSlug(anchor)
+            if let hit = headings.first(where: { $0.slug == normalized || $0.title.localizedCaseInsensitiveCompare(anchor) == .orderedSame }) {
+                return hit
+            }
+        }
+        return activeLinkIndex?.headingMatch(anchor: anchor, in: noteURL)
+    }
+
+    private func scheduleHeadingScroll(for tabID: UUID, anchor: String) {
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(80))
+            self?.scrollTabToHeading(tabID, anchor: anchor)
+        }
+    }
+
+    public func scrollTabToHeading(_ tabID: UUID, anchor: String) {
+        guard let tab = tabs.first(where: { $0.id == tabID }), tab.kind == .markdown else { return }
+        let slug = WorkspaceLinkParser.headingSlug(anchor)
+        let heading = resolvedHeadingLocation(anchor: anchor, in: tab.fileURL, tabID: tabID)
+        let controller = markdownController(for: tabID)
+        if !isNavigatingHistory {
+            let oldCursor = controller.textView?.selectedRange().location ?? 0
+            let canonicalPath = WorkspaceScopeGate.resolveCanonicalURL(tab.fileURL).path
+            ensureHistoryInitialized(
+                for: tabID,
+                fallbackLocation: NavigationLocation(filePath: canonicalPath, cursorLocation: oldCursor)
+            )
+            tabHistories[tabID]?.visit(
+                NavigationLocation(
+                    filePath: canonicalPath,
+                    cursorLocation: heading?.characterLocation ?? 0,
+                    headingAnchor: anchor
+                )
+            )
+        }
+        controller.scrollToHeading(
+            slug: heading?.slug ?? slug,
+            lineNumber: heading?.lineNumber,
+            characterLocation: heading?.characterLocation
+        )
+    }
+
+    public func activeBacklinks() -> [BacklinkMention] {
+        guard let tab = activeTab,
+              tab.kind == .markdown,
+              isTabInsideWorkspace(tab),
+              let index = activeLinkIndex else {
+            return []
+        }
+        return index.backlinks(for: tab.fileURL)
+    }
+
+    public func openBacklink(_ mention: BacklinkMention, inNewTab: Bool = false) {
+        guard let sourceTab = activeTab else {
+            openFile(mention.sourceURL, inNewTab: inNewTab, allowOutsideWorkspacePrompt: false)
+            return
+        }
+        navigateFromMarkdownLink(
+            to: mention.sourceURL,
+            headingAnchor: mention.headingAnchor,
+            openInNewTab: inNewTab,
+            from: sourceTab
+        )
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(90))
+            guard let self,
+                  let targetTab = self.tabs.first(where: {
+                      WorkspaceScopeGate.resolveCanonicalURL($0.fileURL).path
+                          == WorkspaceScopeGate.resolveCanonicalURL(mention.sourceURL).path
+                  }) else {
+                return
+            }
+            self.jumpToMarkdownLocation(mention.rangeLocation, in: targetTab.id)
+        }
+    }
+
+    public func openGraphTab() {
+        guard isWorkspaceGraphEnabled else {
+            showStatus("Open a workspace to use the graph")
+            return
+        }
+        if let existing = tabs.first(where: { $0.kind == .graph }) {
+            selectTab(existing.id)
+            return
+        }
+        let tab = TabState(
+            workspaceID: workspace.id,
+            filePath: "previewpp://graph/\(workspace.id.uuidString)",
+            title: "Graph View",
+            kind: .graph,
+            orderIndex: tabs.count
+        )
+        tabs.append(tab)
+        activateTab(tab.id)
+        persistTabsAndUI()
+    }
+
+    public func openGraphNode(_ node: GraphNode, inBackground: Bool) {
+        guard isWorkspaceGraphEnabled, let rootURL = workspace.rootURL else {
+            showStatus("Open a workspace to use the graph")
+            return
+        }
+        if node.isUnresolved {
+            switch fileOps.createMarkdownFile(named: node.label, in: rootURL, defaultExtension: "md", autoSuffixOnCollision: false) {
+            case .success(let created):
+                expandAncestors(of: created)
+                refreshFileTree()
+                activeLinkIndex?.updateFile(at: created)
+                markdownAssetRevision += 1
+                openFileInTab(created, activate: !inBackground)
+                showStatus("Created “\(created.lastPathComponent)”")
+            case .failure(let error):
+                showStatus("Could not create note “\(node.label)”: \(error.localizedDescription)", duration: 5)
+            }
+            return
+        }
+        guard let url = node.fileURL else { return }
+        openFileInTab(url, activate: !inBackground)
+    }
+
+    private func openFileInTab(_ url: URL, activate: Bool) {
+        let canonical = WorkspaceScopeGate.resolveCanonicalURL(url)
+        let kind = DocumentKind.detect(for: canonical)
+        guard kind != .unsupported, kind != .graph else { return }
+        if let existing = tabs.first(where: { WorkspaceScopeGate.resolveCanonicalURL($0.fileURL).path == canonical.path }) {
+            if activate { selectTab(existing.id) }
+            return
+        }
+        let tab = TabState(
+            workspaceID: workspace.id,
+            filePath: canonical.path,
+            title: canonical.lastPathComponent,
+            kind: kind,
+            orderIndex: tabs.count
+        )
+        tabs.append(tab)
+        if kind == .pdf { newPDFTabIDs.insert(tab.id) }
+        if activate {
+            activateTab(tab.id)
         } else {
-            showStatus(matches.isEmpty ? "No note named “\(name)” was found." : "More than one note is named “\(name)”.")
+            updateTabOrder()
+        }
+        persistTabsAndUI()
+    }
+
+    public func handleInlineImageContextAction(_ action: InlineImageContextAction, for tabID: UUID) {
+        switch action {
+        case .openInNewTab(let url):
+            openFile(url, inNewTab: true, allowOutsideWorkspacePrompt: false)
+        case .copyPath(let url):
+            let pb = NSPasteboard.general
+            pb.clearContents()
+            pb.setString(url.path, forType: .string)
+            showStatus("Copied image path")
+        case .revealInFinder(let url):
+            NSWorkspace.shared.activateFileViewerSelecting([url])
+        case .selectSourceRange(let range):
+            guard let tv = markdownController(for: tabID).textView else { return }
+            tv.window?.makeFirstResponder(tv)
+            let maxLen = (tv.string as NSString).length
+            let loc = min(max(0, range.location), maxLen)
+            let len = min(max(0, range.length), maxLen - loc)
+            let safe = NSRange(location: loc, length: len)
+            tv.setSelectedRange(safe)
+            tv.scrollRangeToVisible(safe)
         }
     }
 
@@ -1166,7 +1599,7 @@ public final class WorkspaceSessionController {
     public func openFileInSplitPane(_ url: URL) {
         let standardized = url.standardizedFileURL
         let kind = DocumentKind.detect(for: standardized)
-        guard kind != .unsupported else {
+        guard kind != .unsupported, kind != .graph else {
             showStatus("Unsupported file type: \(standardized.lastPathComponent)")
             return
         }
@@ -1242,7 +1675,7 @@ public final class WorkspaceSessionController {
             standardized = granted
         }
         let kind = DocumentKind.detect(for: standardized)
-        guard kind != .unsupported else {
+        guard kind != .unsupported, kind != .graph else {
             showStatus("Unsupported file type: \(standardized.lastPathComponent)")
             return
         }
@@ -1331,10 +1764,7 @@ public final class WorkspaceSessionController {
     }
 
     private func isURLInsideWorkspaceFolder(_ fileURL: URL, rootURL: URL) -> Bool {
-        let rootPath = rootURL.standardizedFileURL.path
-        let filePath = fileURL.standardizedFileURL.path
-        let prefix = rootPath.hasSuffix("/") ? rootPath : rootPath + "/"
-        return filePath == rootPath || filePath.hasPrefix(prefix)
+        WorkspaceScopeGate.isInsideWorkspace(fileURL: fileURL, workspaceRootURL: rootURL)
     }
 
     private func unloadCachedResources(for tabID: UUID) {
@@ -1357,6 +1787,12 @@ public final class WorkspaceSessionController {
         pdfDirtyTabs.remove(tabID)
         markdownDirtyTabs.remove(tabID)
         draftMarkdownTabs.remove(tabID)
+        if let tab = tabs.first(where: { $0.id == tabID }),
+           tab.kind == .markdown,
+           isTabInsideWorkspace(tab) {
+            activeLinkIndex?.updateFile(at: tab.fileURL, overrideMarkdownText: markdownTexts[tabID])
+            markdownAssetRevision += 1
+        }
         documentVersions.removeValue(forKey: tabID)
         documentLoadErrors.removeValue(forKey: tabID)
         documentSaveErrors.removeValue(forKey: tabID)
@@ -1634,7 +2070,7 @@ public final class WorkspaceSessionController {
             case .epub:
                 guard epubDocuments[tabID] == nil else { return }
                 epubDocuments[tabID] = try coordinator.epubEngine.openEPUB(at: tab.fileURL)
-            case .image, .unsupported:
+            case .image, .graph, .unsupported:
                 break
             }
         } catch {
@@ -1681,8 +2117,9 @@ public final class WorkspaceSessionController {
     }
 
     func checkForExternalDocumentChange(_ tabID: UUID) {
-        guard let version = documentVersions[tabID],
-              let tab = tabs.first(where: { $0.id == tabID }) else { return }
+        guard let tab = tabs.first(where: { $0.id == tabID }),
+              tab.kind != .graph,
+              let version = documentVersions[tabID] else { return }
         do {
             let current = try DocumentFileVersion.read(at: tab.fileURL)
             if current == version {
@@ -1960,38 +2397,181 @@ public final class WorkspaceSessionController {
     }
 
     func insertMarkdownAttachments(urls: [URL], imageData: Data?, into tabID: UUID) -> String? {
-        guard let tab = tabs.first(where: { $0.id == tabID }), tab.kind == .markdown else { return nil }
-        let noteFolder = tab.fileURL.deletingLastPathComponent()
-        let folder: URL
-        if let root = workspace.rootURL {
-            folder = root.appendingPathComponent("Attachments", isDirectory: true)
-        } else if coordinator.isPersistedWorkspace(workspace.id) || draftMarkdownTabs.contains(tabID) {
-            folder = WorkspaceStore.defaultDatabaseURL().deletingLastPathComponent()
-                .appendingPathComponent("Attachments", isDirectory: true)
-                .appendingPathComponent(workspace.id.uuidString, isDirectory: true)
-        } else {
-            folder = noteFolder.appendingPathComponent("Attachments", isDirectory: true)
+        guard let tab = tabs.first(where: { $0.id == tabID }),
+              tab.kind == .markdown else { return nil }
+        guard isTabInsideWorkspace(tab), let rootURL = workspace.rootURL else {
+            presentIndependentFileNotice(for: tab.fileURL)
+            return nil
         }
 
-        var saved: [URL] = []
+        let settings = coordinator.appSettings
+        let folder = coordinator.fileSystem.markdownAttachmentFolderURL(
+            for: tab.fileURL,
+            workspaceRootURL: rootURL,
+            mode: settings.attachmentFolderMode,
+            customFolderName: settings.customAttachmentFolderName
+        )
+
+        var linkedURLs: [URL] = []
         var failure: Error?
-        for source in urls where UTType(filenameExtension: source.pathExtension)?.conforms(to: .image) == true {
-            do { saved.append(try coordinator.fileSystem.copyMarkdownAttachment(from: source, to: folder)) }
-            catch { failure = error }
+        let imageURLs = urls.filter {
+            WorkspaceLinkParser.isImageExtension($0.pathExtension)
+                || UTType(filenameExtension: $0.pathExtension)?.conforms(to: .image) == true
+        }
+        for source in imageURLs {
+            if WorkspaceScopeGate.isInsideWorkspace(fileURL: source, workspaceRootURL: rootURL) {
+                linkedURLs.append(WorkspaceScopeGate.resolveCanonicalURL(source))
+                continue
+            }
+            do {
+                linkedURLs.append(try coordinator.fileSystem.copyAttachmentAtomically(from: source, to: folder))
+            } catch {
+                failure = error
+            }
         }
         if let imageData {
             do {
-                try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-                let image = coordinator.fileSystem.uniqueDocumentURL(named: "Image", extension: "png", in: folder)
-                try imageData.write(to: image, options: .withoutOverwriting)
-                saved.append(image)
-            } catch { failure = error }
+                linkedURLs.append(try coordinator.fileSystem.writeAttachmentAtomically(data: imageData, extension: "png", to: folder))
+            } catch {
+                failure = error
+            }
         }
-        if let failure { showStatus("Could not save an attachment. \(failure.localizedDescription)", duration: 6) }
-        guard !saved.isEmpty else { return nil }
+        if let failure {
+            showStatus("Could not save an attachment. \(failure.localizedDescription)", duration: 6)
+        }
+        guard !linkedURLs.isEmpty else { return nil }
         refreshFileTree()
-        let base = draftMarkdownTabs.contains(tabID) ? nil : noteFolder
-        return saved.map { coordinator.fileSystem.markdownImageLink(to: $0, relativeTo: base) }.joined(separator: "\n")
+        activeLinkIndex?.scheduleRebuild()
+        markdownAssetRevision += 1
+        return linkedURLs.map {
+            coordinator.fileSystem.formatAttachmentLink(to: $0, from: tab.fileURL, format: settings.markdownLinkFormat)
+        }.joined(separator: "\n")
+    }
+
+    public func handleAsyncMarkdownImageInsert(
+        urls: [URL],
+        imageData: Data?,
+        insertionRange: NSRange,
+        in textView: NSTextView,
+        for tabID: UUID
+    ) {
+        guard let tab = tabs.first(where: { $0.id == tabID }), tab.kind == .markdown else { return }
+        guard isTabInsideWorkspace(tab), let rootURL = workspace.rootURL else {
+            presentIndependentFileNotice(for: tab.fileURL)
+            return
+        }
+
+        let imageURLs = urls.filter {
+            WorkspaceLinkParser.isImageExtension($0.pathExtension)
+                || UTType(filenameExtension: $0.pathExtension)?.conforms(to: .image) == true
+        }
+        guard !imageURLs.isEmpty || imageData != nil else { return }
+
+        let largeThresholdBytes: Int64 = 5 * 1024 * 1024
+        let isLargeTransfer = (imageData.map { Int64($0.count) > largeThresholdBytes } ?? false)
+            || imageURLs.contains { source in
+                guard !WorkspaceScopeGate.isInsideWorkspace(fileURL: source, workspaceRootURL: rootURL) else { return false }
+                let size = (try? source.resourceValues(forKeys: [.fileSizeKey]).fileSize).map(Int64.init) ?? 0
+                return size > largeThresholdBytes
+            }
+
+        let settings = coordinator.appSettings
+        let mode = settings.attachmentFolderMode
+        let customFolder = settings.customAttachmentFolderName
+        let linkFormat = settings.markdownLinkFormat
+        let noteURL = tab.fileURL
+
+        if !isLargeTransfer {
+            if let linkText = insertMarkdownAttachments(urls: imageURLs, imageData: imageData, into: tabID) {
+                textView.insertText(linkText, replacementRange: insertionRange)
+                updateMarkdownText(textView.string, for: tabID)
+                activeLinkIndex?.updateFile(at: noteURL, overrideMarkdownText: textView.string)
+            }
+            return
+        }
+
+        let token = UUID()
+        let placeholder = "<!-- Uploading image… (\(token.uuidString.prefix(8))) -->"
+        pendingUploadTokens[placeholder] = token
+        textView.insertText(placeholder, replacementRange: insertionRange)
+        updateMarkdownText(textView.string, for: tabID)
+
+        let fileSystem = coordinator.fileSystem
+        Task.detached(priority: .userInitiated) {
+            let folder = fileSystem.markdownAttachmentFolderURL(
+                for: noteURL,
+                workspaceRootURL: rootURL,
+                mode: mode,
+                customFolderName: customFolder
+            )
+            var linkedURLs: [URL] = []
+            var firstError: Error?
+            for source in imageURLs {
+                if WorkspaceScopeGate.isInsideWorkspace(fileURL: source, workspaceRootURL: rootURL) {
+                    linkedURLs.append(WorkspaceScopeGate.resolveCanonicalURL(source))
+                    continue
+                }
+                do {
+                    linkedURLs.append(try fileSystem.copyAttachmentAtomically(from: source, to: folder))
+                } catch {
+                    if firstError == nil { firstError = error }
+                }
+            }
+            if let imageData {
+                do {
+                    linkedURLs.append(try fileSystem.writeAttachmentAtomically(data: imageData, extension: "png", to: folder))
+                } catch {
+                    if firstError == nil { firstError = error }
+                }
+            }
+            let links = linkedURLs.map {
+                fileSystem.formatAttachmentLink(to: $0, from: noteURL, format: linkFormat)
+            }.joined(separator: "\n")
+
+            await MainActor.run { [weak self, weak textView] in
+                guard let self else { return }
+                let stillActive = self.pendingUploadTokens.removeValue(forKey: placeholder) == token
+                guard stillActive else { return }
+                if let firstError {
+                    self.showStatus("Could not save an attachment. \(firstError.localizedDescription)", duration: 6)
+                }
+                guard !links.isEmpty else { return }
+                if let tv = textView ?? self.markdownController(for: tabID).textView {
+                    let nsText = tv.string as NSString
+                    let foundRange = nsText.range(of: placeholder)
+                    // If the user undid the placeholder (`⌘Z`), cancel completing the link insertion.
+                    if foundRange.location == NSNotFound { return }
+                    tv.insertText(links, replacementRange: foundRange)
+                    self.updateMarkdownText(tv.string, for: tabID)
+                    self.activeLinkIndex?.updateFile(at: noteURL, overrideMarkdownText: tv.string)
+                } else if let current = self.markdownTexts[tabID], current.contains(placeholder) {
+                    let updated = current.replacingOccurrences(of: placeholder, with: links)
+                    self.updateMarkdownText(updated, for: tabID)
+                    self.activeLinkIndex?.updateFile(at: noteURL, overrideMarkdownText: updated)
+                }
+                self.refreshFileTree()
+                self.activeLinkIndex?.scheduleRebuild()
+                self.markdownAssetRevision += 1
+            }
+        }
+    }
+
+    public func handleRenderedMarkdownImageDrop(urls: [URL], imageData: Data?, for tabID: UUID) {
+        guard let linkText = insertMarkdownAttachments(urls: urls, imageData: imageData, into: tabID) else { return }
+        if let tv = markdownController(for: tabID).textView {
+            let current = tv.string
+            let prefix = current.isEmpty || current.hasSuffix("\n") ? "" : "\n\n"
+            let endRange = NSRange(location: (current as NSString).length, length: 0)
+            tv.insertText(prefix + linkText, replacementRange: endRange)
+            updateMarkdownText(tv.string, for: tabID)
+        } else {
+            let current = markdownTexts[tabID] ?? ""
+            let prefix = current.isEmpty || current.hasSuffix("\n") ? "" : "\n\n"
+            updateMarkdownText(current + prefix + linkText, for: tabID)
+        }
+        if let tab = tabs.first(where: { $0.id == tabID }) {
+            activeLinkIndex?.updateFile(at: tab.fileURL, overrideMarkdownText: markdownTexts[tabID])
+        }
     }
 
     public func saveActiveDocument() {
@@ -2073,6 +2653,12 @@ public final class WorkspaceSessionController {
         documentSaveErrors.removeValue(forKey: tabID)
         documentConflicts.remove(tabID)
         draftMarkdownTabs.remove(tabID)
+        if let tab = tabs.first(where: { $0.id == tabID }),
+           tab.kind == .markdown,
+           isTabInsideWorkspace(tab) {
+            activeLinkIndex?.updateFile(at: tab.fileURL, overrideMarkdownText: markdownTexts[tabID])
+            markdownAssetRevision += 1
+        }
     }
 
     public func disarmAllTools() {
@@ -2145,7 +2731,7 @@ public final class WorkspaceSessionController {
             rotateCurrentPDFPage(by: degrees)
         case .image:
             imageRotations[tab.id, default: 0] += Double(degrees)
-        case .markdown, .epub, .unsupported:
+        case .markdown, .epub, .graph, .unsupported:
             break
         }
     }
@@ -2170,7 +2756,7 @@ public final class WorkspaceSessionController {
             return pdfUndoManagers[tab.id]?.canUndo ?? false
         case .markdown:
             return markdownController(for: tab.id).canUndo
-        case .epub, .image, .unsupported:
+        case .epub, .image, .graph, .unsupported:
             return false
         }
     }
@@ -2191,7 +2777,7 @@ public final class WorkspaceSessionController {
             return pdfUndoManagers[tab.id]?.canRedo ?? false
         case .markdown:
             return markdownController(for: tab.id).canRedo
-        case .epub, .image, .unsupported:
+        case .epub, .image, .graph, .unsupported:
             return false
         }
     }
@@ -2216,7 +2802,7 @@ public final class WorkspaceSessionController {
                 markdownController(for: tab.id).undo()
                 undoStateVersion += 1
                 return
-            case .epub, .image, .unsupported:
+            case .epub, .image, .graph, .unsupported:
                 break
             }
         }
@@ -2241,7 +2827,7 @@ public final class WorkspaceSessionController {
         case .markdown:
             markdownController(for: tab.id).redo()
             undoStateVersion += 1
-        case .epub, .image, .unsupported:
+        case .epub, .image, .graph, .unsupported:
             break
         }
     }
@@ -2348,7 +2934,7 @@ public final class WorkspaceSessionController {
                 zoomScale: tabs[idx].zoomScale,
                 zoomMode: tabs[idx].zoomMode
             )
-        case .markdown, .epub, .unsupported:
+        case .markdown, .epub, .graph, .unsupported:
             break
         }
     }
@@ -2457,8 +3043,8 @@ public final class WorkspaceSessionController {
             return NavigationLocation(chapterIndex: epubChapterIndices[tabID, default: 0])
         case .markdown:
             let loc = markdownController(for: tabID).textView?.selectedRange().location ?? 0
-            return NavigationLocation(cursorLocation: loc)
-        case .image, .unsupported:
+            return NavigationLocation(filePath: tab.fileURL.standardizedFileURL.path, cursorLocation: loc)
+        case .image, .graph, .unsupported:
             return NavigationLocation()
         }
     }
@@ -2468,12 +3054,35 @@ public final class WorkspaceSessionController {
         isNavigatingHistory = true
         defer { isNavigatingHistory = false }
 
+        if let targetFilePath = location.filePath,
+           tabs[idx].kind == .markdown,
+           WorkspaceScopeGate.resolveCanonicalURL(URL(fileURLWithPath: targetFilePath)).path
+               != WorkspaceScopeGate.resolveCanonicalURL(tabs[idx].fileURL).path {
+            if markdownDirtyTabs.contains(tabID) {
+                showStatus("Save changes before navigating back to \(URL(fileURLWithPath: targetFilePath).lastPathComponent).")
+                return
+            }
+            let targetURL = URL(fileURLWithPath: targetFilePath).standardizedFileURL
+            tabs[idx].filePath = targetURL.path
+            tabs[idx].title = targetURL.lastPathComponent
+            markdownTexts.removeValue(forKey: tabID)
+            documentVersions.removeValue(forKey: tabID)
+            documentLoadErrors.removeValue(forKey: tabID)
+            documentSaveErrors.removeValue(forKey: tabID)
+            documentConflicts.remove(tabID)
+            markdownController(for: tabID).resetUndoHistory()
+            loadDocumentIfNeeded(for: tabID)
+            persistTabsAndUI()
+        }
+
         if let pageIndex = location.pageIndex, tabs[idx].kind == .pdf {
             let maxPage = max(0, (pdfDocuments[tabID]?.pageCount ?? Int.max) - 1)
             let clamped = min(max(0, pageIndex), maxPage)
             updateTabPDFPosition(tabID: tabID, pageIndex: clamped, zoomScale: tabs[idx].zoomScale)
         } else if let chapterIndex = location.chapterIndex, tabs[idx].kind == .epub {
             epubChapterIndices[tabID] = max(0, chapterIndex)
+        } else if let anchor = location.headingAnchor, tabs[idx].kind == .markdown {
+            scrollTabToHeading(tabID, anchor: anchor)
         } else if let cursorLocation = location.cursorLocation, tabs[idx].kind == .markdown,
                   let textView = markdownController(for: tabID).textView {
             let maxLen = (textView.string as NSString).length
@@ -2497,7 +3106,7 @@ public final class WorkspaceSessionController {
             } else {
                 controller.openFindBar()
             }
-        case .epub, .image, .unsupported:
+        case .epub, .image, .graph, .unsupported:
             break
         }
     }
@@ -2513,7 +3122,7 @@ public final class WorkspaceSessionController {
             pdfActiveSearchMatchIndex = (pdfActiveSearchMatchIndex + 1) % pdfSearchMatchCount
         case .markdown:
             markdownController(for: tab.id).findNext()
-        case .epub, .image, .unsupported:
+        case .epub, .image, .graph, .unsupported:
             break
         }
     }
@@ -2529,7 +3138,7 @@ public final class WorkspaceSessionController {
             pdfActiveSearchMatchIndex = (pdfActiveSearchMatchIndex - 1 + pdfSearchMatchCount) % pdfSearchMatchCount
         case .markdown:
             markdownController(for: tab.id).findPrevious()
-        case .epub, .image, .unsupported:
+        case .epub, .image, .graph, .unsupported:
             break
         }
     }
@@ -2553,7 +3162,7 @@ public final class WorkspaceSessionController {
                 imageView.image = image
                 NSPrintOperation(view: imageView).run()
             }
-        case .epub, .unsupported:
+        case .epub, .graph, .unsupported:
             break
         }
     }
@@ -2662,7 +3271,7 @@ public final class WorkspaceSessionController {
                     self.showStatus("Export PDF failed: \(error.localizedDescription)")
                 }
             }
-        case .epub, .image, .unsupported:
+        case .epub, .image, .graph, .unsupported:
             break
         }
     }

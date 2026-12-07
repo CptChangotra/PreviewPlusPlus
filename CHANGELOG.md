@@ -2,6 +2,26 @@
 
 All notable changes to **Preview++** are documented in this file.
 
+## [1.1.0] - 2026-12-07
+
+### Added
+- **Inline Markdown Images & Smart Workspace Attachments**:
+  - Render workspace-relative Markdown images (`![alt|300](<path>)`), Obsidian embeds (`![[image.png|300]]`), animated GIFs (respecting Reduce Motion), and SVGs inline in both WebKit Preview and live beneath syntax lines in Edit mode (**Settings → Markdown → Live preview in edit mode**), with double-click / Spacebar Quick Look and right-click actions (`Open in New Tab`, `Copy Image Path`, `Reveal in Finder`, `Select Image Syntax`).
+  - Drag or paste images directly into workspace notes (or onto the rendered preview): copies atomically into your configured folder (default `attachments/`, or custom folder / same folder as note), links in your preferred format (`![[filename.ext]]` or relative Markdown), deduplicates matching SHA-256 files, resolves collisions (` 1`, ` 2`), avoids copying files already inside the workspace, handles `> 5 MB` transfers off the main thread with undo-safe cancellation, and leaves copied files intact on `⌘Z`.
+  - Added **Markdown** settings controls for attachment folder location, link format, Edit-mode live previews, and remote HTTP/HTTPS image loading (blocked by default via dynamic WebKit CSP).
+- **Wikilinks, Heading Jumps & Backlinks ("Linked Mentions")**:
+  - Indexed workspace notes and attachments off the main thread (`WorkspaceLinkIndex` with `FSEvents` incremental updates and Application Support JSON caching) to resolve `[[Note]]`, `[[Note#Heading]]`, `[[Note|Alias]]`, and `[text](Note.md#heading)` deterministically.
+  - Plain click opens/replaces in-tab with per-tab `NavigationHistoryStack` (`⌘[` / `⌘]`) history across notes and `#Heading` jumps, and creates missing `.md` targets on unresolved `[[wikilink]]` clicks; `⌘Click` focuses an existing open tab or opens a new tab.
+  - Added a collapsible **Linked Mentions** backlinks section in the Right Inspector (`⌘⌥B`) grouped by source note with line numbers and click / `⌘Click` jumping.
+- **Interactive Knowledge Graph (`⌃⇧G`)**:
+  - Added native Canvas **Graph View** (**View / Sidebar menu / Workspace context menu** or `⌃⇧G`) supporting Global and Local (`depth 1–3`) neighborhood modes, live search, filter chips (Orphans, Attachments, Unresolved, Top-level folders), Fit All, node drag pinning persisted per workspace, hover neighbor highlighting, keyboard navigation, and a VoiceOver-accessible table toggle.
+- **Ayu MiDas Code Syntax Highlighting**:
+  - Shared pure-Swift syntax highlighter applying the **Ayu MiDas** palette (`#0d1017` code surface, `#ff8f40` keywords, `#ffb454` Midas gold functions, `#59c2ff` types, `#aad94c` strings, `#d2a6ff` numbers/booleans/nil, `#f07178` tags/properties, `#636d7a` italic comments) in both the live Markdown editor (with Light/Dark appearance adaptation) and rendered HTML/PDF output across Swift, Python, JS/TS, Rust, Go, C/C++, Java/Kotlin, Shell, SQL, JSON, YAML/TOML, and HTML/XML.
+
+### Changed & Fixed
+- **Strict Independent-File Boundary**: Enforced `WorkspaceScopeGate` (symlink-resolved and live-evaluated) so independent files outside an open workspace leave image syntax as plain text, keep Graph View disabled with an explanatory tooltip, block external attachment drops/paste with a non-stacking `"Not available for independent files"` prompt (`Open Folder as Workspace` + `OK`), and surface a one-time notice per file when clicking `[[wikilinks]]`.
+- **Complete Code-Block Spellcheck Exclusion**: Upgraded `MarkdownSyntaxHighlighter` and editor delegate filtering so macOS spell checking, grammar checking, and auto-correction ignore fenced (` ``` ` and `~~~`, top-level or indented inside lists), standalone indented code blocks, and multi-backtick inline spans—clearing stale `.spellingState` squiggles immediately while keeping nested list item prose spell-checked.
+
 ## [1.0.0] - 2026-12-06
 
 ### Added

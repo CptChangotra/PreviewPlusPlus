@@ -1,23 +1,73 @@
 import Foundation
 import os
+import PreviewCore
+
+public struct MarkdownResolvedLinkMeta: Equatable, Sendable {
+    public let isResolved: Bool
+    public let tooltipPath: String?
+
+    public init(isResolved: Bool, tooltipPath: String? = nil) {
+        self.isResolved = isResolved
+        self.tooltipPath = tooltipPath
+    }
+}
+
+public struct MarkdownHTMLRenderContext: Sendable {
+    public let baseDirectoryURL: URL?
+    public let workspaceRootURL: URL?
+    public let isInsideWorkspace: Bool
+    public let loadRemoteImages: Bool
+    public let resolveImageURL: (@Sendable (String, Bool) -> URL?)?
+    public let resolveLinkMeta: (@Sendable (String, Bool) -> MarkdownResolvedLinkMeta)?
+
+    public init(
+        baseDirectoryURL: URL? = nil,
+        workspaceRootURL: URL? = nil,
+        isInsideWorkspace: Bool = true,
+        loadRemoteImages: Bool = false,
+        resolveImageURL: (@Sendable (String, Bool) -> URL?)? = nil,
+        resolveLinkMeta: (@Sendable (String, Bool) -> MarkdownResolvedLinkMeta)? = nil
+    ) {
+        self.baseDirectoryURL = baseDirectoryURL
+        self.workspaceRootURL = workspaceRootURL
+        self.isInsideWorkspace = isInsideWorkspace
+        self.loadRemoteImages = loadRemoteImages
+        self.resolveImageURL = resolveImageURL
+        self.resolveLinkMeta = resolveLinkMeta
+    }
+}
 
 /// Pure-Swift Markdown-to-HTML renderer producing a soothing, native macOS WebKit document.
 public struct MarkdownHTMLRenderer: Sendable {
     private let baseDirectoryURL: URL?
+    private let context: MarkdownHTMLRenderContext
 
     public init(baseDirectoryURL: URL? = nil) {
         self.baseDirectoryURL = baseDirectoryURL
+        self.context = MarkdownHTMLRenderContext(
+            baseDirectoryURL: baseDirectoryURL,
+            isInsideWorkspace: true,
+            loadRemoteImages: true
+        )
+    }
+
+    public init(context: MarkdownHTMLRenderContext) {
+        self.baseDirectoryURL = context.baseDirectoryURL
+        self.context = context
     }
 
     public func renderDocument(_ markdown: String, title: String = "Preview") -> String {
         let body = renderBodyHTML(markdown)
+        let imgSrcPolicy = context.loadRemoteImages
+            ? "file: http: https: previewpp-image:"
+            : "previewpp-image:"
         return """
         <!DOCTYPE html>
         <html lang="en">
         <head>
         <meta charset="utf-8">
         <meta name="viewport" content="width=device-width, initial-scale=1">
-        <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'none'; style-src 'unsafe-inline'; img-src file: http: https: previewpp-image:">
+        <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'none'; style-src 'unsafe-inline'; img-src \(imgSrcPolicy)">
         <title>\(escapeHTML(title))</title>
         <style>
         :root {
@@ -78,20 +128,6 @@ public struct MarkdownHTMLRenderer: Sendable {
             padding: 0.15em 0.38em;
             border-radius: 5px;
         }
-        pre {
-            background: var(--surface);
-            border: 1px solid var(--border);
-            border-radius: 10px;
-            padding: 14px 16px;
-            overflow-x: auto;
-            margin: 1em 0;
-        }
-        pre code {
-            background: transparent;
-            padding: 0;
-            font-size: 0.86em;
-            line-height: 1.5;
-        }
         blockquote {
             margin: 1em 0;
             padding: 4px 0 4px 16px;
@@ -115,13 +151,33 @@ public struct MarkdownHTMLRenderer: Sendable {
             text-align: left;
         }
         th { background: var(--surface); font-weight: 600; }
-        img { max-width: 100%; border-radius: 8px; }
+        img { max-width: 100%; height: auto; display: block; margin: 0.45em 0; border-radius: 8px; background: transparent; cursor: pointer; }
+        .image-click { display: inline-block; max-width: 100%; }
+        .image-placeholder {
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            padding: 10px 14px;
+            border-radius: 8px;
+            border: 1px dashed var(--border);
+            background: var(--surface);
+            color: var(--muted);
+            font-size: 0.88em;
+            margin: 0.45em 0;
+        }
         .wikilink {
             color: var(--accent);
             background: var(--code-bg);
             padding: 0.1em 0.35em;
             border-radius: 4px;
             font-weight: 500;
+        }
+        .wikilink.unresolved, a.unresolved {
+            opacity: 0.68;
+            background: transparent;
+            border-bottom: 1px dashed var(--muted);
+            border-radius: 0;
+            padding: 0 0.12em;
         }
         mark {
             background: rgba(255, 224, 102, 0.45);
@@ -179,9 +235,7 @@ public struct MarkdownHTMLRenderer: Sendable {
         .mermaid { overflow-x: auto; }
         figure.mermaid { margin: 1em 0; padding: 1em; background: white; border-radius: 6px; }
         .mermaid svg { display: block; margin: auto; max-width: 100%; height: auto; }
-        .code-keyword { color: #ae4bd3; font-weight: 600; }
-        .code-string { color: #268451; }
-        .code-comment { color: #777; }
+        \(CodeSyntaxHighlighter.htmlCSS)
         </style>
         </head>
         <body>
@@ -566,15 +620,45 @@ public struct MarkdownHTMLRenderer: Sendable {
             }
             return protect("<code>\(code)</code>")
         }
-        result = replacingRegex(#"(!?)\[([^\[\]]*)\]\(([^\s\(\)]*(?:\([^\s\(\)]*\)[^\s\(\)]*)*)\)"#, in: result) { groups in
+        result = replacingRegex(#"!\[\[([^\[\]\n]+)\]\]"#, in: result) { groups in
+            let rawInner = unescapeHTML(groups[1])
+            let parts = rawInner.split(separator: "|", maxSplits: 1, omittingEmptySubsequences: false)
+            let target = String(parts[0]).trimmingCharacters(in: .whitespacesAndNewlines)
+            let ext = (target as NSString).pathExtension.lowercased()
+            guard !target.isEmpty, WorkspaceLinkParser.isImageExtension(ext) else { return groups[0] }
+            guard context.isInsideWorkspace else {
+                return protect(groups[0])
+            }
+            let widthPt = parts.count > 1 ? Double(parts[1].trimmingCharacters(in: .whitespacesAndNewlines)) : nil
+            let alt = (parts.count > 1 && widthPt == nil)
+                ? String(parts[1]).trimmingCharacters(in: .whitespacesAndNewlines)
+                : URL(fileURLWithPath: target).deletingPathExtension().lastPathComponent
+            return protect(renderImageElement(destination: target, alt: alt, widthPt: widthPt, isWikilink: true, rawSyntax: unescapeHTML(groups[0])))
+        }
+        result = replacingRegex(#"(!?)\[([^\[\]]*)\]\((&lt;[^<>\n]+?&gt;|[^\s\(\)]*(?:\([^\s\(\)]*\)[^\s\(\)]*)*)\)"#, in: result) { groups in
             let isImage = !groups[1].isEmpty
-            guard let url = safeDestination(groups[3], image: isImage) else { return groups[2] }
+            guard let url = safeDestination(groups[3], image: isImage) else {
+                return isImage ? groups[2] : groups[2]
+            }
             if isImage {
-                let altText = replacingRegex("\u{0007}[0-9]+\u{0007}", in: groups[2]) { _ in "" }
-                let source = localImageSource(url) ?? url
-                return protect("<img src=\"\(source)\" alt=\"\(altText)\">")
+                guard context.isInsideWorkspace else {
+                    return protect(groups[0])
+                }
+                let rawAlt = replacingRegex("\u{0007}[0-9]+\u{0007}", in: groups[2]) { _ in "" }
+                let (altText, widthPt) = splitAltWidth(unescapeHTML(rawAlt))
+                return protect(renderImageElement(destination: unescapeHTML(url), alt: escapeHTML(altText), widthPt: widthPt, isWikilink: false, rawSyntax: unescapeHTML(groups[0])))
             }
             let label = renderEmphasis(groups[2])
+            let unescapedDest = unescapeHTML(url)
+            let lower = unescapedDest.lowercased()
+            if lower.hasPrefix("https://") || lower.hasPrefix("http://") || lower.hasPrefix("mailto:") || unescapedDest.hasPrefix("#") {
+                return protect("<a href=\"\(url)\">\(label)</a>")
+            }
+            if let meta = context.resolveLinkMeta?(unescapedDest, false) {
+                let unresolvedClass = meta.isResolved ? "" : " unresolved"
+                let titleAttr = meta.tooltipPath.map { " title=\"\(escapeHTML($0))\"" } ?? ""
+                return protect("<a class=\"md-note-link\(unresolvedClass)\" href=\"previewpp-mdlink:\(anchorToken(unescapedDest))\"\(titleAttr)>\(label)</a>")
+            }
             return protect("<a href=\"\(url)\">\(label)</a>")
         }
         result = replacingRegex(#"\[([^\[\]]+)\]\[([^\[\]]*)\]"#, in: result) { groups in
@@ -595,6 +679,15 @@ public struct MarkdownHTMLRenderer: Sendable {
             let target = unescapeHTML(String(parts[0]))
             let label = String(parts.last ?? parts[0])
             guard !target.contains("\u{0007}") else { return groups[0] }
+            if target.contains("#^") { return groups[0] }
+            if !context.isInsideWorkspace {
+                return protect("<a class=\"wikilink unresolved\" href=\"previewpp-note:\(anchorToken(target))\" title=\"Open a workspace to resolve links\">\(label)</a>")
+            }
+            if let meta = context.resolveLinkMeta?(target, true) {
+                let unresolvedClass = meta.isResolved ? "" : " unresolved"
+                let titleAttr = meta.tooltipPath.map { " title=\"\(escapeHTML($0))\"" } ?? ""
+                return protect("<a class=\"wikilink\(unresolvedClass)\" href=\"previewpp-note:\(anchorToken(target))\"\(titleAttr)>\(label)</a>")
+            }
             return protect("<a class=\"wikilink\" href=\"previewpp-note:\(anchorToken(target))\">\(label)</a>")
         }
         result = replacingRegex(#"==([^=]+)=="#, in: result) { "<mark>\($0[1])</mark>" }
@@ -621,6 +714,86 @@ public struct MarkdownHTMLRenderer: Sendable {
             guard allowed.contains(scheme) else { return nil }
         }
         return url
+    }
+
+    private func splitAltWidth(_ rawAlt: String) -> (String, Double?) {
+        if let pipe = rawAlt.lastIndex(of: "|") {
+            let suffix = String(rawAlt[rawAlt.index(after: pipe)...]).trimmingCharacters(in: .whitespacesAndNewlines)
+            if let width = Double(suffix), width > 0, width <= 10_000 {
+                return (String(rawAlt[..<pipe]).trimmingCharacters(in: .whitespacesAndNewlines), width)
+            }
+        }
+        return (rawAlt, nil)
+    }
+
+    private func renderImageElement(
+        destination: String,
+        alt: String,
+        widthPt: Double?,
+        isWikilink: Bool,
+        rawSyntax: String
+    ) -> String {
+        let lower = destination.lowercased()
+        let isRemote = lower.hasPrefix("https://") || lower.hasPrefix("http://")
+        if isRemote {
+            guard context.loadRemoteImages else {
+                return "<span class=\"image-placeholder\" title=\"Remote images are disabled in Markdown preferences\">🖼 Remote image blocked</span>"
+            }
+            let widthStyle = widthPt.map { " style=\"width: min(100%, \(Int($0))px);\"" } ?? ""
+            return "<img src=\"\(escapeHTML(destination))\" alt=\"\(alt)\"\(widthStyle)>"
+        }
+
+        // Preserve raw relative fallback when used standalone in tests with nil baseDirectoryURL and nil resolver.
+        if !isWikilink && context.resolveImageURL == nil && baseDirectoryURL == nil {
+            let widthStyle = widthPt.map { " style=\"width: min(100%, \(Int($0))px);\"" } ?? ""
+            return "<img src=\"\(escapeHTML(destination))\" alt=\"\(alt)\"\(widthStyle)>"
+        }
+
+        let resolvedFile: URL?
+        if let customResolver = context.resolveImageURL {
+            resolvedFile = customResolver(destination, isWikilink)
+        } else if let baseDirectoryURL {
+            let decoded = destination.removingPercentEncoding ?? destination
+            let candidate = URL(fileURLWithPath: decoded, relativeTo: baseDirectoryURL).standardizedFileURL
+            if let wsRoot = context.workspaceRootURL,
+               !WorkspaceScopeGate.isInsideWorkspace(fileURL: candidate, workspaceRootURL: wsRoot) {
+                resolvedFile = nil
+            } else {
+                resolvedFile = candidate
+            }
+        } else {
+            resolvedFile = nil
+        }
+
+        guard let resolvedFile, FileManager.default.fileExists(atPath: resolvedFile.path) else {
+            let filename = URL(fileURLWithPath: destination.removingPercentEncoding ?? destination).lastPathComponent
+            let encoded = anchorToken(rawSyntax)
+            return "<a class=\"image-click\" href=\"previewpp-missing-image:\(encoded)\"><span class=\"image-placeholder\" title=\"Missing image: \(escapeHTML(destination))\">🖼 Missing image: \(escapeHTML(filename))</span></a>"
+        }
+
+        var components = URLComponents()
+        components.scheme = MarkdownLocalImages.scheme
+        components.host = "local"
+        components.path = resolvedFile.standardizedFileURL.path
+        var sizeAttrs = ""
+        var styleParts: [String] = []
+        if let dims = MarkdownImageCache.readNaturalDimensions(at: resolvedFile) {
+            components.queryItems = [URLQueryItem(name: "mtime", value: String(Int64(dims.mtime * 1000)))]
+            let maxNatW = max(1, dims.width)
+            if let widthPt {
+                let capped = Int(widthPt)
+                styleParts.append("width: min(100%, \(capped)px)")
+            } else {
+                styleParts.append("max-width: min(100%, \(maxNatW)px)")
+            }
+            sizeAttrs = " width=\"\(dims.width)\" height=\"\(dims.height)\""
+        } else if let widthPt {
+            styleParts.append("width: min(100%, \(Int(widthPt))px)")
+        }
+        let styleAttr = styleParts.isEmpty ? "" : " style=\"\(styleParts.joined(separator: "; ")); height: auto;\""
+        let src = escapeHTML(components.string ?? "")
+        let encodedPath = anchorToken(resolvedFile.standardizedFileURL.path)
+        return "<a class=\"image-click\" href=\"previewpp-image-click:\(encodedPath)\"><img src=\"\(src)\" alt=\"\(alt)\"\(sizeAttrs)\(styleAttr)></a>"
     }
 
     private func localImageSource(_ escaped: String) -> String? {
@@ -654,38 +827,7 @@ public struct MarkdownHTMLRenderer: Sendable {
     private static let inlineMarkers: Set<UInt8> = [33, 35, 36, 42, 60, 61, 91, 92, 95, 96, 126]
 
     private func renderCode(_ code: String, language: String) -> String {
-        let keywords: Set<String>
-        switch language.lowercased() {
-        case "py", "python":
-            keywords = ["and", "as", "class", "def", "elif", "else", "except", "False", "for", "from",
-                        "if", "import", "in", "lambda", "None", "not", "return", "True", "try", "while", "with", "yield"]
-        case "rs", "rust":
-            keywords = ["as", "const", "crate", "else", "enum", "fn", "for", "if", "impl", "let", "match",
-                        "mod", "mut", "pub", "return", "self", "struct", "trait", "use", "where", "while"]
-        case "java":
-            keywords = ["boolean", "class", "else", "extends", "final", "for", "if", "import", "int",
-                        "interface", "new", "package", "private", "public", "return", "static", "void", "while"]
-        default:
-            return escapeHTML(code)
-        }
-        let pattern = #"(?m)(?://|#)[^\n]*|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\b[A-Za-z_][A-Za-z0-9_]*\b"#
-        // Match raw code so escaping never changes which characters form a token.
-        guard let regex = try? NSRegularExpression(pattern: pattern) else { return escapeHTML(code) }
-        let raw = code as NSString
-        var parts: [String] = []
-        var index = 0
-        for match in regex.matches(in: code, range: NSRange(location: 0, length: raw.length)) {
-            let token = raw.substring(with: match.range)
-            parts.append(escapeHTML(raw.substring(with: NSRange(location: index, length: match.range.location - index))))
-            let escaped = escapeHTML(token)
-            if token.hasPrefix("//") || token.hasPrefix("#") { parts.append("<span class=\"code-comment\">\(escaped)</span>") }
-            else if token.hasPrefix("\"") || token.hasPrefix("'") { parts.append("<span class=\"code-string\">\(escaped)</span>") }
-            else if keywords.contains(token) { parts.append("<span class=\"code-keyword\">\(escaped)</span>") }
-            else { parts.append(escaped) }
-            index = NSMaxRange(match.range)
-        }
-        parts.append(escapeHTML(raw.substring(from: index)))
-        return parts.joined()
+        CodeSyntaxHighlighter.renderHTML(code, language: language)
     }
 
     private func parseHeading(_ line: String) -> (Int, String)? {

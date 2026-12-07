@@ -1,6 +1,7 @@
 import AppKit
 import PDFKit
 import PreviewCore
+import PreviewMarkdown
 import SwiftUI
 
 extension WorkspaceSessionController {
@@ -8,7 +9,11 @@ extension WorkspaceSessionController {
 
     func setupFileWatcher() {
         fileWatcher = WorkspaceFileWatcher { [weak self] in
-            self?.refreshFileTree()
+            guard let self else { return }
+            self.refreshFileTree()
+            self.activeLinkIndex?.scheduleRebuild()
+            MarkdownImageCache.shared.invalidateAll()
+            self.markdownAssetRevision += 1
         }
         updateFileWatcher()
     }
@@ -36,7 +41,7 @@ extension WorkspaceSessionController {
         fileOps.isReadOnly(at: url)
     }
 
-    private var canPresentAlerts: Bool {
+    var canPresentAlerts: Bool {
         NSApp != nil && NSRunningApplication.current.activationPolicy != .prohibited
     }
 
@@ -99,6 +104,7 @@ extension WorkspaceSessionController {
 
             expandAncestors(of: createdURL)
             refreshFileTree()
+            activeLinkIndex?.updateFile(at: createdURL)
             selectSidebarPaths([createdURL.path])
             if openAfterCreate {
                 openFile(createdURL, inNewTab: true, allowOutsideWorkspacePrompt: false)
@@ -135,6 +141,7 @@ extension WorkspaceSessionController {
         case .success(let createdURL):
             expandAncestors(of: createdURL)
             refreshFileTree()
+            activeLinkIndex?.updateFile(at: createdURL)
             selectSidebarPaths([createdURL.path])
             openFile(createdURL, inNewTab: true, allowOutsideWorkspacePrompt: false)
             renamingSidebarPath = createdURL.path
@@ -150,6 +157,7 @@ extension WorkspaceSessionController {
         do {
             let destination = try coordinator.renameWorkspaceItem(sourceURL, to: newName)
             renamingSidebarPath = nil
+            activeLinkIndex?.renameFile(from: sourceURL, to: destination)
             return .success(destination)
         } catch {
             return .failure(error)
@@ -246,6 +254,11 @@ extension WorkspaceSessionController {
             }
         }
         guard !trashedRecords.isEmpty else { return }
+        for rec in trashedRecords {
+            activeLinkIndex?.removeFile(at: rec.originalURL)
+            MarkdownImageCache.shared.invalidate(path: rec.originalURL.path)
+        }
+        markdownAssetRevision += 1
 
         // Close open tabs whose disk backing was trashed and capture snapshots for undo.
         var closedSnapshots: [ClosedTabSnapshot] = []
@@ -451,7 +464,7 @@ extension WorkspaceSessionController {
         try? coordinator.store.setFolderExpanded(expanded, folderPath: path, in: workspace.id)
     }
 
-    private func expandAncestors(of url: URL) {
+    func expandAncestors(of url: URL) {
         guard let root = workspace.rootURL?.standardizedFileURL else { return }
         var current = url.standardizedFileURL.deletingLastPathComponent()
         while current.path.count > root.path.count && current.path.hasPrefix(root.path + "/") {

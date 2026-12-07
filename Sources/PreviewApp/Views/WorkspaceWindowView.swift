@@ -297,6 +297,22 @@ struct WorkspaceWindowView: View {
                 session.renameSidebarItem(at: tab.fileURL, to: newName)
             }
         }
+        .alert(
+            "Not available for independent files",
+            isPresented: Binding(
+                get: { session.independentFileNotice != nil },
+                set: { if !$0 { session.independentFileNotice = nil } }
+            )
+        ) {
+            Button("Open Folder as Workspace") {
+                session.openParentFolderAsWorkspaceForNotice()
+            }
+            Button("OK", role: .cancel) {
+                session.independentFileNotice = nil
+            }
+        } message: {
+            Text("In-place image rendering and attachments are only available for files in a workspace.")
+        }
         .confirmationDialog(
             "Save changes to “\(session.tabPendingUnsavedClose?.title ?? "Document")”?",
             isPresented: Binding(
@@ -747,10 +763,13 @@ struct WorkspaceWindowView: View {
                 get: { session.markdownTexts[tab.id] ?? "" },
                 set: { session.updateMarkdownText($0, for: tab.id) }
             )
+            let isInsideWS = session.isTabInsideWorkspace(tab)
+            let settings = coordinator.appSettings
             MarkdownWorkspaceView(
                 text: markdownBinding,
                 title: tab.title,
                 baseDirectoryURL: tab.fileURL.deletingLastPathComponent(),
+                workspaceRootURL: isInsideWS ? session.workspace.rootURL : nil,
                 workspaceFileNames: session.workspaceFileNames,
                 viewMode: Binding(
                     get: { session.markdownViewMode(for: tab.id) },
@@ -758,9 +777,26 @@ struct WorkspaceWindowView: View {
                 ),
                 controller: session.markdownController(for: tab.id),
                 armedFormat: isFocusedPane ? $session.armedMarkdownFormat : .constant(nil),
+                isInsideWorkspace: isInsideWS,
+                livePreviewImages: settings.livePreviewImagesInEditMode,
+                loadRemoteImages: settings.loadRemoteMarkdownImages,
+                assetRevision: session.markdownAssetRevision + (session.activeLinkIndex?.indexRevision ?? 0),
+                resolveImageURL: session.makeMarkdownImageResolver(for: tab.id),
+                resolveLinkMeta: session.makeMarkdownLinkMetaResolver(for: tab.id),
                 onWikiLink: { session.openWikiLink($0, from: tab) },
+                onLinkClick: { session.openMarkdownLink($0, from: tab) },
+                onImageAction: { session.handleInlineImageContextAction($0, for: tab.id) },
                 onImageDrop: { urls, data in
                     session.insertMarkdownAttachments(urls: urls, imageData: data, into: tab.id)
+                },
+                onAsyncImageInsert: { urls, data, range, textView in
+                    session.handleAsyncMarkdownImageInsert(urls: urls, imageData: data, insertionRange: range, in: textView, for: tab.id)
+                },
+                onRenderedImageDrop: { urls, data in
+                    session.handleRenderedMarkdownImageDrop(urls: urls, imageData: data, for: tab.id)
+                },
+                onBlockedImageDropOrPaste: {
+                    session.presentIndependentFileNotice(for: tab.fileURL)
                 },
                 onDocumentClick: { focusClickedPane(pane.id) }
             )
@@ -807,6 +843,9 @@ struct WorkspaceWindowView: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .onAppear { session.loadDocumentIfNeeded(for: tab.id) }
             }
+
+        case .graph:
+            WorkspaceGraphView(session: session)
 
         case .unsupported:
             ContentUnavailableView("Unsupported File", systemImage: "doc", description: Text(tab.title))

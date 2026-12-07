@@ -473,6 +473,15 @@ struct PreviewCommands: Commands {
 
             Divider()
 
+            Button("Graph View") {
+                activeSession?.openGraphTab()
+            }
+            .keyboardShortcut("g", modifiers: [.control, .shift])
+            .disabled(activeSession?.isWorkspaceGraphEnabled != true)
+            .help("Open a workspace to use the graph")
+
+            Divider()
+
             Button("Split Pane") {
                 activeSession?.splitFocusedPane()
             }

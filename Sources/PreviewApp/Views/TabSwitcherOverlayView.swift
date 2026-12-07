@@ -235,6 +235,16 @@ struct TabSwitcherOverlayView: View {
                     }
                     .padding(20)
 
+                case .graph:
+                    VStack(spacing: 10) {
+                        Image(systemName: "point.3.connected.trianglepath.dotted")
+                            .font(.system(size: 40))
+                            .foregroundStyle(.secondary)
+                        Text("Workspace Graph")
+                            .font(.headline)
+                    }
+                    .padding(20)
+
                 case .unsupported:
                     Text("No preview available")
                         .font(.caption)
@@ -276,7 +286,7 @@ struct TabSwitcherOverlayView: View {
             if let img = NSImage(contentsOf: tab.fileURL) {
                 loadedImages[tab.id] = img
             }
-        case .markdown, .epub, .unsupported:
+        case .markdown, .epub, .graph, .unsupported:
             break
         }
     }
