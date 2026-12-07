@@ -143,7 +143,7 @@ public final class WorkspaceSessionController {
 
     public var isTemporaryWindow: Bool
     public var isFullScreen: Bool = false
-    public var fullScreenTopInset: CGFloat = 24
+    public var fullScreenTopInset: CGFloat = 0
     public var permissionDeniedFolderURL: URL?
     @ObservationIgnored var titleBarHitRegions: [TitleBarHitRegion] = []
     public var activePDFSelection: PDFSelection?
@@ -1077,6 +1077,19 @@ public final class WorkspaceSessionController {
         reloadStateFromCurrentContext()
     }
 
+    func didAssignActiveGroup(_ group: WorkspaceGroup, to workspace: Workspace) {
+        self.activeGroup = group
+        self.workspace = workspace
+        expandedFolderPaths = (try? coordinator.store.fetchExpandedFolders(for: workspace.id)) ?? []
+        externalFilePaths = (try? coordinator.store.fetchExternalFilePaths(for: workspace.id)) ?? []
+        scopedSearchFolderURL = nil
+        refreshFileTree()
+        updateFileWatcher()
+        if !isTemporaryWindow, coordinator.activeSession === self {
+            coordinator.markWorkspaceActive(workspace.id)
+        }
+    }
+
     public func exitGroup() {
         guard activeGroup != nil, confirmLeavingDocuments(action: "Leave Group") else { return }
         persistTabsAndUI()
@@ -1216,7 +1229,7 @@ public final class WorkspaceSessionController {
                 }
                 return FileTreeNode(url: url, isDirectory: false, kind: kind)
             }
-            fileTree = nodes
+            fileTree = nodes.sorted(by: FileTreeNode.orderedByName)
             return
         }
 
@@ -1250,20 +1263,48 @@ public final class WorkspaceSessionController {
                 tree.append(FileTreeNode(url: extURL, isDirectory: false, kind: kind))
             }
         }
-        fileTree = tree
+        fileTree = tree.sorted(by: FileTreeNode.orderedByName)
     }
 
-    func addDroppedFileToSidebar(_ url: URL) {
+    func receiveDroppedFile(_ url: URL, into folder: URL? = nil, openInTab: Bool = false) {
         let file = url.standardizedFileURL
-        guard file.isFileURL, DocumentKind.detect(for: file) != .unsupported else {
+        let kind = DocumentKind.detect(for: file)
+        guard file.isFileURL, kind != .unsupported, kind != .graph else {
             showStatus("This file type cannot be added to the workspace.")
+            return
+        }
+        if activeGroup?.isIndependent != true, let root = workspace.rootURL {
+            if openInTab, isURLInsideWorkspaceFolder(file, rootURL: root) {
+                openFile(file, inNewTab: true, allowOutsideWorkspacePrompt: false)
+                return
+            }
+            let target = folder ?? root
+            do {
+                let destination = try coordinator.moveWorkspaceFile(file, into: target, root: root, importingInto: workspace.id)
+                if openInTab {
+                    openFile(destination, inNewTab: true, allowOutsideWorkspacePrompt: false)
+                } else if activeGroup != nil {
+                    addFileToActiveGroup(destination)
+                } else {
+                    expandAncestors(of: destination)
+                }
+                refreshFileTree()
+                if destination.path != file.path {
+                    showStatus("Moved \(file.lastPathComponent) to \(target.lastPathComponent)")
+                }
+            } catch {
+                showStatus("Could not move \(file.lastPathComponent). \(error.localizedDescription)", duration: 6)
+            }
+            return
+        }
+        if openInTab {
+            openFile(file, inNewTab: true, allowOutsideWorkspacePrompt: false)
             return
         }
         if activeGroup != nil {
             addFileToActiveGroup(file)
         } else if coordinator.isPersistedWorkspace(workspace.id) {
-            if workspace.rootURL.map({ isURLInsideWorkspaceFolder(file, rootURL: $0) }) != true,
-               !externalFilePaths.contains(file.path) {
+            if !externalFilePaths.contains(file.path) {
                 do {
                     try coordinator.store.addExternalFilePath(file.path, to: workspace.id)
                     externalFilePaths.append(file.path)
@@ -1281,19 +1322,10 @@ public final class WorkspaceSessionController {
         showStatus("Added \(file.lastPathComponent) to \(activeGroup?.name ?? workspace.name)")
     }
 
-    func moveSidebarFile(_ source: URL, into folder: URL) {
-        guard let root = workspace.rootURL, activeGroup == nil else { return }
-        do {
-            try coordinator.moveWorkspaceFile(source, into: folder, root: root)
-            // This session may be embedded independently in tests or another host.
-            refreshFileTree()
-            showStatus("Moved \(source.lastPathComponent) to \(folder.lastPathComponent)")
-        } catch {
-            showStatus("Could not move \(source.lastPathComponent). \(error.localizedDescription)", duration: 6)
-        }
-    }
-
-    func didMoveWorkspaceFile(from source: URL, to destination: URL, sourceVersion: DocumentFileVersion?) {
+    func didMoveWorkspaceFile(
+        from source: URL, to destination: URL, sourceVersion: DocumentFileVersion?,
+        importedIntoCurrentWorkspace: Bool = false
+    ) {
         for index in tabs.indices where tabs[index].filePath == source.path {
             let id = tabs[index].id
             tabs[index].filePath = destination.path
@@ -1306,7 +1338,9 @@ public final class WorkspaceSessionController {
             activeGroup = coordinator.groups.first(where: { $0.id == group.id }) ?? group
         }
         if let tag = tagsByPath.removeValue(forKey: source.path) { tagsByPath[destination.path] = tag }
-        if externalFilePaths.contains(source.path) {
+        if importedIntoCurrentWorkspace {
+            externalFilePaths.removeAll { $0 == source.path || $0 == destination.path }
+        } else if externalFilePaths.contains(source.path) {
             externalFilePaths.removeAll { $0 == source.path }
             if !externalFilePaths.contains(destination.path) { externalFilePaths.append(destination.path) }
         }

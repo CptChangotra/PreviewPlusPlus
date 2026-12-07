@@ -7,8 +7,9 @@ import PreviewPDF
 import SwiftUI
 
 @MainActor
-private final class WorkspaceWindow: NSWindow, NSWindowDelegate {
+final class WorkspaceWindow: NSWindow, NSWindowDelegate {
     weak var session: WorkspaceSessionController?
+    var onFullScreenTransitionFailed: (() -> Void)?
     private var titleBarDrag: (mouse: NSPoint, origin: NSPoint)?
 
     override func sendEvent(_ event: NSEvent) {
@@ -72,6 +73,14 @@ private final class WorkspaceWindow: NSWindow, NSWindowDelegate {
 
     func windowShouldClose(_ sender: NSWindow) -> Bool {
         session?.confirmLeavingDocuments(action: "Close Window") ?? true
+    }
+
+    func windowDidFailToEnterFullScreen(_ window: NSWindow) {
+        onFullScreenTransitionFailed?()
+    }
+
+    func windowDidFailToExitFullScreen(_ window: NSWindow) {
+        onFullScreenTransitionFailed?()
     }
 }
 
@@ -190,10 +199,6 @@ public final class AppCoordinator {
 
     public var previousUsedWorkspace: Workspace? {
         workspaces.first(where: { $0.id == defaultWorkspaceID }) ?? workspaces.first
-    }
-
-    public var previousWorkspacesForSelection: [Workspace] {
-        workspaces.sorted { ($0.number ?? Int.max) < ($1.number ?? Int.max) }
     }
 
     public func isPersistedWorkspace(_ id: UUID) -> Bool {
@@ -574,6 +579,7 @@ public final class AppCoordinator {
         )
         window.session = winSession
         window.delegate = window
+        window.collectionBehavior.insert(.fullScreenPrimary)
         window.contentViewController = hosting
         window.minSize = NSSize(width: minimumSize.width, height: minimumSize.height)
         window.isReleasedWhenClosed = false
@@ -811,26 +817,44 @@ public final class AppCoordinator {
     }
 
     public func createWorkspace(name: String, color: WorkspaceColor, rootURL: URL?) -> Workspace {
-        var workspace = Workspace(
+        let workspace = Workspace(
             name: name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "Workspace" : name,
             rootPath: rootURL?.standardizedFileURL.path,
-            color: color,
-            sortOrder: workspaces.count
+            color: color
         )
-        try? store.saveWorkspace(workspace)
-        workspace.number = (try? store.fetchWorkspaces())?.first(where: { $0.id == workspace.id })?.number
-        workspaces.append(workspace)
+        do {
+            try store.saveWorkspace(workspace)
+            try reloadWorkspaces()
+        } catch {
+            activeSession?.showStatus(error.localizedDescription)
+            return workspace
+        }
         markWorkspaceActive(workspace.id)
-        return workspace
+        return workspaces.first { $0.id == workspace.id } ?? workspace
     }
 
-    func moveWorkspaceFile(_ source: URL, into folder: URL, root: URL) throws {
-        let destination = try fileSystem.workspaceMoveDestination(for: source, into: folder, root: root)
-        guard destination.path != source.standardizedFileURL.path else { return }
+    @discardableResult
+    func moveWorkspaceFile(
+        _ source: URL, into folder: URL, root: URL, importingInto workspaceID: UUID? = nil
+    ) throws -> URL {
+        let source = source.standardizedFileURL
+        let destination = try fileSystem.workspaceMoveDestination(
+            for: source, into: folder, root: root, allowExternalSource: workspaceID != nil
+        )
+        if destination.path == source.path {
+            if let workspaceID {
+                try store.removeExternalFilePath(source.path, from: workspaceID)
+                for session in sessions.values where session.workspace.id == workspaceID {
+                    session.externalFilePaths.removeAll { $0 == source.path }
+                    session.refreshFileTree()
+                }
+            }
+            return destination
+        }
         let sourceVersion = try DocumentFileVersion.read(at: source)
         try FileManager.default.moveItem(at: source, to: destination)
         do {
-            try store.replaceFilePath(source, with: destination)
+            try store.replaceFilePath(source, with: destination, importedInto: workspaceID)
         } catch {
             try FileManager.default.moveItem(at: destination, to: source)
             throw error
@@ -838,8 +862,12 @@ public final class AppCoordinator {
         groups = (try? store.fetchGroups()) ?? groups
         rememberWorkspaceFile(destination)
         for session in sessions.values {
-            session.didMoveWorkspaceFile(from: source, to: destination, sourceVersion: sourceVersion)
+            session.didMoveWorkspaceFile(
+                from: source, to: destination, sourceVersion: sourceVersion,
+                importedIntoCurrentWorkspace: session.workspace.id == workspaceID
+            )
         }
+        return destination
     }
 
     func renameWorkspaceItem(_ source: URL, to newName: String) throws -> URL {
@@ -889,25 +917,34 @@ public final class AppCoordinator {
     }
 
     public func updateWorkspace(_ workspace: Workspace) {
-        try? store.saveWorkspace(workspace)
-        if let idx = workspaces.firstIndex(where: { $0.id == workspace.id }) {
-            workspaces[idx] = workspace
+        do {
+            try store.saveWorkspace(workspace)
+            try reloadWorkspaces()
+        } catch {
+            activeSession?.showStatus(error.localizedDescription)
+            return
         }
         for session in sessions.values where session.workspace.id == workspace.id {
-            session.workspace = workspace
             session.refreshFileTree()
         }
     }
 
     public func moveWorkspace(id: UUID, by offset: Int) {
-        guard let idx = workspaces.firstIndex(where: { $0.id == id }) else { return }
-        let target = idx + offset
-        guard workspaces.indices.contains(target) else { return }
-        let item = workspaces.remove(at: idx)
-        workspaces.insert(item, at: target)
-        for i in workspaces.indices {
-            workspaces[i].sortOrder = i
-            try? store.saveWorkspace(workspaces[i])
+        do {
+            try store.moveWorkspace(id: id, by: offset)
+            try reloadWorkspaces()
+        } catch {
+            activeSession?.showStatus(error.localizedDescription)
+        }
+    }
+
+    private func reloadWorkspaces() throws {
+        workspaces = try store.fetchWorkspaces()
+        for session in sessions.values {
+            if let workspace = workspaces.first(where: { $0.id == session.workspace.id }),
+               workspace != session.workspace {
+                session.workspace = workspace
+            }
         }
     }
 
@@ -929,14 +966,14 @@ public final class AppCoordinator {
     }
 
     public func deleteWorkspace(id: UUID) {
-        try? store.deleteWorkspace(id: id)
-        workspaces.removeAll { $0.id == id }
-        groups.removeAll { $0.workspaceID == id }
-
-        for i in workspaces.indices {
-            workspaces[i].sortOrder = i
-            try? store.saveWorkspace(workspaces[i])
+        do {
+            try store.deleteWorkspace(id: id)
+            try reloadWorkspaces()
+        } catch {
+            activeSession?.showStatus(error.localizedDescription)
+            return
         }
+        groups.removeAll { $0.workspaceID == id }
 
         if appSettings.lastActiveWorkspaceID == id {
             appSettings.lastActiveWorkspaceID = workspaces.first?.id
@@ -959,12 +996,16 @@ public final class AppCoordinator {
         }
     }
 
+    var groupsByName: [WorkspaceGroup] {
+        groups.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+    }
+
     public var independentGroups: [WorkspaceGroup] {
-        groups.filter { $0.isIndependent }
+        groupsByName.filter { $0.isIndependent }
     }
 
     public func groups(in workspaceID: UUID) -> [WorkspaceGroup] {
-        groups.filter { $0.workspaceID == workspaceID }
+        groupsByName.filter { $0.workspaceID == workspaceID }
     }
 
     public func createGroup(
@@ -995,6 +1036,22 @@ public final class AppCoordinator {
             session.activeGroup = group
             session.refreshFileTree()
         }
+    }
+
+    @discardableResult
+    func assignGroup(_ groupID: UUID, to workspaceID: UUID) throws -> Bool {
+        guard let index = groups.firstIndex(where: { $0.id == groupID }),
+              let workspace = workspaces.first(where: { $0.id == workspaceID }),
+              groups[index].workspaceID != workspaceID else { return false }
+
+        var group = groups[index]
+        group.workspaceID = workspaceID
+        try store.saveGroup(group)
+        groups[index] = group
+        for session in sessions.values where session.activeGroup?.id == groupID {
+            session.didAssignActiveGroup(group, to: workspace)
+        }
+        return true
     }
 
     public func deleteGroup(id: UUID) {

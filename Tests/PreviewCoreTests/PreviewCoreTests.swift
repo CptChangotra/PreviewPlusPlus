@@ -692,39 +692,68 @@ final class PreviewCoreTests: XCTestCase {
         XCTAssertTrue(restored.defaultShowPDFThumbnails)
     }
 
-    func testWorkspaceNumbersSurviveReorderAndDeletion() throws {
+    func testWorkspaceNumbersFollowManualOrderAndCloseGapsAfterDeletion() throws {
         let url = tempDir.appendingPathComponent("workspace-numbers.sqlite")
-        let first = Workspace(name: "First", sortOrder: 0)
-        var second = Workspace(name: "Second", sortOrder: 1)
+        let first = Workspace(name: "First")
+        let second = Workspace(name: "Second")
         do {
             let store = try WorkspaceStore(databaseURL: url)
             try store.saveWorkspace(first)
             try store.saveWorkspace(second)
-            second.sortOrder = -1
-            try store.saveWorkspace(second)
-            XCTAssertEqual(try store.fetchWorkspaces().compactMap(\.number), [2, 1])
-            try store.deleteWorkspace(id: second.id)
+            try store.moveWorkspace(id: second.id, by: -1)
+            let reordered = try store.fetchWorkspaces()
+            XCTAssertEqual(reordered.map(\.id), [second.id, first.id])
+            XCTAssertEqual(reordered.compactMap(\.number), [1, 2])
         }
         let reopened = try WorkspaceStore(databaseURL: url)
-        try reopened.saveWorkspace(Workspace(name: "Third", sortOrder: 1))
-        XCTAssertEqual(try reopened.fetchWorkspaces().compactMap(\.number), [1, 3])
+        try reopened.saveWorkspace(Workspace(name: "Alpha"))
+        XCTAssertEqual(try reopened.fetchWorkspaces().map(\.name), ["Second", "First", "Alpha"])
+        try reopened.deleteWorkspace(id: second.id)
+        XCTAssertEqual(try reopened.fetchWorkspaces().compactMap(\.number), [1, 2])
+        var renamed = first
+        renamed.name = "Zebra"
+        try reopened.saveWorkspace(renamed)
+        XCTAssertEqual(try reopened.fetchWorkspaces().map(\.name), ["Zebra", "Alpha"])
     }
 
-    func testWorkspaceNumberMigrationUsesPreviousWorkspaceOrder() throws {
+    func testWorkspaceNumberMigrationRepairsGapsInSavedOrder() throws {
         let url = tempDir.appendingPathComponent("workspace-number-migration.sqlite")
         do {
             let store = try WorkspaceStore(databaseURL: url)
-            try store.saveWorkspace(Workspace(name: "Later", sortOrder: 1))
-            try store.saveWorkspace(Workspace(name: "Earlier", sortOrder: 0))
-            try store.db.execute("DROP INDEX idx_workspace_number;")
-            try store.db.execute("ALTER TABLE workspaces DROP COLUMN workspace_number;")
-            try store.db.execute("DELETE FROM app_settings WHERE key = 'last_workspace_number';")
-            try store.db.execute("DELETE FROM schema_version WHERE version >= 7;")
+            try store.saveWorkspace(Workspace(name: "Module 2"))
+            try store.saveWorkspace(Workspace(name: "module 10"))
+            try store.db.execute("UPDATE workspaces SET workspace_number = 13 + workspace_number;")
+            try store.db.execute("INSERT INTO app_settings (key, value) VALUES ('last_workspace_number', '15');")
+            try store.db.execute("DELETE FROM schema_version WHERE version > 9;")
         }
         let migrated = try WorkspaceStore(databaseURL: url)
         let workspaces = try migrated.fetchWorkspaces()
-        XCTAssertEqual(workspaces.map(\.name), ["Earlier", "Later"])
+        XCTAssertEqual(workspaces.map(\.name), ["Module 2", "module 10"])
         XCTAssertEqual(workspaces.compactMap(\.number), [1, 2])
+        try migrated.saveWorkspace(Workspace(name: "Alpha"))
+        XCTAssertEqual(try migrated.fetchWorkspaces().compactMap(\.number), [1, 2, 3])
+    }
+
+    func testWorkspaceOrderMigrationRevertsOnlyAutomaticNameOrder() throws {
+        for usedManualOrder in [false, true] {
+            let url = tempDir.appendingPathComponent("workspace-order-\(usedManualOrder).sqlite")
+            let first = Workspace(name: "Zebra", createdAt: Date(timeIntervalSince1970: 1))
+            let second = Workspace(name: "Alpha", createdAt: Date(timeIntervalSince1970: 2))
+            do {
+                let store = try WorkspaceStore(databaseURL: url)
+                try store.saveWorkspace(first)
+                try store.saveWorkspace(second)
+                try store.moveWorkspace(id: second.id, by: -1)
+                try store.db.execute("DELETE FROM schema_version WHERE version = 11;")
+                try store.db.execute("INSERT INTO schema_version (version) VALUES (10);")
+                if usedManualOrder {
+                    try store.db.execute("INSERT INTO app_settings (key, value) VALUES ('workspace_manual_order', '1');")
+                }
+            }
+            let workspaces = try WorkspaceStore(databaseURL: url).fetchWorkspaces()
+            XCTAssertEqual(workspaces.map(\.id), usedManualOrder ? [second.id, first.id] : [first.id, second.id])
+            XCTAssertEqual(workspaces.compactMap(\.number), [1, 2])
+        }
     }
 
     func testWindowPlacementStaggersNoticeablyWithoutMovingExistingWindows() {

@@ -5,18 +5,47 @@ import XCTest
 
 final class WorkspaceFileDropTests: XCTestCase {
     @MainActor
-    func testExternalDropLinksFileToWorkspaceWithoutMovingIt() throws {
+    func testFinderDropMovesFileIntoTheSelectedFolderAndClearsLegacyExternalLink() throws {
         try withWorkspace { session, coordinator, directory in
+            let root = try XCTUnwrap(session.workspace.rootURL)
+            let folder = root.appendingPathComponent("Lecture Notes")
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
             let file = directory.appendingPathComponent("Outside.md")
+            let destination = folder.appendingPathComponent("Outside.md")
+            try Data("outside".utf8).write(to: file)
+            try coordinator.store.addExternalFilePath(file.path, to: session.workspace.id)
+            session.externalFilePaths = [file.path]
+            session.openFile(file)
+            let tabID = session.activeTab?.id
+
+            session.receiveDroppedFile(file, into: folder)
+
+            XCTAssertFalse(FileManager.default.fileExists(atPath: file.path))
+            XCTAssertEqual(try Data(contentsOf: destination), Data("outside".utf8))
+            XCTAssertTrue(try coordinator.store.fetchExternalFilePaths(for: session.workspace.id).isEmpty)
+            XCTAssertTrue(session.externalFilePaths.isEmpty)
+            XCTAssertTrue(session.fileTree.first { $0.url.path == folder.path }?.children.contains {
+                $0.url.path == destination.path
+            } == true)
+            XCTAssertTrue(session.isFolderExpanded(folder))
+            XCTAssertEqual(session.activeTab?.id, tabID)
+            XCTAssertEqual(session.activeTab?.filePath, destination.path)
+        }
+    }
+
+    @MainActor
+    func testDocumentSurfaceDropImportsIntoRootAndOpensTheMovedFile() throws {
+        try withWorkspace { session, coordinator, directory in
+            let root = try XCTUnwrap(session.workspace.rootURL)
+            let file = directory.appendingPathComponent("Outside.md")
+            let destination = root.appendingPathComponent("Outside.md")
             try Data("outside".utf8).write(to: file)
 
-            session.addDroppedFileToSidebar(file)
+            session.receiveDroppedFile(file, openInTab: true)
 
-            XCTAssertEqual(try coordinator.store.fetchExternalFilePaths(for: session.workspace.id), [file.path])
-            XCTAssertTrue(session.fileTree.contains { $0.url.path == file.path })
-            XCTAssertTrue(FileManager.default.fileExists(atPath: file.path))
-            session.openFile(file)
-            XCTAssertEqual(session.activeTab?.filePath, file.path)
+            XCTAssertFalse(FileManager.default.fileExists(atPath: file.path))
+            XCTAssertEqual(session.activeTab?.filePath, destination.path)
+            XCTAssertTrue(try coordinator.store.fetchExternalFilePaths(for: session.workspace.id).isEmpty)
         }
     }
 

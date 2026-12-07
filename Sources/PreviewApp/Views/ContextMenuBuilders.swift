@@ -283,7 +283,7 @@ struct FileContextMenu: View {
                 }
             } else if !coordinator.groups.isEmpty {
                 Menu("Add to Group", systemImage: "t.square") {
-                    ForEach(coordinator.groups) { group in
+                    ForEach(coordinator.groupsByName) { group in
                         Button(group.headerTitle(parentWorkspaceName: session.workspace.name)) {
                             session.addFile(fileURL, toGroup: group)
                         }

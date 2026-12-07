@@ -62,33 +62,39 @@ struct WorkspaceWindowView: View {
 
                 HStack(spacing: 0) {
                     if !session.isFullScreen && session.uiState.isLeftSidebarVisible {
-                        leftIsland(width: effectiveLeftWidth, shape: islandShape)
+                        HStack(spacing: 0) {
+                            leftIsland(width: effectiveLeftWidth, shape: islandShape)
 
-                        PaneResizeDivider(width: AppGlassLayout.islandGap, isLeading: true) { delta in
-                            if dragStartLeftWidth == nil {
-                                dragStartLeftWidth = effectiveLeftWidth
+                            PaneResizeDivider(width: AppGlassLayout.islandGap, isLeading: true) { delta in
+                                if dragStartLeftWidth == nil {
+                                    dragStartLeftWidth = effectiveLeftWidth
+                                }
+                                let base = dragStartLeftWidth ?? effectiveLeftWidth
+                                leftSidebarWidth = min(max(180, base + delta), maxPaneWidth)
+                            } onEnded: {
+                                dragStartLeftWidth = nil
                             }
-                            let base = dragStartLeftWidth ?? effectiveLeftWidth
-                            leftSidebarWidth = min(max(180, base + delta), maxPaneWidth)
-                        } onEnded: {
-                            dragStartLeftWidth = nil
                         }
+                        .transition(.move(edge: .leading).combined(with: .opacity))
                     }
 
                     contentSurface(shape: islandShape)
 
                     if !session.isFullScreen && session.uiState.isRightInspectorVisible {
-                        PaneResizeDivider(width: AppGlassLayout.islandGap, isLeading: false) { delta in
-                            if dragStartRightWidth == nil {
-                                dragStartRightWidth = effectiveRightWidth
+                        HStack(spacing: 0) {
+                            PaneResizeDivider(width: AppGlassLayout.islandGap, isLeading: false) { delta in
+                                if dragStartRightWidth == nil {
+                                    dragStartRightWidth = effectiveRightWidth
+                                }
+                                let base = dragStartRightWidth ?? effectiveRightWidth
+                                rightInspectorWidth = min(max(180, base - delta), maxPaneWidth)
+                            } onEnded: {
+                                dragStartRightWidth = nil
                             }
-                            let base = dragStartRightWidth ?? effectiveRightWidth
-                            rightInspectorWidth = min(max(180, base - delta), maxPaneWidth)
-                        } onEnded: {
-                            dragStartRightWidth = nil
-                        }
 
-                        rightIsland(width: effectiveRightWidth, shape: islandShape)
+                            rightIsland(width: effectiveRightWidth, shape: islandShape)
+                        }
+                        .transition(.move(edge: .trailing).combined(with: .opacity))
                     }
                 }
                 .padding(session.isFullScreen ? 0 : edgePad)
@@ -352,7 +358,11 @@ struct WorkspaceWindowView: View {
                     if let tab = session.activeTab { session.checkForExternalDocumentChange(tab.id) }
                 },
                 onFullScreenChanged: { isFS, topInset in
-                    if session.isFullScreen != isFS {
+                    if session.fullScreenTopInset != topInset {
+                        session.fullScreenTopInset = topInset
+                    }
+                    guard session.isFullScreen != isFS else { return }
+                    withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.25)) {
                         closeFullScreenTabsTask?.cancel()
                         isHoveringFullScreenTop = false
                         isHoveringFullScreenEdge = false
@@ -360,9 +370,8 @@ struct WorkspaceWindowView: View {
                         isHoveringFullScreenTabList = false
                         isHoveringLeftBuffer = false
                         isHoveringRightBuffer = false
+                        session.isFullScreen = isFS
                     }
-                    session.isFullScreen = isFS
-                    session.fullScreenTopInset = topInset
                 },
                 shouldMaximizeOnDoubleClick: { point in
                     session.canDragWindow(at: point)
@@ -400,9 +409,7 @@ struct WorkspaceWindowView: View {
                 },
                 onNumberKeyPressed: { number in
                     guard session.isWorkspaceAutoOpenActive,
-                          let ws = coordinator.workspaces.first(where: {
-                              coordinator.workspaceNumber(for: $0.id) == number
-                          }) else {
+                          let ws = coordinator.workspaces.first(where: { $0.number == number }) else {
                         return false
                     }
                     session.chooseStartupWorkspace(ws)
@@ -435,7 +442,7 @@ struct WorkspaceWindowView: View {
             )
         )
         .onDrop(of: [.fileURL], isTargeted: nil) { providers in
-            handleDroppedFileURLs(providers)
+            WorkspaceFileDrop.accept(providers, in: session, openInTab: true)
         }
         .onExitCommand {
             if session.isWorkspaceSwitcherPresented {
@@ -492,14 +499,17 @@ struct WorkspaceWindowView: View {
     private func contentSurface(shape: ConcentricRectangle) -> some View {
         VStack(spacing: 0) {
             if !session.isFullScreen {
-                TopTabBarView(
-                    session: session,
-                    showLeftSidebarControls: !session.uiState.isLeftSidebarVisible
-                ) {
-                    showNewWorkspaceSheet = true
-                }
+                VStack(spacing: 0) {
+                    TopTabBarView(
+                        session: session,
+                        showLeftSidebarControls: !session.uiState.isLeftSidebarVisible
+                    ) {
+                        showNewWorkspaceSheet = true
+                    }
 
-                contentNavigationBar
+                    contentNavigationBar
+                }
+                .transition(.move(edge: .top).combined(with: .opacity))
             }
 
             GeometryReader { geo in
@@ -1345,7 +1355,7 @@ struct WorkspaceWindowView: View {
 
     @ViewBuilder
     private func countdownSelectionList(defaultID: UUID?) -> some View {
-        let ordered = coordinator.previousWorkspacesForSelection
+        let ordered = coordinator.workspaces
         let independentGroups = Array(coordinator.independentGroups.prefix(4))
         let listHeight = min(
             385,
@@ -1379,12 +1389,11 @@ struct WorkspaceWindowView: View {
     }
 
     private func countdownWorkspaceRow(_ ws: Workspace, isDefault: Bool) -> some View {
-        let number = coordinator.workspaceNumber(for: ws.id)
-        return Button {
+        Button {
             session.chooseStartupWorkspace(ws)
         } label: {
             HStack(spacing: 8) {
-                if let number {
+                if let number = ws.number {
                     Text("\(number)")
                         .font(.system(size: 10, weight: .bold, design: .rounded))
                         .monospacedDigit()
@@ -1465,20 +1474,6 @@ struct WorkspaceWindowView: View {
         WelcomeShortcutButton(keys: keys, label: label, action: action)
     }
 
-    private func handleDroppedFileURLs(_ providers: [NSItemProvider]) -> Bool {
-        var accepted = false
-        for provider in providers where provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) {
-            accepted = true
-            provider.loadItem(forTypeIdentifier: UTType.fileURL.identifier, options: nil) { item, _ in
-                guard let data = item as? Data,
-                      let url = URL(dataRepresentation: data, relativeTo: nil) else { return }
-                Task { @MainActor in
-                    session.openFile(url)
-                }
-            }
-        }
-        return accepted
-    }
 }
 
 struct SplitPaneResizeDivider: View {

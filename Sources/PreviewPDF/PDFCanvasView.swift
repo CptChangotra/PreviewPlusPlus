@@ -257,7 +257,7 @@ public struct PDFCanvasView: NSViewRepresentable {
         let pdfView = InteractivePDFView()
         context.coordinator.clickMonitor = DocumentClickMonitor(view: pdfView, onClick: onDocumentClick)
         pdfView.autoScales = false
-        pdfView.displayMode = .singlePageContinuous
+        pdfView.displayMode = displayMode
         pdfView.displaysPageBreaks = true
         pdfView.backgroundColor = canvasBackgroundColor ?? NSColor(name: nil) { appearance in
             if appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua {
@@ -311,8 +311,19 @@ public struct PDFCanvasView: NSViewRepresentable {
         if let canvasBackgroundColor, pdfView.backgroundColor != canvasBackgroundColor {
             pdfView.backgroundColor = canvasBackgroundColor
         }
-        if pdfView.displayMode != displayMode {
+        let layoutChanged = pdfView.displayMode != displayMode
+        if layoutChanged {
+            context.coordinator.isApplyingAutoFit = true
             pdfView.displayMode = displayMode
+            context.coordinator.isApplyingAutoFit = false
+            context.coordinator.lastFittedViewportSize = .zero
+            // PDFKit can adjust its scale during a layout change.
+            if zoomMode == .custom {
+                context.coordinator.isApplyingAutoFit = true
+                pdfView.autoScales = false
+                pdfView.scaleFactor = CGFloat(AutoFitCalculator.clampScale(zoomScale))
+                context.coordinator.isApplyingAutoFit = false
+            }
         }
 
         let changedDocument = pdfView.document !== document
@@ -370,7 +381,7 @@ public struct PDFCanvasView: NSViewRepresentable {
             let modeChanged = context.coordinator.lastObservedZoomMode != zoomMode
             context.coordinator.lastObservedZoomMode = zoomMode
             if modeChanged || context.coordinator.viewportNeedsRefit(for: pdfView) {
-                context.coordinator.applyAutoFitIfNeeded(to: pdfView, animated: modeChanged, restoreAnchor: true)
+                context.coordinator.applyAutoFitIfNeeded(to: pdfView, animated: modeChanged || layoutChanged)
             }
         } else {
             context.coordinator.lastObservedZoomMode = zoomMode
@@ -685,7 +696,7 @@ public struct PDFCanvasView: NSViewRepresentable {
                   let doc = pdfView.document,
                   let page = pdfView.currentPage else { return }
             reportFitMetricsIfNeeded(from: pdfView)
-            if parent.zoomMode.isFitMode && !needsOpenZoom {
+            if parent.zoomMode.isFitMode && !needsOpenZoom && !isApplyingAutoFit {
                 let pageSize = Self.displayedSize(of: page, in: pdfView)
                 if abs(pageSize.width - lastFittedPageSize.width) >= 1.0
                     || abs(pageSize.height - lastFittedPageSize.height) >= 1.0 {
@@ -710,7 +721,7 @@ public struct PDFCanvasView: NSViewRepresentable {
                 return
             }
             reportFitMetricsIfNeeded(from: pdfView)
-            if parent.zoomMode.isFitMode && viewportNeedsRefit(for: pdfView) {
+            if parent.zoomMode.isFitMode && !isApplyingAutoFit && viewportNeedsRefit(for: pdfView) {
                 applyAutoFitIfNeeded(to: pdfView, animated: false, restoreAnchor: true)
             }
         }

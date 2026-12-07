@@ -12,9 +12,9 @@ public final class WorkspaceStore: @unchecked Sendable {
             .appendingPathComponent("preview_plusplus.sqlite")
     }
 
-    public init(databaseURL: URL = WorkspaceStore.defaultDatabaseURL()) throws {
-        self.db = try SQLiteDatabase(path: databaseURL.path)
-        try migrate()
+    public init(databaseURL: URL = WorkspaceStore.defaultDatabaseURL(), readOnly: Bool = false) throws {
+        self.db = try SQLiteDatabase(path: databaseURL.path, readOnly: readOnly)
+        if !readOnly { try migrate() }
     }
 
     public init(inMemory: Bool) throws {
@@ -313,6 +313,25 @@ public final class WorkspaceStore: @unchecked Sendable {
                 try db.execute("INSERT INTO schema_version (version) VALUES (9);")
             }
         }
+        if currentVersion < 11 {
+            try db.inTransaction {
+                let usedManualOrder = try db.query("""
+                    SELECT value FROM app_settings WHERE key = 'workspace_manual_order';
+                    """) { $0.string(at: 0) == "1" }.first ?? false
+                if currentVersion == 10 && !usedManualOrder {
+                    // Version 10 replaced the saved positions with name order. Recover insertion order.
+                    let ids = try db.query("""
+                        SELECT id FROM workspaces ORDER BY created_at, sort_order, id;
+                        """) { $0.string(at: 0) ?? "" }
+                    try saveWorkspacePositions(ids)
+                } else {
+                    try renumberWorkspaces()
+                }
+                try db.execute("DELETE FROM app_settings WHERE key = 'last_workspace_number';")
+                try db.execute("DELETE FROM app_settings WHERE key = 'workspace_manual_order';")
+                try db.execute("INSERT INTO schema_version (version) VALUES (11);")
+            }
+        }
     }
 
     private func migrateLegacySplit(tabs: String, panes: String, scope: String) throws {
@@ -359,12 +378,17 @@ public final class WorkspaceStore: @unchecked Sendable {
     }
 
     /// Repoint saved tabs, groups, tags and external links after a file moves.
-    public func replaceFilePath(_ oldURL: URL, with newURL: URL) throws {
+    public func replaceFilePath(_ oldURL: URL, with newURL: URL, importedInto workspaceID: UUID? = nil) throws {
         let oldPath = oldURL.standardizedFileURL.path
         let newPath = newURL.standardizedFileURL.path
-        guard oldPath != newPath else { return }
         let bindings: [SQLiteValue] = [.text(newPath), .text(oldPath)]
         try db.inTransaction {
+            if let workspaceID {
+                try db.execute("""
+                    DELETE FROM workspace_external_files WHERE workspace_id = ? AND file_path IN (?, ?);
+                    """, bindings: [.text(workspaceID.uuidString), .text(oldPath), .text(newPath)])
+            }
+            guard oldPath != newPath else { return }
             for table in ["workspace_tabs", "group_tabs"] {
                 try db.execute("UPDATE \(table) SET file_path = ?, title = ? WHERE file_path = ?;",
                     bindings: [.text(newPath), .text(newURL.lastPathComponent), .text(oldPath)])
@@ -415,7 +439,7 @@ public final class WorkspaceStore: @unchecked Sendable {
         try db.query("""
             SELECT id, name, root_path, color, created_at, last_opened_at, sort_order, workspace_number
             FROM workspaces
-            ORDER BY sort_order ASC, last_opened_at DESC;
+            ORDER BY workspace_number, id;
             """) { row in
             let idStr = row.string(at: 0) ?? UUID().uuidString
             let colorRaw = row.string(at: 3) ?? WorkspaceColor.sage.rawValue
@@ -435,39 +459,59 @@ public final class WorkspaceStore: @unchecked Sendable {
     public func saveWorkspace(_ workspace: Workspace) throws {
         try db.inTransaction {
             try db.execute("""
-                INSERT INTO workspaces (id, name, root_path, color, created_at, last_opened_at, sort_order, workspace_number)
-                VALUES (?, ?, ?, ?, ?, ?, ?, MAX(
-                        (SELECT COALESCE(MAX(workspace_number), 0) FROM workspaces),
-                        COALESCE((SELECT CAST(value AS INTEGER) FROM app_settings WHERE key = 'last_workspace_number'), 0)
-                    ) + 1)
+                INSERT INTO workspaces (id, name, root_path, color, created_at, last_opened_at, sort_order)
+                VALUES (?, ?, ?, ?, ?, ?, (SELECT COALESCE(MAX(sort_order) + 1, 0) FROM workspaces))
                 ON CONFLICT(id) DO UPDATE SET
                     name = excluded.name,
                     root_path = excluded.root_path,
                     color = excluded.color,
-                    last_opened_at = excluded.last_opened_at,
-                    sort_order = excluded.sort_order;
+                    last_opened_at = excluded.last_opened_at;
                 """, bindings: [
                     .text(workspace.id.uuidString),
                     .text(workspace.name),
                     workspace.rootPath.map { .text($0) } ?? .null,
                     .text(workspace.color.rawValue),
                     .real(workspace.createdAt.timeIntervalSince1970),
-                    .real(workspace.lastOpenedAt.timeIntervalSince1970),
-                    .integer(Int64(workspace.sortOrder))
+                    .real(workspace.lastOpenedAt.timeIntervalSince1970)
                 ])
-            try db.execute("""
-                INSERT INTO app_settings (key, value)
-                SELECT 'last_workspace_number', CAST(workspace_number AS TEXT)
-                FROM workspaces WHERE id = ?
-                ON CONFLICT(key) DO UPDATE SET value = CAST(
-                    MAX(CAST(app_settings.value AS INTEGER), CAST(excluded.value AS INTEGER)) AS TEXT
-                );
-                """, bindings: [.text(workspace.id.uuidString)])
+            try renumberWorkspaces()
         }
     }
 
     public func deleteWorkspace(id: UUID) throws {
-        try db.execute("DELETE FROM workspaces WHERE id = ?;", bindings: [.text(id.uuidString)])
+        try db.inTransaction {
+            try db.execute("DELETE FROM workspaces WHERE id = ?;", bindings: [.text(id.uuidString)])
+            try renumberWorkspaces()
+        }
+    }
+
+    public func moveWorkspace(id: UUID, by offset: Int) throws {
+        try db.inTransaction {
+            var ids = try fetchWorkspaces().map(\.id)
+            guard let index = ids.firstIndex(of: id) else { return }
+            let (destination, overflow) = index.addingReportingOverflow(offset)
+            guard !overflow, destination != index, ids.indices.contains(destination) else { return }
+            ids.remove(at: index)
+            ids.insert(id, at: destination)
+            try saveWorkspacePositions(ids.map(\.uuidString))
+        }
+    }
+
+    private func renumberWorkspaces() throws {
+        let ids = try db.query("""
+            SELECT id FROM workspaces ORDER BY sort_order, last_opened_at DESC, id;
+            """) { $0.string(at: 0) ?? "" }
+        try saveWorkspacePositions(ids)
+    }
+
+    private func saveWorkspacePositions(_ ids: [String]) throws {
+        // Clear the previous positions first so changing two numbers cannot collide with the unique index.
+        try db.execute("UPDATE workspaces SET workspace_number = NULL;")
+        for (index, id) in ids.enumerated() {
+            try db.execute("""
+                UPDATE workspaces SET sort_order = ?, workspace_number = ? WHERE id = ?;
+                """, bindings: [.integer(Int64(index)), .integer(Int64(index + 1)), .text(id)])
+        }
     }
 
     /// Ensures at least one default workspace exists on first launch.

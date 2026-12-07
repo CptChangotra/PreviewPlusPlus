@@ -78,6 +78,15 @@ private func validateExistingFiles(_ paths: [String]) -> Bool {
 
 do {
     let rawArgs = Array(CommandLine.arguments.dropFirst())
+    if rawArgs == ["--zsh-completion"] {
+        print(zshCompletion)
+        exit(0)
+    }
+    if rawArgs.count == 2, rawArgs[0] == "--completion-candidates",
+       let kind = ZshCompletionKind(rawValue: rawArgs[1]) {
+        printZshCompletionCandidates(kind)
+        exit(0)
+    }
     let parsed = try CLIArgumentParser.parse(arguments: rawArgs)
     let fm = FileManager.default
     var commandToEnqueue: CLICommand? = parsed

@@ -547,6 +547,12 @@ public struct FileTreeNode: Identifiable, Hashable, Sendable {
         self.kind = kind
         self.children = children
     }
+
+    public static func orderedByName(_ lhs: FileTreeNode, _ rhs: FileTreeNode) -> Bool {
+        if lhs.isDirectory != rhs.isDirectory { return lhs.isDirectory }
+        let comparison = lhs.name.localizedCaseInsensitiveCompare(rhs.name)
+        return comparison == .orderedSame ? lhs.id < rhs.id : comparison == .orderedAscending
+    }
 }
 
 // MARK: - Sidebar Spaces (Arc-style bottom switcher)

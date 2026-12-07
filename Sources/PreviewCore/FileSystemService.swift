@@ -493,12 +493,7 @@ public struct FileSystemService: Sendable {
             }
         }
 
-        return nodes.sorted { lhs, rhs in
-            if lhs.isDirectory != rhs.isDirectory {
-                return lhs.isDirectory && !rhs.isDirectory
-            }
-            return lhs.name.localizedStandardCompare(rhs.name) == .orderedAscending
-        }
+        return nodes.sorted(by: FileTreeNode.orderedByName)
     }
 
     public func createFolder(named name: String, in directory: URL) throws -> URL {
@@ -565,13 +560,16 @@ public struct FileSystemService: Sendable {
 }
 
 public extension FileSystemService {
-    /// Resolve symlinks before checking that a move stays inside the workspace.
-    func workspaceMoveDestination(for source: URL, into folder: URL, root: URL) throws -> URL {
+    /// Validate the workspace destination and admit outside files only for explicit imports.
+    func workspaceMoveDestination(
+        for source: URL, into folder: URL, root: URL, allowExternalSource: Bool = false
+    ) throws -> URL {
         let rootPath = root.resolvingSymlinksInPath().standardizedFileURL.pathComponents
         let actualSource = source.resolvingSymlinksInPath().standardizedFileURL
         let actualFolder = folder.resolvingSymlinksInPath().standardizedFileURL
-        guard actualSource.pathComponents.count > rootPath.count,
-              actualSource.pathComponents.starts(with: rootPath),
+        guard source.isFileURL,
+              allowExternalSource || (actualSource.pathComponents.count > rootPath.count
+                  && actualSource.pathComponents.starts(with: rootPath)),
               actualFolder.pathComponents.starts(with: rootPath),
               try source.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink == false,
               try actualSource.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true,

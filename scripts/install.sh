@@ -69,6 +69,7 @@ chmod +x "${MACOS_DIR}/${EXECUTABLE_NAME}"
 if [[ -f "${CLI_BIN_PATH}" ]]; then
     cp "${CLI_BIN_PATH}" "${MACOS_DIR}/ppp"
     chmod +x "${MACOS_DIR}/ppp"
+    "${CLI_BIN_PATH}" --zsh-completion > "${RESOURCES_DIR}/_ppp"
 fi
 
 ICON_BUNDLE="${ROOT_DIR}/Sources/PreviewApp/Resources/AppIcon.icon"
@@ -150,6 +151,14 @@ if [[ -z "${CLI_TARGET}" ]]; then
 fi
 ln -sf "${DEST_APP}/Contents/MacOS/ppp" "${CLI_TARGET}"
 echo "Installed CLI to ${CLI_TARGET}"
+
+ZSH_COMPLETION_DIR="${CLI_TARGET%/bin/ppp}/share/zsh/site-functions"
+if ! mkdir -p "${ZSH_COMPLETION_DIR}" 2>/dev/null || [[ ! -w "${ZSH_COMPLETION_DIR}" ]]; then
+    ZSH_COMPLETION_DIR="${HOME}/.local/share/zsh/site-functions"
+    mkdir -p "${ZSH_COMPLETION_DIR}"
+fi
+ln -sf "${DEST_APP}/Contents/Resources/_ppp" "${ZSH_COMPLETION_DIR}/_ppp"
+echo "Installed Zsh completion to ${ZSH_COMPLETION_DIR}/_ppp"
 
 if [[ "${LAUNCH}" == true ]]; then
     open "${DEST_APP}"

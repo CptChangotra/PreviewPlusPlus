@@ -200,9 +200,9 @@ private struct WorkspacesSettingsTab: View {
                     get: { selectedWorkspace?.id },
                     set: { selectedWorkspaceID = $0 }
                 )) {
-                    ForEach(Array(coordinator.workspaces.enumerated()), id: \.element.id) { idx, ws in
+                    ForEach(coordinator.workspaces) { ws in
                         HStack(spacing: 8) {
-                            Text("\(idx + 1)")
+                            Text(ws.number.map(String.init) ?? "–")
                                 .font(.system(size: 10, weight: .bold, design: .rounded))
                                 .monospacedDigit()
                                 .foregroundStyle(.secondary)

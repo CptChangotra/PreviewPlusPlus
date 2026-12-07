@@ -105,8 +105,20 @@ ppp --workspace-id <uuid> [--new-window] # Open an existing saved workspace by I
 ppp --group-id <uuid> [--new-window]     # Open an existing saved group by ID
 ppp -n pdf [name]                        # Create a new PDF here (opens background picker)
 ppp -n md [name]                         # Create a new Markdown note here
+ppp --zsh-completion                     # Print the Zsh completion function
 ppp -h | --help                          # Show CLI help
 ```
+
+### Zsh completion
+
+The source installer adds completions automatically. Generate them for a cask or manual install.
+
+```zsh
+mkdir -p ~/.local/share/zsh/site-functions
+ppp --zsh-completion > ~/.local/share/zsh/site-functions/_ppp
+```
+
+Add the completion directory to `fpath` in `~/.zshrc` before `compinit` or before sourcing zsh-autocomplete. With zsh-autosuggestions, set `ZSH_AUTOSUGGEST_STRATEGY=(history completion)`. [Autocomplete setup](https://github.com/marlonrichert/zsh-autocomplete#installation--setup) · [Autosuggestions setup](https://github.com/zsh-users/zsh-autosuggestions#suggestion-strategy)
 
 ## Keyboard Shortcuts
 

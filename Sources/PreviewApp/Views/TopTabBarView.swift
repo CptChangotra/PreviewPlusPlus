@@ -918,7 +918,7 @@ struct WorkspaceSwitcherPopoverView: View {
             VStack(alignment: .leading, spacing: 3) {
                 sectionTitle("Workspaces")
 
-                    ForEach(Array(coordinator.workspaces.enumerated()), id: \.element.id) { idx, ws in
+                    ForEach(coordinator.workspaces) { ws in
                         let wsGroups = coordinator.groups(in: ws.id)
                         let isSelected = (ws.id == session.workspace.id && session.activeGroup == nil && !session.isTemporaryWindow)
                         let isExpanded = hoveredWorkspaceID == ws.id
@@ -1000,6 +1000,11 @@ struct WorkspaceSwitcherPopoverView: View {
                                             : (hoveredWorkspaceID == ws.id ? Color.primary.opacity(0.06) : Color.clear)
                                     )
                             )
+                            .modifier(WorkspaceGroupDropTarget(workspace: ws, session: session) {
+                                withAnimation(.easeOut(duration: 0.14)) {
+                                    _ = pinnedExpandedWorkspaceIDs.insert(ws.id)
+                                }
+                            })
                             .contextMenu {
                                 Button("Open Workspace") {
                                     session.switchWorkspace(to: ws)
@@ -1047,6 +1052,7 @@ struct WorkspaceSwitcherPopoverView: View {
                                             .contentShape(Rectangle())
                                         }
                                         .buttonStyle(.plain)
+                                        .onDrag { WorkspaceGroupDrag.provider(for: group.id) }
                                         .contextMenu {
                                             Button("Open Group") {
                                                 session.switchToGroup(group)
@@ -1122,6 +1128,7 @@ struct WorkspaceSwitcherPopoverView: View {
                                 .contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)
+                            .onDrag { WorkspaceGroupDrag.provider(for: group.id) }
                             .contextMenu {
                                 Button("Open Group") {
                                     session.switchToGroup(group)
@@ -1214,6 +1221,58 @@ struct WorkspaceSwitcherPopoverView: View {
             .foregroundStyle(.secondary)
             .padding(.horizontal, 6)
             .padding(.top, 2)
+    }
+}
+
+private enum WorkspaceGroupDrag {
+    static let type = "com.previewplusplus.workspace-group"
+
+    static func provider(for id: UUID) -> NSItemProvider {
+        let provider = NSItemProvider()
+        let data = Data(id.uuidString.utf8)
+        provider.registerDataRepresentation(forTypeIdentifier: type, visibility: .ownProcess) { completion in
+            completion(data, nil)
+            return nil
+        }
+        return provider
+    }
+}
+
+private struct WorkspaceGroupDropTarget: ViewModifier {
+    @Environment(AppCoordinator.self) private var coordinator
+    @State private var isTargeted = false
+    let workspace: Workspace
+    let session: WorkspaceSessionController
+    let onAssigned: () -> Void
+
+    func body(content: Content) -> some View {
+        content
+            .contentShape(Rectangle())
+            .onDrop(of: [WorkspaceGroupDrag.type], isTargeted: $isTargeted, perform: accept)
+            .overlay {
+                if isTargeted {
+                    RoundedRectangle(cornerRadius: 6)
+                        .strokeBorder(workspace.color.swiftUIColor, lineWidth: 2)
+                        .allowsHitTesting(false)
+                }
+            }
+    }
+
+    private func accept(_ providers: [NSItemProvider]) -> Bool {
+        guard let provider = providers.first else { return false }
+        provider.loadDataRepresentation(forTypeIdentifier: WorkspaceGroupDrag.type) { data, _ in
+            guard let data, let id = UUID(uuidString: String(decoding: data, as: UTF8.self)) else { return }
+            Task { @MainActor in
+                do {
+                    if try coordinator.assignGroup(id, to: workspace.id) {
+                        onAssigned()
+                    }
+                } catch {
+                    session.showStatus("Could not move group. \(error.localizedDescription)", duration: 6)
+                }
+            }
+        }
+        return true
     }
 }
 
