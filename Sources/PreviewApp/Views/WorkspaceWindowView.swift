@@ -10,11 +10,15 @@ import UniformTypeIdentifiers
 
 struct WorkspaceWindowView: View {
     @Environment(AppCoordinator.self) private var coordinator
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Bindable var session: WorkspaceSessionController
 
     @State private var showNewWorkspaceSheet = false
     @FocusState private var isPDFFindFocused: Bool
     @State private var isHoveringFullScreenTop = false
+    @State private var isHoveringFullScreenEdge = false
+    @State private var isHoveringFullScreenToolbar = false
+    @State private var isHoveringFullScreenTabList = false
     @State private var closeFullScreenTabsTask: Task<Void, Never>?
     @State private var isHoveringLeftBuffer = false
     @State private var isHoveringRightBuffer = false
@@ -31,13 +35,21 @@ struct WorkspaceWindowView: View {
             && !session.isQuickOpenPresented
     }
 
+    private var isPointerInFullScreenNavigation: Bool {
+        isHoveringFullScreenEdge || isHoveringFullScreenToolbar || isHoveringFullScreenTabList
+    }
+
+    private var fullScreenToolbarBottom: CGFloat {
+        session.fullScreenTopInset + TopTabBarView.barHeight
+    }
+
     var body: some View {
         let islandShape = ConcentricRectangle(
             corners: .concentric(minimum: .fixed(AppGlassLayout.islandCornerRadius)),
             isUniform: true
         )
-        let edgePad = session.isFullScreen ? CGFloat(8) : AppGlassLayout.windowPadding
-        let topPad = session.isFullScreen ? max(8, session.fullScreenTopInset) : AppGlassLayout.windowPadding
+        let edgePad = AppGlassLayout.windowPadding
+        let sideHoverTopInset = session.isFullScreen ? fullScreenToolbarBottom : 0
 
         ZStack(alignment: .top) {
             Color(nsColor: AppSurfaceColors.windowCanvasBackground)
@@ -48,54 +60,45 @@ struct WorkspaceWindowView: View {
                 let effectiveLeftWidth = min(max(180, leftSidebarWidth), maxPaneWidth)
                 let effectiveRightWidth = min(max(180, rightInspectorWidth), maxPaneWidth)
 
-                GlassEffectContainer(spacing: AppGlassLayout.islandGap) {
-                    HStack(spacing: 0) {
-                        if session.uiState.isLeftSidebarVisible {
-                            leftIsland(width: effectiveLeftWidth, shape: islandShape)
+                HStack(spacing: 0) {
+                    if !session.isFullScreen && session.uiState.isLeftSidebarVisible {
+                        leftIsland(width: effectiveLeftWidth, shape: islandShape)
 
-                            PaneResizeDivider(width: AppGlassLayout.islandGap, isLeading: true) { delta in
-                                if dragStartLeftWidth == nil {
-                                    dragStartLeftWidth = effectiveLeftWidth
-                                }
-                                let base = dragStartLeftWidth ?? effectiveLeftWidth
-                                leftSidebarWidth = min(max(180, base + delta), maxPaneWidth)
-                            } onEnded: {
-                                dragStartLeftWidth = nil
+                        PaneResizeDivider(width: AppGlassLayout.islandGap, isLeading: true) { delta in
+                            if dragStartLeftWidth == nil {
+                                dragStartLeftWidth = effectiveLeftWidth
                             }
-                        }
-
-                        contentIsland(shape: islandShape)
-
-                        if session.uiState.isRightInspectorVisible {
-                            PaneResizeDivider(width: AppGlassLayout.islandGap, isLeading: false) { delta in
-                                if dragStartRightWidth == nil {
-                                    dragStartRightWidth = effectiveRightWidth
-                                }
-                                let base = dragStartRightWidth ?? effectiveRightWidth
-                                rightInspectorWidth = min(max(180, base - delta), maxPaneWidth)
-                            } onEnded: {
-                                dragStartRightWidth = nil
-                            }
-
-                            rightIsland(width: effectiveRightWidth, shape: islandShape)
+                            let base = dragStartLeftWidth ?? effectiveLeftWidth
+                            leftSidebarWidth = min(max(180, base + delta), maxPaneWidth)
+                        } onEnded: {
+                            dragStartLeftWidth = nil
                         }
                     }
-                    .padding(.horizontal, edgePad)
-                    .padding(.bottom, edgePad)
-                    .padding(.top, topPad)
+
+                    contentSurface(shape: islandShape)
+
+                    if !session.isFullScreen && session.uiState.isRightInspectorVisible {
+                        PaneResizeDivider(width: AppGlassLayout.islandGap, isLeading: false) { delta in
+                            if dragStartRightWidth == nil {
+                                dragStartRightWidth = effectiveRightWidth
+                            }
+                            let base = dragStartRightWidth ?? effectiveRightWidth
+                            rightInspectorWidth = min(max(180, base - delta), maxPaneWidth)
+                        } onEnded: {
+                            dragStartRightWidth = nil
+                        }
+
+                        rightIsland(width: effectiveRightWidth, shape: islandShape)
+                    }
                 }
+                .padding(session.isFullScreen ? 0 : edgePad)
                 .overlay(alignment: .leading) {
-                    if !session.uiState.isLeftSidebarVisible {
+                    if session.isFullScreen || !session.uiState.isLeftSidebarVisible {
                         HStack(spacing: 0) {
                             if isHoveringLeftBuffer {
                                 LeftSidebarView(session: session)
                                     .frame(width: effectiveLeftWidth)
-                                    .clipShape(RoundedRectangle(cornerRadius: AppGlassLayout.islandCornerRadius, style: .continuous))
-                                    .glassEffect(.regular, in: RoundedRectangle(cornerRadius: AppGlassLayout.islandCornerRadius, style: .continuous))
-                                    .overlay(
-                                        RoundedRectangle(cornerRadius: AppGlassLayout.islandCornerRadius, style: .continuous)
-                                            .strokeBorder(AppSurfaceColors.islandBorderStroke, lineWidth: 1)
-                                    )
+                                    .modifier(SidePanelSurface(shape: islandShape))
                                     .shadow(color: .black.opacity(0.14), radius: 14, x: 4)
                                     .padding(.vertical, edgePad)
                                     .padding(.leading, edgePad)
@@ -107,15 +110,17 @@ struct WorkspaceWindowView: View {
                             }
                         }
                         .frame(maxHeight: .infinity)
+                        .contentShape(Rectangle())
                         .onHover { hovering in
                             withAnimation(.easeOut(duration: 0.16)) {
                                 isHoveringLeftBuffer = hovering
                             }
                         }
+                        .padding(.top, sideHoverTopInset)
                     }
                 }
                 .overlay(alignment: .trailing) {
-                    if !session.uiState.isRightInspectorVisible {
+                    if session.isFullScreen || !session.uiState.isRightInspectorVisible {
                         HStack(spacing: 0) {
                             if isHoveringRightBuffer {
                                 RightInspectorView(
@@ -124,12 +129,7 @@ struct WorkspaceWindowView: View {
                                     onRequestSignaturePad: { session.isSignaturePadPresented = true }
                                 )
                                 .frame(width: effectiveRightWidth)
-                                .clipShape(RoundedRectangle(cornerRadius: AppGlassLayout.islandCornerRadius, style: .continuous))
-                                .glassEffect(.regular, in: RoundedRectangle(cornerRadius: AppGlassLayout.islandCornerRadius, style: .continuous))
-                                .overlay(
-                                    RoundedRectangle(cornerRadius: AppGlassLayout.islandCornerRadius, style: .continuous)
-                                        .strokeBorder(AppSurfaceColors.islandBorderStroke, lineWidth: 1)
-                                )
+                                .modifier(SidePanelSurface(shape: islandShape))
                                 .shadow(color: .black.opacity(0.14), radius: 14, x: -4)
                                 .padding(.vertical, edgePad)
                                 .padding(.trailing, edgePad)
@@ -141,18 +141,27 @@ struct WorkspaceWindowView: View {
                             }
                         }
                         .frame(maxHeight: .infinity)
+                        .contentShape(Rectangle())
                         .onHover { hovering in
                             withAnimation(.easeOut(duration: 0.16)) {
                                 isHoveringRightBuffer = hovering
                             }
                         }
+                        .padding(.top, sideHoverTopInset)
+                    }
+                }
+                .overlay(alignment: .top) {
+                    if session.isFullScreen {
+                        fullScreenNavigation(availableHeight: windowGeo.size.height)
                     }
                 }
             }
-
-            if session.isFullScreen {
-                fullScreenTabsPanel
-            }
+        }
+        .task(id: session.isFullScreen) {
+            await trackFullScreenTopEdge()
+        }
+        .onChange(of: isPointerInFullScreenNavigation) { _, hovering in
+            updateFullScreenTabsHover(hovering)
         }
         .blur(radius: isShowingCountdownOverlay ? 4.5 : 0)
         .allowsHitTesting(!isShowingCountdownOverlay)
@@ -343,9 +352,17 @@ struct WorkspaceWindowView: View {
                     if let tab = session.activeTab { session.checkForExternalDocumentChange(tab.id) }
                 },
                 onFullScreenChanged: { isFS, topInset in
+                    if session.isFullScreen != isFS {
+                        closeFullScreenTabsTask?.cancel()
+                        isHoveringFullScreenTop = false
+                        isHoveringFullScreenEdge = false
+                        isHoveringFullScreenToolbar = false
+                        isHoveringFullScreenTabList = false
+                        isHoveringLeftBuffer = false
+                        isHoveringRightBuffer = false
+                    }
                     session.isFullScreen = isFS
                     session.fullScreenTopInset = topInset
-                    if !isFS { isHoveringFullScreenTop = false }
                 },
                 shouldMaximizeOnDoubleClick: { point in
                     session.canDragWindow(at: point)
@@ -442,18 +459,12 @@ struct WorkspaceWindowView: View {
         }
         .frame(width: width)
         .frame(maxHeight: .infinity)
-        .overlay(
-            shape.stroke(AppSurfaceColors.islandBorderStroke, lineWidth: 1)
-        )
-        .clipShape(shape)
-        .glassEffect(.regular, in: shape)
+        .modifier(SidePanelSurface(shape: shape))
     }
 
     private var leftIslandHeader: some View {
         HStack(spacing: 6) {
-            if !session.isFullScreen {
-                Spacer().frame(width: 68)
-            }
+            Spacer().frame(width: 68)
             WorkspaceMenuPillView(session: session, isCompact: true)
                 .registerTitleBarRegion(.control)
             Spacer(minLength: 2)
@@ -471,14 +482,14 @@ struct WorkspaceWindowView: View {
             .help("Hide Folder Pane (⌘B)")
             .registerTitleBarRegion(.control)
         }
-        .padding(.leading, session.isFullScreen ? 10 : 6)
+        .padding(.leading, 6)
         .padding(.trailing, 8)
         .frame(height: AppGlassLayout.headerHeight)
         .contentShape(Rectangle())
         .registerTitleBarRegion(.bar)
     }
 
-    private func contentIsland(shape: ConcentricRectangle) -> some View {
+    private func contentSurface(shape: ConcentricRectangle) -> some View {
         VStack(spacing: 0) {
             if !session.isFullScreen {
                 TopTabBarView(
@@ -487,9 +498,9 @@ struct WorkspaceWindowView: View {
                 ) {
                     showNewWorkspaceSheet = true
                 }
-            }
 
-            contentNavigationBar
+                contentNavigationBar
+            }
 
             GeometryReader { geo in
                 ZStack(alignment: .topTrailing) {
@@ -515,10 +526,13 @@ struct WorkspaceWindowView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color(nsColor: AppSurfaceColors.contentIslandBackground))
-        .overlay(
-            shape.stroke(AppSurfaceColors.islandBorderStroke, lineWidth: 1)
-        )
-        .clipShape(shape)
+        .overlay {
+            if !session.isFullScreen {
+                shape.stroke(AppSurfaceColors.islandBorderStroke, lineWidth: 1)
+                    .allowsHitTesting(false)
+            }
+        }
+        .clipShape(session.isFullScreen ? AnyShape(Rectangle()) : AnyShape(shape))
     }
 
     private var contentNavigationBar: some View {
@@ -543,11 +557,7 @@ struct WorkspaceWindowView: View {
         }
         .frame(width: width)
         .frame(maxHeight: .infinity)
-        .overlay(
-            shape.stroke(AppSurfaceColors.islandBorderStroke, lineWidth: 1)
-        )
-        .clipShape(shape)
-        .glassEffect(.regular, in: shape)
+        .modifier(SidePanelSurface(shape: shape))
     }
 
     private var rightIslandHeader: some View {
@@ -577,49 +587,76 @@ struct WorkspaceWindowView: View {
         .registerTitleBarRegion(.bar)
     }
 
-    private var fullScreenTabsPanel: some View {
+    private func fullScreenNavigation(availableHeight: CGFloat) -> some View {
         let show = isHoveringFullScreenTop || session.isWorkspaceSwitcherPresented
+        let bottomPadding = AppGlassLayout.windowPadding
+        let tabPanelHeight = max(0, availableHeight - fullScreenToolbarBottom - bottomPadding)
         return VStack(alignment: .leading, spacing: 0) {
-            // The transparent trigger spans the top edge, including the area above the safe inset.
-            Color.clear
-                .frame(height: max(24, session.fullScreenTopInset) + (show ? 0 : 14))
-                .contentShape(Rectangle())
-                .onHover(perform: updateFullScreenTabsHover)
-
             if show {
-                TopTabBarView(session: session, showHorizontalTabs: false) {
-                    showNewWorkspaceSheet = true
-                }
-                .onHover(perform: updateFullScreenTabsHover)
+                VStack(alignment: .leading, spacing: 0) {
+                    Color(nsColor: AppSurfaceColors.tabStripTrackBackground)
+                        .frame(height: session.fullScreenTopInset)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
 
-                if !session.tabs.isEmpty {
-                    VerticalTabsSpaceView(session: session)
-                        .frame(width: 248, height: min(390, CGFloat(session.tabs.count * 30 + 54)))
-                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                .strokeBorder(AppSurfaceColors.islandBorderStroke, lineWidth: 1)
-                        )
-                        .shadow(color: .black.opacity(0.20), radius: 14, x: 2, y: 6)
-                        .padding(.leading, 8)
-                        .onHover(perform: updateFullScreenTabsHover)
+                    TopTabBarView(session: session, showHorizontalTabs: false) {
+                        showNewWorkspaceSheet = true
+                    }
+                    .onHover { isHoveringFullScreenToolbar = $0 }
+                    .onDisappear { isHoveringFullScreenToolbar = false }
+
+                    if !session.tabs.isEmpty {
+                        VerticalTabsSpaceView(session: session, availableHeight: tabPanelHeight)
+                            .frame(width: 248)
+                            .modifier(SidePanelSurface(shape: RoundedRectangle(cornerRadius: 12)))
+                            .shadow(color: .black.opacity(0.20), radius: 14, x: 2, y: 6)
+                            .padding(.leading, 8)
+                            .onHover { isHoveringFullScreenTabList = $0 }
+                            .onDisappear { isHoveringFullScreenTabList = false }
+                    }
                 }
+                .transition(reduceMotion ? .opacity : .offset(y: -8).combined(with: .opacity))
             }
         }
         .frame(maxWidth: .infinity, alignment: .topLeading)
+        .animation(.easeInOut(duration: 0.22), value: show)
+    }
+
+    private func trackFullScreenTopEdge() async {
+        guard session.isFullScreen else { return }
+        // The native menu bar and traffic lights can cover the hosting view at the screen edge.
+        // Read the screen position so the reveal still works while macOS owns that region.
+        while !Task.isCancelled {
+            let mouse = NSEvent.mouseLocation
+            let atTop: Bool
+            if let window = coordinator.window(forSession: session),
+               window.isKeyWindow, window.isOnActiveSpace, let screen = window.screen {
+                let top = screen.frame.maxY
+                atTop = mouse.x >= screen.frame.minX && mouse.x < screen.frame.maxX
+                    && mouse.y >= top - fullScreenToolbarBottom
+                    && mouse.y <= top
+            } else {
+                atTop = false
+            }
+            if atTop != isHoveringFullScreenEdge {
+                isHoveringFullScreenEdge = atTop
+            }
+            do { try await Task.sleep(for: .milliseconds(32)) }
+            catch { return }
+        }
     }
 
     private func updateFullScreenTabsHover(_ hovering: Bool) {
         closeFullScreenTabsTask?.cancel()
+        guard session.isFullScreen else { return }
         if hovering {
-            withAnimation(.easeOut(duration: 0.16)) { isHoveringFullScreenTop = true }
+            isHoveringFullScreenTop = true
         } else {
             // Allow time to cross the seam between the trigger, toolbar and vertical list.
             closeFullScreenTabsTask = Task { @MainActor in
                 do { try await Task.sleep(for: .milliseconds(150)) }
                 catch { return }
-                withAnimation(.easeOut(duration: 0.16)) { isHoveringFullScreenTop = false }
+                if !isPointerInFullScreenNavigation { isHoveringFullScreenTop = false }
             }
         }
     }
@@ -1669,6 +1706,20 @@ private struct LockedPDFView: View {
         } else {
             rejected = true
         }
+    }
+}
+
+private struct SidePanelSurface<PanelShape: Shape>: ViewModifier {
+    let shape: PanelShape
+
+    func body(content: Content) -> some View {
+        content
+            .background(Color(nsColor: AppSurfaceColors.sidePanelBackground))
+            .overlay {
+                shape.stroke(AppSurfaceColors.islandBorderStroke, lineWidth: 1)
+                    .allowsHitTesting(false)
+            }
+            .clipShape(shape)
     }
 }
 

@@ -72,7 +72,6 @@ struct NavigationPillView: View {
                     } label: {
                         Label("100% (Actual Size)", systemImage: "1.magnifyingglass")
                     }
-                    .keyboardShortcut("1", modifiers: [.command, .option])
 
                     Button {
                         session.zoomActiveDocument(by: 0.25)

@@ -46,5 +46,6 @@ PreviewPlusPlus.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/
 spec.md
 TODO.md
 documentation/
+learn_swift/
 .agents/hooks.json
 .cursor/hooks.json

@@ -209,7 +209,6 @@ struct RightInspectorView: View {
             compactActionRow(
                 icon: "note.text",
                 title: "Sticky Note",
-                shortcut: "⌘⇧N",
                 isActive: session.pdfInteractionMode == .stickyNote
             ) {
                 session.togglePDFInteractionMode(.stickyNote)
@@ -393,9 +392,6 @@ struct RightInspectorView: View {
             ) {
                 session.triggerMarkdownFormat(.inlineCode)
             }
-            compactActionRow(icon: "number", title: "Heading (## )", shortcut: "⌘⇧1") {
-                session.markdownController(for: tab.id).insertPrefixAtCurrentLine("## ")
-            }
             compactActionRow(icon: "checklist", title: "Checklist (- [ ] )", shortcut: "⌘⇧L") {
                 session.markdownController(for: tab.id).insertPrefixAtCurrentLine("- [ ] ")
             }
@@ -531,7 +527,7 @@ struct RightInspectorView: View {
             compactActionRow(icon: "minus.magnifyingglass", title: "Zoom Out", shortcut: "⌘-") {
                 session.zoomActiveImage(by: -0.25)
             }
-            compactActionRow(icon: "arrow.up.left.and.arrow.down.right", title: "Reset Zoom (100%)", shortcut: "⌘0") {
+            compactActionRow(icon: "arrow.up.left.and.arrow.down.right", title: "Reset Zoom (100%)") {
                 session.zoomActiveImage(by: nil, reset: true)
             }
             compactActionRow(icon: "rotate.left", title: "Rotate Left", shortcut: "⌘L") {

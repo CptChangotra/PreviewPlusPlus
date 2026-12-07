@@ -521,7 +521,6 @@ struct PreviewCommands: Commands {
             Button("Sticky Note") {
                 activeSession?.togglePDFInteractionMode(.stickyNote)
             }
-            .keyboardShortcut("n", modifiers: [.command, .shift])
             .disabled(activeKind != .pdf)
 
             Button("Text Box") {
@@ -582,7 +581,6 @@ struct PreviewCommands: Commands {
             Button("Add Blank Page") {
                 activeSession?.addStyledPage(.blank)
             }
-            .keyboardShortcut("1", modifiers: [.command, .option])
             .disabled(activeKind != .pdf)
 
             Button("Add Ruled Page") {
@@ -653,12 +651,6 @@ struct PreviewCommands: Commands {
 
             Divider()
 
-            Button("Heading (## )") {
-                activeSession?.activeMarkdownController?.insertPrefixAtCurrentLine("## ")
-            }
-            .keyboardShortcut("h", modifiers: [.command, .option])
-            .disabled(activeKind != .markdown)
-
             Button("Checklist (- [ ] )") {
                 activeSession?.activeMarkdownController?.insertPrefixAtCurrentLine("- [ ] ")
             }
@@ -700,7 +692,6 @@ struct PreviewCommands: Commands {
             Button("Actual Size (100%)") {
                 activeSession?.zoomActiveDocument(by: nil, reset: true)
             }
-            .keyboardShortcut("1", modifiers: [.command, .option])
             .disabled(activeKind != .pdf && activeKind != .image)
 
             Button("Fit Width (Alias)") {
