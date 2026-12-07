@@ -204,18 +204,20 @@ struct TopTabBarView: View {
                     // Exact clearance for traffic lights when left island is collapsed (or in fullscreen)
                     Spacer().frame(width: session.isFullScreen ? 8 : 70)
 
-                    Button {
-                        session.toggleLeftSidebar()
-                    } label: {
-                        Image(systemName: "sidebar.leading")
-                            .font(.system(size: 13))
-                            .foregroundStyle(session.uiState.isLeftSidebarVisible ? .primary : .secondary)
-                            .frame(width: 26, height: 26)
+                    if !session.isFullScreen {
+                        Button {
+                            session.toggleLeftSidebar()
+                        } label: {
+                            Image(systemName: "sidebar.leading")
+                                .font(.system(size: 13))
+                                .foregroundStyle(.secondary)
+                                .frame(width: 26, height: 26)
+                        }
+                        .buttonStyle(.borderless)
+                        .accessibilityLabel("Show Folder Sidebar")
+                        .help("Show Folder Pane (⌘B)")
+                        .registerTitleBarRegion(.control)
                     }
-                    .buttonStyle(.borderless)
-                    .accessibilityLabel("Show Folder Sidebar")
-                    .help("Show Folder Pane (⌘B)")
-                    .registerTitleBarRegion(.control)
 
                     WorkspaceMenuPillView(session: session)
                         .registerTitleBarRegion(.control)
@@ -376,6 +378,11 @@ struct TopTabBarView: View {
                     .registerTitleBarRegion(.control)
                 }
 
+                if session.isFullScreen {
+                    NavigationPillView(session: session)
+                        .registerTitleBarRegion(.control)
+                }
+
                 // Trailing utility controls vertically centered in the titlebar
                 trailingControls
                     .registerTitleBarRegion(.control)
@@ -415,7 +422,7 @@ struct TopTabBarView: View {
             .accessibilityLabel("Split Pane")
             .help(Text(verbatim: "Split Pane with Another Open Tab (⌘\\)"))
 
-            if !session.uiState.isRightInspectorVisible {
+            if !session.isFullScreen && !session.uiState.isRightInspectorVisible {
                 Button {
                     session.toggleRightInspector()
                 } label: {

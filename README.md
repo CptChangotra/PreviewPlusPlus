@@ -114,7 +114,7 @@ ppp -h | --help                          # Show CLI help
 | Shortcut | Action |
 | --- | --- |
 | `⌘N` | New Window (with 5s workspace switcher) |
-| `⌘⇧N` | New Independent Window *(or Sticky Note when PDF is active)* |
+| `⌘⇧N` | New Independent Window |
 | `⌘⌥N` | New Document (`.md` or `.pdf`) |
 | `⌘O` / `⌘⇧O` | Open File / Open Workspace Folder |
 | `⌘T` | Quick Open in New Tab (`⌫` switches to Mac-wide search) |
@@ -138,7 +138,6 @@ ppp -h | --help                          # Show CLI help
 | `⌘+` / `⌘-` | Zoom In / Zoom Out (PDF & Image) |
 | `⌘0` / `⌘⌥W` | Zoom to Fit Width |
 | `⌘⌥0` / `⌘⌥H` | Zoom to Fit Page / Height |
-| `⌘⌥1` | Actual Size (100%) |
 | `⌘L` / `⌘R` | Rotate Left / Rotate Right (PDF & Image) |
 | `⌘F` / `⌘G` / `⌘⇧G` | Find / Find Next / Find Previous |
 | `⌘Z` / `⌘⇧Z` | Undo / Redo (Markdown editor, PDF annotations/pages & Trash) |
@@ -154,10 +153,10 @@ ppp -h | --help                          # Show CLI help
 | `⌘⌥←` / `⌘⌥→` | Cycle PDF Display Mode *(or Previous / Next EPUB Chapter)* |
 | `⌘⌥P` | Toggle PDF Page Thumbnails |
 | `⌘⇧H` / `⌘⇧U` / `⌘⇧X` | Highlight / Underline / Strikethrough |
-| `⌘⇧N` / `⌘⌥T` / `⌘⇧D` | Arm Sticky Note / Text Box / Freehand Ink |
+| `⌘⌥T` / `⌘⇧D` | Arm Text Box / Freehand Ink |
 | `⌘⌥G` / `⌘⇧I` | Stamp Signature / Insert Image onto Page |
 | `⌥↑` / `⌥↓` | Cycle Active Annotation Color |
-| `⌘⌥1` / `⌘⌥2` / `⌘⌥3` | Insert Blank / Ruled / Grid Study Page |
+| `⌘⌥2` / `⌘⌥3` | Insert Ruled / Grid Study Page |
 | `⌘⌥S` / `⌘⌥M` | Slide In Pages from PDF / Merge PDF… |
 | `⌘⌥⌫` | Delete Current PDF Page |
 | `Esc` | Disarm Active Tool / Close Popover / Stay Independent |
@@ -168,7 +167,7 @@ ppp -h | --help                          # Show CLI help
 | `⌘⇧P` | Cycle Edit / Split / WebKit Preview Mode |
 | `⌘⇧F` | Auto-Format Document |
 | `⌘⇧B` / `⌘I` / `⌘⇧C` | Bold / Italic / Inline Code |
-| `⌘⌥H` / `⌘⇧L` / `⌘⇧K` | Insert Heading (`## `) / Checklist (`- [ ] `) / Table |
+| `⌘⇧L` / `⌘⇧K` | Insert Checklist (`- [ ] `) / Table |
 
 
 

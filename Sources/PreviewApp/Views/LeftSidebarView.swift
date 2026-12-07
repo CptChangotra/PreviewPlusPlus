@@ -23,7 +23,9 @@ struct LeftSidebarView: View {
                 case .outline:
                     TableOfSectionsSpaceView(session: session)
                 case .verticalTabs:
-                    VerticalTabsSpaceView(session: session)
+                    GeometryReader { geometry in
+                        VerticalTabsSpaceView(session: session, availableHeight: geometry.size.height)
+                    }
                 case nil:
                     ContentUnavailableView(
                         "No Left Pane Spaces",
@@ -1522,11 +1524,37 @@ private struct TableOfSectionsSpaceView: View {
 }
 
 struct VerticalTabsSpaceView: View {
-    @Environment(AppCoordinator.self) private var coordinator
+    private static let headerHeight: CGFloat = 36
+    private static let rowHeight: CGFloat = 38
+    private static let rowSpacing: CGFloat = 2
+    private static let listPadding: CGFloat = 6
+    private static let footerHeight: CGFloat = 32
+
     @Bindable var session: WorkspaceSessionController
+    let availableHeight: CGFloat
     @State private var hoveredTabID: UUID?
+    @State private var currentPage = 0
+
+    static func rowsPerPage(availableHeight: CGFloat, tabCount: Int) -> Int {
+        let rowStride = rowHeight + rowSpacing
+        let listHeight = availableHeight - headerHeight - 1 - 2 * listPadding + rowSpacing
+        let visibleRows = max(1, Int(listHeight / rowStride))
+        if tabCount <= visibleRows { return visibleRows }
+        // Make room for the page controls only when the full list cannot fit.
+        return max(1, Int((listHeight - footerHeight) / rowStride))
+    }
 
     var body: some View {
+        let rowsPerPage = Self.rowsPerPage(availableHeight: availableHeight, tabCount: session.tabs.count)
+        let pageCount = max(1, (session.tabs.count + rowsPerPage - 1) / rowsPerPage)
+        let page = min(currentPage, pageCount - 1)
+        let start = page * rowsPerPage
+        let end = min(start + rowsPerPage, session.tabs.count)
+        let fullPageHeight = CGFloat(rowsPerPage) * (Self.rowHeight + Self.rowSpacing)
+            - Self.rowSpacing + 2 * Self.listPadding
+        let activePage = session.tabs.firstIndex { $0.id == session.uiState.activeTabID }
+            .map { $0 / rowsPerPage }
+
         VStack(alignment: .leading, spacing: 0) {
             HStack {
                 Label("Open Tabs", systemImage: "rectangle.stack")
@@ -1547,9 +1575,9 @@ struct VerticalTabsSpaceView: View {
                 }
             }
             .padding(.horizontal, 12)
-            .padding(.vertical, 8)
+            .frame(height: Self.headerHeight)
 
-            Divider().opacity(0.45)
+            Divider().opacity(0.45).frame(height: 1)
 
             if session.tabs.isEmpty {
                 ContentUnavailableView(
@@ -1559,21 +1587,48 @@ struct VerticalTabsSpaceView: View {
                 )
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
-                ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 2) {
-                        ForEach(Array(session.tabs.enumerated()), id: \.element.id) { idx, tab in
-                            verticalTabRow(tab: tab, index: idx)
-                        }
+                VStack(alignment: .leading, spacing: Self.rowSpacing) {
+                    ForEach(Array(zip(start..<end, session.tabs[start..<end])), id: \.1.id) { index, tab in
+                        verticalTabRow(tab: tab, index: index)
                     }
-                    .padding(6)
-                    .persistVerticalScrollOffset(
-                        contextKey: "left:\(session.workspace.id.uuidString):\(session.activeGroup?.id.uuidString ?? "ws"):verticalTabs",
-                        storedOffsetY: session.uiState.leftScrollOffsetY,
-                        onScrollOffsetChanged: { session.updateLeftSidebarScrollOffset($0) }
-                    )
+                }
+                .padding(Self.listPadding)
+                .frame(height: pageCount > 1 ? fullPageHeight : nil, alignment: .top)
+
+                if pageCount > 1 {
+                    pageControls(page: page, pageCount: pageCount)
                 }
             }
         }
+        .fixedSize(horizontal: false, vertical: !session.tabs.isEmpty)
+        .onChange(of: pageCount) { _, count in
+            currentPage = min(currentPage, count - 1)
+        }
+        .onChange(of: activePage, initial: true) { _, activePage in
+            if let activePage { currentPage = activePage }
+        }
+    }
+
+    private func pageControls(page: Int, pageCount: Int) -> some View {
+        HStack {
+            Button("Previous Page", systemImage: "chevron.left") {
+                currentPage = page - 1
+            }
+            .disabled(page == 0)
+            Spacer()
+            Text("\(page + 1) of \(pageCount)")
+                .font(.caption.monospacedDigit())
+                .foregroundStyle(.secondary)
+            Spacer()
+            Button("Next Page", systemImage: "chevron.right") {
+                currentPage = page + 1
+            }
+            .disabled(page + 1 == pageCount)
+        }
+        .labelStyle(.iconOnly)
+        .buttonStyle(.borderless)
+        .padding(.horizontal, 12)
+        .frame(height: Self.footerHeight)
     }
 
     private func verticalTabRow(tab: TabState, index: Int) -> some View {
@@ -1637,7 +1692,7 @@ struct VerticalTabsSpaceView: View {
             }
         }
         .padding(.horizontal, 8)
-        .padding(.vertical, 5)
+        .frame(height: Self.rowHeight)
         .background(
             RoundedRectangle(cornerRadius: 6, style: .continuous)
                 .fill(isHovered ? AppSurfaceColors.sidebarButtonFill : Color.clear)

@@ -438,7 +438,7 @@ struct WindowChromeConfigurator: NSViewRepresentable {
         private func notifyFullScreenState(for window: NSWindow, overrideFS: Bool?) {
             let isFS = overrideFS ?? window.styleMask.contains(.fullScreen)
             let screenTop = window.screen?.safeAreaInsets.top ?? 0
-            let inset: CGFloat = isFS ? max(24, screenTop > 0 ? screenTop + 6 : 24) : 0
+            let inset: CGFloat = isFS ? max(24, screenTop) : 0
             onFullScreenChanged(isFS, inset)
         }
 

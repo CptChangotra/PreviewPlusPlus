@@ -291,6 +291,10 @@ public final class AppCoordinator {
         unregisterWindow(for: windowKey(for: targetSession))
     }
 
+    func window(forSession session: WorkspaceSessionController) -> NSWindow? {
+        openWindowsBySessionID[windowKey(for: session)]?.window
+    }
+
     /// Closes the NSWindow backing `session`, or cleans up immediately when headless.
     public func closeWindow(for session: WorkspaceSessionController) {
         let key = windowKey(for: session)
