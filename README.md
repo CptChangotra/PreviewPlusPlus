@@ -13,7 +13,7 @@ One window handles all your Assignment and Coursework flow! So you focus on what
 ## Why
 
 Apple Preview lacks Markdown notes and workspaces.  
-Obsidian lacks PDF annonation, ships ~525 MiB of Electron overhead, & requires vaults setup.  
+Obsidian lacks PDF annotation, ships ~525 MiB of Electron overhead, & requires vaults setup.  
 
 **Preview++** combines both into one native app — **better, lighter, and faster**.
 
