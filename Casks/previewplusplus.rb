@@ -1,6 +1,6 @@
 cask "previewplusplus" do
   version "1.1.0"
-  sha256 "641ccb747d575215df798a990afe5c8bcca7d018612775f02f287e23ee8c3942"
+  sha256 "1a170ad6e5cfc0237aefcce9ed71cfbf522a8f90761918b6b35bd0189fa35d71"
 
   url "https://github.com/CptChangotra/PreviewPlusPlus/releases/download/v#{version}/PreviewPlusPlus-v#{version}-macos.zip"
   name "Preview++"
