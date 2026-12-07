@@ -34,15 +34,15 @@ public final class SQLiteDatabase: @unchecked Sendable {
 
     public let path: String
 
-    public init(path: String) throws {
+    public init(path: String, readOnly: Bool = false) throws {
         self.path = path
-        if path != ":memory:" {
+        if !readOnly && path != ":memory:" {
             let dir = URL(fileURLWithPath: path).deletingLastPathComponent()
             try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         }
 
         var handle: OpaquePointer?
-        let flags = SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE | SQLITE_OPEN_FULLMUTEX
+        let flags = SQLITE_OPEN_FULLMUTEX | (readOnly ? SQLITE_OPEN_READONLY : SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE)
         if sqlite3_open_v2(path, &handle, flags, nil) != SQLITE_OK {
             let message = handle.flatMap { String(cString: sqlite3_errmsg($0)) } ?? "Unknown error"
             sqlite3_close(handle)
@@ -50,6 +50,7 @@ public final class SQLiteDatabase: @unchecked Sendable {
         }
         self.db = handle
 
+        guard !readOnly else { return }
         try execute("PRAGMA foreign_keys = ON;")
         if path != ":memory:" {
             try execute("PRAGMA journal_mode = WAL;")

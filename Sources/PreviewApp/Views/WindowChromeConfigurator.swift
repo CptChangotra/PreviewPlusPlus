@@ -190,6 +190,15 @@ struct WindowChromeConfigurator: NSViewRepresentable {
                 }
                 observers.removeAll()
                 observedWindow = window
+                fullScreenTransitionTarget = nil
+                if let workspaceWindow = window as? WorkspaceWindow {
+                    workspaceWindow.onFullScreenTransitionFailed = { [weak self, weak window] in
+                        guard let self, let window, self.observedWindow === window else { return }
+                        self.fullScreenTransitionTarget = nil
+                        self.notifyFullScreenState(for: window)
+                        self.alignTrafficLights(in: window)
+                    }
+                }
 
                 window.backgroundColor = AppSurfaceColors.windowCanvasBackground
                 window.titleVisibility = .hidden
@@ -202,6 +211,8 @@ struct WindowChromeConfigurator: NSViewRepresentable {
                     NSWindow.didResizeNotification,
                     NSWindow.didEndLiveResizeNotification,
                     NSWindow.didChangeScreenNotification,
+                    NSWindow.willEnterFullScreenNotification,
+                    NSWindow.willExitFullScreenNotification,
                     NSWindow.didEnterFullScreenNotification,
                     NSWindow.didExitFullScreenNotification,
                     NSWindow.didBecomeKeyNotification,
@@ -212,31 +223,26 @@ struct WindowChromeConfigurator: NSViewRepresentable {
                         forName: name,
                         object: window,
                         queue: .main
-                    ) { [weak self, weak window] notif in
-                        guard let self, let window else { return }
-                        if notif.name == NSWindow.didBecomeKeyNotification {
-                            MainActor.assumeIsolated {
-                                self.onBecomeKey()
-                            }
-                        } else if notif.name == NSWindow.willCloseNotification {
-                            MainActor.assumeIsolated {
-                                self.onWindowClosed()
-                            }
-                            return
-                        } else if notif.name == NSWindow.didEnterFullScreenNotification {
-                            MainActor.assumeIsolated {
-                                self.notifyFullScreenState(for: window, overrideFS: true)
-                            }
-                        } else if notif.name == NSWindow.didExitFullScreenNotification {
-                            MainActor.assumeIsolated {
-                                self.notifyFullScreenState(for: window, overrideFS: false)
-                            }
-                        } else if notif.name == NSWindow.didChangeScreenNotification || notif.name == NSWindow.didResizeNotification {
-                            MainActor.assumeIsolated {
-                                self.notifyFullScreenState(for: window, overrideFS: nil)
-                            }
-                        }
+                    ) { [weak self, weak window] _ in
                         MainActor.assumeIsolated {
+                            guard let self, let window else { return }
+                            switch name {
+                            case NSWindow.didBecomeKeyNotification:
+                                self.onBecomeKey()
+                            case NSWindow.willCloseNotification:
+                                self.onWindowClosed()
+                                return
+                            case NSWindow.willEnterFullScreenNotification, NSWindow.willExitFullScreenNotification:
+                                self.fullScreenTransitionTarget = name == NSWindow.willEnterFullScreenNotification
+                                self.notifyFullScreenState(for: window)
+                            case NSWindow.didEnterFullScreenNotification, NSWindow.didExitFullScreenNotification:
+                                self.fullScreenTransitionTarget = nil
+                                self.notifyFullScreenState(for: window)
+                            case NSWindow.didChangeScreenNotification, NSWindow.didResizeNotification:
+                                self.notifyFullScreenState(for: window)
+                            default:
+                                break
+                            }
                             self.alignTrafficLights(in: window)
                         }
                     }
@@ -264,7 +270,7 @@ struct WindowChromeConfigurator: NSViewRepresentable {
                 if window.isKeyWindow {
                     onBecomeKey()
                 }
-                notifyFullScreenState(for: window, overrideFS: nil)
+                notifyFullScreenState(for: window)
 
                 if mouseDownMonitor == nil {
                     mouseDownMonitor = NSEvent.addLocalMonitorForEvents(matching: .leftMouseDown) { [weak self] event in
@@ -435,8 +441,10 @@ struct WindowChromeConfigurator: NSViewRepresentable {
             }
         }
 
-        private func notifyFullScreenState(for window: NSWindow, overrideFS: Bool?) {
-            let isFS = overrideFS ?? window.styleMask.contains(.fullScreen)
+        private var fullScreenTransitionTarget: Bool?
+
+        private func notifyFullScreenState(for window: NSWindow) {
+            let isFS = fullScreenTransitionTarget ?? window.styleMask.contains(.fullScreen)
             let screenTop = window.screen?.safeAreaInsets.top ?? 0
             let inset: CGFloat = isFS ? max(24, screenTop) : 0
             onFullScreenChanged(isFS, inset)

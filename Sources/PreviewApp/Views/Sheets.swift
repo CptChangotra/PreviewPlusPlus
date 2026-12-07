@@ -485,8 +485,14 @@ struct NewGroupSheet: View {
     @State private var name = ""
     @State private var color: WorkspaceColor = .ocean
     @State private var scope: GroupScopeChoice = .inWorkspace
+    @State private var selectedWorkspaceID: UUID?
     @State private var includeOpenTabs = true
     @FocusState private var isNameFocused: Bool
+
+    private var isIndependentContext: Bool {
+        session.isTemporaryWindow || session.activeGroup?.isIndependent == true
+            || !coordinator.isPersistedWorkspace(session.workspace.id)
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 15) {
@@ -508,23 +514,34 @@ struct NewGroupSheet: View {
             }
 
             VStack(alignment: .leading, spacing: 6) {
-                Text("Scope")
+                Text(isIndependentContext ? "Workspace" : "Scope")
                     .font(.caption.weight(.medium))
                     .foregroundStyle(.secondary)
-                Picker("Scope", selection: $scope) {
-                    Text("Inside \(session.workspace.name)").tag(GroupScopeChoice.inWorkspace)
-                    Text("Independent Group").tag(GroupScopeChoice.independent)
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
+                if isIndependentContext {
+                    Picker("Workspace", selection: $selectedWorkspaceID) {
+                        Text("Independent").tag(nil as UUID?)
+                        ForEach(coordinator.workspaces) { workspace in
+                            Text(workspace.name).tag(Optional(workspace.id))
+                        }
+                    }
+                    .pickerStyle(.menu)
+                    .labelsHidden()
+                } else {
+                    Picker("Scope", selection: $scope) {
+                        Text("Inside \(session.workspace.name)").tag(GroupScopeChoice.inWorkspace)
+                        Text("Independent Group").tag(GroupScopeChoice.independent)
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
 
-                Text(
-                    scope == .inWorkspace
-                        ? "Shows as \(session.workspace.name) >> \(name.isEmpty ? "Group" : name)"
-                        : "Independent collection — shows as \(name.isEmpty ? "Group" : name) only"
-                )
-                .font(.caption2)
-                .foregroundStyle(.secondary)
+                    Text(
+                        scope == .inWorkspace
+                            ? "Shows as \(session.workspace.name) >> \(name.isEmpty ? "Group" : name)"
+                            : "Independent collection — shows as \(name.isEmpty ? "Group" : name) only"
+                    )
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                }
             }
 
             VStack(alignment: .leading, spacing: 6) {
@@ -582,7 +599,9 @@ struct NewGroupSheet: View {
             session.showStatus("Tabs require atleast 1 tab", duration: 3.0)
             return
         }
-        let targetWorkspaceID: UUID? = (scope == .inWorkspace) ? session.workspace.id : nil
+        let targetWorkspaceID = isIndependentContext
+            ? coordinator.workspaces.first { $0.id == selectedWorkspaceID }?.id
+            : (scope == .inWorkspace ? session.workspace.id : nil)
         let initialFiles = includeOpenTabs ? session.tabs.map(\.filePath) : []
         guard !initialFiles.isEmpty else {
             session.showStatus("Tabs require atleast 1 tab", duration: 3.0)

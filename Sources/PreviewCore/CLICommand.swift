@@ -66,6 +66,7 @@ public struct CLIArgumentParser: Sendable {
       ppp --group-id <uuid> [--new-window]    Open an existing saved group by ID
       ppp -n pdf [name]                       Create a new PDF here (opens background picker)
       ppp -n md [name]                        Create a new Markdown file here
+      ppp --zsh-completion                    Print the Zsh completion function
       ppp -h | --help                         Show this help message
     """
 
