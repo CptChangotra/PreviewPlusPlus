@@ -1098,6 +1098,11 @@ public final class AppCoordinator {
     public func updateAppSettings(_ transform: (inout AppSettings) -> Void) {
         var next = appSettings
         transform(&next)
+        if next.defaultMarkdownViewMode != appSettings.defaultMarkdownViewMode {
+            for session in sessions.values {
+                session.updateDefaultMarkdownViewMode(next.defaultMarkdownViewMode)
+            }
+        }
         appSettings = next
         aiGatekeeper.setAIEnabled(next.isAIEnabled)
         try? store.saveSettings(next)

@@ -236,6 +236,37 @@ final class DocumentPersistenceTests: XCTestCase {
     }
 
     @MainActor
+    func testOpeningMarkdownInAnExistingWindowUsesTheLatestDefault() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: folder) }
+
+        let coordinator = AppCoordinator(store: try WorkspaceStore(inMemory: true))
+        coordinator.updateAppSettings { $0.defaultMarkdownViewMode = .edit }
+        let session = coordinator.session(for: coordinator.createTemporaryWindowID())
+        let existing = try openMarkdownTabs(["Existing", "Manual"], in: session, folder: folder)
+        session.setMarkdownViewMode(.split, for: existing[1])
+
+        coordinator.updateAppSettings { $0.defaultMarkdownViewMode = .preview }
+        let opened = try openMarkdownTabs(["New"], in: session, folder: folder)[0]
+        XCTAssertEqual(session.markdownViewMode(for: opened), .preview)
+        XCTAssertEqual(session.markdownViewMode(for: existing[0]), .edit)
+        XCTAssertEqual(session.markdownViewMode(for: existing[1]), .split)
+
+        let replacement = folder.appendingPathComponent("Replacement.md")
+        try Data("# Replacement".utf8).write(to: replacement)
+        session.openFile(replacement)
+        let replacementTab = try XCTUnwrap(session.activeTab)
+        XCTAssertEqual(replacementTab.fileURL, replacement)
+        XCTAssertEqual(session.tabs.count, 3)
+        XCTAssertEqual(session.markdownViewMode(for: replacementTab.id), .preview)
+
+        coordinator.applyViewDefaultsToOpenWindows()
+        XCTAssertEqual(session.markdownViewMode(for: existing[0]), .preview)
+        XCTAssertEqual(session.markdownViewMode(for: existing[1]), .preview)
+    }
+
+    @MainActor
     func testMarkdownViewModeAndFindTargetTheFocusedSplitPane() throws {
         try withSession { session, folder in
             let ids = try openMarkdownTabs(["A", "B"], in: session, folder: folder)
