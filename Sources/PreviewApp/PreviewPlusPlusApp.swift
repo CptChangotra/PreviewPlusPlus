@@ -6,8 +6,6 @@ import SwiftUI
 
 @MainActor
 final class PreviewAppDelegate: NSObject, NSApplicationDelegate {
-    private nonisolated(unsafe) var themeObserver: NSObjectProtocol?
-    private nonisolated(unsafe) var appearanceObservation: NSKeyValueObservation?
     private static weak var coordinator: AppCoordinator?
     private static var pendingServiceURLs: [URL] = []
     private static var pendingFinderOpenURLs: [URL] = []
@@ -63,24 +61,6 @@ final class PreviewAppDelegate: NSObject, NSApplicationDelegate {
         NSApp.setActivationPolicy(.regular)
         NSApp.servicesProvider = self
         NSUpdateDynamicServices()
-        Self.syncApplicationIconWithSystemAppearance()
-        appearanceObservation = NSApp.observe(\.effectiveAppearance, options: [.new]) { _, _ in
-            Task { @MainActor in
-                Self.syncApplicationIconWithSystemAppearance()
-            }
-        }
-        themeObserver = DistributedNotificationCenter.default().addObserver(
-            forName: Notification.Name("AppleInterfaceThemeChangedNotification"),
-            object: nil,
-            queue: .main
-        ) { _ in
-            MainActor.assumeIsolated {
-                Self.syncApplicationIconWithSystemAppearance()
-                DispatchQueue.main.async {
-                    Self.syncApplicationIconWithSystemAppearance()
-                }
-            }
-        }
 
         if let coordinator = Self.coordinator {
             coordinator.processPendingCLICommands()
@@ -94,29 +74,6 @@ final class PreviewAppDelegate: NSObject, NSApplicationDelegate {
                 let id = coordinator.startupDefaultWindowID()
                 coordinator.presentWindow(for: id)
             }
-        }
-    }
-
-    deinit {
-        appearanceObservation?.invalidate()
-        if let themeObserver {
-            DistributedNotificationCenter.default().removeObserver(themeObserver)
-        }
-    }
-
-    @MainActor
-    private static func syncApplicationIconWithSystemAppearance() {
-        let isSystemDark: Bool
-        if let match = NSApp?.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) {
-            isSystemDark = (match == .darkAqua)
-        } else {
-            let style = UserDefaults.standard.persistentDomain(forName: UserDefaults.globalDomain)?["AppleInterfaceStyle"] as? String
-            isSystemDark = (style?.caseInsensitiveCompare("dark") == .orderedSame)
-        }
-        let iconName = isSystemDark ? "AppIcon-dark" : "AppIcon-light"
-        if let iconURL = Bundle.main.url(forResource: iconName, withExtension: "icns"),
-           let image = NSImage(contentsOf: iconURL) {
-            NSApp.applicationIconImage = image
         }
     }
 

@@ -33,7 +33,7 @@ public enum CodeSyntaxHighlighter {
             background: #0d1017;
             color: #cbccc6;
             border: 1px solid #1f2430;
-            border-radius: 10px;
+            border-radius: 12px;
             padding: 14px 16px;
             overflow-x: auto;
             margin: 1em 0;
@@ -54,7 +54,46 @@ public enum CodeSyntaxHighlighter {
         .code-property { color: #f07178; }
         .code-operator { color: #f29668; }
         .code-punctuation { color: #8a9199; }
+        .code-block {
+            position: relative;
+            margin: 1em 0;
+        }
+        .code-block > pre {
+            margin: 0;
+            padding-top: 40px;
+        }
+        .copy-code {
+            appearance: none;
+            position: absolute;
+            top: 8px;
+            right: 8px;
+            display: grid;
+            place-items: center;
+            width: 28px;
+            height: 25px;
+            padding: 0;
+            border: 1px solid rgba(255, 255, 255, 0.13);
+            border-radius: 7px;
+            background: #1f2430;
+            color: #e3e5e8;
+            font: 13px/1 -apple-system, BlinkMacSystemFont, sans-serif;
+        }
+        .copy-code-icon { filter: grayscale(1); opacity: 0.65; }
+        .copy-code:hover .copy-code-icon, .copy-code:focus-visible .copy-code-icon { opacity: 1; }
+        .copy-code-label {
+            position: absolute;
+            width: 1px;
+            height: 1px;
+            overflow: hidden;
+            clip-path: inset(50%);
+            white-space: nowrap;
+        }
+        .copy-code:hover { background: #2b3240; }
+        .copy-code:active { background: #343c4b; }
+        .copy-code:focus-visible { outline: 2px solid #74a9c4; outline-offset: 2px; }
         @media print {
+            .copy-code { display: none; }
+            .code-block > pre { padding-top: 14px; }
             pre {
                 background: #f5f6f8;
                 color: #1f2430;

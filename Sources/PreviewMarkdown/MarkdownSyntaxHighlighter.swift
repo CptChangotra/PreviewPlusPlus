@@ -1,6 +1,10 @@
 import AppKit
 import Foundation
 
+extension NSAttributedString.Key {
+    static let markdownCodeBlock = Self("PreviewPlusPlus.MarkdownCodeBlock")
+}
+
 public enum MarkdownTokenKind: String, Sendable {
     case heading1
     case heading2
@@ -223,7 +227,8 @@ public final class MarkdownSyntaxHighlighter: @unchecked Sendable {
         to textStorage: NSTextStorage,
         baseFont: NSFont = .monospacedSystemFont(ofSize: 14, weight: .regular),
         cursorLocation: Int? = nil,
-        isDarkAppearance: Bool = true
+        isDarkAppearance: Bool = true,
+        roundedCodeBlocks: Bool = false
     ) {
         let text = textStorage.string
         let fullRange = NSRange(location: 0, length: (text as NSString).length)
@@ -312,7 +317,8 @@ public final class MarkdownSyntaxHighlighter: @unchecked Sendable {
                     fullNSString: text as NSString,
                     range: token.range,
                     monoFont: monoFont,
-                    isDarkAppearance: isDarkAppearance
+                    isDarkAppearance: isDarkAppearance,
+                    rounded: roundedCodeBlocks
                 )
             case .blockquote:
                 textStorage.addAttributes([
@@ -356,15 +362,20 @@ public final class MarkdownSyntaxHighlighter: @unchecked Sendable {
         fullNSString ns: NSString,
         range: NSRange,
         monoFont: NSFont,
-        isDarkAppearance: Bool
+        isDarkAppearance: Bool,
+        rounded: Bool
     ) {
         let baseForeground = CodeSyntaxHighlighter.nsColor(for: nil, isDarkAppearance: isDarkAppearance)
-        let blockBackground = CodeSyntaxHighlighter.codeBlockBackgroundNSColor(isDarkAppearance: isDarkAppearance)
         textStorage.addAttributes([
             .font: monoFont,
-            .backgroundColor: blockBackground,
             .foregroundColor: baseForeground
         ], range: range)
+        if rounded {
+            textStorage.addAttribute(.markdownCodeBlock, value: range.location, range: range)
+        } else {
+            let background = CodeSyntaxHighlighter.codeBlockBackgroundNSColor(isDarkAppearance: isDarkAppearance)
+            textStorage.addAttribute(.backgroundColor, value: background, range: range)
+        }
 
         let rawBlock = ns.substring(with: range)
         let blockNS = rawBlock as NSString
