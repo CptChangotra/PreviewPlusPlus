@@ -16,6 +16,7 @@ struct WindowChromeConfigurator: NSViewRepresentable {
     var onCtrlTabPressed: (Bool) -> Bool
     var onCtrlShiftArrow: (Int) -> Bool
     var onNavigateHistory: (Int) -> Bool
+    var onPDFArrowPressed: (MoveCommandDirection) -> Bool
     var onControlReleased: () -> Void
     var onUndoStateChanged: () -> Void
     var onWindowAttached: (NSWindow) -> Void
@@ -34,6 +35,7 @@ struct WindowChromeConfigurator: NSViewRepresentable {
         onCtrlTabPressed: @escaping (Bool) -> Bool = { _ in false },
         onCtrlShiftArrow: @escaping (Int) -> Bool = { _ in false },
         onNavigateHistory: @escaping (Int) -> Bool = { _ in false },
+        onPDFArrowPressed: @escaping (MoveCommandDirection) -> Bool = { _ in false },
         onControlReleased: @escaping () -> Void = {},
         onUndoStateChanged: @escaping () -> Void = {},
         onWindowAttached: @escaping (NSWindow) -> Void = { _ in },
@@ -51,6 +53,7 @@ struct WindowChromeConfigurator: NSViewRepresentable {
         self.onCtrlTabPressed = onCtrlTabPressed
         self.onCtrlShiftArrow = onCtrlShiftArrow
         self.onNavigateHistory = onNavigateHistory
+        self.onPDFArrowPressed = onPDFArrowPressed
         self.onControlReleased = onControlReleased
         self.onUndoStateChanged = onUndoStateChanged
         self.onWindowAttached = onWindowAttached
@@ -71,6 +74,7 @@ struct WindowChromeConfigurator: NSViewRepresentable {
             onCtrlTabPressed: onCtrlTabPressed,
             onCtrlShiftArrow: onCtrlShiftArrow,
             onNavigateHistory: onNavigateHistory,
+            onPDFArrowPressed: onPDFArrowPressed,
             onControlReleased: onControlReleased,
             onUndoStateChanged: onUndoStateChanged,
             onWindowAttached: onWindowAttached,
@@ -97,6 +101,7 @@ struct WindowChromeConfigurator: NSViewRepresentable {
         context.coordinator.onCtrlTabPressed = onCtrlTabPressed
         context.coordinator.onCtrlShiftArrow = onCtrlShiftArrow
         context.coordinator.onNavigateHistory = onNavigateHistory
+        context.coordinator.onPDFArrowPressed = onPDFArrowPressed
         context.coordinator.onControlReleased = onControlReleased
         context.coordinator.onUndoStateChanged = onUndoStateChanged
         context.coordinator.onWindowAttached = onWindowAttached
@@ -120,6 +125,7 @@ struct WindowChromeConfigurator: NSViewRepresentable {
         var onCtrlTabPressed: (Bool) -> Bool
         var onCtrlShiftArrow: (Int) -> Bool
         var onNavigateHistory: (Int) -> Bool
+        var onPDFArrowPressed: (MoveCommandDirection) -> Bool
         var onControlReleased: () -> Void
         var onUndoStateChanged: () -> Void
         var onWindowAttached: (NSWindow) -> Void
@@ -130,6 +136,16 @@ struct WindowChromeConfigurator: NSViewRepresentable {
         nonisolated(unsafe) private var mouseDownMonitor: Any?
         nonisolated(unsafe) private var keyDownMonitor: Any?
         nonisolated(unsafe) private var flagsChangedMonitor: Any?
+
+        private static func arrowDirection(for keyCode: UInt16) -> MoveCommandDirection? {
+            switch keyCode {
+            case 123: .left
+            case 124: .right
+            case 125: .down
+            case 126: .up
+            default: nil
+            }
+        }
 
         init(
             titleBarHeight: CGFloat,
@@ -144,6 +160,7 @@ struct WindowChromeConfigurator: NSViewRepresentable {
             onCtrlTabPressed: @escaping (Bool) -> Bool,
             onCtrlShiftArrow: @escaping (Int) -> Bool,
             onNavigateHistory: @escaping (Int) -> Bool,
+            onPDFArrowPressed: @escaping (MoveCommandDirection) -> Bool,
             onControlReleased: @escaping () -> Void,
             onUndoStateChanged: @escaping () -> Void,
             onWindowAttached: @escaping (NSWindow) -> Void,
@@ -161,6 +178,7 @@ struct WindowChromeConfigurator: NSViewRepresentable {
             self.onCtrlTabPressed = onCtrlTabPressed
             self.onCtrlShiftArrow = onCtrlShiftArrow
             self.onNavigateHistory = onNavigateHistory
+            self.onPDFArrowPressed = onPDFArrowPressed
             self.onControlReleased = onControlReleased
             self.onUndoStateChanged = onUndoStateChanged
             self.onWindowAttached = onWindowAttached
@@ -359,6 +377,13 @@ struct WindowChromeConfigurator: NSViewRepresentable {
                             if self.onCtrlShiftArrow(direction) {
                                 return nil
                             }
+                        }
+
+                        if modifiers.isEmpty, let direction = Self.arrowDirection(for: event.keyCode),
+                           win.attachedSheet == nil,
+                           !(win.firstResponder is NSTextView), !(win.firstResponder is NSControl),
+                           self.onPDFArrowPressed(direction) {
+                            return nil
                         }
 
                         // Cmd + Left (123) / Right (124) or German Cmd + ö / ä: navigate history back/forward

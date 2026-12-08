@@ -110,6 +110,51 @@ final class PreviewPDFTests: XCTestCase {
         XCTAssertNil(PDFInteractionMode.ink.markupSubtype)
     }
 
+    @MainActor
+    func testFitPageFitsMixedPageSpreadsAndRestoresContinuousLayout() async throws {
+        let document = PDFDocument()
+        let widePage = PDFPage()
+        widePage.setBounds(CGRect(x: 0, y: 0, width: 840, height: 500), for: .mediaBox)
+        let tallPage = PDFPage()
+        tallPage.setBounds(CGRect(x: 0, y: 0, width: 4_000, height: 8_000), for: .mediaBox)
+        document.insert(widePage, at: 0)
+        document.insert(tallPage, at: 1)
+
+        let canvas = PDFCanvasView(
+            document: document,
+            currentPageIndex: .constant(1),
+            zoomScale: .constant(1),
+            zoomMode: .constant(.fitPage),
+            displayMode: .twoUpContinuous
+        )
+        let coordinator = canvas.makeCoordinator()
+        let pdfView = PDFView(frame: CGRect(x: 0, y: 0, width: 820, height: 600))
+        pdfView.displayMode = .twoUpContinuous
+        pdfView.document = document
+        pdfView.go(to: tallPage)
+
+        coordinator.applyFit(mode: .fitPage, to: pdfView)
+        pdfView.layoutDocumentView()
+
+        XCTAssertEqual(pdfView.displayMode, .twoUp)
+        XCTAssertTrue(pdfView.currentPage === tallPage)
+        XCTAssertLessThan(pdfView.scaleFactor, AutoFitCalculator.minScale)
+        for size in [pdfView.frame.size, CGSize(width: 420, height: 360)] {
+            pdfView.setFrameSize(size)
+            coordinator.applyAutoFitIfNeeded(to: pdfView, animated: false)
+            pdfView.layoutDocumentView()
+            for page in [widePage, tallPage] {
+                let pageRect = pdfView.convert(page.bounds(for: pdfView.displayBox), from: page)
+                XCTAssertTrue(pdfView.bounds.contains(pageRect), "Page \(document.index(for: page)) outside the viewport: \(pageRect)")
+            }
+        }
+
+        coordinator.applyFit(mode: .fitWidth, to: pdfView)
+        XCTAssertEqual(pdfView.displayMode, .twoUpContinuous)
+        XCTAssertEqual(pdfView.minScaleFactor, AutoFitCalculator.minScale)
+        XCTAssertTrue(pdfView.currentPage === tallPage)
+    }
+
     func testNativeShapesRoundTripAndFlattenedCopyLeavesOriginalAlone() throws {
         let doc = PDFDocument()
         try engine.addPage(style: .blank, in: doc)

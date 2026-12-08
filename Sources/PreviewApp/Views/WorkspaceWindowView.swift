@@ -427,6 +427,13 @@ struct WorkspaceWindowView: View {
                 onNavigateHistory: { direction in
                     direction < 0 ? session.navigateBack() : session.navigateForward()
                 },
+                onPDFArrowPressed: { direction in
+                    guard !session.isQuickOpenPresented, !session.isTabSwitcherPresented,
+                          !session.isWorkspaceSwitcherPresented, !session.isWorkspaceAutoOpenActive else {
+                        return false
+                    }
+                    return session.handlePDFArrow(direction)
+                },
                 onControlReleased: {
                     session.commitTabSwitcherSelection()
                 },
@@ -1046,6 +1053,9 @@ struct WorkspaceWindowView: View {
                             tabID: tab.id
                         )
                     },
+                    isFocused: isFocusedPane && !isPDFFindFocused && !session.isQuickOpenPresented
+                        && !session.isWorkspaceSwitcherPresented && !session.isTabSwitcherPresented
+                        && !session.isWorkspaceAutoOpenActive,
                     onDocumentClick: { focusClickedPane(pane.id) }
                 )
 

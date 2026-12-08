@@ -85,7 +85,7 @@ Also integrates with [Raycast & Tinycast](https://github.com/CptChangotra/raycas
 - **Continuous Armed Tools (`Esc` to Exit)**: Highlight, Underline, Strikethrough, Sticky Note, Text Box (with inline font/size/style/alignment/paper-fill mini-pane), Freehand Ink, and saved Trackpad Signatures. Cycle colors live with `⌥↑` / `⌥↓`.
 - **Drag-and-Drop Everything**: Reposition sticky notes, text boxes, stamps, ink strokes, and shapes within or across pages with live outlines and full `⌘Z` / `⌘⇧Z` Undo & Redo.
 - **True Redaction & Page Composition**: Mark regions and **Export Redacted Copy** (rasterizes marked pixels cleanly and strips selectable text, annotations, and metadata while leaving the original untouched). Insert **Blank / Ruled / Grid** study pages, **Slide In** pages from other PDFs, **Merge** PDFs, embed images, rotate/delete pages, search inline (`⌘F`), and save atomically.
-- **Glitch-Free Auto-Fit & History**: Per-tab Back/Forward history (`⌘←` / `⌘→`), Fit Width / Fit Page zoom modes that smoothly refit on window and split resize, and SHA-256 safe disk-conflict handling (**Overwrite** or seamless clean reload).
+- **Glitch-Free Auto-Fit & History**: Per-tab Back/Forward history (`⌘←` / `⌘→`), Fit Width / Fit Height zoom modes that smoothly refit on window and split resize, and SHA-256 safe disk-conflict handling (**Overwrite** or seamless clean reload).
 
 ### Live Markdown, LaTeX, Mermaid, EPUB & Images
 - **Distraction-Free `~80ch` Markdown + LaTeX Editor**: Syntax highlighting for headings, `==highlights==`, tags, callouts, footnotes, `$...$` / `$$...$$` math, wikilinks (`[[`), slash commands (`/h1`–`/hr`), smart list continuation, and LaTeX-aware spell check (ignores `\chevron`, math, code blocks, URLs, and wikilinks).
@@ -149,7 +149,7 @@ Add the completion directory to `fpath` in `~/.zshrc` before `compinit` or befor
 | --- | --- |
 | `⌘+` / `⌘-` | Zoom In / Zoom Out (PDF & Image) |
 | `⌘0` / `⌘⌥W` | Zoom to Fit Width |
-| `⌘⌥0` / `⌘⌥H` | Zoom to Fit Page / Height |
+| `⌘⌥0` / `⌘⌥H` | Fit Height |
 | `⌘L` / `⌘R` | Rotate Left / Rotate Right (PDF & Image) |
 | `⌘F` / `⌘G` / `⌘⇧G` | Find / Find Next / Find Previous |
 | `⌘Z` / `⌘⇧Z` | Undo / Redo (Markdown editor, PDF annotations/pages & Trash) |
@@ -162,6 +162,8 @@ Add the completion directory to `fpath` in `~/.zshrc` before `compinit` or befor
 | Shortcut | Action |
 | --- | --- |
 | `⌘↑` / `⌘↓` | Previous / Next PDF Page *(or EPUB Chapter)* |
+| `←` / `→` | Previous / Next PDF Page |
+| `↑` / `↓` | Scroll up / down in continuous layouts, previous / next page in paginated layouts |
 | `⌘⌥←` / `⌘⌥→` | Cycle PDF Display Mode *(or Previous / Next EPUB Chapter)* |
 | `⌘⌥P` | Toggle PDF Page Thumbnails |
 | `⌘⇧H` / `⌘⇧U` / `⌘⇧X` | Highlight / Underline / Strikethrough |
