@@ -100,6 +100,42 @@ final class NavigationHistoryTests: XCTestCase {
         session.zoomActiveDocument(by: nil, reset: true)
         XCTAssertEqual(session.activeZoomMode, .custom)
         XCTAssertEqual(session.activeZoomPercent, 100)
+
+        let pdf = PDFDocument()
+        pdf.insert(PDFPage(), at: 0)
+        pdf.insert(PDFPage(), at: 1)
+        let pdfURL = folder.appendingPathComponent("Pages.pdf")
+        XCTAssertTrue(pdf.write(to: pdfURL))
+        session.openFile(pdfURL, inNewTab: true)
+        session.zoomToFitHeight()
+        session.setPDFDisplayMode(.twoUp)
+        XCTAssertEqual(session.activeZoomMode, .fitPage)
+
+        XCTAssertTrue(session.handlePDFArrow(.down))
+        XCTAssertTrue(session.handlePDFArrow(.right))
+        XCTAssertEqual(session.activeTab?.pdfPageIndex, 1)
+        XCTAssertTrue(session.handlePDFArrow(.up))
+        XCTAssertEqual(session.activeTab?.pdfPageIndex, 0)
+        XCTAssertTrue(session.handlePDFArrow(.down))
+        XCTAssertTrue(session.handlePDFArrow(.left))
+        XCTAssertEqual(session.activeTab?.pdfPageIndex, 0)
+
+        session.setPDFDisplayMode(.twoUpContinuous)
+        XCTAssertEqual(session.pdfDisplayMode, .twoUpContinuous)
+        XCTAssertEqual(session.activeZoomMode, .fitWidth)
+        XCTAssertFalse(session.handlePDFArrow(.up))
+        XCTAssertFalse(session.handlePDFArrow(.down))
+        XCTAssertEqual(session.activeTab?.pdfPageIndex, 0)
+        XCTAssertTrue(session.handlePDFArrow(.right))
+        XCTAssertEqual(session.activeTab?.pdfPageIndex, 1)
+        XCTAssertTrue(session.handlePDFArrow(.left))
+        XCTAssertEqual(session.activeTab?.pdfPageIndex, 0)
+
+        session.zoomToFitHeight()
+        XCTAssertTrue(session.handlePDFArrow(.down))
+        XCTAssertEqual(session.activeTab?.pdfPageIndex, 1)
+        XCTAssertTrue(session.handlePDFArrow(.up))
+        XCTAssertEqual(session.activeTab?.pdfPageIndex, 0)
     }
 
     @MainActor

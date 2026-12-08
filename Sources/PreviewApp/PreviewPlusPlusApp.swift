@@ -683,7 +683,7 @@ struct PreviewCommands: Commands {
             .keyboardShortcut("0", modifiers: .command)
             .disabled(activeKind != .pdf && activeKind != .image)
 
-            Button("Fit Page") {
+            Button("Fit Height") {
                 activeSession?.zoomToFitHeight()
             }
             .keyboardShortcut("0", modifiers: [.command, .option])
@@ -723,22 +723,22 @@ struct PreviewCommands: Commands {
             .disabled(activeKind != .pdf && activeKind != .epub)
 
             Button("Single Page") {
-                activeSession?.pdfDisplayMode = .singlePage
+                activeSession?.setPDFDisplayMode(.singlePage)
             }
             .disabled(activeKind != .pdf)
 
             Button("Continuous Scroll") {
-                activeSession?.pdfDisplayMode = .singlePageContinuous
+                activeSession?.setPDFDisplayMode(.singlePageContinuous)
             }
             .disabled(activeKind != .pdf)
 
             Button("Two Pages") {
-                activeSession?.pdfDisplayMode = .twoUp
+                activeSession?.setPDFDisplayMode(.twoUp)
             }
             .disabled(activeKind != .pdf)
 
             Button("Two Pages Continuous") {
-                activeSession?.pdfDisplayMode = .twoUpContinuous
+                activeSession?.setPDFDisplayMode(.twoUpContinuous)
             }
             .disabled(activeKind != .pdf)
 

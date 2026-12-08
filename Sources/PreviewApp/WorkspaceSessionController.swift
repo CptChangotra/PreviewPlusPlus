@@ -1852,11 +1852,18 @@ public final class WorkspaceSessionController {
         .twoUpContinuous
     ]
 
+    func setPDFDisplayMode(_ mode: PDFDisplayMode) {
+        pdfDisplayMode = mode
+        if activeTab?.kind == .pdf, activeZoomMode == .fitPage, mode.isContinuous {
+            zoomToFitWidth()
+        }
+    }
+
     public func cyclePDFDisplayMode(by delta: Int) {
         let modes = Self.pdfDisplayModes
         let currentIndex = modes.firstIndex(of: pdfDisplayMode) ?? 1
         let nextIndex = (currentIndex + delta + modes.count) % modes.count
-        pdfDisplayMode = modes[nextIndex]
+        setPDFDisplayMode(modes[nextIndex])
         let label = switch pdfDisplayMode {
         case .singlePage: "Single Page"
         case .singlePageContinuous: "Continuous Scroll"
@@ -2912,9 +2919,9 @@ public final class WorkspaceSessionController {
             zoomMode: .fitPage
         )
         if let metrics = pdfFitMetricsByTab[tabID], tabs[idx].kind == .pdf {
-            showStatus("Fit Page (\(Int((metrics.fitHeightScale * 100).rounded()))%)")
+            showStatus("Fit Height (\(Int((metrics.fitHeightScale * 100).rounded()))%)")
         } else {
-            showStatus("Fit Page")
+            showStatus("Fit Height")
         }
     }
 
@@ -2992,6 +2999,22 @@ public final class WorkspaceSessionController {
         guard let (tab, doc) = activePDFDocument(), let idx = activeTabIndex else { return }
         let next = min(max(0, tab.pdfPageIndex + delta), max(0, doc.pageCount - 1))
         updateTabPDFPosition(tabID: tab.id, pageIndex: next, zoomScale: tabs[idx].zoomScale, recordHistoryJump: true)
+    }
+
+    func handlePDFArrow(_ direction: MoveCommandDirection) -> Bool {
+        guard let (tab, document) = activePDFDocument(), !document.isLocked, document.pageCount > 0 else {
+            return false
+        }
+        let isContinuous = pdfDisplayMode.readingLayout(for: tab.zoomMode).isContinuous
+        if isContinuous && (direction == .up || direction == .down) {
+            return false // Let PDFKit scroll the focused document.
+        }
+        switch direction {
+        case .up, .left: stepPDFPage(by: -1)
+        case .down, .right: stepPDFPage(by: 1)
+        @unknown default: return false
+        }
+        return true
     }
 
     public func setEPUBChapter(_ chapterIndex: Int, for tabID: UUID) {
