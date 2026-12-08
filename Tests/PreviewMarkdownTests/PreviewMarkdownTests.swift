@@ -1,4 +1,6 @@
+import AppKit
 @testable import PreviewMarkdown
+import WebKit
 import XCTest
 
 final class PreviewMarkdownTests: XCTestCase {
@@ -92,6 +94,73 @@ final class PreviewMarkdownTests: XCTestCase {
         XCTAssertLessThan(deep.components(separatedBy: "<blockquote>").count, 40)
         XCTAssertTrue(renderer.renderInline(#"$x\,dx$"#).contains("mspace"))
         XCTAssertTrue(renderer.renderInline(#"$\unsupported$"#).contains("math-error"))
+    }
+
+    @MainActor
+    func testCodeCopyPreservesCodeTextAndHidesControlsForPrint() async throws {
+        _ = NSApplication.shared
+        let pasteboard = NSPasteboard.withUniqueName()
+        defer { pasteboard.releaseGlobally() }
+        let configuration = WKWebViewConfiguration()
+        configuration.websiteDataStore = .nonPersistent()
+        configuration.defaultWebpagePreferences.allowsContentJavaScript = false
+        MarkdownCodeCopy(pasteboard: pasteboard).install(in: configuration.userContentController)
+        let view = WKWebView(frame: CGRect(x: 0, y: 0, width: 800, height: 600), configuration: configuration)
+        let loader = OffscreenWebViewLoadDelegate()
+        view.navigationDelegate = loader
+
+        let code = "\n    let symbol = \"<&✓>\"\n\tprint(symbol)  \n"
+        let markdown = "```swift\n\(code)\n```\n\n    echo plain\n\n`inline code`"
+        try await loader.load(html: renderer.renderDocument(markdown), baseURL: nil, in: view)
+
+        let count = try await view.evaluateJavaScript("document.querySelectorAll('.code-block > button.copy-code').length") as? Int
+        XCTAssertEqual(count, 2)
+        let icon = try await view.evaluateJavaScript("document.querySelector('.copy-code-icon').textContent") as? String
+        let label = try await view.evaluateJavaScript("document.querySelector('.copy-code-label').textContent") as? String
+        XCTAssertEqual(icon, "📋")
+        XCTAssertEqual(label, "Copy code")
+        let copied = try await view.callAsyncJavaScript("""
+        const code = document.querySelector('.code-block pre code');
+        return await window.webkit.messageHandlers.copyCode.postMessage(code.textContent);
+        """, arguments: [:], in: nil, contentWorld: MarkdownCodeCopy.world) as? Bool
+        XCTAssertEqual(copied, true)
+        XCTAssertEqual(pasteboard.string(forType: .string), code)
+
+        view.mediaType = "print"
+        let buttonDisplay = try await view.evaluateJavaScript("getComputedStyle(document.querySelector('.copy-code')).display") as? String
+        XCTAssertEqual(buttonDisplay, "none")
+    }
+
+    @MainActor
+    func testEditorDrawsRoundedCodeBlockAcrossTheTextColumn() throws {
+        _ = NSApplication.shared
+        let view = MarkdownNSTextView(frame: NSRect(x: 0, y: 0, width: 360, height: 240))
+        view.appearance = NSAppearance(named: .darkAqua)
+        view.backgroundColor = .white
+        view.drawsBackground = true
+        view.textContainerInset = NSSize(width: 28, height: 24)
+        view.string = "Intro\n```swift\nlet x = 1\n```\nOutro"
+        let storage = try XCTUnwrap(view.textStorage)
+        highlighter.applyHighlighting(to: storage, roundedCodeBlocks: true)
+        let layout = try XCTUnwrap(view.layoutManager)
+        let container = try XCTUnwrap(view.textContainer)
+        layout.ensureLayout(for: container)
+        let start = (view.string as NSString).range(of: "```swift")
+        let glyph = layout.glyphRange(forCharacterRange: start, actualCharacterRange: nil).location
+        let top = view.textContainerOrigin.y + layout.lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil).minY
+        let left = view.textContainerOrigin.x - 3
+
+        let bitmap = try XCTUnwrap(view.bitmapImageRepForCachingDisplay(in: view.bounds))
+        view.cacheDisplay(in: view.bounds, to: bitmap)
+        let scale = CGFloat(bitmap.pixelsWide) / view.bounds.width
+        func red(atX x: CGFloat, y: CGFloat) throws -> CGFloat {
+            let color = try XCTUnwrap(bitmap.colorAt(x: Int(x * scale), y: Int(y * scale)))
+            return try XCTUnwrap(color.usingColorSpace(.deviceRGB)).redComponent
+        }
+
+        XCTAssertGreaterThan(try red(atX: left + 1, y: top + 2), 0.9)
+        XCTAssertLessThan(try red(atX: left + 16, y: top + 2), 0.5)
+        XCTAssertLessThan(try red(atX: left + 1, y: top + 12), 0.5)
     }
 
     func testSyntaxHighlighterSkipsTokensInsideCodeBlocks() {

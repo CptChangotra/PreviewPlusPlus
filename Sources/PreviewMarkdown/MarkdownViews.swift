@@ -271,7 +271,7 @@ public final class MarkdownEditorController: ObservableObject {
             textView.breakUndoCoalescing()
             textView.insertText(replacement, replacementRange: range)
             if let storage = textView.textStorage {
-                highlighter.applyHighlighting(to: storage)
+                highlighter.applyHighlighting(to: storage, roundedCodeBlocks: textView is MarkdownNSTextView)
             }
         } else {
             let nsText = textView.string as NSString
@@ -290,7 +290,7 @@ public final class MarkdownEditorController: ObservableObject {
     ) {
         textView.textStorage?.replaceCharacters(in: range, with: replacement)
         if let storage = textView.textStorage {
-            highlighter.applyHighlighting(to: storage)
+            highlighter.applyHighlighting(to: storage, roundedCodeBlocks: textView is MarkdownNSTextView)
         }
         textView.setSelectedRange(restoreRange)
         textView.didChangeText()
@@ -328,6 +328,38 @@ final class MarkdownNSTextView: NSTextView {
         let targetInsetX = max(28, floor((newSize.width - maxLineWidth) / 2))
         if abs(textContainerInset.width - targetInsetX) > 1 {
             textContainerInset = NSSize(width: targetInsetX, height: 24)
+        }
+    }
+
+    override func drawBackground(in rect: NSRect) {
+        super.drawBackground(in: rect)
+        guard let storage = textStorage, storage.length > 0,
+              let layout = layoutManager, let container = textContainer else { return }
+
+        let origin = textContainerOrigin
+        let radius: CGFloat = 8
+        // Include neighboring lines so a partial repaint doesn't create corners mid-block.
+        let rows = CGRect(x: 0, y: rect.minY - origin.y, width: container.size.width, height: rect.height)
+            .insetBy(dx: 0, dy: -(radius + 2))
+        let glyphs = layout.glyphRange(forBoundingRect: rows, in: container)
+        guard glyphs.length > 0 else { return }
+        let characters = layout.characterRange(forGlyphRange: glyphs, actualGlyphRange: nil)
+        let isDark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+
+        NSGraphicsContext.saveGraphicsState()
+        defer { NSGraphicsContext.restoreGraphicsState() }
+        NSBezierPath(rect: rect).addClip()
+        CodeSyntaxHighlighter.codeBlockBackgroundNSColor(isDarkAppearance: isDark).setFill()
+        storage.enumerateAttribute(.markdownCodeBlock, in: characters) { value, range, _ in
+            guard value != nil else { return }
+            let blockGlyphs = layout.glyphRange(forCharacterRange: range, actualCharacterRange: nil)
+            guard blockGlyphs.length > 0 else { return }
+            let first = layout.lineFragmentRect(forGlyphAt: blockGlyphs.location, effectiveRange: nil)
+            let last = layout.lineFragmentRect(forGlyphAt: blockGlyphs.upperBound - 1, effectiveRange: nil)
+            let block = CGRect(x: origin.x, y: origin.y + first.minY,
+                               width: container.size.width, height: last.maxY - first.minY)
+                .insetBy(dx: -3, dy: 1)
+            NSBezierPath(roundedRect: block, xRadius: radius, yRadius: radius).fill()
         }
     }
 
@@ -723,7 +755,8 @@ public struct MarkdownEditorView: NSViewRepresentable {
             let isDark = view.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
             lastIsDarkAppearance = isDark
             if storage.length <= 200_000 {
-                highlighter.applyHighlighting(to: storage, cursorLocation: cursor, isDarkAppearance: isDark)
+                highlighter.applyHighlighting(to: storage, cursorLocation: cursor, isDarkAppearance: isDark,
+                                              roundedCodeBlocks: view is MarkdownNSTextView)
                 previouslyHighlighted = true
             } else if previouslyHighlighted {
                 storage.setAttributes([.font: NSFont.monospacedSystemFont(ofSize: 14, weight: .regular)],
@@ -1053,6 +1086,7 @@ public struct MarkdownWebPreviewView: NSViewRepresentable {
         config.websiteDataStore = .nonPersistent()
         config.defaultWebpagePreferences.allowsContentJavaScript = false
         config.setURLSchemeHandler(MarkdownLocalImages(), forURLScheme: MarkdownLocalImages.scheme)
+        MarkdownCodeCopy().install(in: config.userContentController)
         let webView = WKWebView(frame: .zero, configuration: config)
         context.coordinator.clickMonitor = DocumentClickMonitor(view: webView, onClick: onDocumentClick)
         webView.setValue(false, forKey: "drawsBackground")

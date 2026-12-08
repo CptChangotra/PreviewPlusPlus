@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import PDFKit
 import PreviewCore
 import PreviewEPUB
@@ -19,6 +20,8 @@ struct WorkspaceWindowView: View {
     @State private var isHoveringFullScreenEdge = false
     @State private var isHoveringFullScreenToolbar = false
     @State private var isHoveringFullScreenTabList = false
+    @State private var fullScreenPointerRegion: CGRect?
+    @State private var removeFullScreenPointerMonitors: (() -> Void)?
     @State private var closeFullScreenTabsTask: Task<Void, Never>?
     @State private var isHoveringLeftBuffer = false
     @State private var isHoveringRightBuffer = false
@@ -162,9 +165,6 @@ struct WorkspaceWindowView: View {
                     }
                 }
             }
-        }
-        .task(id: session.isFullScreen) {
-            await trackFullScreenTopEdge()
         }
         .onChange(of: isPointerInFullScreenNavigation) { _, hovering in
             updateFullScreenTabsHover(hovering)
@@ -444,6 +444,7 @@ struct WorkspaceWindowView: View {
                     coordinator.registerWindow(window, forSession: session)
                 },
                 onWindowClosed: {
+                    stopFullScreenPointerTracking()
                     coordinator.unregisterWindow(forSession: session)
                 }
             )
@@ -637,29 +638,74 @@ struct WorkspaceWindowView: View {
         }
         .frame(maxWidth: .infinity, alignment: .topLeading)
         .animation(.easeInOut(duration: 0.22), value: show)
+        .onAppear(perform: refreshFullScreenPointerTracking)
+        .onDisappear(perform: stopFullScreenPointerTracking)
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)
+            .merge(with: NotificationCenter.default.publisher(for: NSWindow.didResignKeyNotification),
+                   NotificationCenter.default.publisher(for: NSWindow.didChangeScreenNotification))) { notification in
+            guard let window = notification.object as? NSWindow,
+                  window === coordinator.window(forSession: session) else { return }
+            refreshFullScreenPointerTracking()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)
+            .merge(with: NotificationCenter.default.publisher(for: NSApplication.didResignActiveNotification),
+                   NotificationCenter.default.publisher(for: NSApplication.didChangeScreenParametersNotification))) { _ in
+            refreshFullScreenPointerTracking()
+        }
+        .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.activeSpaceDidChangeNotification)) { _ in
+            refreshFullScreenPointerTracking()
+        }
+        .onChange(of: fullScreenToolbarBottom) {
+            refreshFullScreenPointerTracking()
+        }
     }
 
-    private func trackFullScreenTopEdge() async {
-        guard session.isFullScreen else { return }
-        // The native menu bar and traffic lights can cover the hosting view at the screen edge.
-        // Read the screen position so the reveal still works while macOS owns that region.
-        while !Task.isCancelled {
-            let mouse = NSEvent.mouseLocation
-            let atTop: Bool
-            if let window = coordinator.window(forSession: session),
-               window.isKeyWindow, window.isOnActiveSpace, let screen = window.screen {
-                let top = screen.frame.maxY
-                atTop = mouse.x >= screen.frame.minX && mouse.x < screen.frame.maxX
-                    && mouse.y >= top - fullScreenToolbarBottom
-                    && mouse.y <= top
-            } else {
-                atTop = false
+    private func refreshFullScreenPointerTracking() {
+        guard session.isFullScreen, NSApp.isActive,
+              let window = coordinator.window(forSession: session),
+              window.isKeyWindow, window.isOnActiveSpace, let screen = window.screen else {
+            stopFullScreenPointerTracking()
+            return
+        }
+        let frame = screen.frame
+        let region = CGRect(x: frame.minX, y: frame.maxY - fullScreenToolbarBottom,
+                            width: frame.width, height: fullScreenToolbarBottom)
+        fullScreenPointerRegion = region
+        if removeFullScreenPointerMonitors == nil {
+            let acceptedMouseMoves = window.acceptsMouseMovedEvents
+            window.acceptsMouseMovedEvents = true
+            let movement: NSEvent.EventTypeMask = [.mouseMoved, .leftMouseDragged, .rightMouseDragged, .otherMouseDragged]
+            let local = NSEvent.addLocalMonitorForEvents(matching: movement) { event in
+                updateFullScreenTopEdge()
+                return event
             }
-            if atTop != isHoveringFullScreenEdge {
-                isHoveringFullScreenEdge = atTop
+            // The native menu bar can receive pointer events outside the hosting window.
+            let global = NSEvent.addGlobalMonitorForEvents(matching: movement) { _ in
+                MainActor.assumeIsolated { updateFullScreenTopEdge() }
             }
-            do { try await Task.sleep(for: .milliseconds(32)) }
-            catch { return }
+            removeFullScreenPointerMonitors = { [weak window] in
+                if let local { NSEvent.removeMonitor(local) }
+                if let global { NSEvent.removeMonitor(global) }
+                window?.acceptsMouseMovedEvents = acceptedMouseMoves
+            }
+        }
+        updateFullScreenTopEdge()
+    }
+
+    private func stopFullScreenPointerTracking() {
+        fullScreenPointerRegion = nil
+        removeFullScreenPointerMonitors?()
+        removeFullScreenPointerMonitors = nil
+        isHoveringFullScreenEdge = false
+    }
+
+    private func updateFullScreenTopEdge() {
+        guard let region = fullScreenPointerRegion else { return }
+        let mouse = NSEvent.mouseLocation
+        let atTop = mouse.x >= region.minX && mouse.x < region.maxX
+            && mouse.y >= region.minY && mouse.y <= region.maxY
+        if atTop != isHoveringFullScreenEdge {
+            isHoveringFullScreenEdge = atTop
         }
     }
 

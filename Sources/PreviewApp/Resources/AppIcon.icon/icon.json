@@ -5,25 +5,16 @@
       "layers" : [
         {
           "hidden" : false,
-          "hidden-specializations" : [
+          "image-name-specializations" : [
+            {
+              "value" : "light.png"
+            },
             {
               "appearance" : "dark",
-              "value" : true
+              "value" : "dark.png"
             }
           ],
-          "image-name" : "light.png",
-          "name" : "light"
-        },
-        {
-          "hidden" : true,
-          "hidden-specializations" : [
-            {
-              "appearance" : "dark",
-              "value" : false
-            }
-          ],
-          "image-name" : "dark.png",
-          "name" : "dark"
+          "name" : "Artwork"
         }
       ],
       "specular" : false
