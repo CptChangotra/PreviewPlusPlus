@@ -2724,6 +2724,14 @@ public final class WorkspaceSessionController {
         markdownViewModes[tabID] = mode
     }
 
+    func updateDefaultMarkdownViewMode(_ mode: MarkdownViewMode) {
+        guard defaultMarkdownViewMode != mode else { return }
+        for tab in tabs where tab.kind == .markdown && markdownViewModes[tab.id] == nil {
+            markdownViewModes[tab.id] = defaultMarkdownViewMode
+        }
+        defaultMarkdownViewMode = mode
+    }
+
     private func forgetMarkdownView(for tabID: UUID) {
         markdownViewModes.removeValue(forKey: tabID)
         markdownControllers.removeValue(forKey: tabID)
