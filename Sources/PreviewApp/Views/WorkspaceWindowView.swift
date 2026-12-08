@@ -23,8 +23,6 @@ struct WorkspaceWindowView: View {
     @State private var fullScreenPointerRegion: CGRect?
     @State private var removeFullScreenPointerMonitors: (() -> Void)?
     @State private var closeFullScreenTabsTask: Task<Void, Never>?
-    @State private var isHoveringLeftBuffer = false
-    @State private var isHoveringRightBuffer = false
     @State private var leftSidebarWidth: CGFloat = 244
     @State private var rightInspectorWidth: CGFloat = 252
     @State private var dragStartLeftWidth: CGFloat?
@@ -104,7 +102,7 @@ struct WorkspaceWindowView: View {
                 .overlay(alignment: .leading) {
                     if session.isFullScreen || !session.uiState.isLeftSidebarVisible {
                         HStack(spacing: 0) {
-                            if isHoveringLeftBuffer {
+                            if session.leftSidebarOverlay.isVisible {
                                 LeftSidebarView(session: session)
                                     .frame(width: effectiveLeftWidth)
                                     .modifier(SidePanelSurface(shape: islandShape))
@@ -121,17 +119,16 @@ struct WorkspaceWindowView: View {
                         .frame(maxHeight: .infinity)
                         .contentShape(Rectangle())
                         .onHover { hovering in
-                            withAnimation(.easeOut(duration: 0.16)) {
-                                isHoveringLeftBuffer = hovering
-                            }
+                            session.leftSidebarOverlay.setHovering(hovering)
                         }
+                        .animation(.easeOut(duration: 0.16), value: session.leftSidebarOverlay.isVisible)
                         .padding(.top, sideHoverTopInset)
                     }
                 }
                 .overlay(alignment: .trailing) {
                     if session.isFullScreen || !session.uiState.isRightInspectorVisible {
                         HStack(spacing: 0) {
-                            if isHoveringRightBuffer {
+                            if session.rightInspectorOverlay.isVisible {
                                 RightInspectorView(
                                     session: session,
                                     onRequestSlideInSheet: { session.isSlideInSheetPresented = true },
@@ -152,10 +149,9 @@ struct WorkspaceWindowView: View {
                         .frame(maxHeight: .infinity)
                         .contentShape(Rectangle())
                         .onHover { hovering in
-                            withAnimation(.easeOut(duration: 0.16)) {
-                                isHoveringRightBuffer = hovering
-                            }
+                            session.rightInspectorOverlay.setHovering(hovering)
                         }
+                        .animation(.easeOut(duration: 0.16), value: session.rightInspectorOverlay.isVisible)
                         .padding(.top, sideHoverTopInset)
                     }
                 }
@@ -368,8 +364,6 @@ struct WorkspaceWindowView: View {
                         isHoveringFullScreenEdge = false
                         isHoveringFullScreenToolbar = false
                         isHoveringFullScreenTabList = false
-                        isHoveringLeftBuffer = false
-                        isHoveringRightBuffer = false
                         session.isFullScreen = isFS
                     }
                 },

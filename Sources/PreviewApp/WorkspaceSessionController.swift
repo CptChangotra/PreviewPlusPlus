@@ -66,6 +66,23 @@ public struct MarkdownOutlineEntry: Identifiable, Hashable, Sendable {
     }
 }
 
+enum SideIslandOverlay {
+    case hidden
+    case hovered
+    case pinned
+
+    var isVisible: Bool { self != .hidden }
+
+    mutating func setHovering(_ isHovering: Bool) {
+        guard self != .pinned else { return }
+        self = isHovering ? .hovered : .hidden
+    }
+
+    mutating func toggle() {
+        self = isVisible ? .hidden : .pinned
+    }
+}
+
 /// Per-window session controller managing tabs, folder tree, tags, and active document state.
 @MainActor
 @Observable
@@ -142,8 +159,16 @@ public final class WorkspaceSessionController {
     public var tabSwitcherSelectedID: UUID? = nil
 
     public var isTemporaryWindow: Bool
-    public var isFullScreen: Bool = false
+    public var isFullScreen = false {
+        didSet {
+            guard isFullScreen != oldValue else { return }
+            leftSidebarOverlay = .hidden
+            rightInspectorOverlay = .hidden
+        }
+    }
     public var fullScreenTopInset: CGFloat = 0
+    var leftSidebarOverlay: SideIslandOverlay = .hidden
+    var rightInspectorOverlay: SideIslandOverlay = .hidden
     public var permissionDeniedFolderURL: URL?
     @ObservationIgnored var titleBarHitRegions: [TitleBarHitRegion] = []
     public var activePDFSelection: PDFSelection?
@@ -1428,11 +1453,19 @@ public final class WorkspaceSessionController {
     }
 
     public func toggleLeftSidebar() {
+        if isFullScreen {
+            leftSidebarOverlay.toggle()
+            return
+        }
         uiState.isLeftSidebarVisible.toggle()
         saveUIState()
     }
 
     public func toggleRightInspector() {
+        if isFullScreen {
+            rightInspectorOverlay.toggle()
+            return
+        }
         uiState.isRightInspectorVisible.toggle()
         saveUIState()
     }

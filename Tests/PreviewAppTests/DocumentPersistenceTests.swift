@@ -564,6 +564,53 @@ final class DocumentPersistenceTests: XCTestCase {
     }
 
     @MainActor
+    func testFullScreenSideIslandTogglesControlOverlaysWithoutChangingDockedVisibility() throws {
+        try withSession { session, _ in
+            session.uiState.isLeftSidebarVisible = true
+            session.uiState.isRightInspectorVisible = false
+            session.isFullScreen = true
+            XCTAssertFalse(session.leftSidebarOverlay.isVisible)
+            XCTAssertFalse(session.rightInspectorOverlay.isVisible)
+
+            session.toggleLeftSidebar()
+            XCTAssertTrue(session.leftSidebarOverlay.isVisible)
+            XCTAssertFalse(session.rightInspectorOverlay.isVisible)
+            session.leftSidebarOverlay.setHovering(true)
+            session.leftSidebarOverlay.setHovering(false)
+            XCTAssertTrue(session.leftSidebarOverlay.isVisible)
+
+            session.toggleRightInspector()
+            XCTAssertTrue(session.rightInspectorOverlay.isVisible)
+            session.toggleLeftSidebar()
+            XCTAssertFalse(session.leftSidebarOverlay.isVisible)
+            XCTAssertTrue(session.rightInspectorOverlay.isVisible)
+            session.toggleRightInspector()
+            XCTAssertFalse(session.rightInspectorOverlay.isVisible)
+
+            session.leftSidebarOverlay.setHovering(true)
+            XCTAssertTrue(session.leftSidebarOverlay.isVisible)
+            session.leftSidebarOverlay.setHovering(false)
+            XCTAssertFalse(session.leftSidebarOverlay.isVisible)
+            session.leftSidebarOverlay.setHovering(true)
+            session.toggleLeftSidebar()
+            XCTAssertFalse(session.leftSidebarOverlay.isVisible)
+
+            session.toggleLeftSidebar()
+            session.toggleRightInspector()
+            session.isFullScreen = false
+            XCTAssertTrue(session.uiState.isLeftSidebarVisible)
+            XCTAssertFalse(session.uiState.isRightInspectorVisible)
+            XCTAssertFalse(session.leftSidebarOverlay.isVisible)
+            XCTAssertFalse(session.rightInspectorOverlay.isVisible)
+
+            session.toggleLeftSidebar()
+            session.toggleRightInspector()
+            XCTAssertFalse(session.uiState.isLeftSidebarVisible)
+            XCTAssertTrue(session.uiState.isRightInspectorVisible)
+        }
+    }
+
+    @MainActor
     func testRestoreClosedTabAndClosedSessionWorkLikeBrowserCmdShiftT() throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
