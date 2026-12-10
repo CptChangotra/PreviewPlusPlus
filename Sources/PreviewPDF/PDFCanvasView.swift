@@ -170,6 +170,7 @@ public struct PDFCanvasView: NSViewRepresentable {
     public var onSearchMatchCountChanged: ((Int) -> Void)?
     public var onEscapePressed: (() -> Void)?
     public var onFitMetricsChanged: ((PDFZoomFitMetrics) -> Void)?
+    public var textBoxContextMenuItems: (() -> [NSMenuItem])?
     public var onTextBoxResized: ((PDFAnnotation, CGRect, Bool, Bool) -> Void)?
     public var onAnnotationMoved: ((PDFAnnotation, Int, CGRect, Int, CGRect) -> Void)?
 
@@ -219,6 +220,7 @@ public struct PDFCanvasView: NSViewRepresentable {
         onSearchMatchCountChanged: ((Int) -> Void)? = nil,
         onEscapePressed: (() -> Void)? = nil,
         onFitMetricsChanged: ((PDFZoomFitMetrics) -> Void)? = nil,
+        textBoxContextMenuItems: (() -> [NSMenuItem])? = nil,
         onTextBoxResized: ((PDFAnnotation, CGRect, Bool, Bool) -> Void)? = nil,
         onAnnotationMoved: ((PDFAnnotation, Int, CGRect, Int, CGRect) -> Void)? = nil,
         isFocused: Bool = false,
@@ -271,6 +273,7 @@ public struct PDFCanvasView: NSViewRepresentable {
         self.onFitMetricsChanged = onFitMetricsChanged
         self.onAnnotationMoved = onAnnotationMoved
         self.onTextBoxResized = onTextBoxResized
+        self.textBoxContextMenuItems = textBoxContextMenuItems
         self.isFocused = isFocused
         self.onDocumentClick = onDocumentClick
     }
@@ -936,6 +939,10 @@ public final class InteractivePDFView: PDFView {
         width.target = self
         let height = menu.addItem(withTitle: "Fit Page to Height", action: #selector(fitContextMenuHeight), keyEquivalent: "")
         height.target = self
+        if let items = coordinator?.parent.textBoxContextMenuItems?(), !items.isEmpty {
+            menu.addItem(.separator())
+            for item in items { menu.addItem(item) }
+        }
         return menu
     }
 
@@ -1165,9 +1172,7 @@ public final class InteractivePDFView: PDFView {
         container.frame = viewFrame
         textView.frame = container.bounds
 
-        container.layer?.backgroundColor = style.hasBackgroundFill
-            ? NSColor(calibratedRed: 0.99, green: 0.98, blue: 0.93, alpha: 0.94).cgColor
-            : NSColor.clear.cgColor
+        container.layer?.backgroundColor = style.fillColor.cgColor
 
         let scaledFont = style.buildNSFont(scale: max(0.3, scaleFactor))
         coordinator?.isUpdatingInlineText = true

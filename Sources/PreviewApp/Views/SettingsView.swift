@@ -22,6 +22,11 @@ struct PreferencesSettingsView: View {
                     Label("Markdown", systemImage: "doc.text")
                 }
 
+            TextBoxSettingsView()
+                .tabItem {
+                    Label("Annotations", systemImage: "textbox")
+                }
+
             SearchSettingsTab()
                 .tabItem {
                     Label("Search", systemImage: "magnifyingglass")

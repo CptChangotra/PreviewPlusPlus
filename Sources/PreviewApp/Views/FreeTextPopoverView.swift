@@ -29,6 +29,8 @@ struct FreeTextInspectorMiniPane: View {
                     .buttonStyle(.borderless)
                     .help("Delete Text Box")
 
+                    TextBoxPresetMenu(style: styleBinding)
+
                     Button("Done") {
                         session.finishFreeTextEditing()
                     }

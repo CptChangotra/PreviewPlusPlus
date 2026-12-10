@@ -1083,6 +1083,9 @@ struct WorkspaceWindowView: View {
                     onFitMetricsChanged: { metrics in
                         session.updatePDFFitMetrics(metrics, for: tab.id)
                     },
+                    textBoxContextMenuItems: {
+                        makeTextBoxContextMenuItems()
+                    },
                     onTextBoxResized: { annotation, oldBounds, wasManual, manually in
                         session.resizePDFTextBox(annotation, oldBounds: oldBounds, wasManual: wasManual, manually: manually, tabID: tab.id)
                     },
@@ -1152,6 +1155,21 @@ struct WorkspaceWindowView: View {
         }
         .frame(width: 112)
         .background(Color(nsColor: .controlBackgroundColor).opacity(0.5))
+    }
+
+    private func makeTextBoxContextMenuItems() -> [NSMenuItem] {
+        let preferences = TextBoxPreferences.load()
+        let defaults = TextBoxMenuAction.item("Text Box Defaults…") {
+            coordinator.showPreferences()
+        }
+        let presets = NSMenuItem(title: "Text Box Presets", action: nil, keyEquivalent: "")
+        let menu = NSMenu()
+        menu.addItem(TextBoxMenuAction.item("Use Default") { session.armTextBoxPreset(nil) })
+        for preset in preferences.presets {
+            menu.addItem(TextBoxMenuAction.item(preset.name) { session.armTextBoxPreset(preset.style) })
+        }
+        presets.submenu = menu
+        return [defaults, presets]
     }
 
     private func showMarkdownFindMatch(_ matches: [NSRange], in tabID: UUID) {
