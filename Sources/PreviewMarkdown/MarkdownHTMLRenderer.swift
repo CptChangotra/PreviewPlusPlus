@@ -224,6 +224,10 @@ public struct MarkdownHTMLRenderer: Sendable {
         .callout-warning, .callout-caution { --callout-color: #d97724; }
         .callout-important { --callout-color: #8b5cf6; }
         .callout-note, .callout-info { --callout-color: #3b82f6; }
+        .callout-note {
+            border-left: none;
+            background: color-mix(in srgb, var(--callout-color) 16%, var(--surface));
+        }
         .footnotes {
             margin-top: 2em;
             padding-top: 1em;
@@ -917,4 +921,3 @@ public struct MarkdownHTMLRenderer: Sendable {
         return mutable as String
     }
 }
-
