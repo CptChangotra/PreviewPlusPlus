@@ -1112,7 +1112,7 @@ public final class InteractivePDFView: PDFView {
         }
 
         var viewFrame = convert(annotation.bounds, from: page)
-        viewFrame.size.width = max(viewFrame.size.width, 140)
+        viewFrame.size.width = max(viewFrame.size.width, 50)
         viewFrame.size.height = max(viewFrame.size.height, 28)
         container.frame = viewFrame
         textView.frame = container.bounds

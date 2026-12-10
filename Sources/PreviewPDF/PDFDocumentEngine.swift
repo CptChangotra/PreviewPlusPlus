@@ -235,17 +235,27 @@ public struct PDFFreeTextStyle: Equatable, Sendable {
             ? NSColor(calibratedRed: 0.99, green: 0.98, blue: 0.93, alpha: 0.92)
             : NSColor.clear
 
-        // Expand height cleanly if text wraps to multiple lines
-        let lines = max(1, text.components(separatedBy: "\n").count)
-        let lineHeight = font.ascender - font.descender + font.leading + 6
-        let minHeight = max(28, CGFloat(lines) * lineHeight + 10)
-        var bounds = annotation.bounds
-        if bounds.height < minHeight {
-            let delta = minHeight - bounds.height
-            bounds.origin.y -= delta
-            bounds.size.height = minHeight
-            annotation.bounds = bounds
-        }
+        let pageBounds = annotation.page?.bounds(for: .cropBox)
+        let availableWidth = max(50, (pageBounds?.maxX ?? 650) - annotation.bounds.minX)
+        let text = text.isEmpty ? " " : text
+        let attributes: [NSAttributedString.Key: Any] = [.font: font]
+        let natural = (text as NSString).boundingRect(
+            with: CGSize(width: 10_000, height: 10_000),
+            options: [.usesLineFragmentOrigin, .usesFontLeading],
+            attributes: attributes
+        )
+        let width = min(availableWidth, max(50, ceil(natural.width) + 18))
+        let wrapped = (text as NSString).boundingRect(
+            with: CGSize(width: max(1, width - 18), height: 10_000),
+            options: [.usesLineFragmentOrigin, .usesFontLeading],
+            attributes: attributes
+        )
+        let height = max(24, ceil(wrapped.height) + 12)
+        let origin = CGPoint(x: annotation.bounds.minX, y: annotation.bounds.maxY - height)
+        let size = CGSize(width: width, height: height)
+        annotation.bounds = pageBounds.map {
+            PDFDocumentEngine.clampedBounds(for: size, origin: origin, inside: $0)
+        } ?? CGRect(origin: origin, size: size)
 
         // Force PDFView / PDFPageView to rebuild the annotation's cached appearance stream
         if let page = annotation.page {
