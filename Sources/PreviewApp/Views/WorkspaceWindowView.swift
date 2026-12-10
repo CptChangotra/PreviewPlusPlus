@@ -324,26 +324,6 @@ struct WorkspaceWindowView: View {
         } message: {
             Text("In-place image rendering and attachments are only available for files in a workspace.")
         }
-        .confirmationDialog(
-            "Save changes to “\(session.tabPendingUnsavedClose?.title ?? "Document")”?",
-            isPresented: Binding(
-                get: { session.tabPendingUnsavedClose != nil },
-                set: { if !$0 { session.tabPendingUnsavedClose = nil } }
-            ),
-            titleVisibility: .visible
-        ) {
-            Button("Save") {
-                session.confirmSaveAndClosePendingTab()
-            }
-            Button("Don't Save", role: .destructive) {
-                session.confirmDiscardAndClosePendingTab()
-            }
-            Button("Cancel", role: .cancel) {
-                session.tabPendingUnsavedClose = nil
-            }
-        } message: {
-            Text("Your changes will be lost if you close this tab without saving.")
-        }
         .background(
             WindowChromeConfigurator(
                 titleBarHeight: AppGlassLayout.headerHeight,
@@ -818,7 +798,7 @@ struct WorkspaceWindowView: View {
                             Button("Reload") { session.reloadDocument(tab.id) }
                             Button("Overwrite") { _ = session.forceSaveDocument(tab.id) }
                         }
-                        Button("Save As…") { session.saveDocumentAs(tabID: tab.id) }
+                        Button("Recover to New File…") { session.saveDocumentAs(tabID: tab.id) }
                     }
                     .font(.callout)
                     .padding(10)

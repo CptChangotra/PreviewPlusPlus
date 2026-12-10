@@ -223,7 +223,7 @@ extension WorkspaceSessionController {
         }
 
         let dirtyTabs = matchingTabs.filter { pdfDirtyTabs.contains($0.id) || markdownDirtyTabs.contains($0.id) }
-        if !dirtyTabs.isEmpty, !confirmLeavingSpecificTabs(dirtyTabs, action: "Move to Trash") {
+        if !dirtyTabs.isEmpty, !dirtyTabs.allSatisfy({ saveDocument($0.id) }) {
             return
         }
 
@@ -486,7 +486,7 @@ extension WorkspaceSessionController {
     }
 
     func closeWorkspaceInWindow() {
-        guard confirmLeavingDocuments(action: "Close Workspace") else { return }
+        guard flushAutosaves() else { return }
         becomeIndependentWindow()
     }
 
@@ -561,7 +561,7 @@ extension WorkspaceSessionController {
             requestCloseTab(single.id)
             return
         }
-        if !dirty.isEmpty && !confirmLeavingSpecificTabs(dirty, action: "Close") {
+        if !dirty.isEmpty && !dirty.allSatisfy({ saveDocument($0.id) }) {
             return
         }
         for id in targetIDs {
@@ -575,33 +575,6 @@ extension WorkspaceSessionController {
         let members = tabs.indices.filter { tabs[$0].splitGroupID == groupID }
         if members.count == 1 {
             clearSplitMembership(at: members[0])
-        }
-    }
-
-    private func confirmLeavingSpecificTabs(_ dirtyTabs: [TabState], action: String) -> Bool {
-        guard !dirtyTabs.isEmpty else { return true }
-        guard canPresentAlerts else { return true }
-        let alert = NSAlert()
-        alert.messageText = "Save your changes before you \(action.lowercased())?"
-        alert.informativeText = dirtyTabs.map(\.title).joined(separator: "\n")
-        alert.addButton(withTitle: "Save")
-        alert.addButton(withTitle: "Cancel").keyEquivalent = "\u{1b}"
-        let discard = alert.addButton(withTitle: "Discard Changes")
-        discard.hasDestructiveAction = true
-
-        switch alert.runModal() {
-        case .alertFirstButtonReturn:
-            for tab in dirtyTabs {
-                guard saveDocument(tab.id) else {
-                    selectTab(tab.id)
-                    return false
-                }
-            }
-            return true
-        case .alertThirdButtonReturn:
-            return true
-        default:
-            return false
         }
     }
 

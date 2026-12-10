@@ -188,7 +188,7 @@ public final class WorkspaceSessionController {
 
     public var markdownTexts: [UUID: String] = [:]
     public var markdownDirtyTabs: Set<UUID> = []
-    private var draftMarkdownTabs: Set<UUID> = []
+    @ObservationIgnored private var autosaveTasks: [UUID: Task<Void, Never>] = [:]
     private var documentVersions: [UUID: DocumentFileVersion] = [:]
     public private(set) var documentLoadErrors: [UUID: String] = [:]
     public private(set) var documentSaveErrors: [UUID: String] = [:]
@@ -222,7 +222,6 @@ public final class WorkspaceSessionController {
     public func isTabInsideWorkspace(_ tab: TabState) -> Bool {
         guard activeGroup == nil,
               tab.kind != .graph,
-              !draftMarkdownTabs.contains(tab.id),
               let rootURL = workspace.rootURL else {
             return false
         }
@@ -249,6 +248,10 @@ public final class WorkspaceSessionController {
     public func markdownController(for tabID: UUID) -> MarkdownEditorController {
         if let controller = markdownControllers[tabID] { return controller }
         let controller = MarkdownEditorController()
+        controller.onEditingEnded = { [weak self] in
+            guard let self, self.isDocumentDirty(tabID) else { return }
+            self.saveDocument(tabID)
+        }
         controller.onUndoStateChanged = { [weak self] in
             self?.notifyUndoStateChanged()
         }
@@ -272,7 +275,6 @@ public final class WorkspaceSessionController {
     public var workspacePillFrame: CGRect = .zero
     public var isSlideInSheetPresented = false
     public var isSignaturePadPresented = false
-    public var tabPendingUnsavedClose: TabState?
     public var statusMessage: String?
 
     public var scopedSearchFolderURL: URL?
@@ -1067,7 +1069,7 @@ public final class WorkspaceSessionController {
     // MARK: - Workspace & Group Switching
 
     public func switchWorkspace(to newWorkspace: Workspace) {
-        guard confirmLeavingDocuments(action: "Switch") else { return }
+        guard flushAutosaves() else { return }
         cancelWorkspaceAutoOpen()
         persistTabsAndUI()
         self.isTemporaryWindow = false
@@ -1081,7 +1083,7 @@ public final class WorkspaceSessionController {
     }
 
     public func switchToGroup(_ group: WorkspaceGroup, isTemporary: Bool = false) {
-        guard confirmLeavingDocuments(action: "Switch") else { return }
+        guard flushAutosaves() else { return }
         cancelWorkspaceAutoOpen()
         persistTabsAndUI()
         self.isTemporaryWindow = isTemporary
@@ -1116,7 +1118,7 @@ public final class WorkspaceSessionController {
     }
 
     public func exitGroup() {
-        guard activeGroup != nil, confirmLeavingDocuments(action: "Leave Group") else { return }
+        guard activeGroup != nil, flushAutosaves() else { return }
         persistTabsAndUI()
         self.activeGroup = nil
         coordinator.markGroupActive(nil)
@@ -1191,7 +1193,8 @@ public final class WorkspaceSessionController {
         pdfUndoManagers.removeAll()
         markdownTexts.removeAll()
         markdownDirtyTabs.removeAll()
-        draftMarkdownTabs.removeAll()
+        autosaveTasks.values.forEach { $0.cancel() }
+        autosaveTasks.removeAll()
         documentVersions.removeAll()
         documentLoadErrors.removeAll()
         documentSaveErrors.removeAll()
@@ -1853,7 +1856,7 @@ public final class WorkspaceSessionController {
         markdownTexts.removeValue(forKey: tabID)
         pdfDirtyTabs.remove(tabID)
         markdownDirtyTabs.remove(tabID)
-        draftMarkdownTabs.remove(tabID)
+        autosaveTasks.removeValue(forKey: tabID)?.cancel()
         if let tab = tabs.first(where: { $0.id == tabID }),
            tab.kind == .markdown,
            isTabInsideWorkspace(tab) {
@@ -1908,62 +1911,41 @@ public final class WorkspaceSessionController {
     }
 
     public func requestCloseTab(_ tabID: UUID) {
-        guard let tab = tabs.first(where: { $0.id == tabID }) else { return }
-        if pdfDirtyTabs.contains(tabID) || markdownDirtyTabs.contains(tabID) {
-            tabPendingUnsavedClose = tab
-        } else {
-            closeTab(tabID)
-        }
-    }
-
-    public func confirmSaveAndClosePendingTab() {
-        guard let tab = tabPendingUnsavedClose else { return }
-        tabPendingUnsavedClose = nil
-        if saveDocument(tab.id) {
-            closeTab(tab.id)
-        } else {
-            selectTab(tab.id)
-        }
+        closeTab(tabID)
     }
 
     var hasDirtyDocuments: Bool {
         !markdownDirtyTabs.isEmpty || !pdfDirtyTabs.isEmpty
     }
 
-    func confirmLeavingDocuments(action: String) -> Bool {
-        guard hasDirtyDocuments else { return true }
-        let dirty = tabs.filter { pdfDirtyTabs.contains($0.id) || markdownDirtyTabs.contains($0.id) }
-        let alert = NSAlert()
-        alert.messageText = "Save your changes before you \(action.lowercased())?"
-        alert.informativeText = dirty.map(\.title).joined(separator: "\n")
-        alert.addButton(withTitle: "Save")
-        alert.addButton(withTitle: "Cancel").keyEquivalent = "\u{1b}"
-        alert.addButton(withTitle: "Discard Changes")
-
-        switch alert.runModal() {
-        case .alertFirstButtonReturn:
-            for tab in dirty {
-                guard saveDocument(tab.id) else {
-                    selectTab(tab.id)
-                    return false
-                }
-            }
-            return true
-        case .alertThirdButtonReturn:
-            return true
-        default:
-            return false
+    func flushAutosaves() -> Bool {
+        if activeFreeTextSession != nil { finishFreeTextEditing() }
+        var succeeded = true
+        for tab in tabs where isDocumentDirty(tab.id) {
+            if !saveDocument(tab.id) { succeeded = false }
         }
+        return succeeded
     }
 
-    public func confirmDiscardAndClosePendingTab() {
-        guard let tab = tabPendingUnsavedClose else { return }
-        tabPendingUnsavedClose = nil
-        closeTab(tab.id)
+    func isDocumentDirty(_ tabID: UUID) -> Bool {
+        pdfDirtyTabs.contains(tabID) || markdownDirtyTabs.contains(tabID)
+    }
+
+    private func scheduleAutosave(_ tabID: UUID) {
+        autosaveTasks[tabID]?.cancel()
+        autosaveTasks[tabID] = Task { [weak self] in
+            do { try await Task.sleep(for: .seconds(1)) }
+            catch { return }
+            guard let self else { return }
+            self.autosaveTasks.removeValue(forKey: tabID)
+            if self.isDocumentDirty(tabID) { self.saveDocument(tabID) }
+        }
     }
 
     public func closeTab(_ tabID: UUID) {
         guard let index = tabs.firstIndex(where: { $0.id == tabID }) else { return }
+        if activeFreeTextSession?.tabID == tabID { finishFreeTextEditing() }
+        if isDocumentDirty(tabID), !saveDocument(tabID) { return }
         let closingTab = tabs[index]
         coordinator.recordClosedTab(
             closingTab,
@@ -2154,7 +2136,7 @@ public final class WorkspaceSessionController {
     }
 
     public func reloadDocument(_ tabID: UUID) {
-        guard let tab = tabs.first(where: { $0.id == tabID }), !draftMarkdownTabs.contains(tabID) else { return }
+        guard let tab = tabs.first(where: { $0.id == tabID }) else { return }
         if markdownDirtyTabs.contains(tabID) || pdfDirtyTabs.contains(tabID) {
             let alert = NSAlert()
             alert.messageText = "Reload “\(tab.title)” from disk?"
@@ -2244,18 +2226,7 @@ public final class WorkspaceSessionController {
 
     public func createUntitledMarkdownNote() {
         if isWorkspaceAutoOpenActive { becomeIndependentWindow() }
-        let identifier = UUID()
-        let directory = workspace.rootURL ?? FileManager.default.temporaryDirectory
-        let tab = TabState(
-            id: identifier, workspaceID: workspace.id,
-            filePath: directory.appendingPathComponent("\(identifier.uuidString).md").path,
-            title: "Untitled", kind: .markdown, orderIndex: tabs.count
-        )
-        draftMarkdownTabs.insert(tab.id)
-        markdownTexts[tab.id] = ""
-        tabs.append(tab)
-        activateTab(tab.id)
-        persistTabsAndUI()
+        createNewMarkdownNote()
     }
 
     public func presentNewDocumentPopup() {
@@ -2468,6 +2439,7 @@ public final class WorkspaceSessionController {
         guard let oldValue = markdownTexts[tabID], !oldValue.utf8.elementsEqual(newValue.utf8) else { return }
         markdownTexts[tabID] = newValue
         markdownDirtyTabs.insert(tabID)
+        scheduleAutosave(tabID)
     }
 
     func insertMarkdownAttachments(urls: [URL], imageData: Data?, into tabID: UUID) -> String? {
@@ -2653,15 +2625,9 @@ public final class WorkspaceSessionController {
         _ = saveDocument(tabID)
     }
 
-    public func saveMarkdown(for tabID: UUID) {
-        _ = saveDocument(tabID)
-    }
-
     @discardableResult
     func saveDocument(_ tabID: UUID) -> Bool {
         guard let tab = tabs.first(where: { $0.id == tabID }) else { return false }
-        if activeFreeTextSession?.tabID == tabID { finishFreeTextEditing() }
-        if draftMarkdownTabs.contains(tabID) { return saveDocumentAs(tab) }
         guard let version = documentVersions[tabID] else { return false }
 
         do {
@@ -2669,7 +2635,6 @@ public final class WorkspaceSessionController {
                 try writeDocument(tab, to: url, replacing: version)
             }
             finishSave(tabID, version: saved)
-            showStatus("Saved \(tab.title)")
             return true
         } catch {
             if let fileError = error as? DocumentFileError, fileError == .changed || fileError == .missing {
@@ -2686,7 +2651,6 @@ public final class WorkspaceSessionController {
     public func forceSaveDocument(_ tabID: UUID) -> Bool {
         guard let tab = tabs.first(where: { $0.id == tabID }) else { return false }
         if activeFreeTextSession?.tabID == tabID { finishFreeTextEditing() }
-        if draftMarkdownTabs.contains(tabID) { return saveDocumentAs(tab) }
 
         do {
             let (_, saved) = try DocumentFileVersion.overwrite(at: tab.fileURL) { url in
@@ -2707,6 +2671,10 @@ public final class WorkspaceSessionController {
         switch tab.kind {
         case .pdf:
             guard let doc = pdfDocuments[tab.id], !doc.isLocked else { throw CocoaError(.fileWriteUnknown) }
+            let editing = activeFreeTextSession.flatMap { $0.tabID == tab.id ? $0.annotation : nil }
+            let wasDisplayed = editing?.shouldDisplay ?? true
+            editing?.shouldDisplay = true
+            defer { editing?.shouldDisplay = wasDisplayed }
             try coordinator.pdfEngine.save(doc, to: url) {
                 if let version, try DocumentFileVersion.read(at: url) != version {
                     throw DocumentFileError.changed
@@ -2726,12 +2694,11 @@ public final class WorkspaceSessionController {
         markdownDirtyTabs.remove(tabID)
         documentSaveErrors.removeValue(forKey: tabID)
         documentConflicts.remove(tabID)
-        draftMarkdownTabs.remove(tabID)
+        autosaveTasks.removeValue(forKey: tabID)?.cancel()
         if let tab = tabs.first(where: { $0.id == tabID }),
            tab.kind == .markdown,
            isTabInsideWorkspace(tab) {
             activeLinkIndex?.updateFile(at: tab.fileURL, overrideMarkdownText: markdownTexts[tabID])
-            markdownAssetRevision += 1
         }
     }
 
@@ -3293,7 +3260,7 @@ public final class WorkspaceSessionController {
         guard panel.runModal() == .OK, let destination = panel.url?.resolvingSymlinksInPath() else { return false }
         let source = tab.fileURL.resolvingSymlinksInPath()
         if destination.path == source.path {
-            return draftMarkdownTabs.contains(tab.id) ? false : saveDocument(tab.id)
+            return saveDocument(tab.id)
         }
         guard !tabs.contains(where: {
             $0.id != tab.id && $0.fileURL.resolvingSymlinksInPath().path == destination.path
@@ -3989,10 +3956,6 @@ public final class WorkspaceSessionController {
         showStatus("Slid in \(count) page(s)")
     }
 
-    public func saveActivePDF() {
-        guard let tab = activeTab, tab.kind == .pdf else { return }
-        _ = saveDocument(tab.id)
-    }
 
     // MARK: - Helpers & Undo Registration
 
@@ -4174,6 +4137,7 @@ public final class WorkspaceSessionController {
 
     private func markPDFDirty(_ tabID: UUID, reloadView: Bool = false) {
         pdfDirtyTabs.insert(tabID)
+        scheduleAutosave(tabID)
         pdfAnnotationRevisions[tabID, default: 0] += 1
         if reloadView {
             pdfRevisions[tabID, default: 0] += 1
@@ -4315,6 +4279,10 @@ public final class WorkspaceSessionController {
     }
 
     func activateTab(_ tabID: UUID?) {
+        if let previousID = activeTab?.id, previousID != tabID {
+            if activeFreeTextSession?.tabID == previousID { finishFreeTextEditing() }
+            if isDocumentDirty(previousID) { saveDocument(previousID) }
+        }
         setActiveTab(tabID)
         activePDFSelection = nil
         loadDocumentsForPanes()
@@ -4323,19 +4291,13 @@ public final class WorkspaceSessionController {
 
     private func persistedUIState() -> WorkspaceUIState {
         var state = uiState
-        if let activeID = state.activeTabID, draftMarkdownTabs.contains(activeID) {
-            let savedTabs = tabs.filter { !draftMarkdownTabs.contains($0.id) }
-            let fallback = savedTabs.first(where: { $0.splitGroupID != nil && $0.splitGroupID == activeTab?.splitGroupID })
-                ?? savedTabs.first
-            state.activeTabID = fallback?.id
-        }
         state.focusedPaneID = state.activeTabID
         return state
     }
 
     func persistTabsAndUI() {
         guard !isTemporaryWindow else { return }
-        var persistedTabs = tabs.filter { !draftMarkdownTabs.contains($0.id) }
+        var persistedTabs = tabs
         let groups = Dictionary(grouping: persistedTabs.compactMap(\.splitGroupID)) { $0 }
         for index in persistedTabs.indices {
             if let groupID = persistedTabs[index].splitGroupID, groups[groupID]?.count == 1 {

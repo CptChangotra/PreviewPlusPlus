@@ -61,8 +61,6 @@ final class DocumentPersistenceTests: XCTestCase {
                 try FileManager.default.removeItem(at: url)
 
                 session.requestCloseTab(tab.id)
-                XCTAssertEqual(session.tabPendingUnsavedClose?.id, tab.id)
-                session.confirmSaveAndClosePendingTab()
 
                 XCTAssertEqual(session.activeTab?.id, tab.id)
                 XCTAssertTrue(session.hasDirtyDocuments)
@@ -200,16 +198,48 @@ final class DocumentPersistenceTests: XCTestCase {
     }
 
     @MainActor
-    func testUntitledMarkdownStartsEmptyWithoutCreatingAFile() throws {
-        try withSession { session, _ in
+    func testMarkdownAutosavesAfterEditsSettle() async throws {
+        try await withAsyncSession { session, folder in
+            let url = folder.appendingPathComponent("Debounce.md")
+            try Data("original".utf8).write(to: url)
+            session.openFile(url)
+            let tabID = try XCTUnwrap(session.activeTab?.id)
+            session.updateMarkdownText("first", for: tabID)
+            try await Task.sleep(for: .milliseconds(200))
+            session.updateMarkdownText("second", for: tabID)
+            XCTAssertEqual(try String(contentsOf: url, encoding: .utf8), "original")
+            let clock = ContinuousClock()
+            let deadline = clock.now + .seconds(3)
+            while session.hasDirtyDocuments && clock.now < deadline {
+                try await Task.sleep(for: .milliseconds(50))
+            }
+            XCTAssertEqual(try String(contentsOf: url, encoding: .utf8), "second")
+            XCTAssertFalse(session.hasDirtyDocuments)
+        }
+    }
+
+    @MainActor
+    private func withAsyncSession(_ run: (WorkspaceSessionController, URL) async throws -> Void) async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let coordinator = AppCoordinator(store: try WorkspaceStore(inMemory: true))
+        let session = coordinator.session(for: coordinator.createTemporaryWindowID())
+        try await run(session, folder)
+    }
+
+    @MainActor
+    func testUntitledMarkdownStartsEmptyAndSavesOnClose() throws {
+        try withSession { session, folder in
+            session.pendingNewDocumentDirectory = folder
             session.createUntitledMarkdownNote()
             let tab = try XCTUnwrap(session.activeTab)
-            XCTAssertEqual(tab.title, "Untitled")
-            XCTAssertEqual(session.markdownTexts[tab.id], "")
-            XCTAssertFalse(FileManager.default.fileExists(atPath: tab.filePath))
+            XCTAssertEqual(tab.title, "Untitled.md")
+            XCTAssertEqual(try Data(contentsOf: tab.fileURL), Data())
             session.updateMarkdownText("draft", for: tab.id)
             session.requestCloseTab(tab.id)
-            XCTAssertEqual(session.tabPendingUnsavedClose?.id, tab.id)
+            XCTAssertFalse(session.tabs.contains { $0.id == tab.id })
+            XCTAssertEqual(try String(contentsOf: tab.fileURL, encoding: .utf8), "draft")
         }
     }
 
