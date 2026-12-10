@@ -1,6 +1,7 @@
 import AppKit
 import PreviewCore
 import SwiftUI
+import VisionKit
 
 public struct ImageMetadata: Sendable, Equatable {
     public let pixelWidth: Int
@@ -38,6 +39,19 @@ public struct ImageViewerView: View {
     @State private var loadedImage: NSImage?
     @State private var metadata: ImageMetadata?
     @State private var pinchBaseScale: Double?
+    @State private var recognizedLines: [RecognizedTextLine] = []
+
+    public var searchQuery: String
+    public var searchOptions: DocumentFindOptions
+    public var selectedMatch: Int
+    public var onSearchMatchCount: ((Int) -> Void)?
+
+    private var searchMatches: [CGRect] {
+        guard let pattern = try? DocumentSearchPattern(searchQuery, options: searchOptions) else { return [] }
+        let text = recognizedLines.map(\.text).joined(separator: "\n")
+        return pattern.ranges(in: text).compactMap { DocumentTextRecognition.bounds(for: $0, in: recognizedLines) }
+    }
+
 
     private let loader = ImageDocumentLoader()
 
@@ -45,12 +59,20 @@ public struct ImageViewerView: View {
         url: URL,
         zoomScale: Binding<Double>,
         zoomMode: Binding<TabZoomMode> = .constant(.fitPage),
-        rotationDegrees: Binding<Double>
+        rotationDegrees: Binding<Double>,
+        searchQuery: String = "",
+        searchOptions: DocumentFindOptions = DocumentFindOptions(),
+        selectedMatch: Int = 0,
+        onSearchMatchCount: ((Int) -> Void)? = nil
     ) {
         self.url = url
         self._zoomScale = zoomScale
         self._zoomMode = zoomMode
         self._rotationDegrees = rotationDegrees
+        self.searchQuery = searchQuery
+        self.searchOptions = searchOptions
+        self.selectedMatch = selectedMatch
+        self.onSearchMatchCount = onSearchMatchCount
     }
 
     private func effectiveNaturalSize(for image: NSImage) -> CGSize {
@@ -74,9 +96,21 @@ public struct ImageViewerView: View {
                     let displayHeight = max(40, natural.height * resolvedScale)
 
                     ScrollView([.horizontal, .vertical]) {
-                        Image(nsImage: image)
-                            .resizable()
-                            .aspectRatio(contentMode: .fit)
+                        let rotated = abs(Int(rotationDegrees.rounded())) % 180 == 90
+                        SelectableImageView(image: image)
+                            .overlay {
+                                GeometryReader { imageGeometry in
+                                    let size = imageGeometry.size
+                                    ForEach(Array(searchMatches.enumerated()), id: \.offset) { index, rect in
+                                        Rectangle()
+                                            .fill((index == selectedMatch ? Color.orange : Color.yellow).opacity(0.35))
+                                            .frame(width: rect.width * size.width, height: rect.height * size.height)
+                                            .position(x: rect.midX * size.width, y: (1 - rect.midY) * size.height)
+                                    }
+                                }
+                                .allowsHitTesting(false)
+                            }
+                            .frame(width: rotated ? displayHeight : displayWidth, height: rotated ? displayWidth : displayHeight)
                             .rotationEffect(.degrees(rotationDegrees))
                             .frame(width: displayWidth, height: displayHeight)
                             .frame(minWidth: proxy.size.width, minHeight: proxy.size.height)
@@ -122,10 +156,14 @@ public struct ImageViewerView: View {
                     .padding(14)
             }
         }
+        .onChange(of: searchMatches, initial: true) { _, matches in onSearchMatchCount?(matches.count) }
         .task(id: url) {
             if let result = loader.loadImage(at: url) {
                 loadedImage = result.0
                 metadata = result.1
+                let worker = Task.detached(priority: .utility) { (try? DocumentTextRecognition.imageLines(at: url)) ?? [] }
+                let lines = await withTaskCancellationHandler { await worker.value } onCancel: { worker.cancel() }
+                if !Task.isCancelled { recognizedLines = lines }
             } else {
                 loadedImage = nil
                 metadata = nil
@@ -156,5 +194,44 @@ public struct ImageViewerView: View {
         DispatchQueue.main.async {
             zoomScale = target
         }
+    }
+}
+
+
+private struct SelectableImageView: NSViewRepresentable {
+    let image: NSImage
+
+    func makeNSView(context: Context) -> NSImageView {
+        let view = NSImageView()
+        view.imageScaling = .scaleAxesIndependently
+        return view
+    }
+
+    func updateNSView(_ view: NSImageView, context: Context) {
+        guard view.image !== image else { return }
+        view.image = image
+        context.coordinator.task?.cancel()
+        view.subviews.forEach { $0.removeFromSuperview() }
+        let overlay = ImageAnalysisOverlayView(frame: view.bounds)
+        overlay.autoresizingMask = [.width, .height]
+        overlay.trackingImageView = view
+        view.addSubview(overlay)
+        context.coordinator.task = Task { [weak overlay] in
+            let analysis = try? await ImageAnalyzer().analyze(image, orientation: .up, configuration: .init([.text]))
+            guard !Task.isCancelled, let overlay else { return }
+            overlay.analysis = analysis
+            overlay.preferredInteractionTypes = .textSelection
+        }
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    final class Coordinator {
+        var task: Task<Void, Never>?
+        deinit { task?.cancel() }
+    }
+
+    static func dismantleNSView(_ nsView: NSImageView, coordinator: Coordinator) {
+        coordinator.task?.cancel()
     }
 }

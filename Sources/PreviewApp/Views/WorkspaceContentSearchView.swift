@@ -8,6 +8,7 @@ struct WorkspaceContentMatch: Identifiable, Sendable {
         case filename
         case markdown(NSRange)
         case pdf(page: Int, matchIndex: Int)
+        case image(matchIndex: Int)
         case epub(chapter: Int, request: EPUBTextRevealRequest)
     }
 
@@ -61,11 +62,11 @@ enum WorkspaceContentSearch {
                     }
                 }
             case .pdf:
-                guard let document = PDFDocument(url: file.url), !document.isLocked else { break }
+                guard let pages = try? DocumentTextRecognition.pdfText(at: file.url) else { break }
                 var matchIndex = 0
-                for index in 0..<document.pageCount {
+                for (index, text) in pages.enumerated() {
                     try Task.checkCancellation()
-                    guard results.count < limit, let text = document.page(at: index)?.string else { continue }
+                    guard results.count < limit else { break }
                     appendMatches(in: text, file: file, pattern: pattern, limit: limit, results: &results) { _, _ in
                         defer { matchIndex += 1 }
                         return .pdf(page: index, matchIndex: matchIndex)
@@ -79,6 +80,14 @@ enum WorkspaceContentSearch {
                     guard let text = try? EPUBChapterText.read(from: chapter.fileURL) else { continue }
                     appendMatches(in: text, file: file, pattern: pattern, limit: limit, results: &results) { range, _ in
                         .epub(chapter: index, request: EPUBChapterText.revealRequest(for: range, in: text))
+                    }
+                }
+            case .image:
+                if let lines = try? DocumentTextRecognition.imageLines(at: file.url) {
+                    var matchIndex = 0
+                    appendMatches(in: lines.map(\.text).joined(separator: "\n"), file: file, pattern: pattern, limit: limit, results: &results) { _, _ in
+                        defer { matchIndex += 1 }
+                        return .image(matchIndex: matchIndex)
                     }
                 }
             default:

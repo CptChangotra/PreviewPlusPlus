@@ -760,7 +760,7 @@ struct WorkspaceWindowView: View {
             let isFocusedPane = session.uiState.focusedPaneID == pane.id
 
             VStack(spacing: 0) {
-                if isFocusedPane && session.isFindPresented && [.pdf, .markdown].contains(tab.kind) {
+                if isFocusedPane && session.isFindPresented && [.pdf, .markdown, .image].contains(tab.kind) {
                     documentFindBar.padding(8)
                 }
                 let marks = session.pdfRedactions[tab.id] ?? []
@@ -821,6 +821,7 @@ struct WorkspaceWindowView: View {
                 LockedPDFView(document: document) { session.pdfRevisions[tab.id, default: 0] += 1 }
             } else {
                 pdfPane(tab, pane: pane, isFocusedPane: isFocusedPane, revision: revision)
+                    .task(id: "\(tab.filePath):\(session.pdfOCRRevisions[tab.id, default: 0])") { await session.recognizePDFText(for: tab) }
             }
 
         case .markdown:
@@ -900,7 +901,13 @@ struct WorkspaceWindowView: View {
                 url: tab.fileURL,
                 zoomScale: zoomBinding,
                 zoomMode: zoomModeBinding,
-                rotationDegrees: rotationBinding
+                rotationDegrees: rotationBinding,
+                searchQuery: isFocusedPane && session.isFindPresented ? session.findQuery : "",
+                searchOptions: session.findOptions,
+                selectedMatch: session.findMatchIndex,
+                onSearchMatchCount: { count in
+                    if isFocusedPane { session.findMatchCount = count }
+                }
             )
 
         case .epub:
@@ -974,6 +981,7 @@ struct WorkspaceWindowView: View {
                     canvasBackgroundColor: AppSurfaceColors.contentIslandBackground,
                     searchQuery: isFocusedPane && session.isFindPresented ? session.findQuery : "",
                     searchOptions: session.findOptions,
+                    recognizedPages: session.pdfRecognizedPages[tab.id] ?? [:],
                     activeSearchMatchIndex: isFocusedPane ? session.findMatchIndex : 0,
                     documentRevision: revision,
                     annotationRevision: session.pdfAnnotationRevisions[tab.id, default: 0],
