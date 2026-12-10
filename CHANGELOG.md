@@ -21,6 +21,15 @@ All notable changes to **Preview++** are documented in this file.
 - Windows show the active filename, and each tab remembers its own layout. Use Option-Tab or Control-Tab to cycle through open sessions, Command-hover to preview a sidebar file, and Settings to choose what the left pane shows.
 - The `ppp` command can list files, read text, recognize text in scans, and list PDF annotations. Results are available as JSON for scripts.
 
+### Changed & Fixed
+- Tinted both side islands’ Liquid Glass black in dark mode and white in light mode for consistent appearance beside split PDF views.
+- Previewed text-box resizing in the live editor without committing bounds until mouse-up, and restored the resize cursor over side handles.
+- Let manually resized text boxes grow vertically when text overflows while preserving their width; kept FreeText annotations clickable through scanned-page text selection overlays.
+- Matched text-box sizing and editor wrapping, preserved manual sizing across PDF saves, and included bounds and sizing state in edit/resize undo.
+- Committed text-box edits on click-away without consuming the click, and placed the caret at the clicked text position when editing an existing box.
+- Moved the text-format pane below the full-screen tab toolbar while editing a PDF annotation.
+- Entered Text Box mode when clicking an existing text box, while keeping drag-to-move behavior.
+
 ## [1.1.0] - 2026-12-07
 
 ### Added

@@ -256,10 +256,143 @@ final class DocumentPersistenceTests: XCTestCase {
             XCTAssertEqual(session.activeFreeTextSession?.text, "")
             session.updateActiveFreeText(text: "  \n")
             session.saveActiveDocument()
+            XCTAssertNil(session.activeFreeTextSession)
             let saved = try session.coordinator.pdfEngine.openDocument(at: url)
             XCTAssertEqual(saved.page(at: 0)?.annotations.isEmpty, true)
             session.finishFreeTextEditing()
             XCTAssertTrue(page.annotations.isEmpty)
+        }
+    }
+
+    @MainActor
+    func testFreeTextEditAndResizeUndoRestoreBoundsAndManualSizing() throws {
+        _ = NSApplication.shared
+        try withSession { session, folder in
+            let url = folder.appendingPathComponent("TextBoxUndo.pdf")
+            try makePDF(at: url, with: session.coordinator.pdfEngine)
+            session.openFile(url)
+            let tabID = try XCTUnwrap(session.activeTab?.id)
+            let page = try XCTUnwrap(session.pdfDocuments[tabID]?.page(at: 0))
+
+            session.startFreeTextBox(at: CGPoint(x: 70, y: 200), onPageAt: 0)
+            session.updateActiveFreeText(style: PDFFreeTextStyle(
+                hasBackgroundFill: true,
+                backgroundColor: .purple,
+                borderWidth: 1
+            ))
+            session.updateActiveFreeText(text: "A longer first line that determines the original width")
+            session.finishFreeTextEditing()
+            session.undoActiveDocument()
+            XCTAssertFalse(page.annotations.contains { $0.type == "FreeText" })
+            session.redoActiveDocument()
+            let annotation = try XCTUnwrap(page.annotations.first { $0.type == "FreeText" })
+            let originalBounds = annotation.bounds
+            let originalFill = annotation.color
+
+            session.editExistingFreeText(annotation, onPageAt: 0)
+            XCTAssertEqual(session.pdfInteractionMode, .freeText)
+            session.updateActiveFreeText(text: "Short")
+            session.finishFreeTextEditing()
+            let editedBounds = annotation.bounds
+            XCTAssertNotEqual(editedBounds, originalBounds)
+            XCTAssertTrue(annotation.color.isEqual(originalFill))
+
+            session.undoActiveDocument()
+            XCTAssertEqual(annotation.contents, "A longer first line that determines the original width")
+            XCTAssertEqual(annotation.bounds, originalBounds)
+            XCTAssertFalse(PDFFreeTextStyle.isManuallySized(annotation))
+
+            session.redoActiveDocument()
+            XCTAssertEqual(annotation.contents, "Short")
+            XCTAssertEqual(annotation.bounds, editedBounds)
+
+            session.editExistingFreeText(annotation, onPageAt: 0)
+            session.updateActiveFreeText(text: "Short with additional words")
+            let preResizeBounds = annotation.bounds
+            let resizeOrigin = CGRect(
+                x: preResizeBounds.minX - 10,
+                y: preResizeBounds.minY - 12,
+                width: preResizeBounds.width + 40,
+                height: 30
+            )
+            annotation.bounds = resizeOrigin
+            session.resizePDFTextBox(
+                annotation,
+                oldBounds: preResizeBounds,
+                wasManual: false,
+                manually: true,
+                tabID: tabID
+            )
+            let resizedBounds = annotation.bounds
+            XCTAssertNil(session.activeFreeTextSession)
+            XCTAssertTrue(PDFFreeTextStyle.isManuallySized(annotation))
+            XCTAssertEqual(resizedBounds.width, resizeOrigin.width)
+
+            session.undoActiveDocument()
+            XCTAssertEqual(annotation.contents, "Short with additional words")
+            XCTAssertEqual(annotation.bounds, preResizeBounds)
+            XCTAssertFalse(PDFFreeTextStyle.isManuallySized(annotation))
+
+            session.redoActiveDocument()
+            XCTAssertEqual(annotation.contents, "Short with additional words")
+            XCTAssertEqual(annotation.bounds, resizedBounds)
+            XCTAssertTrue(PDFFreeTextStyle.isManuallySized(annotation))
+
+            session.undoActiveDocument()
+            session.undoActiveDocument()
+            XCTAssertEqual(annotation.contents, "Short")
+            XCTAssertEqual(annotation.bounds, editedBounds)
+            XCTAssertFalse(PDFFreeTextStyle.isManuallySized(annotation))
+            session.undoActiveDocument()
+            XCTAssertEqual(annotation.contents, "A longer first line that determines the original width")
+            XCTAssertEqual(annotation.bounds, originalBounds)
+            XCTAssertFalse(PDFFreeTextStyle.isManuallySized(annotation))
+            session.redoActiveDocument()
+            session.redoActiveDocument()
+            session.redoActiveDocument()
+
+            session.editExistingFreeText(annotation, onPageAt: 0)
+            session.deleteActiveFreeText()
+            XCTAssertFalse(page.annotations.contains { $0 === annotation })
+            session.undoActiveDocument()
+            XCTAssertTrue(page.annotations.contains { $0 === annotation })
+            session.redoActiveDocument()
+            XCTAssertFalse(page.annotations.contains { $0 === annotation })
+        }
+    }
+
+    @MainActor
+    func testFreeTextEditingFinishesOnNavigationToolSwitchAndSave() throws {
+        try withSession { session, folder in
+            let url = folder.appendingPathComponent("TextBoxLifecycle.pdf")
+            let document = PDFDocument()
+            try session.coordinator.pdfEngine.addPage(style: .blank, in: document)
+            try session.coordinator.pdfEngine.addPage(style: .blank, in: document)
+            try session.coordinator.pdfEngine.save(document, to: url)
+            session.openFile(url)
+            let tabID = try XCTUnwrap(session.activeTab?.id)
+
+            session.startFreeTextBox(at: CGPoint(x: 70, y: 200), onPageAt: 0)
+            session.updateActiveFreeText(text: "Navigation commit")
+            session.updateTabPDFPosition(tabID: tabID, pageIndex: 1, zoomScale: 1)
+            XCTAssertNil(session.activeFreeTextSession)
+            XCTAssertEqual(session.pdfDocuments[tabID]?.page(at: 0)?.annotations.first?.contents, "Navigation commit")
+
+            session.startFreeTextBox(at: CGPoint(x: 70, y: 200), onPageAt: 1)
+            session.updateActiveFreeText(text: "Tool-switch commit")
+            session.armPDFInteractionMode(.ink)
+            XCTAssertNil(session.activeFreeTextSession)
+            XCTAssertEqual(session.pdfInteractionMode, .ink)
+
+            session.armPDFInteractionMode(.freeText)
+            session.startFreeTextBox(at: CGPoint(x: 70, y: 160), onPageAt: 1)
+            session.updateActiveFreeText(text: "Save commit")
+            session.saveActiveDocument()
+            XCTAssertNil(session.activeFreeTextSession)
+            let saved = try session.coordinator.pdfEngine.openDocument(at: url)
+            XCTAssertEqual(saved.page(at: 0)?.annotations.first?.contents, "Navigation commit")
+            XCTAssertTrue(saved.page(at: 1)?.annotations.contains { $0.contents == "Tool-switch commit" } == true)
+            XCTAssertTrue(saved.page(at: 1)?.annotations.contains { $0.contents == "Save commit" } == true)
         }
     }
 

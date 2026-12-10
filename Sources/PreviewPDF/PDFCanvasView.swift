@@ -915,6 +915,7 @@ public final class InteractivePDFView: PDFView {
     private weak var hoveredTextBox: PDFAnnotation?
     private var activeTextBoxResize: TextBoxResize?
     private var pendingTextBoxPlacement: (page: PDFPage, pagePoint: CGPoint, viewPoint: CGPoint)?
+    private var pendingTextCaret: (page: PDFPage, point: CGPoint)?
 
     private struct TextBoxResize {
         let annotation: PDFAnnotation
@@ -951,8 +952,13 @@ public final class InteractivePDFView: PDFView {
             let pointInPDFView = convert(handle.position(in: bounds), from: page)
             let point = overlay.convert(pointInPDFView, from: self)
             let frame = CGRect(x: point.x - 7, y: point.y - 7, width: 14, height: 14)
-            if grip.frame != frame { grip.frame = frame }
+            let frameChanged = grip.frame != frame
+            let wasHidden = grip.isHidden
+            if frameChanged { grip.frame = frame }
             grip.isHidden = false
+            if frameChanged || wasHidden {
+                overlay.window?.invalidateCursorRects(for: grip)
+            }
         }
     }
 
@@ -963,6 +969,9 @@ public final class InteractivePDFView: PDFView {
         let wasManual = PDFFreeTextStyle.isManuallySized(annotation)
         if event.clickCount == 2, wasManual {
             coordinator?.parent.onTextBoxResized?(annotation, original, wasManual, false)
+            resumeTextEditingIfNeeded(annotation)
+            updateInlineTextGeometry()
+            positionTextBoxGrips()
             return
         }
         let startPoint = convert(convert(event.locationInWindow, from: nil), to: page)
@@ -975,16 +984,24 @@ public final class InteractivePDFView: PDFView {
     private func dragTextBoxResize(_ event: NSEvent) {
         guard var resize = activeTextBoxResize else { return }
         let point = convert(convert(event.locationInWindow, from: nil), to: resize.page)
-        resize.proposed = resize.handle.resizedBounds(
+        let resizedBounds = resize.handle.resizedBounds(
             resize.original, delta: CGPoint(x: point.x - resize.startPoint.x, y: point.y - resize.startPoint.y),
             within: resize.page.bounds(for: displayBox)
         )
+        let font = resize.annotation.font ?? NSFont.systemFont(ofSize: 15)
+        resize.proposed = PDFFreeTextStyle.sizedBounds(
+            text: editingAnnotation === resize.annotation
+                ? inlineTextView?.string ?? resize.annotation.contents ?? ""
+                : resize.annotation.contents ?? "",
+            font: font,
+            alignment: resize.annotation.alignment,
+            baseBounds: resizedBounds,
+            isManuallySized: true,
+            pageBounds: resize.page.bounds(for: displayBox)
+        )
         activeTextBoxResize = resize
-        if editingAnnotation === resize.annotation {
-            updateInlineTextGeometry()
-        } else {
-            updateDragSelectionLayer(around: convert(resize.proposed, from: resize.page))
-        }
+        updateDragSelectionLayer(around: convert(resize.proposed, from: resize.page))
+        updateInlineTextGeometry()
         positionTextBoxGrips()
     }
 
@@ -997,8 +1014,20 @@ public final class InteractivePDFView: PDFView {
         if resize.proposed != resize.original {
             resize.annotation.bounds = resize.proposed
             coordinator?.parent.onTextBoxResized?(resize.annotation, resize.original, resize.wasManual, true)
+            resumeTextEditingIfNeeded(resize.annotation)
+            if editingAnnotation === resize.annotation {
+                updateInlineTextGeometry()
+            }
         }
         positionTextBoxGrips()
+    }
+
+    private func resumeTextEditingIfNeeded(_ annotation: PDFAnnotation) {
+        guard editingAnnotation === annotation,
+              let page = annotation.page,
+              let document,
+              page.document === document else { return }
+        coordinator?.parent.onFreeTextAnnotationTapped?(annotation, document.index(for: page))
     }
 
     private var stickyNotePopover: NSPopover?
@@ -1221,6 +1250,12 @@ public final class InteractivePDFView: PDFView {
         positionTextBoxGrips()
         if activeAnnotationDrag == nil,
            interactionMode == .browse || interactionMode == .freeText || interactionMode == .stickyNote,
+           let grip = hitTest(viewPoint) as? PDFTextBoxResizeGrip {
+            grip.setResizeCursor()
+            return
+        }
+        if activeAnnotationDrag == nil,
+           interactionMode == .browse || interactionMode == .freeText || interactionMode == .stickyNote,
            let page = page(for: viewPoint, nearest: false),
            PDFDocumentEngine.movableAnnotation(at: convert(viewPoint, to: page), on: page) != nil {
             NSCursor.openHand.set()
@@ -1249,8 +1284,9 @@ public final class InteractivePDFView: PDFView {
               let style = inlineTextStyle else { return }
         if let overlay, overlay.page !== page { return }
         guard let host = overlay ?? coordinator?.overlay(for: page) ?? documentView else { return }
-        let editorBounds = activeTextBoxResize?.proposed ?? annotation.bounds
-        let frameInPDFView = convert(editorBounds, from: page)
+        let textBounds = activeTextBoxResize.flatMap { $0.annotation === annotation ? $0.proposed : nil }
+            ?? annotation.bounds
+        let frameInPDFView = convert(textBounds, from: page)
         let frame = host.convert(frameInPDFView, from: self)
         if container.superview !== host {
             (container.superview as? RedactionOverlay)?.setInlineTextEditor(nil)
@@ -1262,8 +1298,13 @@ public final class InteractivePDFView: PDFView {
         // PDFKit scales page-overlay content with the page, so editor metrics stay in page points.
         let font = style.buildNSFont(scale: 1)
         if textView.font != font { textView.font = font }
-        let inset = NSSize(width: 4, height: 3)
+        let inset = NSSize(
+            width: PDFFreeTextStyle.textContainerInsetX,
+            height: PDFFreeTextStyle.textContainerInsetY
+        )
         if textView.textContainerInset != inset { textView.textContainerInset = inset }
+        textView.textContainer?.lineFragmentPadding = PDFFreeTextStyle.lineFragmentPadding
+        textView.textContainer?.lineBreakMode = .byCharWrapping
         positionTextBoxGrips()
     }
 
@@ -1278,16 +1319,7 @@ public final class InteractivePDFView: PDFView {
               let doc = document,
               let page = doc.page(at: pageIndex),
               let style else {
-            if let prev = editingAnnotation {
-                prev.shouldDisplay = true
-                editingAnnotation = nil
-            }
-            (inlineTextContainer?.superview as? RedactionOverlay)?.setInlineTextEditor(nil)
-            inlineTextContainer?.removeFromSuperview()
-            inlineTextContainer = nil
-            inlineTextView = nil
-            inlineTextStyle = nil
-            positionTextBoxGrips()
+            clearInlineTextEditor()
             return
         }
 
@@ -1317,8 +1349,12 @@ public final class InteractivePDFView: PDFView {
             tv.drawsBackground = false
             tv.isVerticallyResizable = false
             tv.isHorizontallyResizable = false
-            tv.textContainerInset = NSSize(width: 4, height: 3)
-            tv.textContainer?.lineFragmentPadding = 2
+            tv.textContainerInset = NSSize(
+                width: PDFFreeTextStyle.textContainerInsetX,
+                height: PDFFreeTextStyle.textContainerInsetY
+            )
+            tv.textContainer?.lineFragmentPadding = PDFFreeTextStyle.lineFragmentPadding
+            tv.textContainer?.lineBreakMode = .byCharWrapping
             tv.textContainer?.widthTracksTextView = true
             tv.autoresizingMask = [.width, .height]
             tv.delegate = coordinator
@@ -1345,20 +1381,41 @@ public final class InteractivePDFView: PDFView {
 
         if isNewSession {
             window?.makeFirstResponder(textView)
-            textView.selectAll(nil)
+            if let pending = pendingTextCaret, pending.page === page {
+                let pointInPDFView = convert(pending.point, from: page)
+                let pointInTextView = textView.convert(pointInPDFView, from: self)
+                let index = textView.characterIndexForInsertion(at: pointInTextView)
+                let location = max(0, min(index, (textView.string as NSString).length))
+                textView.setSelectedRange(NSRange(location: location, length: 0))
+                pendingTextCaret = nil
+            } else {
+                textView.setSelectedRange(NSRange(location: 0, length: 0))
+            }
         }
+    }
+
+    private func clearInlineTextEditor() {
+        editingAnnotation?.shouldDisplay = true
+        editingAnnotation = nil
+        (inlineTextContainer?.superview as? RedactionOverlay)?.setInlineTextEditor(nil)
+        inlineTextContainer?.removeFromSuperview()
+        inlineTextContainer = nil
+        inlineTextView = nil
+        inlineTextStyle = nil
+        positionTextBoxGrips()
     }
 
     // MARK: - Mouse / Trackpad Annotation Interaction
 
     public override func mouseDown(with event: NSEvent) {
         pendingTextBoxPlacement = nil
+        pendingTextCaret = nil
         let viewPoint = convert(event.locationInWindow, from: nil)
         if let container = inlineTextContainer,
            let host = container.superview,
            !host.convert(container.frame, to: self).contains(viewPoint) {
             coordinator?.parent.onFreeTextEditingEnded?()
-            return
+            clearInlineTextEditor()
         }
         guard let page = page(for: viewPoint, nearest: true),
               let doc = document else {
@@ -1379,6 +1436,7 @@ public final class InteractivePDFView: PDFView {
             if event.clickCount == 2,
                let hit = page.annotation(at: pagePoint),
                hit.type == "FreeText" {
+                pendingTextCaret = (page, pagePoint)
                 coordinator?.parent.onFreeTextAnnotationTapped?(hit, pageIndex)
                 return
             }
@@ -1401,6 +1459,7 @@ public final class InteractivePDFView: PDFView {
             if event.clickCount == 2,
                let hit = page.annotation(at: pagePoint),
                hit.type == "FreeText" {
+                pendingTextCaret = (page, pagePoint)
                 coordinator?.parent.onFreeTextAnnotationTapped?(hit, pageIndex)
                 return
             }
@@ -1530,7 +1589,9 @@ public final class InteractivePDFView: PDFView {
                 )
                 return
             }
-            if interactionMode == .freeText && drag.annotation.type == "FreeText" {
+            if drag.annotation.type == "FreeText",
+               (interactionMode == .browse || interactionMode == .freeText) {
+                pendingTextCaret = (drag.sourcePage, convert(drag.startViewPoint, to: drag.sourcePage))
                 coordinator?.parent.onFreeTextAnnotationTapped?(drag.annotation, drag.sourcePageIndex)
                 return
             }
@@ -1583,6 +1644,13 @@ public final class InteractivePDFView: PDFView {
     }
 
     public override func cancelOperation(_ sender: Any?) {
+        if activeTextBoxResize != nil {
+            activeTextBoxResize = nil
+            clearDragSelectionLayer()
+            updateInlineTextGeometry()
+            positionTextBoxGrips()
+            return
+        }
         coordinator?.parent.onEscapePressed?()
     }
 
@@ -1811,6 +1879,11 @@ private final class PDFTextBoxResizeGrip: NSView {
     var onMouseDown: ((NSEvent) -> Void)?
     var onMouseDragged: ((NSEvent) -> Void)?
     var onMouseUp: ((NSEvent) -> Void)?
+    private var trackingArea: NSTrackingArea?
+
+    private var cursor: NSCursor {
+        handle == .bottomRight ? .crosshair : .resizeLeftRight
+    }
 
     init(handle: PDFTextBoxResizeHandle) {
         self.handle = handle
@@ -1819,9 +1892,30 @@ private final class PDFTextBoxResizeGrip: NSView {
 
     required init?(coder: NSCoder) { nil }
 
-    override func resetCursorRects() {
-        addCursorRect(bounds, cursor: handle == .bottomRight ? .crosshair : .resizeLeftRight)
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let trackingArea {
+            removeTrackingArea(trackingArea)
+        }
+        let area = NSTrackingArea(
+            rect: bounds,
+            options: [.mouseEnteredAndExited, .mouseMoved, .cursorUpdate, .activeInKeyWindow, .inVisibleRect],
+            owner: self,
+            userInfo: nil
+        )
+        addTrackingArea(area)
+        trackingArea = area
     }
+
+    override func resetCursorRects() {
+        addCursorRect(bounds, cursor: cursor)
+    }
+
+    func setResizeCursor() { cursor.set() }
+
+    override func cursorUpdate(with event: NSEvent) { setResizeCursor() }
+    override func mouseEntered(with event: NSEvent) { setResizeCursor() }
+    override func mouseMoved(with event: NSEvent) { setResizeCursor() }
 
     override func mouseDown(with event: NSEvent) { onMouseDown?(event) }
     override func mouseDragged(with event: NSEvent) { onMouseDragged?(event) }
@@ -1926,20 +2020,26 @@ private final class RedactionOverlay: NSView {
     }
 
     override func hitTest(_ point: NSPoint) -> NSView? {
-        if let superview {
-            let local = convert(point, from: superview)
-            let hitsEditor = inlineTextEditor.map { !$0.isHidden && $0.frame.contains(local) } ?? false
-            let hitsResizeGrip = textBoxResizeGrips.values.contains {
-                !$0.isHidden && $0.frame.contains(local)
-            }
-            if hitsEditor || hitsResizeGrip {
-                return super.hitTest(point)
+        guard let superview else { return nil }
+        let local = convert(point, from: superview)
+        let hitsEditor = inlineTextEditor.map { !$0.isHidden && $0.frame.contains(local) } ?? false
+        let hitsResizeGrip = textBoxResizeGrips.values.contains {
+            !$0.isHidden && $0.frame.contains(local)
+        }
+        if hitsEditor || hitsResizeGrip {
+            return super.hitTest(point)
+        }
+        if coordinator?.parent.interactionMode == .browse,
+           let page, let pdfView {
+            let pointInPDFView = pdfView.convert(local, from: self)
+            let pointOnPage = pdfView.convert(pointInPDFView, to: page)
+            if page.annotation(at: pointOnPage)?.type == "FreeText" {
+                return nil
             }
         }
-        guard coordinator?.parent.interactionMode == .browse, let overlay = textOverlay,
-              let superview else { return nil }
-        let local = overlay.convert(point, from: superview)
-        return overlay.hasText(at: local) ? super.hitTest(point) : nil
+        guard coordinator?.parent.interactionMode == .browse, let overlay = textOverlay else { return nil }
+        let overlayPoint = overlay.convert(point, from: superview)
+        return overlay.hasText(at: overlayPoint) ? super.hitTest(point) : nil
     }
 
     override func draw(_ dirtyRect: NSRect) {

@@ -17,6 +17,8 @@ public struct FreeTextEditingSession: Identifiable {
     public var style: PDFFreeTextStyle
     public let initialText: String
     public let initialStyle: PDFFreeTextStyle
+    public let initialBounds: CGRect
+    public let initialManualSizing: Bool
     public let isNewAnnotation: Bool
 
     public init(
@@ -25,7 +27,9 @@ public struct FreeTextEditingSession: Identifiable {
         annotation: PDFAnnotation,
         text: String,
         style: PDFFreeTextStyle = PDFFreeTextStyle(),
-        isNewAnnotation: Bool = false
+        isNewAnnotation: Bool = false,
+        initialBounds: CGRect? = nil,
+        initialManualSizing: Bool? = nil
     ) {
         self.id = ObjectIdentifier(annotation)
         self.tabID = tabID
@@ -35,6 +39,8 @@ public struct FreeTextEditingSession: Identifiable {
         self.style = style
         self.initialText = text
         self.initialStyle = style
+        self.initialBounds = initialBounds ?? annotation.bounds
+        self.initialManualSizing = initialManualSizing ?? PDFFreeTextStyle.isManuallySized(annotation)
         self.isNewAnnotation = isNewAnnotation
     }
 }
@@ -1624,6 +1630,7 @@ public final class WorkspaceSessionController {
             isFindPresented = true
             findMatchIndex = index
         case .pdf(let page, let index):
+            if activeFreeTextSession?.tabID == tab.id { finishFreeTextEditing() }
             updateTabPDFPosition(tabID: tab.id, pageIndex: page, zoomScale: tab.zoomScale)
             findQuery = query
             isFindPresented = true
@@ -2492,6 +2499,12 @@ public final class WorkspaceSessionController {
     ) {
         guard let idx = tabs.firstIndex(where: { $0.id == tabID }) else { return }
         let oldPage = tabs[idx].pdfPageIndex
+        if oldPage != pageIndex,
+           let session = activeFreeTextSession,
+           session.tabID == tabID,
+           session.pageIndex != pageIndex {
+            finishFreeTextEditing()
+        }
         let resolvedMode = zoomMode ?? tabs[idx].zoomMode
         guard oldPage != pageIndex
             || abs(tabs[idx].zoomScale - zoomScale) > 0.004
@@ -2761,6 +2774,7 @@ public final class WorkspaceSessionController {
     @discardableResult
     func saveDocument(_ tabID: UUID) -> Bool {
         guard let tab = tabs.first(where: { $0.id == tabID }) else { return false }
+        if activeFreeTextSession?.tabID == tabID { finishFreeTextEditing() }
         guard let version = documentVersions[tabID] else { return false }
 
         do {
@@ -3191,6 +3205,7 @@ public final class WorkspaceSessionController {
     public func goToPDFPage(_ index: Int) {
         guard let (tab, doc) = activePDFDocument(), let idx = activeTabIndex else { return }
         let clamped = min(max(0, index), max(0, doc.pageCount - 1))
+        if activeFreeTextSession?.tabID == tab.id { finishFreeTextEditing() }
         updateTabPDFPosition(tabID: tab.id, pageIndex: clamped, zoomScale: tabs[idx].zoomScale, recordHistoryJump: true)
     }
 
@@ -3289,6 +3304,7 @@ public final class WorkspaceSessionController {
         if let pageIndex = location.pageIndex, tabs[idx].kind == .pdf {
             let maxPage = max(0, (pdfDocuments[tabID]?.pageCount ?? Int.max) - 1)
             let clamped = min(max(0, pageIndex), maxPage)
+            if activeFreeTextSession?.tabID == tabID { finishFreeTextEditing() }
             updateTabPDFPosition(tabID: tabID, pageIndex: clamped, zoomScale: tabs[idx].zoomScale)
         } else if let chapterIndex = location.chapterIndex, tabs[idx].kind == .epub {
             epubChapterIndices[tabID] = max(0, chapterIndex)
@@ -3496,6 +3512,7 @@ public final class WorkspaceSessionController {
     }
 
     public func armSignaturePlacement(_ signature: SavedSignature) {
+        if activeFreeTextSession != nil { finishFreeTextEditing() }
         pendingSignatureForPlacement = signature
         pendingImageForPlacement = nil
         pdfInteractionMode = .placeSignature
@@ -3526,6 +3543,7 @@ public final class WorkspaceSessionController {
            !(selection.string ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             applyArmedPDFMarkup(selection, subtype: subtype)
         }
+        if activeFreeTextSession != nil { finishFreeTextEditing() }
         pdfInteractionMode = mode
         showStatus("\(mode.displayLabel) (Esc to exit • ⌥↑/↓ color)")
     }
@@ -3564,6 +3582,9 @@ public final class WorkspaceSessionController {
         if mode != .browse, let tab = activeTab, pdfDocuments[tab.id]?.isEncrypted == true {
             showStatus("Encrypted PDFs are read-only.")
             return
+        }
+        if mode != .freeText, activeFreeTextSession != nil {
+            finishFreeTextEditing()
         }
         pdfInteractionMode = mode
         if mode != .placeSignature {
@@ -3619,6 +3640,7 @@ public final class WorkspaceSessionController {
     }
 
     public func startFreeTextBox(at point: CGPoint, onPageAt pageIndex: Int) {
+        if activeFreeTextSession != nil { finishFreeTextEditing() }
         guard let (tab, doc) = editablePDFDocument() else { return }
         let style = armedTextBoxPreset ?? TextBoxPreferences.load().defaultStyle
         let initialText = ""
@@ -3642,7 +3664,14 @@ public final class WorkspaceSessionController {
     }
 
     public func editExistingFreeText(_ annotation: PDFAnnotation, onPageAt pageIndex: Int) {
-        guard let (tab, _) = editablePDFDocument() else { return }
+        if activeFreeTextSession?.annotation === annotation {
+            armPDFInteractionMode(.freeText)
+            return
+        }
+        if activeFreeTextSession != nil { finishFreeTextEditing() }
+        guard let (tab, doc) = editablePDFDocument(),
+              annotation.page?.document === doc else { return }
+        armPDFInteractionMode(.freeText)
         let font = annotation.font ?? NSFont(name: "HelveticaNeue", size: 15) ?? NSFont.systemFont(ofSize: 15)
         let traits = font.fontDescriptor.symbolicTraits
         let fontName = font.fontName.lowercased()
@@ -3660,6 +3689,7 @@ public final class WorkspaceSessionController {
 
         let isOblique = abs(font.fontDescriptor.matrix?.m21 ?? 0) > 0.05
         let matchedColor = Self.closestTextColorOption(to: annotation.fontColor)
+        let hasBackgroundFill = annotation.color.alphaComponent > 0.1
 
         let style = PDFFreeTextStyle(
             fontFamily: fontFamily,
@@ -3668,7 +3698,8 @@ public final class WorkspaceSessionController {
             isItalic: traits.contains(.italic) || fontName.contains("italic") || fontName.contains("oblique") || isOblique,
             alignment: annotation.alignment,
             textColor: matchedColor,
-            hasBackgroundFill: annotation.color.alphaComponent > 0.1,
+            hasBackgroundFill: hasBackgroundFill,
+            backgroundColor: hasBackgroundFill ? Self.closestBackgroundColorOption(to: annotation.color) : nil,
             borderWidth: annotation.border?.lineWidth ?? 0
         )
         activeFreeTextSession = FreeTextEditingSession(
@@ -3689,6 +3720,23 @@ public final class WorkspaceSessionController {
             let rDist = pow(rgb.redComponent - rc.redComponent, 2) + pow(rgb.greenComponent - rc.greenComponent, 2) + pow(rgb.blueComponent - rc.blueComponent, 2)
             return lDist < rDist
         } ?? .black
+    }
+
+    private static func closestBackgroundColorOption(to color: NSColor) -> PDFTextColorOption? {
+        guard let target = color.usingColorSpace(.deviceRGB) else { return nil }
+        return PDFTextColorOption.allCases.min { lhs, rhs in
+            let leftColor = lhs.nsColor.blended(withFraction: 0.83, of: .white) ?? lhs.nsColor
+            let rightColor = rhs.nsColor.blended(withFraction: 0.83, of: .white) ?? rhs.nsColor
+            let left = leftColor.usingColorSpace(.deviceRGB) ?? leftColor
+            let right = rightColor.usingColorSpace(.deviceRGB) ?? rightColor
+            let leftDistance = pow(target.redComponent - left.redComponent, 2)
+                + pow(target.greenComponent - left.greenComponent, 2)
+                + pow(target.blueComponent - left.blueComponent, 2)
+            let rightDistance = pow(target.redComponent - right.redComponent, 2)
+                + pow(target.greenComponent - right.greenComponent, 2)
+                + pow(target.blueComponent - right.blueComponent, 2)
+            return leftDistance < rightDistance
+        }
     }
 
     /// Cycles the active annotation tool's color when Option+Up / Option+Down is pressed.
@@ -3742,7 +3790,11 @@ public final class WorkspaceSessionController {
                 activeFreeTextSession = nil
                 markPDFDirty(session.tabID)
             } else {
+                PDFFreeTextStyle.setManuallySized(session.initialManualSizing, for: session.annotation)
+                session.annotation.bounds = session.initialBounds
                 session.initialStyle.apply(to: session.annotation, text: session.initialText)
+                session.annotation.bounds = session.initialBounds
+                session.annotation.removeValue(forAnnotationKey: .appearanceDictionary)
                 session.annotation.shouldDisplay = true
                 deleteActiveFreeText()
             }
@@ -3752,19 +3804,28 @@ public final class WorkspaceSessionController {
             registerAnnotationsUndo([session.annotation], actionName: "Text Box", tabID: session.tabID)
         }
         session.annotation.shouldDisplay = true
-        if !session.isNewAnnotation,
-           session.text != session.initialText || session.style != session.initialStyle {
+        let existingTextChanged = session.text != session.initialText
+            || session.style != session.initialStyle
+            || session.annotation.bounds != session.initialBounds
+            || PDFFreeTextStyle.isManuallySized(session.annotation) != session.initialManualSizing
+        if !session.isNewAnnotation, existingTextChanged {
             registerFreeTextEditUndo(
                 session.annotation,
                 oldText: session.initialText,
                 oldStyle: session.initialStyle,
+                oldBounds: session.initialBounds,
+                oldManual: session.initialManualSizing,
                 newText: session.text,
                 newStyle: session.style,
+                newBounds: session.annotation.bounds,
+                newManual: PDFFreeTextStyle.isManuallySized(session.annotation),
                 tabID: session.tabID
             )
         }
         activeFreeTextSession = nil
-        markPDFDirty(session.tabID)
+        if session.isNewAnnotation || existingTextChanged {
+            markPDFDirty(session.tabID)
+        }
     }
 
     public func updateActiveFreeText(text: String? = nil, style: PDFFreeTextStyle? = nil) {
@@ -3807,12 +3868,24 @@ public final class WorkspaceSessionController {
     func resizePDFTextBox(_ annotation: PDFAnnotation, oldBounds: CGRect, wasManual: Bool, manually: Bool, tabID: UUID) {
         guard let page = annotation.page, let doc = pdfDocuments[tabID], page.document === doc,
               !doc.isEncrypted else { return }
+        let proposedBounds = annotation.bounds
+        let activeSession = activeFreeTextSession.flatMap { $0.annotation === annotation ? $0 : nil }
+        let isNewEditingSession = activeSession?.isNewAnnotation == true
+        if activeSession != nil, !isNewEditingSession {
+            annotation.bounds = oldBounds
+            PDFFreeTextStyle.setManuallySized(wasManual, for: annotation)
+            finishFreeTextEditing()
+            guard annotation.page === page else { return }
+            annotation.bounds = proposedBounds
+        }
         PDFFreeTextStyle.setManuallySized(manually, for: annotation)
         let font = annotation.font ?? NSFont.systemFont(ofSize: 15)
         PDFFreeTextStyle.sizeAnnotation(annotation, text: annotation.contents ?? "", font: font)
         guard annotation.bounds != oldBounds || manually != wasManual else { return }
         annotation.removeValue(forAnnotationKey: .appearanceDictionary)
-        registerTextBoxResizeUndo(annotation, bounds: oldBounds, manual: wasManual, tabID: tabID)
+        if !isNewEditingSession {
+            registerTextBoxResizeUndo(annotation, bounds: oldBounds, manual: wasManual, tabID: tabID)
+        }
         markPDFDirty(tabID)
     }
 
@@ -4093,6 +4166,7 @@ public final class WorkspaceSessionController {
         panel.canChooseDirectories = false
         panel.allowedContentTypes = [.image]
         guard panel.runModal() == .OK, let url = panel.url, let image = NSImage(contentsOf: url) else { return }
+        if activeFreeTextSession != nil { finishFreeTextEditing() }
         pendingImageForPlacement = image
         pendingSignatureForPlacement = nil
         pdfInteractionMode = .placeImage
@@ -4276,19 +4350,30 @@ public final class WorkspaceSessionController {
         _ annotation: PDFAnnotation,
         oldText: String,
         oldStyle: PDFFreeTextStyle,
+        oldBounds: CGRect,
+        oldManual: Bool,
         newText: String,
         newStyle: PDFFreeTextStyle,
+        newBounds: CGRect,
+        newManual: Bool,
         tabID: UUID
     ) {
         registerUndoStep(in: tabID, actionName: "Edit Text Box") { manager in
             manager.registerUndo(withTarget: self) { target in
+                PDFFreeTextStyle.setManuallySized(oldManual, for: annotation)
                 oldStyle.apply(to: annotation, text: oldText)
+                annotation.bounds = oldBounds
+                annotation.removeValue(forAnnotationKey: .appearanceDictionary)
                 target.registerFreeTextEditUndo(
                     annotation,
                     oldText: newText,
                     oldStyle: newStyle,
+                    oldBounds: newBounds,
+                    oldManual: newManual,
                     newText: oldText,
                     newStyle: oldStyle,
+                    newBounds: oldBounds,
+                    newManual: oldManual,
                     tabID: tabID
                 )
                 target.markPDFDirty(tabID)
