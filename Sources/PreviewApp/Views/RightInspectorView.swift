@@ -230,6 +230,14 @@ struct RightInspectorView: View {
             ) {
                 session.togglePDFInteractionMode(.ink)
             }
+            if session.pdfInteractionMode == .ink {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Brush Size  \(session.pdfBrushSize, specifier: "%.1f") pt")
+                        .font(.caption.monospacedDigit())
+                    Slider(value: $session.pdfBrushSize, in: 1...20, step: 0.5)
+                        .accessibilityLabel("Brush Size")
+                }
+            }
         }
     }
 

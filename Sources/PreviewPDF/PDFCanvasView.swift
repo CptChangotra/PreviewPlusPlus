@@ -128,6 +128,7 @@ public struct PDFCanvasView: NSViewRepresentable {
     public var displayMode: PDFDisplayMode
     public var interactionMode: PDFInteractionMode
     public var inkColor: NSColor
+    public var brushSize: CGFloat
     public var cursorColor: NSColor
     public var canvasBackgroundColor: NSColor?
     public var searchOptions: DocumentFindOptions
@@ -180,6 +181,7 @@ public struct PDFCanvasView: NSViewRepresentable {
         interactionMode: PDFInteractionMode = .browse,
         inkColor: NSColor = .systemBlue,
         cursorColor: NSColor = .systemYellow,
+        brushSize: CGFloat = 2.5,
         canvasBackgroundColor: NSColor? = nil,
         searchQuery: String = "",
         searchOptions: DocumentFindOptions = DocumentFindOptions(),
@@ -228,6 +230,7 @@ public struct PDFCanvasView: NSViewRepresentable {
         self.interactionMode = interactionMode
         self.inkColor = inkColor
         self.cursorColor = cursorColor
+        self.brushSize = brushSize
         self.canvasBackgroundColor = canvasBackgroundColor
         self.searchQuery = searchQuery
         self.searchOptions = searchOptions
@@ -323,6 +326,7 @@ public struct PDFCanvasView: NSViewRepresentable {
         context.coordinator.updateRedactionOverlays()
         pdfView.interactionMode = interactionMode
         pdfView.inkColor = inkColor
+        pdfView.brushSize = brushSize
         pdfView.cursorColor = cursorColor
         pdfView.pendingPlacementImage = pendingPlacementImage
         pdfView.updateCursorBadgeVisibility()
@@ -833,6 +837,7 @@ public final class InteractivePDFView: PDFView {
     var interactionMode: PDFInteractionMode = .browse
     var inkColor: NSColor = .systemBlue
     var cursorColor: NSColor = .systemYellow
+    var brushSize: CGFloat = 2.5
     var pendingPlacementImage: NSImage?
 
     private struct AnnotationDragSession {
@@ -1395,7 +1400,7 @@ public final class InteractivePDFView: PDFView {
         let layer = CAShapeLayer()
         layer.strokeColor = (interactionMode == .redact ? NSColor.labelColor : inkColor).cgColor
         layer.fillColor = NSColor.clear.cgColor
-        layer.lineWidth = 2.5
+        layer.lineWidth = interactionMode == .ink ? brushSize * scaleFactor : 2.5
         layer.lineCap = .round
         layer.lineJoin = .round
         let path = CGMutablePath()

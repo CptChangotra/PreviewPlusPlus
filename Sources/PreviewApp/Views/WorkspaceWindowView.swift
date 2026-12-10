@@ -988,6 +988,7 @@ struct WorkspaceWindowView: View {
                         ? session.pdfInteractionMode : .browse,
                     inkColor: session.pdfHighlightColor.solidNSColor,
                     cursorColor: isFocusedPane ? session.activeAnnotationCursorColor : .clear,
+                    brushSize: session.pdfBrushSize,
                     canvasBackgroundColor: AppSurfaceColors.contentIslandBackground,
                     searchQuery: isFocusedPane && session.isFindPresented ? session.findQuery : "",
                     searchOptions: session.findOptions,

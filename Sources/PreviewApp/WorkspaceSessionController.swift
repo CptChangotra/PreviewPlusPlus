@@ -181,6 +181,7 @@ public final class WorkspaceSessionController {
     public var activePDFSelection: PDFSelection?
     public var pdfInteractionMode: PDFInteractionMode = .browse
     public var pdfHighlightColor: PDFHighlightColor = .yellow
+    public var pdfBrushSize: Double = 2.5
     public var pdfFreeTextColor: PDFTextColorOption = .black
     public var pendingSignatureForPlacement: SavedSignature?
     public var pendingImageForPlacement: NSImage?
@@ -3819,7 +3820,8 @@ public final class WorkspaceSessionController {
                 points: points,
                 onPageAt: pageIndex,
                 in: doc,
-                color: pdfHighlightColor.solidNSColor
+                color: pdfHighlightColor.solidNSColor,
+                lineWidth: pdfBrushSize
             )
             registerAnnotationsUndo([stroke], actionName: "Ink Stroke", tabID: tab.id)
             markPDFDirty(tab.id)
