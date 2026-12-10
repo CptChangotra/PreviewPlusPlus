@@ -398,11 +398,11 @@ struct TopTabBarView: View {
         HStack(spacing: 4) {
             if session.activeTab?.kind == .pdf {
                 Button {
-                    session.isPDFSearchPresented.toggle()
+                    if session.isFindPresented { session.isFindPresented = false } else { session.openFind() }
                 } label: {
                     Image(systemName: "magnifyingglass")
                         .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(session.isPDFSearchPresented ? Color.accentColor : .secondary)
+                        .foregroundStyle(session.isFindPresented ? Color.accentColor : .secondary)
                         .frame(width: 26, height: 26)
                 }
                 .buttonStyle(.borderless)

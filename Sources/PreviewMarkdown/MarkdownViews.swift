@@ -62,7 +62,7 @@ public final class MarkdownEditorController: ObservableObject {
     private let autocompleteEngine = MarkdownAutocompleteEngine()
     private let highlighter = MarkdownSyntaxHighlighter()
     private let fallbackUndoManager = UndoManager()
-    private var findOnEditorMount = false
+    private var pendingTextMatch: NSRange?
 
     public init() {}
 
@@ -131,32 +131,20 @@ public final class MarkdownEditorController: ObservableObject {
         onUndoStateChanged?()
     }
 
-    public func openFindBar() {
-        performFindAction(.showFindInterface)
+    public func revealTextMatch(_ range: NSRange) {
+        guard let textView else {
+            pendingTextMatch = range
+            return
+        }
+        pendingTextMatch = nil
+        guard range.upperBound <= textView.string.utf16.count else { return }
+        textView.setSelectedRange(range)
+        textView.scrollRangeToVisible(range)
+        textView.showFindIndicator(for: range)
     }
-
-    public func requestFindOnEditorMount() { findOnEditorMount = true }
 
     func editorDidMount() {
-        guard findOnEditorMount else { return }
-        findOnEditorMount = false
-        DispatchQueue.main.async { [weak self] in self?.openFindBar() }
-    }
-
-    public func findNext() {
-        performFindAction(.nextMatch)
-    }
-
-    public func findPrevious() {
-        performFindAction(.previousMatch)
-    }
-
-    private func performFindAction(_ action: NSTextFinder.Action) {
-        guard let textView else { return }
-        textView.window?.makeFirstResponder(textView)
-        let menuItem = NSMenuItem()
-        menuItem.tag = action.rawValue
-        textView.performFindPanelAction(menuItem)
+        if let match = pendingTextMatch { revealTextMatch(match) }
     }
 
     public func printDocument() {
@@ -581,7 +569,6 @@ public struct MarkdownEditorView: NSViewRepresentable {
         textView.isAutomaticDashSubstitutionEnabled = false
         textView.isAutomaticTextReplacementEnabled = false
         textView.isContinuousSpellCheckingEnabled = true
-        textView.usesFindBar = true
         textView.layoutManager?.allowsNonContiguousLayout = true
         textView.textContainerInset = NSSize(width: 28, height: 24)
         textView.font = NSFont.monospacedSystemFont(ofSize: 14, weight: .regular)
