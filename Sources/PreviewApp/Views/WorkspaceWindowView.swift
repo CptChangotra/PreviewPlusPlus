@@ -425,6 +425,9 @@ struct WorkspaceWindowView: View {
                 session.disarmAllTools()
             }
         }
+        .onChange(of: session.dockWindowTitle, initial: true) { _, _ in
+            coordinator.updateWindowTitle(for: session)
+        }
         .focusedSceneValue(\.activeWorkspaceSession, session)
     }
 

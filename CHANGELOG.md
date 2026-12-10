@@ -19,6 +19,7 @@ All notable changes to **Preview++** are documented in this file.
 ### Keep your workspace organized
 - Tags appear before the file extension. When a file belongs to a workspace, Preview++ can ask where to open it.
 - Windows show the active filename, and each tab remembers its own layout. Use Option-Tab or Control-Tab to cycle through open sessions, Command-hover to preview a sidebar file, and Settings to choose what the left pane shows.
+- Dock window menus identify each window by its active file, with workspace/group prefixes and only the active split-pane filename.
 - The `ppp` command can list files, read text, recognize text in scans, and list PDF annotations. Results are available as JSON for scripts.
 
 ### Changed & Fixed

@@ -599,6 +599,26 @@ public final class WorkspaceSessionController {
         return tabs[idx]
     }
 
+    public var dockWindowTitle: String {
+        guard let tab = activeTab else {
+            if let activeGroup {
+                return activeGroup.workspaceID == nil
+                    ? activeGroup.name
+                    : "\(workspace.name) - \(activeGroup.name)"
+            }
+            return workspace.name
+        }
+
+        let filename = tab.kind == .graph ? tab.title : tab.fileURL.lastPathComponent
+        if tab.splitGroupID != nil { return filename }
+        if let activeGroup {
+            return activeGroup.workspaceID == nil
+                ? "\(activeGroup.name) - \(filename)"
+                : "\(workspace.name) - \(filename)"
+        }
+        return isTemporaryWindow ? filename : "\(workspace.name) - \(filename)"
+    }
+
     public var workspaceFileNames: [String] {
         guard let root = workspace.rootURL else { return [] }
         return coordinator.fileSystem.listSupportedFiles(at: root).map { $0.lastPathComponent }
