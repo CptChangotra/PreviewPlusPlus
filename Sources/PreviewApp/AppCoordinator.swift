@@ -788,6 +788,21 @@ public final class AppCoordinator {
         let validURLs = urls.map(\.standardizedFileURL).filter(\.isFileURL)
         guard !validURLs.isEmpty else { return }
 
+        let candidates = candidateWorkspaces(for: validURLs)
+        if !candidates.isEmpty {
+            let startupID = initialLaunchWindowID.flatMap { id -> UUID? in
+                guard let session = sessions[id], session.tabs.isEmpty, session.isWorkspaceAutoOpenActive else { return nil }
+                return id
+            }
+            let id = startupID ?? createStartupWindowID(startWorkspaceCountdown: false)
+            let promptSession = session(for: id)
+            promptSession.promptForWorkspace(candidates, opening: validURLs)
+            focusedSession = promptSession
+            pendingFrontWindowID = id
+            requestOpenWindow(id)
+            return
+        }
+
         if let startupID = initialLaunchWindowID,
            openWindowsBySessionID[startupID]?.window != nil,
            let startupSession = sessions[startupID],
@@ -804,6 +819,26 @@ public final class AppCoordinator {
         }
 
         openFilesIndependently(validURLs)
+    }
+
+    func candidateWorkspaces(for urls: [URL]) -> [Workspace] {
+        guard !urls.isEmpty else { return [] }
+        return workspaces.filter { workspace in
+            let external = Set((try? store.fetchExternalFilePaths(for: workspace.id)) ?? [])
+            return urls.allSatisfy { url in
+                if external.contains(url.standardizedFileURL.path) { return true }
+                guard let root = workspace.rootURL else { return false }
+                return WorkspaceScopeGate.isInsideWorkspace(fileURL: url, workspaceRootURL: root)
+            }
+        }
+    }
+
+    func openFilesWithWorkspaceChoice(_ urls: [URL], from session: WorkspaceSessionController) -> Bool {
+        guard !candidateWorkspaces(for: urls).isEmpty,
+              session.isTemporaryWindow || !candidateWorkspaces(for: urls).contains(where: { $0.id == session.workspace.id })
+        else { return false }
+        openFilesInIndependentWindowOrFreshStartup(urls)
+        return true
     }
 
     /// Leaves the active workspace and opens a single file in a new independent window.
