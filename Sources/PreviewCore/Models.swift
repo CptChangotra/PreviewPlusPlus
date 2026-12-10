@@ -191,6 +191,8 @@ public struct TabState: Identifiable, Codable, Hashable, Sendable {
     public var pdfPageIndex: Int
     public var scrollOffsetY: Double
     public var zoomScale: Double
+    public var pdfLayout: DefaultPDFDisplayMode?
+    public var markdownLayout: MarkdownViewMode?
     public var zoomMode: TabZoomMode
     public var isPinned: Bool
     public var orderIndex: Int
@@ -209,6 +211,8 @@ public struct TabState: Identifiable, Codable, Hashable, Sendable {
         scrollOffsetY: Double = 0,
         zoomScale: Double = 1.0,
         zoomMode: TabZoomMode = .fitWidth,
+        pdfLayout: DefaultPDFDisplayMode? = nil,
+        markdownLayout: MarkdownViewMode? = nil,
         isPinned: Bool = false,
         orderIndex: Int = 0,
         lastAccessedAt: Date = Date(),
@@ -226,6 +230,8 @@ public struct TabState: Identifiable, Codable, Hashable, Sendable {
         self.scrollOffsetY = scrollOffsetY
         self.zoomScale = zoomScale
         self.zoomMode = zoomMode
+        self.pdfLayout = pdfLayout
+        self.markdownLayout = markdownLayout
         self.isPinned = isPinned
         self.orderIndex = orderIndex
         self.lastAccessedAt = lastAccessedAt
@@ -597,6 +603,8 @@ public struct ClosedTabSnapshot: Codable, Equatable, Sendable {
     public var scrollOffsetY: Double
     public var zoomScale: Double
     public var zoomMode: TabZoomMode?
+    public var pdfLayout: DefaultPDFDisplayMode?
+    public var markdownLayout: MarkdownViewMode?
     public var epubChapterIndex: Int?
     public var orderIndex: Int
     public var splitGroupID: UUID?
@@ -610,6 +618,8 @@ public struct ClosedTabSnapshot: Codable, Equatable, Sendable {
         scrollOffsetY: Double = 0,
         zoomScale: Double = 1.0,
         zoomMode: TabZoomMode? = .fitWidth,
+        pdfLayout: DefaultPDFDisplayMode? = nil,
+        markdownLayout: MarkdownViewMode? = nil,
         epubChapterIndex: Int? = nil,
         orderIndex: Int = 0,
         splitGroupID: UUID? = nil,
@@ -622,6 +632,8 @@ public struct ClosedTabSnapshot: Codable, Equatable, Sendable {
         self.scrollOffsetY = scrollOffsetY
         self.zoomScale = zoomScale
         self.zoomMode = zoomMode
+        self.pdfLayout = pdfLayout
+        self.markdownLayout = markdownLayout
         self.epubChapterIndex = epubChapterIndex
         self.orderIndex = orderIndex
         self.splitGroupID = splitGroupID

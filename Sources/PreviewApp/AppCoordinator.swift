@@ -346,6 +346,8 @@ public final class AppCoordinator {
             scrollOffsetY: tab.scrollOffsetY,
             zoomScale: tab.zoomScale,
             zoomMode: tab.zoomMode,
+            pdfLayout: tab.pdfLayout,
+            markdownLayout: tab.markdownLayout,
             epubChapterIndex: epubChapterIndex,
             orderIndex: index
         )
@@ -512,6 +514,8 @@ public final class AppCoordinator {
                 scrollOffsetY: tab.scrollOffsetY,
                 zoomScale: tab.zoomScale,
                 zoomMode: tab.zoomMode,
+                pdfLayout: tab.pdfLayout,
+                markdownLayout: tab.markdownLayout,
                 epubChapterIndex: session.epubChapterIndices[tab.id],
                 orderIndex: idx,
                 splitGroupID: tab.splitGroupID,
