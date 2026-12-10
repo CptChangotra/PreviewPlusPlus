@@ -155,7 +155,15 @@ extension WorkspaceSessionController {
     func renameSidebarItem(at sourceURL: URL, to newName: String) -> Result<URL, Error> {
         fileWatcher?.suppressNotifications(for: 0.65)
         do {
-            let destination = try coordinator.renameWorkspaceItem(sourceURL, to: newName)
+            let tag = self.tag(for: sourceURL.path)
+            let proposed = URL(fileURLWithPath: newName)
+            let suffix = " #" + tag.rawValue
+            let stem = proposed.deletingPathExtension().lastPathComponent
+            let fileExtension = proposed.pathExtension
+            let name = tag == .none || stem.hasSuffix(suffix)
+                ? newName
+                : stem + suffix + (fileExtension.isEmpty ? "" : "." + fileExtension)
+            let destination = try coordinator.renameWorkspaceItem(sourceURL, to: name)
             renamingSidebarPath = nil
             activeLinkIndex?.renameFile(from: sourceURL, to: destination)
             return .success(destination)
