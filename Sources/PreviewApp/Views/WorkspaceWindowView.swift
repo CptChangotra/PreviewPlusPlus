@@ -483,24 +483,18 @@ struct WorkspaceWindowView: View {
             }
 
             GeometryReader { geo in
-                ZStack(alignment: .topTrailing) {
-                    splitPanesCanvas(availableWidth: geo.size.width)
-                        .onAppear {
-                            session.availableCanvasWidth = geo.size.width
-                        }
-                        .onChange(of: geo.size.width) { _, newWidth in
-                            session.availableCanvasWidth = newWidth
-                        }
-
-                    // Live FreeText mini-pane bulging out from the right pane edge
-                    if session.activeFreeTextSession != nil {
-                        FreeTextInspectorMiniPane(session: session)
-                            .padding(.top, 12)
-                            .padding(.trailing, 8)
-                            .transition(.move(edge: .trailing).combined(with: .opacity))
+                splitPanesCanvas(availableWidth: geo.size.width)
+                    .onAppear { session.availableCanvasWidth = geo.size.width }
+                    .onChange(of: geo.size.width) { _, newWidth in
+                        session.availableCanvasWidth = newWidth
                     }
+            }
+            .overlay(alignment: .topTrailing) {
+                if session.activeFreeTextSession != nil {
+                    FreeTextInspectorMiniPane(session: session)
+                        .padding(.top, 12)
+                        .padding(.trailing, 8)
                 }
-                .animation(.easeOut(duration: 0.16), value: session.activeFreeTextSession != nil)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
@@ -1778,12 +1772,12 @@ private struct SidePanelSurface<PanelShape: Shape>: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .background(Color(nsColor: AppSurfaceColors.sidePanelBackground))
             .overlay {
                 shape.stroke(AppSurfaceColors.islandBorderStroke, lineWidth: 1)
                     .allowsHitTesting(false)
             }
             .clipShape(shape)
+            .glassEffect(.regular, in: shape)
     }
 }
 

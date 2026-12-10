@@ -2,7 +2,7 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-APP_VERSION="${1:-0.5.0}"
+APP_VERSION="${1:-1.2.0}"
 BUILD_NUMBER="${PREVIEW_BUILD_NUMBER:-1}"
 UNIVERSAL=false
 

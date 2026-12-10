@@ -2,6 +2,25 @@
 
 All notable changes to **Preview++** are documented in this file.
 
+## [1.2.0] - 2026-12-10
+
+### Find what you need
+- Press Command-F to find text in a document, or Command-Shift-F to search filenames and contents across your workspace. Results show the matching text and take you to it. Search can match case, match whole words, use patterns, or ignore accents and spacing.
+- Search for and select text in scanned PDFs and images. Text recognition runs on your Mac.
+- Files and search results sort in the order you’d expect, with File 2 before File 10.
+
+### Take notes and mark up PDFs
+- Edits save automatically. New Markdown notes start blank and go into the selected folder, or the workspace’s main folder if none is selected.
+- Embed a PDF directly in a Markdown note, choose its starting page, zoom with its own controls, and drag to resize it. Math from Obsidian notes renders offline, including aligned equations, matrices, and custom commands.
+- Convert Markdown to PDF and back on your Mac. PDFs exported from Preview++ keep the original Markdown, including headings, lists, code, and equations.
+- Preview sticky notes as you type. Text boxes grow to fit, can be resized from either side or the bottom corner, and support named presets. Adjust the drawing brush size, snap annotations into alignment, and erase annotations with Undo. Highlight the same text again to remove the highlight.
+- Annotation shortcuts use Control. Press Control-Shift-N for a sticky note. The redaction tool uses a crosshair and covers marked content with solid black in the exported copy.
+
+### Keep your workspace organized
+- Tags appear before the file extension. When a file belongs to a workspace, Preview++ can ask where to open it.
+- Windows show the active filename, and each tab remembers its own layout. Use Option-Tab or Control-Tab to cycle through open sessions, Command-hover to preview a sidebar file, and Settings to choose what the left pane shows.
+- The `ppp` command can list files, read text, recognize text in scans, and list PDF annotations. Results are available as JSON for scripts.
+
 ## [1.1.0] - 2026-12-07
 
 ### Added

@@ -80,6 +80,22 @@ final class EmbeddedPDFTests: XCTestCase {
         XCTAssertTrue(pdfViews.allSatisfy { $0.document === first })
         let pages = Set(pdfViews.compactMap { view in view.currentPage.map { first.index(for: $0) } })
         XCTAssertGreaterThan(pages.count, 1)
+        let block = try XCTUnwrap(visible.first)
+        let zoomedView = try XCTUnwrap(pdfViews.first)
+        let otherView = try XCTUnwrap(pdfViews.dropFirst().first)
+        try await Task.sleep(for: .milliseconds(50))
+        let initialZoom = zoomedView.scaleFactor
+        let otherZoom = otherView.scaleFactor
+        let zoomIn = try XCTUnwrap(descendants(of: block).compactMap { $0 as? NSButton }.first { $0.toolTip == "Zoom In" })
+        let fitWidth = try XCTUnwrap(descendants(of: block).compactMap { $0 as? NSButton }.first { $0.toolTip == "Fit Width" })
+        zoomIn.performClick(nil)
+        try await Task.sleep(for: .milliseconds(50))
+        XCTAssertGreaterThan(zoomedView.scaleFactor, initialZoom)
+        XCTAssertEqual(otherView.scaleFactor, otherZoom, accuracy: 0.001)
+        fitWidth.performClick(nil)
+        try await Task.sleep(for: .milliseconds(50))
+        XCTAssertEqual(zoomedView.scaleFactor, initialZoom, accuracy: 0.01)
+
     }
 
 }
