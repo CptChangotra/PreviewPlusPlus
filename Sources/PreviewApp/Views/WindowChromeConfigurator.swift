@@ -334,7 +334,7 @@ struct WindowChromeConfigurator: NSViewRepresentable {
                             .intersection([.command, .option, .control, .shift])
 
                         // Ctrl+Tab / Ctrl+Shift+Tab: window-scoped MRU tab switcher
-                        if event.keyCode == 48 && (modifiers == .control || modifiers == [.control, .shift]) {
+                        if event.keyCode == 48 && [.control, [.control, .shift], .option, [.option, .shift]].contains(modifiers) {
                             let backward = modifiers.contains(.shift)
                             if self.onCtrlTabPressed(backward) {
                                 return nil
@@ -419,7 +419,7 @@ struct WindowChromeConfigurator: NSViewRepresentable {
                               event.window === win else {
                             return event
                         }
-                        if !event.modifierFlags.contains(.control) {
+                        if event.modifierFlags.intersection([.control, .option]).isEmpty {
                             self.onControlReleased()
                         }
                         return event

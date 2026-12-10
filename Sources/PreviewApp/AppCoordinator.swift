@@ -1106,7 +1106,40 @@ public final class AppCoordinator {
         }
     }
 
+    @ObservationIgnored private var recentWindowIDs: [UUID] = []
+    @ObservationIgnored private var windowCycleOrder: [UUID] = []
+    @ObservationIgnored private var windowCycleIndex = 0
+
+    func cycleWindows(backward: Bool, from session: WorkspaceSessionController) -> Bool {
+        let open = openWindowsBySessionID.keys.filter { openWindowsBySessionID[$0]?.window != nil }
+        guard open.count > 1 else { return false }
+        if windowCycleOrder.isEmpty {
+            let current = windowKey(for: session)
+            windowCycleOrder = [current] + recentWindowIDs.filter { $0 != current && open.contains($0) }
+            windowCycleOrder += open.filter { !windowCycleOrder.contains($0) }
+            windowCycleIndex = 0
+        }
+        let count = windowCycleOrder.count
+        for _ in 0..<count {
+            windowCycleIndex = (windowCycleIndex + (backward ? -1 : 1) + count) % count
+            let id = windowCycleOrder[windowCycleIndex]
+            if let window = openWindowsBySessionID[id]?.window {
+                if window.isMiniaturized { window.deminiaturize(nil) }
+                bringWindowToFront(id)
+                return true
+            }
+        }
+        return false
+    }
+
+    func finishWindowCycle() {
+        windowCycleOrder = []
+    }
+
     public func markSessionFocused(_ session: WorkspaceSessionController) {
+        let key = windowKey(for: session)
+        recentWindowIDs.removeAll { $0 == key || openWindowsBySessionID[$0]?.window == nil }
+        recentWindowIDs.insert(key, at: 0)
         focusedSession = session
         if !session.isTemporaryWindow && isPersistedWorkspace(session.workspace.id) {
             markWorkspaceActive(session.workspace.id)
