@@ -1083,6 +1083,9 @@ struct WorkspaceWindowView: View {
                     onFitMetricsChanged: { metrics in
                         session.updatePDFFitMetrics(metrics, for: tab.id)
                     },
+                    onTextBoxResized: { annotation, oldBounds, wasManual, manually in
+                        session.resizePDFTextBox(annotation, oldBounds: oldBounds, wasManual: wasManual, manually: manually, tabID: tab.id)
+                    },
                     onAnnotationMoved: { annotation, sourcePageIndex, originalBounds, targetPageIndex, finalBounds in
                         session.focusPane(pane.id)
                         session.movePDFAnnotation(
