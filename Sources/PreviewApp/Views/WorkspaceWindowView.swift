@@ -387,7 +387,7 @@ struct WorkspaceWindowView: View {
                 },
                 onNumberKeyPressed: { number in
                     guard session.isWorkspaceAutoOpenActive,
-                          let ws = coordinator.workspaces.first(where: { $0.number == number }) else {
+                          let ws = (session.workspaceOpenCandidates ?? coordinator.workspaces).first(where: { $0.number == number }) else {
                         return false
                     }
                     session.chooseStartupWorkspace(ws)
@@ -1321,7 +1321,8 @@ struct WorkspaceWindowView: View {
     }
 
     private var workspaceCountdownOverlay: some View {
-        let defaultWS = coordinator.previousUsedWorkspace
+        let choosingFileWorkspace = session.workspaceOpenCandidates != nil
+        let defaultWS = choosingFileWorkspace ? nil : coordinator.previousUsedWorkspace
         let defaultName = defaultWS?.name ?? "Previous Workspace"
         let defaultColor = defaultWS?.color.swiftUIColor ?? Color.accentColor
 
@@ -1359,10 +1360,10 @@ struct WorkspaceWindowView: View {
                         .frame(width: 34, height: 34)
 
                         VStack(alignment: .leading, spacing: 2) {
-                            Text("Opening “\(defaultName)” in \(displaySec)s")
+                            Text(choosingFileWorkspace ? "Open in a Workspace" : "Opening “\(defaultName)” in \(displaySec)s")
                                 .font(.system(size: 13.5, weight: .semibold))
                                 .monospacedDigit()
-                            Text("Pick a workspace below, press 1–9, or stay independent (Esc)")
+                            Text(choosingFileWorkspace ? "Opening independently in \(displaySec)s unless you pick a workspace" : "Pick a workspace below, press 1–9, or stay independent (Esc)")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                         }
@@ -1405,8 +1406,8 @@ struct WorkspaceWindowView: View {
 
     @ViewBuilder
     private func countdownSelectionList(defaultID: UUID?) -> some View {
-        let ordered = coordinator.workspaces
-        let independentGroups = Array(coordinator.independentGroups.prefix(4))
+        let ordered = session.workspaceOpenCandidates ?? coordinator.workspaces
+        let independentGroups = session.workspaceOpenCandidates == nil ? Array(coordinator.independentGroups.prefix(4)) : []
         let listHeight = min(
             385,
             CGFloat(max(1, ordered.count) * 39 + independentGroups.count * 36 + (independentGroups.isEmpty ? 0 : 23))

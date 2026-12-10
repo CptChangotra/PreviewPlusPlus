@@ -1037,12 +1037,32 @@ public final class WorkspaceSessionController {
         }
     }
 
+    var workspaceOpenCandidates: [Workspace]?
+    private var workspaceChoiceFiles: [URL] = []
+
+    func promptForWorkspace(_ candidates: [Workspace], opening files: [URL]) {
+        workspaceOpenCandidates = candidates
+        workspaceChoiceFiles = files
+        startWorkspaceAutoOpenCountdown()
+    }
+
+    private func openPendingWorkspaceFiles() {
+        let files = workspaceChoiceFiles
+        workspaceChoiceFiles = []
+        workspaceOpenCandidates = nil
+        for file in files { openFile(file, inNewTab: true, allowOutsideWorkspacePrompt: false) }
+    }
+
     public func completeWorkspaceAutoOpenTimeout() {
         guard isWorkspaceAutoOpenActive, tabs.isEmpty else {
             cancelWorkspaceAutoOpen()
             return
         }
         cancelWorkspaceAutoOpen()
+        if workspaceOpenCandidates != nil {
+            stayIndependentWindow()
+            return
+        }
         if let target = coordinator.previousUsedWorkspace {
             switchWorkspace(to: target)
         }
@@ -1051,6 +1071,7 @@ public final class WorkspaceSessionController {
     public func chooseStartupWorkspace(_ target: Workspace) {
         cancelWorkspaceAutoOpen()
         switchWorkspace(to: target)
+        openPendingWorkspaceFiles()
     }
 
     public func chooseStartupGroup(_ group: WorkspaceGroup) {
@@ -1079,6 +1100,7 @@ public final class WorkspaceSessionController {
 
     public func stayIndependentWindow() {
         becomeIndependentWindow()
+        openPendingWorkspaceFiles()
         showStatus("Staying in independent window")
     }
 
@@ -2410,6 +2432,7 @@ public final class WorkspaceSessionController {
             panel.directoryURL = root
         }
         if panel.runModal() == .OK {
+            if coordinator.openFilesWithWorkspaceChoice(panel.urls, from: self) { return }
             for (idx, url) in panel.urls.enumerated() {
                 openFile(url, inNewTab: idx > 0)
             }
