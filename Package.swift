@@ -60,7 +60,7 @@ let package = Package(
         ),
         .executableTarget(
             name: "PreviewCLI",
-            dependencies: ["PreviewCore"]
+            dependencies: ["PreviewCore", "PreviewPDF", "PreviewEPUB"]
         ),
         .testTarget(
             name: "PreviewCoreTests",
