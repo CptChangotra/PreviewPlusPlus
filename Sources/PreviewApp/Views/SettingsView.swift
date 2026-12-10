@@ -441,6 +441,8 @@ private struct PanelsAndViewsSettingsTab: View {
 
     var body: some View {
         Form {
+            SidebarContentFilterSettings()
+
             Section("Default Pane Visibility") {
                 Toggle("Show Left Pane by Default", isOn: binding(\.defaultShowLeftSidebar))
                 Toggle("Show Right Tools Inspector by Default", isOn: binding(\.defaultShowRightInspector))

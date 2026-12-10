@@ -40,6 +40,7 @@
 		AA0001010000000000000031 /* FindOptionsControls.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0001010000000000000031 /* FindOptionsControls.swift */; };
 		AA0001010000000000000032 /* WorkspaceContentSearchView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0001010000000000000032 /* WorkspaceContentSearchView.swift */; };
 		AA0001010000000000000033 /* TextBoxSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0001010000000000000033 /* TextBoxSettingsView.swift */; };
+		AA0001010000000000000034 /* SidebarContentFilterSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0001010000000000000034 /* SidebarContentFilterSettings.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -72,6 +73,7 @@
 		BB0001010000000000000031 /* FindOptionsControls.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FindOptionsControls.swift; sourceTree = "<group>"; };
 		BB0001010000000000000032 /* WorkspaceContentSearchView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkspaceContentSearchView.swift; sourceTree = "<group>"; };
 		BB0001010000000000000033 /* TextBoxSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TextBoxSettingsView.swift; sourceTree = "<group>"; };
+		BB0001010000000000000034 /* SidebarContentFilterSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SidebarContentFilterSettings.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -144,6 +146,7 @@
 				BB0001010000000000000031 /* FindOptionsControls.swift */,
 				BB0001010000000000000032 /* WorkspaceContentSearchView.swift */,
 				BB0001010000000000000033 /* TextBoxSettingsView.swift */,
+				BB0001010000000000000034 /* SidebarContentFilterSettings.swift */,
 			);
 			path = Views;
 			sourceTree = "<group>";
@@ -267,6 +270,7 @@
 				AA0001010000000000000031 /* FindOptionsControls.swift in Sources */,
 				AA0001010000000000000032 /* WorkspaceContentSearchView.swift in Sources */,
 				AA0001010000000000000033 /* TextBoxSettingsView.swift in Sources */,
+				AA0001010000000000000034 /* SidebarContentFilterSettings.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
