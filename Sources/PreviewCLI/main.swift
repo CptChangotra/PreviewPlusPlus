@@ -87,6 +87,7 @@ do {
         printZshCompletionCandidates(kind)
         exit(0)
     }
+    if let status = DocumentCommands.run(rawArgs) { exit(status) }
     let parsed = try CLIArgumentParser.parse(arguments: rawArgs)
     let fm = FileManager.default
     var commandToEnqueue: CLICommand? = parsed

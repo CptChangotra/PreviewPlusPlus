@@ -55,6 +55,10 @@ public struct CLIArgumentParser: Sendable {
     Usage:
       ppp                                     Open Preview++
       ppp <file> [<file2> ...]                Open one or more files
+      ppp list [folder]                      List supported files as JSON
+      ppp read <file>                        Read document text as JSON
+      ppp ocr <file>                         Recognize text in a PDF or image as JSON
+      ppp annotations <file>                 List PDF annotations as JSON
       ppp <file>... -g                        Open files as an independent group
       ppp <file>... -g -t                     Open files as a temporary independent group
       ppp <file>... -g -<workspace>           Open files as a group in an existing workspace
