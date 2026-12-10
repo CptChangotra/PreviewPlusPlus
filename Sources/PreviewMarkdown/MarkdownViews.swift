@@ -57,6 +57,7 @@ public final class MarkdownEditorController: ObservableObject {
     public weak var textView: NSTextView?
     public weak var webView: WKWebView?
     public var onUndoStateChanged: (() -> Void)?
+    public var onEditingEnded: (() -> Void)?
     @Published public var headingScrollRequest: MarkdownHeadingScrollRequest?
     private let autocompleteEngine = MarkdownAutocompleteEngine()
     private let highlighter = MarkdownSyntaxHighlighter()
@@ -943,6 +944,10 @@ public struct MarkdownEditorView: NSViewRepresentable {
                 view.removeFromSuperview()
             }
             activeCardViews.removeAll()
+        }
+
+        public func textDidEndEditing(_ notification: Notification) {
+            parent.controller?.onEditingEnded?()
         }
 
         public func textDidChange(_ notification: Notification) {

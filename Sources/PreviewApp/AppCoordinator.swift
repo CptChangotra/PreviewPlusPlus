@@ -72,7 +72,11 @@ final class WorkspaceWindow: NSWindow, NSWindowDelegate {
     }
 
     func windowShouldClose(_ sender: NSWindow) -> Bool {
-        session?.confirmLeavingDocuments(action: "Close Window") ?? true
+        session?.flushAutosaves() ?? true
+    }
+
+    func windowDidResignKey(_ notification: Notification) {
+        _ = session?.flushAutosaves()
     }
 
     func windowDidFailToEnterFullScreen(_ window: NSWindow) {
@@ -122,7 +126,7 @@ public final class AppCoordinator {
 
     func confirmQuit() -> Bool {
         for session in Array(sessions.values) where session.hasDirtyDocuments {
-            guard session.confirmLeavingDocuments(action: "Quit") else { return false }
+            guard session.flushAutosaves() else { return false }
         }
         return true
     }

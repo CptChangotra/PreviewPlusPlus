@@ -289,18 +289,6 @@ struct PreviewCommands: Commands {
         }
 
         CommandGroup(replacing: .saveItem) {
-            Button("Save") {
-                activeSession?.saveActiveDocument()
-            }
-            .keyboardShortcut("s", modifiers: .command)
-            .disabled(activeSession?.activeTab == nil)
-
-            Button("Save As…") {
-                activeSession?.saveActiveDocumentAs()
-            }
-            .keyboardShortcut("s", modifiers: [.command, .shift])
-            .disabled(activeSession?.activeTab == nil)
-
             Button("Export as PDF…") {
                 activeSession?.exportActiveDocumentAsPDF()
             }

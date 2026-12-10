@@ -328,9 +328,6 @@ struct RightInspectorView: View {
             compactActionRow(icon: "trash", title: "Delete Page", shortcut: "⌘⌥⌫") {
                 session.deleteCurrentPDFPage()
             }
-            compactActionRow(icon: "square.and.arrow.down", title: "Save PDF", shortcut: "⌘S") {
-                session.saveActivePDF()
-            }
             compactActionRow(icon: "selection.pin.in.out", title: "Mark Redaction", isActive: session.pdfInteractionMode == .redact) {
                 session.armPDFInteractionMode(.redact)
             }
@@ -397,9 +394,6 @@ struct RightInspectorView: View {
             }
             compactActionRow(icon: "tablecells", title: "Insert Table", shortcut: "⌘⇧K") {
                 session.markdownController(for: tab.id).insertSnippet("\n| Column 1 | Column 2 |\n| --- | --- |\n|  |  |\n")
-            }
-            compactActionRow(icon: "square.and.arrow.down", title: "Save Note", shortcut: "⌘S") {
-                session.saveMarkdown(for: tab.id)
             }
             compactActionRow(icon: "doc.richtext", title: "Export as PDF…", shortcut: "⌘⇧E") {
                 session.exportActiveDocumentAsPDF()
