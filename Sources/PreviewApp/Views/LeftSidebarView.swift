@@ -926,6 +926,7 @@ private struct FileTreeRow: View {
                     rowWindowFrame = frame
                 }
                 .accessibilityLabel(node.name)
+                .modifier(CommandFileHoverPreview(url: node.url))
                 .onHover(perform: updateHover)
                 .onDrag { NSItemProvider(object: node.url as NSURL) }
                 .contextMenu {
