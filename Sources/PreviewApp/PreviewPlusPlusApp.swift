@@ -452,19 +452,19 @@ struct PreviewCommands: Commands {
             Button("Highlight (Apply / Arm Selection)") {
                 activeSession?.triggerPDFMarkup(.highlight)
             }
-            .keyboardShortcut("h", modifiers: [.command, .shift])
+            .keyboardShortcut("h", modifiers: [.control, .shift])
             .disabled(activeKind != .pdf)
 
             Button("Underline (Apply / Arm Selection)") {
                 activeSession?.triggerPDFMarkup(.underline)
             }
-            .keyboardShortcut("u", modifiers: [.command, .shift])
+            .keyboardShortcut("u", modifiers: [.control, .shift])
             .disabled(activeKind != .pdf)
 
             Button("Strikethrough (Apply / Arm Selection)") {
                 activeSession?.triggerPDFMarkup(.strikeOut)
             }
-            .keyboardShortcut("x", modifiers: [.command, .shift])
+            .keyboardShortcut("x", modifiers: [.control, .shift])
             .disabled(activeKind != .pdf)
 
             Divider()
@@ -472,18 +472,19 @@ struct PreviewCommands: Commands {
             Button("Sticky Note") {
                 activeSession?.togglePDFInteractionMode(.stickyNote)
             }
+            .keyboardShortcut("n", modifiers: [.control, .shift])
             .disabled(activeKind != .pdf)
 
             Button("Text Box") {
                 activeSession?.togglePDFInteractionMode(.freeText)
             }
-            .keyboardShortcut("t", modifiers: [.command, .option])
+            .keyboardShortcut("t", modifiers: [.control, .option])
             .disabled(activeKind != .pdf)
 
             Button("Freehand Draw (Ink)") {
                 activeSession?.togglePDFInteractionMode(.ink)
             }
-            .keyboardShortcut("d", modifiers: [.command, .shift])
+            .keyboardShortcut("d", modifiers: [.control, .shift])
             .disabled(activeKind != .pdf)
 
             Menu("Shapes") {
@@ -496,6 +497,7 @@ struct PreviewCommands: Commands {
             Button("Erase Annotation") {
                 activeSession?.togglePDFInteractionMode(.eraseInk)
             }
+            .keyboardShortcut("e", modifiers: [.control, .shift])
             .disabled(activeKind != .pdf)
 
             Button("Export Flattened PDF…") {
@@ -506,6 +508,7 @@ struct PreviewCommands: Commands {
             Button("Mark Redaction") {
                 activeSession?.armPDFInteractionMode(.redact)
             }
+            .keyboardShortcut("r", modifiers: [.control, .shift])
             .disabled(activeKind != .pdf)
 
             Button("Export Redacted Copy…") {
@@ -518,7 +521,7 @@ struct PreviewCommands: Commands {
             Button("Sign PDF") {
                 activeSession?.toggleSignatureTool()
             }
-            .keyboardShortcut("g", modifiers: [.command, .option])
+            .keyboardShortcut("g", modifiers: [.control, .option])
             .disabled(activeKind != .pdf)
 
             Divider()
@@ -526,7 +529,7 @@ struct PreviewCommands: Commands {
             Button("Insert Image…") {
                 activeSession?.pickAndEmbedImageOnCurrentPage()
             }
-            .keyboardShortcut("i", modifiers: [.command, .shift])
+            .keyboardShortcut("i", modifiers: [.control, .shift])
             .disabled(activeKind != .pdf)
 
             Button("Add Blank Page") {
@@ -577,7 +580,7 @@ struct PreviewCommands: Commands {
             Button("Auto-Format Document") {
                 activeSession?.autoFormatActiveMarkdown()
             }
-            .keyboardShortcut("f", modifiers: [.command, .shift])
+            .keyboardShortcut("f", modifiers: [.control, .shift])
             .disabled(activeKind != .markdown)
 
             Divider()
