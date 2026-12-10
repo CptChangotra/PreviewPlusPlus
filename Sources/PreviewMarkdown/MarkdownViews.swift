@@ -314,6 +314,45 @@ final class MarkdownNSTextView: NSTextView {
     var isInsideWorkspace = true
     let isolatedUndoManager = UndoManager()
 
+    var onPDFLinkHover: ((CGPoint, Bool) -> Void)?
+    private var pdfTrackingArea: NSTrackingArea?
+    private var pdfModifierMonitor: Any?
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let pdfTrackingArea { removeTrackingArea(pdfTrackingArea) }
+        let area = NSTrackingArea(
+            rect: .zero, options: [.inVisibleRect, .mouseMoved, .mouseEnteredAndExited, .activeInKeyWindow],
+            owner: self
+        )
+        addTrackingArea(area)
+        pdfTrackingArea = area
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if let pdfModifierMonitor { NSEvent.removeMonitor(pdfModifierMonitor) }
+        pdfModifierMonitor = nil
+        guard window != nil else { return }
+        pdfModifierMonitor = NSEvent.addLocalMonitorForEvents(matching: .flagsChanged) { [weak self] event in
+            if let self, let window, event.window === window {
+                let point = convert(window.mouseLocationOutsideOfEventStream, from: nil)
+                onPDFLinkHover?(point, visibleRect.contains(point) && event.modifierFlags.contains(.command))
+            }
+            return event
+        }
+    }
+
+    override func mouseMoved(with event: NSEvent) {
+        onPDFLinkHover?(convert(event.locationInWindow, from: nil), event.modifierFlags.contains(.command))
+        super.mouseMoved(with: event)
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        onPDFLinkHover?(.zero, false)
+        super.mouseExited(with: event)
+    }
+
     override func setFrameSize(_ newSize: NSSize) {
         super.setFrameSize(newSize)
         let maxLineWidth: CGFloat = 680
@@ -481,6 +520,8 @@ public struct MarkdownEditorView: NSViewRepresentable {
     public var livePreviewImages: Bool
     public var loadRemoteImages: Bool
     public var assetRevision: Int
+    public var noteBaseDirectory: URL?
+    public var noteWorkspaceRoot: URL?
     public var onResolveImage: ((String, Bool) -> URL?)?
     public var onLinkClick: ((MarkdownRenderedLinkClick) -> Void)?
     public var onImageAction: ((InlineImageContextAction) -> Void)?
@@ -500,6 +541,8 @@ public struct MarkdownEditorView: NSViewRepresentable {
         livePreviewImages: Bool = true,
         loadRemoteImages: Bool = false,
         assetRevision: Int = 0,
+        noteBaseDirectory: URL? = nil,
+        noteWorkspaceRoot: URL? = nil,
         onResolveImage: ((String, Bool) -> URL?)? = nil,
         onLinkClick: ((MarkdownRenderedLinkClick) -> Void)? = nil,
         onImageAction: ((InlineImageContextAction) -> Void)? = nil,
@@ -518,6 +561,8 @@ public struct MarkdownEditorView: NSViewRepresentable {
         self.livePreviewImages = livePreviewImages
         self.loadRemoteImages = loadRemoteImages
         self.assetRevision = assetRevision
+        self.noteBaseDirectory = noteBaseDirectory
+        self.noteWorkspaceRoot = noteWorkspaceRoot
         self.onResolveImage = onResolveImage
         self.onLinkClick = onLinkClick
         self.onImageAction = onImageAction
@@ -579,6 +624,9 @@ public struct MarkdownEditorView: NSViewRepresentable {
         textView.isHorizontallyResizable = false
         textView.textContainer?.widthTracksTextView = true
 
+        textView.onPDFLinkHover = { [weak coordinator = context.coordinator] point, command in
+            coordinator?.hoverPDFLink(at: point, command: command)
+        }
         textView.delegate = context.coordinator
         textView.string = text
         scrollView.documentView = textView
@@ -644,6 +692,11 @@ public struct MarkdownEditorView: NSViewRepresentable {
         private var isUpdatingInternally = false
         private var previouslyHighlighted = false
         var lastIsDarkAppearance: Bool?
+        private var pdfEmbeds: [MarkdownPDFEmbed] = []
+        private var activePDFBlocks: [Int: EmbeddedPDFBlockView] = [:]
+        private var pdfBlockViewports: [Int: EmbeddedPDFViewport] = [:]
+        private let pdfResolver = MarkdownPDFResolver()
+        private let pdfHoverPreview = FileHoverPreview()
         private var liveImages: [LiveImageEntry] = []
         private var activeCardViews: [Int: InlineMarkdownImageCardView] = [:]
         private var selectedSyntaxRange: NSRange?
@@ -771,25 +824,18 @@ public struct MarkdownEditorView: NSViewRepresentable {
         }
 
         private func applyLiveImageSpacingAndCards(in view: NSTextView) {
-            guard parent.isInsideWorkspace, parent.livePreviewImages, let storage = view.textStorage else {
-                liveImages = []
-                clearAllCardViews()
-                return
-            }
+            guard let storage = view.textStorage else { return }
             let text = storage.string
             let ns = text as NSString
             let parsed = WorkspaceLinkParser.parse(markdown: text)
-            guard !parsed.images.isEmpty else {
-                liveImages = []
-                clearAllCardViews()
-                return
-            }
+            pdfEmbeds = MarkdownPDFEmbed.parse(text, ignoring: parsed.codeBlockRanges)
+            pdfResolver.configure(base: parent.noteBaseDirectory, workspace: parent.noteWorkspaceRoot, revision: parent.assetRevision)
 
             let columnWidth = max(240, min(680, view.bounds.width - view.textContainerInset.width * 2 - 12))
             var nextEntries: [LiveImageEntry] = []
             var spacingByParagraph: [Int: (range: NSRange, height: CGFloat)] = [:]
 
-            for img in parsed.images {
+            for img in (parent.isInsideWorkspace && parent.livePreviewImages ? parsed.images : []) {
                 guard img.rangeLocation < ns.length else { continue }
                 let paraRange = ns.paragraphRange(for: NSRange(location: img.rangeLocation, length: 0))
                 let resolvedURL: URL?
@@ -819,6 +865,12 @@ public struct MarkdownEditorView: NSViewRepresentable {
 
             liveImages = nextEntries
             storage.beginEditing()
+            for embed in pdfEmbeds where !isEditing(embed, in: view) {
+                let paragraph = ns.paragraphRange(for: embed.range)
+                let old = spacingByParagraph[paragraph.location]?.height ?? 0
+                spacingByParagraph[paragraph.location] = (paragraph, old + CGFloat(embed.height) + 10)
+                storage.addAttribute(.foregroundColor, value: NSColor.clear, range: embed.range)
+            }
             for (_, item) in spacingByParagraph {
                 guard item.range.location + item.range.length <= storage.length else { continue }
                 let existingStyle = storage.attribute(.paragraphStyle, at: item.range.location, effectiveRange: nil) as? NSParagraphStyle
@@ -835,6 +887,7 @@ public struct MarkdownEditorView: NSViewRepresentable {
         }
 
         func layoutVisibleImageCards() {
+            layoutVisiblePDFBlocks()
             guard let textView, parent.isInsideWorkspace, parent.livePreviewImages, !liveImages.isEmpty,
                   let layoutManager = textView.layoutManager,
                   let textContainer = textView.textContainer else {
@@ -925,6 +978,96 @@ public struct MarkdownEditorView: NSViewRepresentable {
                 activeCardViews[key]?.prepareForReuse()
                 activeCardViews[key]?.removeFromSuperview()
                 activeCardViews.removeValue(forKey: key)
+            }
+        }
+
+        private func isEditing(_ embed: MarkdownPDFEmbed, in view: NSTextView) -> Bool {
+            let text = view.string as NSString
+            guard embed.range.upperBound <= text.length else { return false }
+            let paragraph = text.lineRange(for: embed.range)
+            let selection = view.selectedRange()
+            return NSLocationInRange(selection.location, paragraph)
+                || (selection.location == text.length && paragraph.upperBound == text.length && !view.string.hasSuffix("\n"))
+                || NSIntersectionRange(selection, paragraph).length > 0
+        }
+
+        fileprivate func hoverPDFLink(at point: CGPoint, command: Bool) {
+            guard command, let view = textView,
+                  let embed = pdfEmbeds.first(where: { NSLocationInRange(view.characterIndexForInsertion(at: point), $0.range) && isEditing($0, in: view) }),
+                  let url = pdfResolver.resolve(embed), let layout = view.layoutManager, let container = view.textContainer else {
+                pdfHoverPreview.dismiss()
+                return
+            }
+            let glyphs = layout.glyphRange(forCharacterRange: embed.range, actualCharacterRange: nil)
+            let rect = layout.boundingRect(forGlyphRange: glyphs, in: container)
+                .offsetBy(dx: view.textContainerOrigin.x, dy: view.textContainerOrigin.y)
+            if rect.contains(point) { pdfHoverPreview.show(url, relativeTo: rect, in: view) }
+            else { pdfHoverPreview.dismiss() }
+        }
+
+        private func layoutVisiblePDFBlocks() {
+            guard let view = textView, let layout = view.layoutManager, let container = view.textContainer else { return }
+            let text = view.string as NSString
+            let origin = view.textContainerOrigin
+            let viewport = view.visibleRect
+            let band = viewport.insetBy(dx: 0, dy: -200)
+            var placements: [(Int, MarkdownPDFEmbed, CGRect)] = []
+            var paragraphOffsets: [Int: CGFloat] = [:]
+            layout.ensureLayout(for: container)
+            for (index, embed) in pdfEmbeds.enumerated() where !isEditing(embed, in: view) {
+                guard embed.range.upperBound <= text.length else { continue }
+                let paragraph = text.paragraphRange(for: embed.range)
+                let glyphs = layout.glyphRange(forCharacterRange: paragraph, actualCharacterRange: nil)
+                guard glyphs.length > 0 else { continue }
+                let lastLine = layout.lineFragmentUsedRect(forGlyphAt: glyphs.upperBound - 1, effectiveRange: nil)
+                let imageHeight = liveImages.filter { $0.paragraphRange.location == paragraph.location }
+                    .reduce(CGFloat.zero) { $0 + $1.displaySize.height + 12 }
+                let offset = paragraphOffsets[paragraph.location] ?? (imageHeight + 4)
+                let frame = CGRect(x: origin.x, y: origin.y + lastLine.maxY + offset,
+                                   width: container.size.width, height: CGFloat(embed.height))
+                paragraphOffsets[paragraph.location] = offset + CGFloat(embed.height) + 10
+                if frame.intersects(band) { placements.append((index, embed, frame)) }
+            }
+
+            let nearest = placements.sorted { abs($0.2.midY - viewport.midY) < abs($1.2.midY - viewport.midY) }.prefix(5)
+            let keys = Set(nearest.map { $0.0 })
+            for key in Array(activePDFBlocks.keys) where !keys.contains(key) {
+                if let block = activePDFBlocks.removeValue(forKey: key) {
+                    pdfBlockViewports[key] = block.viewport()
+                    block.removeFromSuperview()
+                }
+            }
+            for (key, embed, frame) in nearest {
+                let block: EmbeddedPDFBlockView
+                if let existing = activePDFBlocks[key] {
+                    block = existing
+                } else {
+                    block = EmbeddedPDFBlockView(frame: frame)
+                    activePDFBlocks[key] = block
+                    view.addSubview(block)
+                }
+                if block.frame != frame { block.frame = frame }
+                block.configure(embed, url: pdfResolver.resolve(embed))
+                if let viewport = pdfBlockViewports.removeValue(forKey: key) { block.restore(viewport) }
+                block.onOpen = { [weak self] url in self?.parent.onImageAction?(.openInNewTab(url)) }
+                block.onEditSource = { [weak view] embed in
+                    guard let view else { return }
+                    view.window?.makeFirstResponder(view)
+                    view.setSelectedRange(embed.range)
+                    view.scrollRangeToVisible(embed.range)
+                }
+                block.onResize = { [weak view] embed, height in
+                    guard let view, embed.range.upperBound <= view.string.utf16.count,
+                          (view.string as NSString).substring(with: embed.range) == embed.source else { return }
+                    view.insertText(embed.resizing(to: height), replacementRange: embed.range)
+                    let text = view.string as NSString
+                    let line = text.lineRange(for: NSRange(location: embed.range.location, length: 0))
+                    if line.upperBound < text.length {
+                        view.setSelectedRange(NSRange(location: line.upperBound, length: 0))
+                    } else if line.location > 0 {
+                        view.setSelectedRange(NSRange(location: line.location - 1, length: 0))
+                    }
+                }
             }
         }
 
@@ -1038,6 +1181,9 @@ public struct MarkdownWebPreviewView: NSViewRepresentable {
     public var onWikiLink: ((String) -> Void)?
     public var onLinkClick: ((MarkdownRenderedLinkClick) -> Void)?
     public var onSelectMissingImageSyntax: ((String) -> Void)?
+    var onOpenPDFEmbed: ((URL) -> Void)?
+    var onResizePDFEmbed: ((MarkdownPDFEmbed, Int) -> Void)?
+    var onEditPDFEmbed: ((MarkdownPDFEmbed) -> Void)?
     public var onDocumentClick: (() -> Void)?
 
     public init(
@@ -1072,6 +1218,25 @@ public struct MarkdownWebPreviewView: NSViewRepresentable {
         self.onDocumentClick = onDocumentClick
     }
 
+    func pdfEmbedCallbacks(
+        onOpen: ((URL) -> Void)?,
+        onResize: @escaping (MarkdownPDFEmbed, Int) -> Void,
+        onEdit: @escaping (MarkdownPDFEmbed) -> Void
+    ) -> Self {
+        var view = self
+        view.onOpenPDFEmbed = onOpen
+        view.onResizePDFEmbed = onResize
+        view.onEditPDFEmbed = onEdit
+        return view
+    }
+
+    private func configurePDFEmbeds(_ coordinator: Coordinator) {
+        coordinator.pdfEmbeds.onOpen = onOpenPDFEmbed
+        coordinator.pdfEmbeds.onResize = onResizePDFEmbed
+        coordinator.pdfEmbeds.onEdit = onEditPDFEmbed
+        coordinator.pdfEmbeds.configure(markdown, base: baseDirectoryURL, root: workspaceRootURL, revision: assetRevision)
+    }
+
     public func makeCoordinator() -> Coordinator {
         Coordinator()
     }
@@ -1087,6 +1252,8 @@ public struct MarkdownWebPreviewView: NSViewRepresentable {
         webView.setValue(false, forKey: "drawsBackground")
         webView.navigationDelegate = context.coordinator
         controller?.webView = webView
+        context.coordinator.pdfEmbeds.attach(to: webView)
+        configurePDFEmbeds(context.coordinator)
         loadHTML(into: webView, coordinator: context.coordinator)
         return webView
     }
@@ -1103,6 +1270,25 @@ public struct MarkdownWebPreviewView: NSViewRepresentable {
             context.coordinator.lastHeadingScrollID = scrollReq.id
             context.coordinator.pendingHeadingSlug = scrollReq.slug
             context.coordinator.scrollToHeadingIfLoaded(slug: scrollReq.slug, in: webView)
+        }
+
+        let coordinator = context.coordinator
+        if coordinator.lastMarkdown != markdown || coordinator.lastAssetRevision != assetRevision {
+            configurePDFEmbeds(coordinator)
+        } else {
+            coordinator.pdfEmbeds.onOpen = onOpenPDFEmbed
+            coordinator.pdfEmbeds.onResize = onResizePDFEmbed
+            coordinator.pdfEmbeds.onEdit = onEditPDFEmbed
+        }
+        if coordinator.lastMarkdown != markdown,
+           coordinator.lastTitle == title,
+           coordinator.lastBaseURL == baseDirectoryURL,
+           coordinator.lastIsInsideWorkspace == isInsideWorkspace,
+           coordinator.lastLoadRemoteImages == loadRemoteImages,
+           coordinator.pdfEmbeds.updateParameters(oldMarkdown: coordinator.lastMarkdown, newMarkdown: markdown) {
+            coordinator.lastMarkdown = markdown
+            coordinator.lastAssetRevision = assetRevision
+            return
         }
 
         guard context.coordinator.lastMarkdown != markdown
@@ -1150,6 +1336,7 @@ public struct MarkdownWebPreviewView: NSViewRepresentable {
                 worker.cancel()
             }
             guard !Task.isCancelled else { return }
+            coordinator.pdfEmbeds.clear()
             coordinator.diagramNavigation = nil
             let navigation = webView?.loadHTMLString(html, baseURL: baseURL)
             coordinator.needsMath = MathJaxPreview.hasMath(html)
@@ -1163,6 +1350,7 @@ public struct MarkdownWebPreviewView: NSViewRepresentable {
     }
 
     public static func dismantleNSView(_ nsView: WKWebView, coordinator: Coordinator) {
+        coordinator.pdfEmbeds.detach()
         coordinator.clickMonitor = nil
         coordinator.renderTask?.cancel()
         coordinator.diagramTask?.cancel()
@@ -1170,6 +1358,7 @@ public struct MarkdownWebPreviewView: NSViewRepresentable {
 
     @MainActor
     public final class Coordinator: NSObject, WKNavigationDelegate {
+        let pdfEmbeds = EmbeddedPDFWebBridge()
         var lastMarkdown: String = ""
         var lastTitle: String = ""
         var lastBaseURL: URL?
@@ -1207,6 +1396,7 @@ public struct MarkdownWebPreviewView: NSViewRepresentable {
         }
 
         public func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+            pdfEmbeds.install()
             if let slug = pendingHeadingSlug, !slug.isEmpty {
                 pendingHeadingSlug = nil
                 scrollToHeadingIfLoaded(slug: slug, in: webView)
@@ -1420,6 +1610,8 @@ public struct MarkdownWorkspaceView: View {
                             livePreviewImages: livePreviewImages,
                             loadRemoteImages: loadRemoteImages,
                             assetRevision: assetRevision,
+                            noteBaseDirectory: baseDirectoryURL,
+                            noteWorkspaceRoot: workspaceRootURL,
                             onResolveImage: resolveImageURL,
                             onLinkClick: onLinkClick,
                             onImageAction: onImageAction,
@@ -1489,6 +1681,18 @@ public struct MarkdownWorkspaceView: View {
                             }
                         },
                         onDocumentClick: onDocumentClick
+                    )
+                    .pdfEmbedCallbacks(
+                        onOpen: { url in onImageAction?(.openInNewTab(url)) },
+                        onResize: { embed, height in
+                            let source = text as NSString
+                            guard embed.range.upperBound <= source.length, source.substring(with: embed.range) == embed.source else { return }
+                            text = source.replacingCharacters(in: embed.range, with: embed.resizing(to: height))
+                        },
+                        onEdit: { embed in
+                            if viewMode == .preview { viewMode = .split }
+                            controller.revealTextMatch(embed.range)
+                        }
                     )
                     .onDrop(of: [UTType.fileURL, UTType.image, UTType.png, UTType.tiff], isTargeted: nil) { providers in
                         handleRenderedViewDrop(providers: providers)
