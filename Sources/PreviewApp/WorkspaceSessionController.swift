@@ -2242,7 +2242,7 @@ public final class WorkspaceSessionController {
     public func createNewMarkdownNote(named title: String = "Untitled") {
         let overrideDir = pendingNewDocumentDirectory
         pendingNewDocumentDirectory = nil
-        guard let targetDir = overrideDir ?? resolveOrPromptSaveDirectory(message: "Choose a folder to save your new Markdown note") else {
+        guard let targetDir = overrideDir ?? selectedNoteFolder ?? resolveOrPromptSaveDirectory(message: "Choose a folder to save your new Markdown note") else {
             return
         }
         do {
@@ -2298,6 +2298,16 @@ public final class WorkspaceSessionController {
             }
             showStatus("Failed to create PDF: \(error.localizedDescription)")
         }
+    }
+
+    var selectedNoteFolder: URL? {
+        visibleSidebarNodePaths().lazy
+            .filter { self.selectedSidebarPaths.contains($0) }
+            .compactMap { path -> URL? in
+                let url = URL(fileURLWithPath: path)
+                return (try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true ? url : nil
+            }
+            .first
     }
 
     private func resolveOrPromptSaveDirectory(message: String) -> URL? {
