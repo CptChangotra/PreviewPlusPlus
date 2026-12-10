@@ -185,6 +185,7 @@ public final class WorkspaceSessionController {
     public var pdfFreeTextColor: PDFTextColorOption = .black
     public var pendingSignatureForPlacement: SavedSignature?
     public var pendingImageForPlacement: NSImage?
+    private var armedTextBoxPreset: PDFFreeTextStyle?
     public var activeFreeTextSession: FreeTextEditingSession?
     public var findQuery = "" {
         didSet { findMatchIndex = 0 }
@@ -3540,9 +3541,18 @@ public final class WorkspaceSessionController {
         }
     }
 
+    func armTextBoxPreset(_ style: PDFFreeTextStyle?) {
+        if activeFreeTextSession != nil {
+            updateActiveFreeText(style: style ?? TextBoxPreferences.load().defaultStyle)
+        } else {
+            armedTextBoxPreset = style
+            armPDFInteractionMode(.freeText)
+        }
+    }
+
     public func startFreeTextBox(at point: CGPoint, onPageAt pageIndex: Int) {
         guard let (tab, doc) = editablePDFDocument() else { return }
-        let style = PDFFreeTextStyle(textColor: pdfFreeTextColor)
+        let style = armedTextBoxPreset ?? TextBoxPreferences.load().defaultStyle
         let initialText = "Text"
         let bounds = CGRect(x: point.x, y: point.y - 20, width: 220, height: 34)
         do {
@@ -3590,7 +3600,8 @@ public final class WorkspaceSessionController {
             isItalic: traits.contains(.italic) || fontName.contains("italic") || fontName.contains("oblique") || isOblique,
             alignment: annotation.alignment,
             textColor: matchedColor,
-            hasBackgroundFill: (annotation.color.alphaComponent) > 0.1
+            hasBackgroundFill: annotation.color.alphaComponent > 0.1,
+            borderWidth: annotation.border?.lineWidth ?? 0
         )
         activeFreeTextSession = FreeTextEditingSession(
             tabID: tab.id,

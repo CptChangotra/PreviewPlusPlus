@@ -104,7 +104,7 @@ public enum PDFHighlightColor: String, CaseIterable, Sendable, Identifiable {
     }
 }
 
-public enum PDFFontFamily: String, CaseIterable, Sendable, Identifiable {
+public enum PDFFontFamily: String, CaseIterable, Codable, Sendable, Identifiable {
     case sans
     case serif
     case mono
@@ -122,7 +122,7 @@ public enum PDFFontFamily: String, CaseIterable, Sendable, Identifiable {
     }
 }
 
-public enum PDFTextColorOption: String, CaseIterable, Sendable, Identifiable {
+public enum PDFTextColorOption: String, CaseIterable, Codable, Sendable, Identifiable {
     case black
     case gray
     case blue
@@ -148,14 +148,20 @@ public enum PDFTextColorOption: String, CaseIterable, Sendable, Identifiable {
     }
 }
 
-public struct PDFFreeTextStyle: Equatable, Sendable {
+public struct PDFFreeTextStyle: Equatable, Codable, Sendable {
     public var fontFamily: PDFFontFamily
     public var fontSize: CGFloat
     public var isBold: Bool
     public var isItalic: Bool
-    public var alignment: NSTextAlignment
+    private var alignmentValue: Int
+    public var alignment: NSTextAlignment {
+        get { NSTextAlignment(rawValue: alignmentValue) ?? .left }
+        set { alignmentValue = newValue.rawValue }
+    }
     public var textColor: PDFTextColorOption
     public var hasBackgroundFill: Bool
+    public var backgroundColor: PDFTextColorOption?
+    public var borderWidth: CGFloat
 
     public init(
         fontFamily: PDFFontFamily = .sans,
@@ -164,15 +170,19 @@ public struct PDFFreeTextStyle: Equatable, Sendable {
         isItalic: Bool = false,
         alignment: NSTextAlignment = .left,
         textColor: PDFTextColorOption = .black,
-        hasBackgroundFill: Bool = false
+        hasBackgroundFill: Bool = false,
+        backgroundColor: PDFTextColorOption? = nil,
+        borderWidth: CGFloat = 0
     ) {
         self.fontFamily = fontFamily
         self.fontSize = fontSize
         self.isBold = isBold
         self.isItalic = isItalic
-        self.alignment = alignment
+        self.alignmentValue = alignment.rawValue
         self.textColor = textColor
         self.hasBackgroundFill = hasBackgroundFill
+        self.backgroundColor = backgroundColor
+        self.borderWidth = borderWidth
     }
 
     public func buildNSFont(scale: CGFloat = 1.0) -> NSFont {
@@ -238,6 +248,12 @@ public struct PDFFreeTextStyle: Equatable, Sendable {
         }
     }
 
+    public var fillColor: NSColor {
+        guard hasBackgroundFill else { return .clear }
+        return backgroundColor?.nsColor.blended(withFraction: 0.83, of: .white)
+            ?? NSColor(calibratedRed: 0.99, green: 0.98, blue: 0.93, alpha: 0.94)
+    }
+
     public func apply(to annotation: PDFAnnotation, text: String) {
         let font = buildNSFont()
         annotation.removeValue(forAnnotationKey: .appearanceDictionary)
@@ -245,9 +261,10 @@ public struct PDFFreeTextStyle: Equatable, Sendable {
         annotation.font = font
         annotation.fontColor = textColor.nsColor
         annotation.alignment = alignment
-        annotation.color = hasBackgroundFill
-            ? NSColor(calibratedRed: 0.99, green: 0.98, blue: 0.93, alpha: 0.92)
-            : NSColor.clear
+        annotation.color = fillColor
+        let border = PDFBorder()
+        border.lineWidth = borderWidth
+        annotation.border = border
 
         Self.sizeAnnotation(annotation, text: text, font: font)
 
