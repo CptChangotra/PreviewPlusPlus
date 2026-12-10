@@ -2,6 +2,7 @@ import AppKit
 import PDFKit
 import PreviewCore
 import SwiftUI
+import VisionKit
 import UniformTypeIdentifiers
 
 public enum PDFInteractionMode: String, Sendable {
@@ -131,6 +132,7 @@ public struct PDFCanvasView: NSViewRepresentable {
     public var brushSize: CGFloat
     public var cursorColor: NSColor
     public var canvasBackgroundColor: NSColor?
+    public var recognizedPages: [Int: [RecognizedTextLine]]
     public var searchOptions: DocumentFindOptions
     public var searchQuery: String
     public var activeSearchMatchIndex: Int
@@ -188,6 +190,7 @@ public struct PDFCanvasView: NSViewRepresentable {
         canvasBackgroundColor: NSColor? = nil,
         searchQuery: String = "",
         searchOptions: DocumentFindOptions = DocumentFindOptions(),
+        recognizedPages: [Int: [RecognizedTextLine]] = [:],
         activeSearchMatchIndex: Int = 0,
         documentRevision: Int = 0,
         annotationRevision: Int = 0,
@@ -240,6 +243,7 @@ public struct PDFCanvasView: NSViewRepresentable {
         self.canvasBackgroundColor = canvasBackgroundColor
         self.searchQuery = searchQuery
         self.searchOptions = searchOptions
+        self.recognizedPages = recognizedPages
         self.activeSearchMatchIndex = activeSearchMatchIndex
         self.documentRevision = documentRevision
         self.annotationRevision = annotationRevision
@@ -417,32 +421,40 @@ public struct PDFCanvasView: NSViewRepresentable {
         let documentID = document.map(ObjectIdentifier.init)
         if context.coordinator.lastSearchQuery != searchQuery
             || context.coordinator.lastSearchOptions != searchOptions
-            || context.coordinator.lastSearchDocumentID != documentID {
-            context.coordinator.lastSearchQuery = searchQuery
-            context.coordinator.lastSearchOptions = searchOptions
-            context.coordinator.lastSearchDocumentID = documentID
-            context.coordinator.lastSearchMatchIndex = activeSearchMatchIndex
-            let matches: [PDFSelection]
+            || context.coordinator.lastSearchDocumentID != documentID
+            || context.coordinator.lastRecognizedPages != recognizedPages {
+            let coordinator = context.coordinator
+            coordinator.lastSearchQuery = searchQuery
+            coordinator.lastSearchOptions = searchOptions
+            coordinator.lastSearchDocumentID = documentID
+            coordinator.lastRecognizedPages = recognizedPages
+            coordinator.lastSearchMatchIndex = activeSearchMatchIndex
+            let matches: [Coordinator.SearchMatch]
             if let doc = document, let pattern = try? DocumentSearchPattern(searchQuery, options: searchOptions) {
-                matches = (0..<doc.pageCount).flatMap { index -> [PDFSelection] in
-                    guard let page = doc.page(at: index), let string = page.string else { return [] }
-                    return pattern.ranges(in: string).compactMap { page.selection(for: $0) }
+                matches = (0..<doc.pageCount).flatMap { index -> [Coordinator.SearchMatch] in
+                    guard let page = doc.page(at: index) else { return [] }
+                    if let lines = recognizedPages[index] {
+                        let text = lines.map(\.text).joined(separator: "\n")
+                        return pattern.ranges(in: text).compactMap { range in
+                            DocumentTextRecognition.bounds(for: range, in: lines).map { .recognized(page, $0) }
+                        }
+                    }
+                    guard let string = page.string else { return [] }
+                    return pattern.ranges(in: string).compactMap { page.selection(for: $0).map(Coordinator.SearchMatch.native) }
                 }
             } else {
                 matches = []
             }
-            context.coordinator.cachedSearchMatches = matches
-            pdfView.highlightedSelections = matches
+            coordinator.cachedSearchMatches = matches
+            pdfView.highlightedSelections = matches.compactMap {
+                if case .native(let selection) = $0 { return selection }
+                return nil
+            }
             DispatchQueue.main.async { self.onSearchMatchCountChanged?(matches.count) }
-            if matches.indices.contains(activeSearchMatchIndex) { pdfView.go(to: matches[activeSearchMatchIndex]) }
+            coordinator.revealMatch(in: pdfView, index: activeSearchMatchIndex)
         } else if context.coordinator.lastSearchMatchIndex != activeSearchMatchIndex {
             context.coordinator.lastSearchMatchIndex = activeSearchMatchIndex
-            let matches = context.coordinator.cachedSearchMatches
-            if activeSearchMatchIndex >= 0, activeSearchMatchIndex < matches.count {
-                let match = matches[activeSearchMatchIndex]
-                pdfView.setCurrentSelection(match, animate: true)
-                pdfView.go(to: match)
-            }
+            context.coordinator.revealMatch(in: pdfView, index: activeSearchMatchIndex)
         }
 
         pdfView.isActivePane = isFocused && document?.isLocked == false
@@ -466,6 +478,7 @@ public struct PDFCanvasView: NSViewRepresentable {
 
         func updateRedactionOverlays() {
             for overlay in redactionOverlays.allObjects {
+                overlay.updateTextInteraction()
                 overlay.needsDisplay = true
             }
         }
@@ -487,7 +500,24 @@ public struct PDFCanvasView: NSViewRepresentable {
         var lastSearchOptions = DocumentFindOptions()
         var lastSearchDocumentID: ObjectIdentifier?
         var lastSearchMatchIndex: Int = 0
-        var cachedSearchMatches: [PDFSelection] = []
+        enum SearchMatch {
+            case native(PDFSelection)
+            case recognized(PDFPage, CGRect)
+        }
+        var lastRecognizedPages: [Int: [RecognizedTextLine]] = [:]
+        var cachedSearchMatches: [SearchMatch] = []
+
+        func revealMatch(in view: PDFView, index: Int) {
+            guard cachedSearchMatches.indices.contains(index) else { return }
+            switch cachedSearchMatches[index] {
+            case .native(let match):
+                view.setCurrentSelection(match, animate: true)
+                view.go(to: match)
+            case .recognized(let page, let bounds):
+                view.go(to: bounds, on: page)
+            }
+            updateRedactionOverlays()
+        }
         var isUpdatingInlineText = false
         var isApplyingAutoFit = false
         var needsOpenZoom = false
@@ -1677,11 +1707,59 @@ private final class RedactionOverlay: NSView {
 
     required init?(coder: NSCoder) { nil }
 
-    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    private var textOverlay: ImageAnalysisOverlayView?
+    private var textTask: Task<Void, Never>?
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if window == nil {
+            textTask?.cancel()
+            textTask = nil
+            textOverlay?.removeFromSuperview()
+            textOverlay = nil
+        } else {
+            updateTextInteraction()
+        }
+    }
+
+    func updateTextInteraction() {
+        guard let page, let coordinator, window != nil else { return }
+        let browsing = coordinator.parent.interactionMode == .browse
+        textOverlay?.preferredInteractionTypes = browsing ? .textSelection : []
+        guard browsing, textOverlay == nil, textTask == nil,
+              (page.string ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        textTask = Task { [weak self] in
+            guard let raster = DocumentTextRecognition.rasterize(page) else { return }
+            let analyzer = ImageAnalyzer()
+            let analysis = try? await analyzer.analyze(raster.image, orientation: .up, configuration: .init([.text]))
+            guard !Task.isCancelled, let self, let analysis else { return }
+            let overlay = ImageAnalysisOverlayView(frame: bounds)
+            overlay.autoresizingMask = [.width, .height]
+            overlay.analysis = analysis
+            overlay.preferredInteractionTypes = coordinator.parent.interactionMode == .browse ? .textSelection : []
+            addSubview(overlay)
+            textOverlay = overlay
+        }
+    }
+
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        guard coordinator?.parent.interactionMode == .browse, let overlay = textOverlay,
+              let superview else { return nil }
+        let local = overlay.convert(point, from: superview)
+        return overlay.hasText(at: local) ? super.hitTest(point) : nil
+    }
 
     override func draw(_ dirtyRect: NSRect) {
         super.draw(dirtyRect)
         guard let page, let pdfView, let coordinator else { return }
+        for (index, match) in coordinator.cachedSearchMatches.enumerated() {
+            if case .recognized(let candidate, let bounds) = match, candidate === page {
+                let rect = convert(pdfView.convert(bounds, from: page), from: pdfView)
+                let color = index == coordinator.lastSearchMatchIndex ? NSColor.systemOrange : NSColor.systemYellow
+                color.withAlphaComponent(0.35).setFill()
+                NSBezierPath(rect: rect).fill()
+            }
+        }
         for mark in coordinator.parent.redactions where mark.page === page {
             let rect = convert(pdfView.convert(mark.bounds, from: page), from: pdfView)
             let path = NSBezierPath(rect: rect)

@@ -356,7 +356,7 @@ struct PreviewCommands: Commands {
                 activeSession?.openFind()
             }
             .keyboardShortcut("f", modifiers: .command)
-            .disabled(activeKind != .pdf && activeKind != .markdown)
+            .disabled(activeKind != .pdf && activeKind != .markdown && activeKind != .image)
 
             Button("Find in Workspace…") {
                 activeSession?.isWorkspaceContentSearchPresented = true
@@ -368,13 +368,13 @@ struct PreviewCommands: Commands {
                 activeSession?.findNext()
             }
             .keyboardShortcut("g", modifiers: .command)
-            .disabled(activeKind != .pdf && activeKind != .markdown)
+            .disabled(activeKind != .pdf && activeKind != .markdown && activeKind != .image)
 
             Button("Find Previous") {
                 activeSession?.findPrevious()
             }
             .keyboardShortcut("g", modifiers: [.command, .shift])
-            .disabled(activeKind != .pdf && activeKind != .markdown)
+            .disabled(activeKind != .pdf && activeKind != .markdown && activeKind != .image)
         }
 
         CommandGroup(after: .sidebar) {

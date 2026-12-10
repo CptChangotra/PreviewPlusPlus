@@ -187,6 +187,21 @@ public final class WorkspaceSessionController {
     public var pendingImageForPlacement: NSImage?
     private var armedTextBoxPreset: PDFFreeTextStyle?
     public var activeFreeTextSession: FreeTextEditingSession?
+    var pdfRecognizedPages: [UUID: [Int: [RecognizedTextLine]]] = [:]
+    var pdfOCRRevisions: [UUID: Int] = [:]
+
+    func recognizePDFText(for tab: TabState) async {
+        let url = tab.fileURL
+        let worker = Task.detached(priority: .utility) {
+            (try? DocumentTextRecognition.scannedPDFPages(at: url)) ?? [:]
+        }
+        let pages = await withTaskCancellationHandler {
+            await worker.value
+        } onCancel: { worker.cancel() }
+        guard !Task.isCancelled, tabs.contains(where: { $0.id == tab.id && $0.fileURL == url }) else { return }
+        pdfRecognizedPages[tab.id] = pages
+    }
+
     public var findQuery = "" {
         didSet { findMatchIndex = 0 }
     }
@@ -1604,6 +1619,10 @@ public final class WorkspaceSessionController {
             isFindPresented = false
             setEPUBChapter(chapter, for: tab.id)
             epubSearchReveals[tab.id] = request
+        case .image(let index):
+            findQuery = query
+            isFindPresented = true
+            findMatchIndex = index
         case .pdf(let page, let index):
             updateTabPDFPosition(tabID: tab.id, pageIndex: page, zoomScale: tab.zoomScale)
             findQuery = query
@@ -1916,6 +1935,8 @@ public final class WorkspaceSessionController {
     }
 
     private func unloadCachedResources(for tabID: UUID) {
+        pdfRecognizedPages.removeValue(forKey: tabID)
+        pdfOCRRevisions.removeValue(forKey: tabID)
         epubSearchReveals.removeValue(forKey: tabID)
         pdfDocuments.removeValue(forKey: tabID)
         newPDFTabIDs.remove(tabID)
@@ -2802,6 +2823,7 @@ public final class WorkspaceSessionController {
 
     private func finishSave(_ tabID: UUID, version: DocumentFileVersion) {
         documentVersions[tabID] = version
+        if pdfDirtyTabs.contains(tabID) { pdfOCRRevisions[tabID, default: 0] += 1 }
         pdfDirtyTabs.remove(tabID)
         markdownDirtyTabs.remove(tabID)
         documentSaveErrors.removeValue(forKey: tabID)
@@ -3272,7 +3294,7 @@ public final class WorkspaceSessionController {
     }
 
     public func openFind() {
-        guard let tab = activeTab, [.pdf, .markdown].contains(tab.kind) else { return }
+        guard let tab = activeTab, [.pdf, .markdown, .image].contains(tab.kind) else { return }
         if tab.kind == .markdown, markdownViewMode(for: tab.id) == .preview {
             setMarkdownViewMode(.split, for: tab.id)
         }
