@@ -864,6 +864,7 @@ public final class InteractivePDFView: PDFView {
     private var activeAnnotationDrag: AnnotationDragSession?
     private var dragSelectionLayer: CAShapeLayer?
     private var resizeHandle: CAShapeLayer?
+    private var annotationSnapGuides: CAShapeLayer?
     private var activeTextBoxResize: (annotation: PDFAnnotation, page: PDFPage, original: CGRect, wasManual: Bool)?
 
     private func textBoxCorner(_ annotation: PDFAnnotation, on page: PDFPage) -> CGPoint {
@@ -1292,11 +1293,15 @@ public final class InteractivePDFView: PDFView {
                 x: pagePoint.x - drag.pointerOffsetInPage.x,
                 y: pagePoint.y - drag.pointerOffsetInPage.y
             )
-            let newBounds = PDFDocumentEngine.clampedBounds(
-                for: drag.originalBounds.size,
-                origin: desiredOrigin,
-                inside: targetPage.bounds(for: displayBox)
-            )
+            let pageBounds = targetPage.bounds(for: displayBox)
+            let proposed = CGRect(origin: desiredOrigin, size: drag.originalBounds.size)
+            let newBounds: CGRect
+            if event.modifierFlags.contains(.option) {
+                clearSnapGuides()
+                newBounds = PDFDocumentEngine.clampedBounds(for: proposed.size, origin: proposed.origin, inside: pageBounds)
+            } else {
+                newBounds = snapAnnotation(proposed, excluding: drag.annotation, on: targetPage)
+            }
             if targetPage !== drag.currentPage {
                 drag.currentPage.removeAnnotation(drag.annotation)
                 targetPage.addAnnotation(drag.annotation)
@@ -1353,6 +1358,7 @@ public final class InteractivePDFView: PDFView {
         if let drag = activeAnnotationDrag {
             activeAnnotationDrag = nil
             clearDragSelectionLayer()
+            clearSnapGuides()
             if drag.hasExceededDragThreshold {
                 NSCursor.openHand.set()
                 let targetIndex = document?.index(for: drag.currentPage) ?? drag.sourcePageIndex
@@ -1469,6 +1475,63 @@ public final class InteractivePDFView: PDFView {
     private func clearDragSelectionLayer() {
         dragSelectionLayer?.removeFromSuperlayer()
         dragSelectionLayer = nil
+    }
+
+    private func snapAnnotation(_ proposed: CGRect, excluding annotation: PDFAnnotation, on page: PDFPage) -> CGRect {
+        let pageBounds = page.bounds(for: displayBox)
+        let targets = [pageBounds] + page.annotations.filter { $0 !== annotation }.map(\.bounds)
+        let threshold = 6 / max(scaleFactor, 0.01)
+
+        func nearest(_ edges: [CGFloat], among coordinates: [CGFloat]) -> (delta: CGFloat, coordinate: CGFloat)? {
+            var match: (CGFloat, CGFloat)?
+            for coordinate in coordinates {
+                for edge in edges {
+                    let delta = coordinate - edge
+                    if abs(delta) <= threshold, match == nil || abs(delta) < abs(match?.0 ?? 0) {
+                        match = (delta, coordinate)
+                    }
+                }
+            }
+            return match
+        }
+
+        let x = nearest([proposed.minX, proposed.midX, proposed.maxX], among: targets.flatMap { [$0.minX, $0.midX, $0.maxX] })
+        let y = nearest([proposed.minY, proposed.midY, proposed.maxY], among: targets.flatMap { [$0.minY, $0.midY, $0.maxY] })
+        let origin = CGPoint(x: proposed.minX + (x?.delta ?? 0), y: proposed.minY + (y?.delta ?? 0))
+        let snapped = PDFDocumentEngine.clampedBounds(for: proposed.size, origin: origin, inside: pageBounds)
+        let path = CGMutablePath()
+        if let x, abs(snapped.minX - origin.x) < 0.01 {
+            path.move(to: convert(CGPoint(x: x.coordinate, y: pageBounds.minY), from: page))
+            path.addLine(to: convert(CGPoint(x: x.coordinate, y: pageBounds.maxY), from: page))
+        }
+        if let y, abs(snapped.minY - origin.y) < 0.01 {
+            path.move(to: convert(CGPoint(x: pageBounds.minX, y: y.coordinate), from: page))
+            path.addLine(to: convert(CGPoint(x: pageBounds.maxX, y: y.coordinate), from: page))
+        }
+        if path.isEmpty {
+            clearSnapGuides()
+        } else {
+            wantsLayer = true
+            let guides = annotationSnapGuides ?? CAShapeLayer()
+            if annotationSnapGuides == nil {
+                guides.strokeColor = NSColor.controlAccentColor.cgColor
+                guides.lineWidth = 1
+                guides.lineDashPattern = [4, 3]
+                guides.zPosition = 997
+                layer?.addSublayer(guides)
+                annotationSnapGuides = guides
+            }
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            guides.path = path
+            CATransaction.commit()
+        }
+        return snapped
+    }
+
+    private func clearSnapGuides() {
+        annotationSnapGuides?.removeFromSuperlayer()
+        annotationSnapGuides = nil
     }
 
     private func ensureLiveStrokeLayer(startingAt viewPoint: CGPoint) {
