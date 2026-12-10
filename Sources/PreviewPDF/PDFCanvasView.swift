@@ -130,6 +130,7 @@ public struct PDFCanvasView: NSViewRepresentable {
     public var inkColor: NSColor
     public var cursorColor: NSColor
     public var canvasBackgroundColor: NSColor?
+    public var searchOptions: DocumentFindOptions
     public var searchQuery: String
     public var activeSearchMatchIndex: Int
     public var documentRevision: Int
@@ -181,6 +182,7 @@ public struct PDFCanvasView: NSViewRepresentable {
         cursorColor: NSColor = .systemYellow,
         canvasBackgroundColor: NSColor? = nil,
         searchQuery: String = "",
+        searchOptions: DocumentFindOptions = DocumentFindOptions(),
         activeSearchMatchIndex: Int = 0,
         documentRevision: Int = 0,
         annotationRevision: Int = 0,
@@ -228,6 +230,7 @@ public struct PDFCanvasView: NSViewRepresentable {
         self.cursorColor = cursorColor
         self.canvasBackgroundColor = canvasBackgroundColor
         self.searchQuery = searchQuery
+        self.searchOptions = searchOptions
         self.activeSearchMatchIndex = activeSearchMatchIndex
         self.documentRevision = documentRevision
         self.annotationRevision = annotationRevision
@@ -398,26 +401,27 @@ public struct PDFCanvasView: NSViewRepresentable {
             }
         }
 
-        if context.coordinator.lastSearchQuery != searchQuery {
+        let documentID = document.map(ObjectIdentifier.init)
+        if context.coordinator.lastSearchQuery != searchQuery
+            || context.coordinator.lastSearchOptions != searchOptions
+            || context.coordinator.lastSearchDocumentID != documentID {
             context.coordinator.lastSearchQuery = searchQuery
-            let trimmed = searchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
-            if trimmed.isEmpty {
-                context.coordinator.cachedSearchMatches = []
-                pdfView.highlightedSelections = nil
-                DispatchQueue.main.async {
-                    self.onSearchMatchCountChanged?(0)
+            context.coordinator.lastSearchOptions = searchOptions
+            context.coordinator.lastSearchDocumentID = documentID
+            context.coordinator.lastSearchMatchIndex = 0
+            let matches: [PDFSelection]
+            if let doc = document, let pattern = try? DocumentSearchPattern(searchQuery, options: searchOptions) {
+                matches = (0..<doc.pageCount).flatMap { index -> [PDFSelection] in
+                    guard let page = doc.page(at: index), let string = page.string else { return [] }
+                    return pattern.ranges(in: string).compactMap { page.selection(for: $0) }
                 }
-            } else if let doc = document {
-                let matches = doc.findString(trimmed, withOptions: .caseInsensitive)
-                context.coordinator.cachedSearchMatches = matches
-                pdfView.highlightedSelections = matches
-                DispatchQueue.main.async {
-                    self.onSearchMatchCountChanged?(matches.count)
-                }
-                if let first = matches.first {
-                    pdfView.go(to: first)
-                }
+            } else {
+                matches = []
             }
+            context.coordinator.cachedSearchMatches = matches
+            pdfView.highlightedSelections = matches
+            DispatchQueue.main.async { self.onSearchMatchCountChanged?(matches.count) }
+            if let first = matches.first { pdfView.go(to: first) }
         } else if context.coordinator.lastSearchMatchIndex != activeSearchMatchIndex {
             context.coordinator.lastSearchMatchIndex = activeSearchMatchIndex
             let matches = context.coordinator.cachedSearchMatches
@@ -467,6 +471,8 @@ public struct PDFCanvasView: NSViewRepresentable {
         var lastProgrammaticScale: Double?
         var programmaticScaleAt: Date?
         var lastSearchQuery: String = ""
+        var lastSearchOptions = DocumentFindOptions()
+        var lastSearchDocumentID: ObjectIdentifier?
         var lastSearchMatchIndex: Int = 0
         var cachedSearchMatches: [PDFSelection] = []
         var isUpdatingInlineText = false

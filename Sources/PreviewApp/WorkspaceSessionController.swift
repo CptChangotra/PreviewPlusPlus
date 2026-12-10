@@ -185,11 +185,21 @@ public final class WorkspaceSessionController {
     public var pendingSignatureForPlacement: SavedSignature?
     public var pendingImageForPlacement: NSImage?
     public var activeFreeTextSession: FreeTextEditingSession?
-    public var pdfSearchQuery: String = ""
-    public var isPDFSearchPresented = false
-    public private(set) var pdfSearchFocusRequest = 0
-    public var pdfSearchMatchCount = 0
-    public var pdfActiveSearchMatchIndex = 0
+    public var findQuery = "" {
+        didSet { findMatchIndex = 0 }
+    }
+    public var findOptions = DocumentFindOptions() {
+        didSet { findMatchIndex = 0 }
+    }
+    public var isFindPresented = false
+    public private(set) var findFocusRequest = 0
+    public var findMatchCount = 0
+    public var findMatchIndex = 0
+
+    var findExpressionInvalid: Bool {
+        do { _ = try DocumentSearchPattern(findQuery, options: findOptions); return false }
+        catch { return true }
+    }
     private var pdfUndoManagers: [UUID: UndoManager] = [:]
     public var undoStateVersion = 0
 
@@ -3198,54 +3208,26 @@ public final class WorkspaceSessionController {
     }
 
     public func openFind() {
-        guard let tab = activeTab else { return }
-        switch tab.kind {
-        case .pdf:
-            isPDFSearchPresented = true
-            pdfSearchFocusRequest += 1
-        case .markdown:
-            let controller = markdownController(for: tab.id)
-            if markdownViewMode(for: tab.id) == .preview {
-                setMarkdownViewMode(.split, for: tab.id)
-                controller.requestFindOnEditorMount()
-            } else {
-                controller.openFindBar()
-            }
-        case .epub, .image, .graph, .unsupported:
-            break
+        guard let tab = activeTab, [.pdf, .markdown].contains(tab.kind) else { return }
+        if tab.kind == .markdown, markdownViewMode(for: tab.id) == .preview {
+            setMarkdownViewMode(.split, for: tab.id)
         }
+        isFindPresented = true
+        findFocusRequest += 1
     }
 
-    public func findNext() {
-        guard let tab = activeTab else { return }
-        switch tab.kind {
-        case .pdf:
-            guard pdfSearchMatchCount > 0 else {
-                isPDFSearchPresented = true
-                return
-            }
-            pdfActiveSearchMatchIndex = (pdfActiveSearchMatchIndex + 1) % pdfSearchMatchCount
-        case .markdown:
-            markdownController(for: tab.id).findNext()
-        case .epub, .image, .graph, .unsupported:
-            break
-        }
+    public func findNext() { stepFind(by: 1) }
+
+    public func findPrevious() { stepFind(by: -1) }
+
+    private func stepFind(by delta: Int) {
+        guard findMatchCount > 0 else { openFind(); return }
+        findMatchIndex = (findMatchIndex + delta + findMatchCount) % findMatchCount
     }
 
-    public func findPrevious() {
-        guard let tab = activeTab else { return }
-        switch tab.kind {
-        case .pdf:
-            guard pdfSearchMatchCount > 0 else {
-                isPDFSearchPresented = true
-                return
-            }
-            pdfActiveSearchMatchIndex = (pdfActiveSearchMatchIndex - 1 + pdfSearchMatchCount) % pdfSearchMatchCount
-        case .markdown:
-            markdownController(for: tab.id).findPrevious()
-        case .epub, .image, .graph, .unsupported:
-            break
-        }
+    func markdownFindMatches(in text: String) -> [NSRange] {
+        guard isFindPresented, let pattern = try? DocumentSearchPattern(findQuery, options: findOptions) else { return [] }
+        return pattern.ranges(in: text)
     }
 
     public func printActiveDocument() {
@@ -4323,6 +4305,7 @@ public final class WorkspaceSessionController {
             if activeFreeTextSession?.tabID == previousID { finishFreeTextEditing() }
             if isDocumentDirty(previousID) { saveDocument(previousID) }
         }
+        if activeTab?.id != tabID { findMatchIndex = 0 }
         setActiveTab(tabID)
         activePDFSelection = nil
         loadDocumentsForPanes()

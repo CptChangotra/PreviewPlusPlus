@@ -15,7 +15,7 @@ struct WorkspaceWindowView: View {
     @Bindable var session: WorkspaceSessionController
 
     @State private var showNewWorkspaceSheet = false
-    @FocusState private var isPDFFindFocused: Bool
+    @FocusState private var isFindFieldFocused: Bool
     @State private var isHoveringFullScreenTop = false
     @State private var isHoveringFullScreenEdge = false
     @State private var isHoveringFullScreenToolbar = false
@@ -773,6 +773,9 @@ struct WorkspaceWindowView: View {
             let isFocusedPane = session.uiState.focusedPaneID == pane.id
 
             VStack(spacing: 0) {
+                if isFocusedPane && session.isFindPresented && [.pdf, .markdown].contains(tab.kind) {
+                    documentFindBar.padding(8)
+                }
                 let marks = session.pdfRedactions[tab.id] ?? []
                 if tab.kind == .pdf, !marks.isEmpty || (isFocusedPane && session.pdfInteractionMode == .redact) {
                     HStack {
@@ -875,6 +878,16 @@ struct WorkspaceWindowView: View {
                 },
                 onDocumentClick: { focusClickedPane(pane.id) }
             )
+            .onChange(of: isFocusedPane ? session.markdownFindMatches(in: markdownBinding.wrappedValue) : [], initial: true) { _, matches in
+                guard isFocusedPane else { return }
+                session.findMatchCount = matches.count
+                showMarkdownFindMatch(matches, in: tab.id)
+            }
+            .onChange(of: session.findMatchIndex) { _, _ in
+                if isFocusedPane {
+                    showMarkdownFindMatch(session.markdownFindMatches(in: markdownBinding.wrappedValue), in: tab.id)
+                }
+            }
             .id(tab.id)
 
         case .image:
@@ -970,8 +983,9 @@ struct WorkspaceWindowView: View {
                     inkColor: session.pdfHighlightColor.solidNSColor,
                     cursorColor: isFocusedPane ? session.activeAnnotationCursorColor : .clear,
                     canvasBackgroundColor: AppSurfaceColors.contentIslandBackground,
-                    searchQuery: isFocusedPane ? session.pdfSearchQuery : "",
-                    activeSearchMatchIndex: isFocusedPane ? session.pdfActiveSearchMatchIndex : 0,
+                    searchQuery: isFocusedPane && session.isFindPresented ? session.findQuery : "",
+                    searchOptions: session.findOptions,
+                    activeSearchMatchIndex: isFocusedPane ? session.findMatchIndex : 0,
                     documentRevision: revision,
                     annotationRevision: session.pdfAnnotationRevisions[tab.id, default: 0],
                     zoomRevision: session.pdfZoomRevisions[tab.id, default: 0],
@@ -1053,8 +1067,8 @@ struct WorkspaceWindowView: View {
                     },
                     onSearchMatchCountChanged: { count in
                         if isFocusedPane {
-                            session.pdfSearchMatchCount = count
-                            session.pdfActiveSearchMatchIndex = 0
+                            session.findMatchCount = count
+                            session.findMatchIndex = 0
                         }
                     },
                     onEscapePressed: {
@@ -1074,20 +1088,11 @@ struct WorkspaceWindowView: View {
                             tabID: tab.id
                         )
                     },
-                    isFocused: isFocusedPane && !isPDFFindFocused && !session.isQuickOpenPresented
+                    isFocused: isFocusedPane && !isFindFieldFocused && !session.isQuickOpenPresented
                         && !session.isWorkspaceSwitcherPresented && !session.isTabSwitcherPresented
                         && !session.isWorkspaceAutoOpenActive,
                     onDocumentClick: { focusClickedPane(pane.id) }
                 )
-
-                if isFocusedPane && session.isPDFSearchPresented {
-                    VStack {
-                        pdfInlineSearchBar
-                            .padding(.top, 10)
-                            .padding(.horizontal, 14)
-                        Spacer()
-                    }
-                }
 
                 if let doc = session.pdfDocuments[tab.id] {
                     pdfPagePill(
@@ -1140,15 +1145,21 @@ struct WorkspaceWindowView: View {
         .background(Color(nsColor: .controlBackgroundColor).opacity(0.5))
     }
 
-    private var pdfInlineSearchBar: some View {
+    private func showMarkdownFindMatch(_ matches: [NSRange], in tabID: UUID) {
+        guard !matches.isEmpty else { return }
+        let index = min(session.findMatchIndex, matches.count - 1)
+        session.markdownController(for: tabID).revealTextMatch(matches[index])
+    }
+
+    private var documentFindBar: some View {
         HStack(spacing: 8) {
             Image(systemName: "magnifyingglass")
                 .font(.caption)
                 .foregroundStyle(.secondary)
-            TextField("Find in PDF…", text: $session.pdfSearchQuery)
-                .focused($isPDFFindFocused)
-                .onChange(of: session.pdfSearchFocusRequest, initial: true) { _, _ in
-                    isPDFFindFocused = true
+            TextField("Find in Document…", text: $session.findQuery)
+                .focused($isFindFieldFocused)
+                .onChange(of: session.findFocusRequest, initial: true) { _, _ in
+                    isFindFieldFocused = true
                 }
                 .textFieldStyle(.plain)
                 .font(.callout)
@@ -1156,11 +1167,14 @@ struct WorkspaceWindowView: View {
                 .onSubmit {
                     session.findNext()
                 }
-            if !session.pdfSearchQuery.isEmpty {
+            FindOptionsControls(options: $session.findOptions)
+            if session.findExpressionInvalid {
+                Image(systemName: "exclamationmark.triangle").help("Invalid regular expression")
+            } else if !session.findQuery.isEmpty {
                 Text(
-                    session.pdfSearchMatchCount == 0
+                    session.findMatchCount == 0
                         ? "0 matches"
-                        : "\(session.pdfActiveSearchMatchIndex + 1) / \(session.pdfSearchMatchCount)"
+                        : "\(session.findMatchIndex + 1) / \(session.findMatchCount)"
                 )
                 .font(.caption.monospacedDigit())
                 .foregroundStyle(.secondary)
@@ -1172,7 +1186,7 @@ struct WorkspaceWindowView: View {
                     .font(.caption)
             }
             .buttonStyle(.borderless)
-            .disabled(session.pdfSearchMatchCount == 0)
+            .disabled(session.findMatchCount == 0)
 
             Button {
                 session.findNext()
@@ -1181,11 +1195,13 @@ struct WorkspaceWindowView: View {
                     .font(.caption)
             }
             .buttonStyle(.borderless)
-            .disabled(session.pdfSearchMatchCount == 0)
+            .disabled(session.findMatchCount == 0)
 
             Button {
-                session.pdfSearchQuery = ""
-                session.isPDFSearchPresented = false
+                session.isFindPresented = false
+                if let view = session.activeMarkdownController?.textView {
+                    view.window?.makeFirstResponder(view)
+                }
             } label: {
                 Image(systemName: "xmark.circle.fill")
                     .font(.caption)
