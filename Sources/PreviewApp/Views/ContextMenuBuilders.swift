@@ -523,8 +523,8 @@ struct TabStripEmptyContextMenu: View {
 
     var body: some View {
         Button("New Markdown Note", systemImage: "doc.text") {
-            if let root = session.workspace.rootURL {
-                session.createUntitledMarkdownFile(in: root)
+            if let folder = session.selectedNoteFolder ?? session.workspace.rootURL {
+                session.createUntitledMarkdownFile(in: folder)
             } else {
                 session.createUntitledMarkdownNote()
             }
