@@ -65,7 +65,7 @@ struct RightInspectorView: View {
 
     private func tagSection(for tab: TabState) -> some View {
         let currentTag = session.tag(for: tab.filePath)
-        let shortcuts: [DocumentTag: String] = [.todo: "⌃1", .doing: "⌃2", .done: "⌃3"]
+        let shortcuts: [DocumentTag: String] = [.todo: "⌘⇧1", .doing: "⌘⇧2", .done: "⌘⇧3"]
         return VStack(alignment: .leading, spacing: 6) {
             sectionHeader("Status Tag")
             HStack(spacing: 4) {
@@ -185,7 +185,7 @@ struct RightInspectorView: View {
             compactActionRow(
                 icon: "highlighter",
                 title: "Highlight",
-                shortcut: "⌃⇧H",
+                shortcut: "⌘⇧H",
                 isActive: session.pdfInteractionMode == .highlight
             ) {
                 session.triggerPDFMarkup(.highlight)
@@ -193,7 +193,7 @@ struct RightInspectorView: View {
             compactActionRow(
                 icon: "underline",
                 title: "Underline",
-                shortcut: "⌃⇧U",
+                shortcut: "⌘⇧U",
                 isActive: session.pdfInteractionMode == .underline
             ) {
                 session.triggerPDFMarkup(.underline)
@@ -201,7 +201,7 @@ struct RightInspectorView: View {
             compactActionRow(
                 icon: "strikethrough",
                 title: "Strikethrough",
-                shortcut: "⌃⇧X",
+                shortcut: "⌘⇧X",
                 isActive: session.pdfInteractionMode == .strikeOut
             ) {
                 session.triggerPDFMarkup(.strikeOut)
@@ -209,7 +209,7 @@ struct RightInspectorView: View {
             compactActionRow(
                 icon: "note.text",
                 title: "Sticky Note",
-                shortcut: "⌃⇧N",
+                shortcut: "⌘⇧M",
                 isActive: session.pdfInteractionMode == .stickyNote
             ) {
                 session.togglePDFInteractionMode(.stickyNote)
@@ -217,7 +217,7 @@ struct RightInspectorView: View {
             compactActionRow(
                 icon: "textbox",
                 title: "Text Box",
-                shortcut: "⌃⌥T",
+                shortcut: "⌘⌥T",
                 isActive: session.pdfInteractionMode == .freeText
             ) {
                 session.togglePDFInteractionMode(.freeText)
@@ -225,7 +225,7 @@ struct RightInspectorView: View {
             compactActionRow(
                 icon: "pencil.tip",
                 title: "Freehand Draw",
-                shortcut: "⌃⇧D",
+                shortcut: "⌘⇧D",
                 isActive: session.pdfInteractionMode == .ink
             ) {
                 session.togglePDFInteractionMode(.ink)
@@ -245,7 +245,7 @@ struct RightInspectorView: View {
         VStack(alignment: .leading, spacing: 6) {
             sectionHeader("Compose & Merge")
 
-            compactActionRow(icon: "photo.badge.plus", title: "Insert Image", shortcut: "⌃⇧I") {
+            compactActionRow(icon: "photo.badge.plus", title: "Insert Image", shortcut: "⌘⇧I") {
                 session.pickAndEmbedImageOnCurrentPage()
             }
 
@@ -300,7 +300,7 @@ struct RightInspectorView: View {
             }
 
             if coordinator.savedSignatures.isEmpty {
-                compactActionRow(icon: "signature", title: "Draw Signature…", shortcut: "⌃⌥G") {
+                compactActionRow(icon: "signature", title: "Draw Signature…", shortcut: "⌘⌥G") {
                     onRequestSignaturePad()
                 }
             } else {
@@ -310,7 +310,7 @@ struct RightInspectorView: View {
                     compactActionRow(
                         icon: "signature",
                         title: isPlacing ? "Click Page to Sign" : "Place “\(signature.name)”",
-                        shortcut: idx == 0 ? "⌃⌥G" : nil,
+                        shortcut: idx == 0 ? "⌘⌥G" : nil,
                         isActive: isPlacing
                     ) {
                         session.armSignaturePlacement(signature)
@@ -371,7 +371,7 @@ struct RightInspectorView: View {
             sectionHeader("Format & Insert")
                 .padding(.top, 4)
 
-            compactActionRow(icon: "wand.and.stars", title: "Auto-Format", shortcut: "⌃⇧F") {
+            compactActionRow(icon: "wand.and.stars", title: "Auto-Format", shortcut: "⌘⌥⇧F") {
                 session.autoFormatActiveMarkdown()
             }
             compactActionRow(

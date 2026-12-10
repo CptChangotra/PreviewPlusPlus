@@ -4,7 +4,6 @@ import SwiftUI
 /// Configures the macOS window chrome so the traffic lights sit vertically centered
 /// inside the custom-height title bar and tracks key-window changes for reliable shortcuts.
 struct WindowChromeConfigurator: NSViewRepresentable {
-    var windowTitle: String
     let titleBarHeight: CGFloat
     let titleBarTopInset: CGFloat
     let trafficLightInsetX: CGFloat
@@ -24,7 +23,6 @@ struct WindowChromeConfigurator: NSViewRepresentable {
     var onWindowClosed: () -> Void
 
     init(
-        windowTitle: String,
         titleBarHeight: CGFloat = 42,
         titleBarTopInset: CGFloat = 8,
         trafficLightInsetX: CGFloat = 22,
@@ -43,7 +41,6 @@ struct WindowChromeConfigurator: NSViewRepresentable {
         onWindowAttached: @escaping (NSWindow) -> Void = { _ in },
         onWindowClosed: @escaping () -> Void = {}
     ) {
-        self.windowTitle = windowTitle
         self.titleBarHeight = titleBarHeight
         self.titleBarTopInset = titleBarTopInset
         self.trafficLightInsetX = trafficLightInsetX
@@ -92,7 +89,6 @@ struct WindowChromeConfigurator: NSViewRepresentable {
     }
 
     func updateNSView(_ nsView: ChromeObserverNSView, context: Context) {
-        nsView.window?.title = windowTitle
         context.coordinator.titleBarHeight = titleBarHeight
         context.coordinator.titleBarTopInset = titleBarTopInset
         context.coordinator.trafficLightInsetX = trafficLightInsetX
@@ -206,7 +202,8 @@ struct WindowChromeConfigurator: NSViewRepresentable {
 
         func attach(to window: NSWindow?) {
             guard let window else { return }
-            if observedWindow !== window {
+            guard observedWindow !== window else { return }
+            do {
                 for token in observers {
                     NotificationCenter.default.removeObserver(token)
                 }
@@ -427,8 +424,18 @@ struct WindowChromeConfigurator: NSViewRepresentable {
                 }
             }
 
+            scheduleTrafficLightAlignment(in: window)
+        }
+
+        private var trafficLightAlignmentScheduled = false
+
+        private func scheduleTrafficLightAlignment(in window: NSWindow) {
+            guard !trafficLightAlignmentScheduled else { return }
+            trafficLightAlignmentScheduled = true
             DispatchQueue.main.async { [weak self, weak window] in
-                guard let self, let window else { return }
+                guard let self else { return }
+                self.trafficLightAlignmentScheduled = false
+                guard let window, self.observedWindow === window else { return }
                 self.alignTrafficLights(in: window)
             }
         }
@@ -494,7 +501,6 @@ struct WindowChromeConfigurator: NSViewRepresentable {
                 var origin = button.frame.origin
                 origin.x = round(convertedPoint.x)
                 origin.y = round(convertedPoint.y - (button.frame.height / 2.0))
-                button.setFrameOrigin(origin)
 
                 // Only expand superview/container if the centered button would otherwise clip.
                 let needsTopExpand = origin.y < 0
@@ -518,8 +524,8 @@ struct WindowChromeConfigurator: NSViewRepresentable {
                     let refreshedPoint = superview.convert(NSPoint(x: targetWindowX, y: targetCenterInWindowY), from: nil)
                     origin.x = round(refreshedPoint.x)
                     origin.y = round(refreshedPoint.y - (button.frame.height / 2.0))
-                    button.setFrameOrigin(origin)
                 }
+                if button.frame.origin != origin { button.setFrameOrigin(origin) }
             }
         }
     }

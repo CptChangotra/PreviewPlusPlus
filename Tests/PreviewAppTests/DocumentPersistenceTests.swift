@@ -244,6 +244,26 @@ final class DocumentPersistenceTests: XCTestCase {
     }
 
     @MainActor
+    func testFinishingAnEmptyPDFTextBoxRemovesIt() throws {
+        try withSession { session, folder in
+            let url = folder.appendingPathComponent("TextBoxes.pdf")
+            try makePDF(at: url, with: session.coordinator.pdfEngine)
+            session.openFile(url)
+            let tab = try XCTUnwrap(session.activeTab)
+            let page = try XCTUnwrap(session.pdfDocuments[tab.id]?.page(at: 0))
+
+            session.startFreeTextBox(at: CGPoint(x: 70, y: 120), onPageAt: 0)
+            XCTAssertEqual(session.activeFreeTextSession?.text, "")
+            session.updateActiveFreeText(text: "  \n")
+            session.saveActiveDocument()
+            let saved = try session.coordinator.pdfEngine.openDocument(at: url)
+            XCTAssertEqual(saved.page(at: 0)?.annotations.isEmpty, true)
+            session.finishFreeTextEditing()
+            XCTAssertTrue(page.annotations.isEmpty)
+        }
+    }
+
+    @MainActor
     func testPendingRedactionMarksStaySeparateFromNormalPDFSave() throws {
         try withSession { session, folder in
             let url = folder.appendingPathComponent("source.pdf")

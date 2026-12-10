@@ -2804,10 +2804,20 @@ public final class WorkspaceSessionController {
         switch tab.kind {
         case .pdf:
             guard let doc = pdfDocuments[tab.id], !doc.isLocked else { throw CocoaError(.fileWriteUnknown) }
-            let editing = activeFreeTextSession.flatMap { $0.tabID == tab.id ? $0.annotation : nil }
+            let session = activeFreeTextSession.flatMap { $0.tabID == tab.id ? $0 : nil }
+            let editing = session?.annotation
             let wasDisplayed = editing?.shouldDisplay ?? true
-            editing?.shouldDisplay = true
-            defer { editing?.shouldDisplay = wasDisplayed }
+            let omittedPage = session?.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == true
+                ? editing?.page : nil
+            if let editing, let omittedPage {
+                omittedPage.removeAnnotation(editing)
+            } else {
+                editing?.shouldDisplay = true
+            }
+            defer {
+                if let editing, let omittedPage { omittedPage.addAnnotation(editing) }
+                editing?.shouldDisplay = wasDisplayed
+            }
             try coordinator.pdfEngine.save(doc, to: url) {
                 if let version, try DocumentFileVersion.read(at: url) != version {
                     throw DocumentFileError.changed
@@ -3611,14 +3621,13 @@ public final class WorkspaceSessionController {
     public func startFreeTextBox(at point: CGPoint, onPageAt pageIndex: Int) {
         guard let (tab, doc) = editablePDFDocument() else { return }
         let style = armedTextBoxPreset ?? TextBoxPreferences.load().defaultStyle
-        let initialText = "Text"
+        let initialText = ""
         let bounds = CGRect(x: point.x, y: point.y - 24, width: 50, height: 24)
         do {
             let annotation = try coordinator.pdfEngine.addFreeText(
                 initialText, bounds: bounds, onPageAt: pageIndex, in: doc,
                 style: style, initiallyVisible: false
             )
-            registerAnnotationsUndo([annotation], actionName: "Text Box", tabID: tab.id)
             activeFreeTextSession = FreeTextEditingSession(
                 tabID: tab.id,
                 pageIndex: pageIndex,
@@ -3627,7 +3636,6 @@ public final class WorkspaceSessionController {
                 style: style,
                 isNewAnnotation: true
             )
-            markPDFDirty(tab.id)
         } catch {
             showStatus(error.localizedDescription)
         }
@@ -3728,6 +3736,21 @@ public final class WorkspaceSessionController {
 
     public func finishFreeTextEditing() {
         guard let session = activeFreeTextSession else { return }
+        if session.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            if session.isNewAnnotation {
+                session.annotation.page?.removeAnnotation(session.annotation)
+                activeFreeTextSession = nil
+                markPDFDirty(session.tabID)
+            } else {
+                session.initialStyle.apply(to: session.annotation, text: session.initialText)
+                session.annotation.shouldDisplay = true
+                deleteActiveFreeText()
+            }
+            return
+        }
+        if session.isNewAnnotation {
+            registerAnnotationsUndo([session.annotation], actionName: "Text Box", tabID: session.tabID)
+        }
         session.annotation.shouldDisplay = true
         if !session.isNewAnnotation,
            session.text != session.initialText || session.style != session.initialStyle {

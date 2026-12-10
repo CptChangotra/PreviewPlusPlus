@@ -188,9 +188,7 @@ struct QuickOpenAddressBar: View {
                             .foregroundStyle(.secondary)
                             .multilineTextAlignment(.center)
                         if searchKinds.isEmpty {
-                            Button {
-                                coordinator.showPreferences()
-                            } label: {
+                            SettingsLink {
                                 Label("Open Search Settings…", systemImage: "gearshape")
                             }
                             .buttonStyle(.bordered)

@@ -2,79 +2,55 @@ import AppKit
 import PreviewCore
 import SwiftUI
 
-@MainActor
-final class PreferencesToolbar: NSObject, ObservableObject, NSToolbarDelegate {
-    enum Section: String, CaseIterable {
-        case workspaces = "Workspaces"
-        case panels = "Panels & Views"
-        case markdown = "Markdown"
-        case annotations = "Annotations"
-        case search = "Search"
-        case about = "About"
-
-        var identifier: NSToolbarItem.Identifier { .init(rawValue) }
-
-        var icon: String {
-            switch self {
-            case .workspaces: "folder.badge.gearshape"
-            case .panels: "sidebar.squares.left"
-            case .markdown: "doc.text"
-            case .annotations: "textbox"
-            case .search: "magnifyingglass"
-            case .about: "info.circle"
-            }
-        }
-    }
-
-    @Published private(set) var section: Section = .workspaces
-    private var itemIdentifiers: [NSToolbarItem.Identifier] { Section.allCases.map(\.identifier) }
-
-    func makeToolbar() -> NSToolbar {
-        let toolbar = NSToolbar(identifier: "PreviewPlusPlus.Preferences")
-        toolbar.displayMode = .iconAndLabel
-        toolbar.delegate = self
-        toolbar.selectedItemIdentifier = section.identifier
-        return toolbar
-    }
-
-    func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] { itemIdentifiers }
-    func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] { itemIdentifiers }
-    func toolbarSelectableItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] { itemIdentifiers }
-
-    func toolbar(
-        _ toolbar: NSToolbar, itemForItemIdentifier identifier: NSToolbarItem.Identifier,
-        willBeInsertedIntoToolbar flag: Bool
-    ) -> NSToolbarItem? {
-        guard let section = Section(rawValue: identifier.rawValue) else { return nil }
-        let item = NSToolbarItem(itemIdentifier: identifier)
-        item.label = section.rawValue
-        item.image = NSImage(systemSymbolName: section.icon, accessibilityDescription: section.rawValue)?
-            .withSymbolConfiguration(.init(pointSize: 13, weight: .regular))
-        item.target = self
-        item.action = #selector(selectSection(_:))
-        return item
-    }
-
-    @objc private func selectSection(_ item: NSToolbarItem) {
-        if let selected = Section(rawValue: item.itemIdentifier.rawValue) { section = selected }
-    }
-}
-
 struct PreferencesSettingsView: View {
-    @ObservedObject var toolbar: PreferencesToolbar
+    @Environment(AppCoordinator.self) private var coordinator
+
+    @State private var showsTextBoxSettings = false
 
     var body: some View {
-        Group {
-            switch toolbar.section {
-            case .workspaces: WorkspacesSettingsTab()
-            case .panels: PanelsAndViewsSettingsTab()
-            case .markdown: MarkdownSettingsTab()
-            case .annotations: TextBoxSettingsView()
-            case .search: SearchSettingsTab()
-            case .about: AboutPreviewSectionView()
+        TabView {
+            WorkspacesSettingsTab()
+                .tabItem {
+                    Label("Workspaces", systemImage: "folder.badge.gearshape")
+                }
+
+            PanelsAndViewsSettingsTab(onShowTextBoxSettings: { showsTextBoxSettings = true })
+                .tabItem {
+                    Label("Panels & Views", systemImage: "sidebar.squares.left")
+                }
+
+            MarkdownSettingsTab()
+                .tabItem {
+                    Label("Markdown", systemImage: "doc.text")
+                }
+
+            SearchSettingsTab()
+                .tabItem {
+                    Label("Search", systemImage: "magnifyingglass")
+                }
+
+            AboutPreviewSectionView()
+                .tabItem {
+                    Label("About", systemImage: "info.circle")
+                }
+        }
+        .sheet(isPresented: $showsTextBoxSettings) {
+            VStack {
+                TextBoxSettingsView()
+                Button("Done") { showsTextBoxSettings = false }
+                    .keyboardShortcut(.defaultAction)
+                    .padding(.bottom, 12)
+            }
+            .frame(width: 520, height: 400)
+        }
+        .onChange(of: coordinator.textBoxSettingsRequest, initial: true) { _, request in
+            if request != nil {
+                showsTextBoxSettings = true
+                coordinator.textBoxSettingsRequest = nil
             }
         }
-        .frame(width: 660, height: 420)
+        .frame(width: 620, height: 460)
+        .background(Color(nsColor: AppSurfaceColors.sidePanelBackground))
     }
 }
 
@@ -267,7 +243,8 @@ private struct WorkspacesSettingsTab: View {
                         .tag(ws.id)
                     }
                 }
-                .listStyle(.sidebar)
+                .listStyle(.plain)
+                .scrollContentBackground(.hidden)
 
                 Divider().opacity(0.45)
 
@@ -322,7 +299,19 @@ private struct WorkspacesSettingsTab: View {
                 .padding(.horizontal, 10)
                 .padding(.vertical, 6)
             }
+            .padding(6)
             .frame(width: 220)
+            .overlay {
+                RoundedRectangle(cornerRadius: AppGlassLayout.islandCornerRadius, style: .continuous)
+                    .strokeBorder(AppSurfaceColors.islandBorderStroke, lineWidth: 1)
+                    .allowsHitTesting(false)
+            }
+            .clipShape(RoundedRectangle(cornerRadius: AppGlassLayout.islandCornerRadius, style: .continuous))
+            .glassEffect(
+                .regular,
+                in: RoundedRectangle(cornerRadius: AppGlassLayout.islandCornerRadius, style: .continuous)
+            )
+            .shadow(color: .black.opacity(0.08), radius: 8, y: 3)
 
             Divider().opacity(0.45)
 
@@ -468,6 +457,7 @@ private struct WorkspacesSettingsTab: View {
 }
 
 private struct PanelsAndViewsSettingsTab: View {
+    let onShowTextBoxSettings: () -> Void
     @Environment(AppCoordinator.self) private var coordinator
     @State private var appliedBanner = false
 
@@ -477,6 +467,9 @@ private struct PanelsAndViewsSettingsTab: View {
 
     var body: some View {
         Form {
+            Section("Annotations") {
+                Button("Text Box Defaults and Presets…", action: onShowTextBoxSettings)
+            }
             SidebarContentFilterSettings()
 
             Section("Default Pane Visibility") {

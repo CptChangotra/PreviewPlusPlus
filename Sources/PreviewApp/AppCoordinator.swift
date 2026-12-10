@@ -595,7 +595,7 @@ public final class AppCoordinator {
         window.isMovable = false
         window.isMovableByWindowBackground = false
         window.backgroundColor = AppSurfaceColors.windowCanvasBackground
-        window.title = winSession.activeTab?.title ?? "Preview++"
+        window.title = "Preview++"
         window.titleVisibility = .hidden
         window.titlebarAppearsTransparent = true
 
@@ -632,34 +632,7 @@ public final class AppCoordinator {
         NSRunningApplication.current.activate(options: [])
     }
 
-    @ObservationIgnored private var preferencesPanel: NSPanel?
-    @ObservationIgnored private var preferencesToolbar: PreferencesToolbar?
-
-    func showPreferences() {
-        if let preferencesPanel {
-            preferencesPanel.orderFront(nil)
-            return
-        }
-        let panel = NSPanel(
-            contentRect: NSRect(x: 0, y: 0, width: 660, height: 420),
-            styleMask: [.titled, .closable, .utilityWindow, .nonactivatingPanel],
-            backing: .buffered,
-            defer: false
-        )
-        panel.title = "Preview++ Preferences"
-        panel.isReleasedWhenClosed = false
-        panel.becomesKeyOnlyIfNeeded = true
-        panel.hidesOnDeactivate = false
-        let toolbar = PreferencesToolbar()
-        preferencesToolbar = toolbar
-        panel.titleVisibility = .hidden
-        panel.toolbarStyle = .unifiedCompact
-        panel.toolbar = toolbar.makeToolbar()
-        panel.contentViewController = NSHostingController(rootView: PreferencesSettingsView(toolbar: toolbar).environment(self))
-        panel.center()
-        preferencesPanel = panel
-        panel.orderFront(nil)
-    }
+    var textBoxSettingsRequest: UUID?
 
     public func showAboutWindow() {
         if let existing = aboutWindow {
