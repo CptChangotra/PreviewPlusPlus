@@ -40,7 +40,7 @@ public enum PDFInteractionMode: String, Sendable {
         case .strikeOut: "Strikethrough Armed — select text"
         case .ink: "Freehand Ink"
         case .rectangle, .ellipse, .line, .arrow: shape?.title ?? rawValue
-        case .eraseInk: "Ink Eraser"
+        case .eraseInk: "Annotation Eraser"
         case .redact: "Mark Redaction"
         case .stickyNote: "Sticky Note — click page"
         case .freeText: "Text Box — click page"

@@ -3835,11 +3835,12 @@ public final class WorkspaceSessionController {
         markPDFDirty(tab.id)
     }
 
-    public func erasePDFInk(at point: CGPoint, onPageAt pageIndex: Int) {
+    public func erasePDFAnnotation(at point: CGPoint, onPageAt pageIndex: Int) {
         guard let (tab, doc) = editablePDFDocument(), let page = doc.page(at: pageIndex),
-              let annotation = coordinator.pdfEngine.inkAnnotation(at: point, on: page) else { return }
+              let annotation = PDFDocumentEngine.movableAnnotation(at: point, on: page)
+                ?? page.annotation(at: point) else { return }
         page.removeAnnotation(annotation)
-        registerAnnotationRemovalUndo(annotation, on: page, actionName: "Erase Ink", tabID: tab.id)
+        registerAnnotationRemovalUndo(annotation, on: page, actionName: "Erase Annotation", tabID: tab.id)
         markPDFDirty(tab.id)
     }
 

@@ -493,7 +493,7 @@ struct PreviewCommands: Commands {
             }
             .disabled(activeKind != .pdf)
 
-            Button("Erase Ink") {
+            Button("Erase Annotation") {
                 activeSession?.togglePDFInteractionMode(.eraseInk)
             }
             .disabled(activeKind != .pdf)

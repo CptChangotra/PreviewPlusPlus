@@ -1032,7 +1032,7 @@ struct WorkspaceWindowView: View {
                     },
                     onEraseInk: { point, pageIndex in
                         session.focusPane(pane.id)
-                        session.erasePDFInk(at: point, onPageAt: pageIndex)
+                        session.erasePDFAnnotation(at: point, onPageAt: pageIndex)
                     },
                     redactions: session.pdfRedactions[tab.id] ?? [],
                     onMarkRedaction: { mark in
