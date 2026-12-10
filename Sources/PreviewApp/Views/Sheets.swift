@@ -248,41 +248,6 @@ struct SlideInPagesSheet: View {
     }
 }
 
-struct AnnotationTextPromptSheet: View {
-    @Environment(\.dismiss) private var dismiss
-    let title: String
-    let placeholder: String
-    var onCommit: (String) -> Void
-
-    @State private var text = ""
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Text(title)
-                .font(.headline)
-            TextField(placeholder, text: $text, axis: .vertical)
-                .textFieldStyle(.roundedBorder)
-                .lineLimit(3...6)
-            HStack {
-                Spacer()
-                Button("Cancel") { dismiss() }
-                    .keyboardShortcut(.cancelAction)
-                Button("Add") {
-                    let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-                    if !trimmed.isEmpty {
-                        onCommit(trimmed)
-                    }
-                    dismiss()
-                }
-                .keyboardShortcut(.defaultAction)
-                .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-            }
-        }
-        .padding(20)
-        .frame(width: 340)
-    }
-}
-
 enum NewDocumentType: String, CaseIterable, Identifiable {
     case markdown = "md"
     case pdf = "pdf"

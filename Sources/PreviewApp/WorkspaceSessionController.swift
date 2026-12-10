@@ -3550,6 +3550,19 @@ public final class WorkspaceSessionController {
         }
     }
 
+    func editStickyNote(_ annotation: PDFAnnotation, text: String) {
+        guard let (tab, document) = editablePDFDocument(), annotation.page?.document === document,
+              annotation.contents != text else { return }
+        let oldText = annotation.contents ?? ""
+        annotation.contents = text
+        registerUndoStep(in: tab.id, actionName: "Edit Sticky Note") { manager in
+            manager.registerUndo(withTarget: self) { target in
+                target.editStickyNote(annotation, text: oldText)
+            }
+        }
+        markPDFDirty(tab.id)
+    }
+
     public func startFreeTextBox(at point: CGPoint, onPageAt pageIndex: Int) {
         guard let (tab, doc) = editablePDFDocument() else { return }
         let style = armedTextBoxPreset ?? TextBoxPreferences.load().defaultStyle

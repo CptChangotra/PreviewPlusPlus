@@ -27,7 +27,6 @@ struct WorkspaceWindowView: View {
     @State private var rightInspectorWidth: CGFloat = 252
     @State private var dragStartLeftWidth: CGFloat?
     @State private var dragStartRightWidth: CGFloat?
-    @State private var pendingNotePlacement: (point: CGPoint, pageIndex: Int, isFreeText: Bool)?
 
     private var isShowingCountdownOverlay: Bool {
         session.isWorkspaceAutoOpenActive
@@ -282,23 +281,6 @@ struct WorkspaceWindowView: View {
                     session.isSignaturePadPresented = false
                 }
             )
-        }
-        .sheet(isPresented: Binding(
-            get: { pendingNotePlacement != nil },
-            set: { if !$0 { pendingNotePlacement = nil } }
-        )) {
-            if let placement = pendingNotePlacement {
-                AnnotationTextPromptSheet(
-                    title: placement.isFreeText ? "Add Text Box" : "Add Sticky Note",
-                    placeholder: "Write annotation…"
-                ) { text in
-                    if placement.isFreeText {
-                        session.addFreeText(text, at: placement.point, onPageAt: placement.pageIndex)
-                    } else {
-                        session.addStickyNote(text: text, at: placement.point, onPageAt: placement.pageIndex)
-                    }
-                }
-            }
         }
         .sheet(isPresented: $session.isNewDocumentSheetPresented) {
             NewDocumentSheet(session: session)
@@ -1040,9 +1022,13 @@ struct WorkspaceWindowView: View {
                         session.focusPane(pane.id)
                         session.markPDFRedaction(mark)
                     },
-                    onStickyNoteRequested: { point, pageIndex in
+                    onStickyNoteRequested: { point, pageIndex, text in
                         session.focusPane(pane.id)
-                        pendingNotePlacement = (point, pageIndex, false)
+                        session.addStickyNote(text: text, at: point, onPageAt: pageIndex)
+                    },
+                    onStickyNoteEdited: { annotation, text in
+                        session.focusPane(pane.id)
+                        session.editStickyNote(annotation, text: text)
                     },
                     onFreeTextRequested: { point, pageIndex in
                         session.focusPane(pane.id)
