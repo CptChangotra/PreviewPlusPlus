@@ -235,6 +235,16 @@ public struct MarkdownHTMLRenderer: Sendable {
             font-size: 0.9em;
             color: var(--muted);
         }
+        [data-preview-pdf-embed] {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            margin: 0.6em 0;
+            width: 100%;
+            background: var(--surface);
+            border-radius: 6px;
+            color: var(--muted);
+        }
         .table-scroll { overflow-x: auto; }
         .mermaid { overflow-x: auto; }
         figure.mermaid { margin: 1em 0; padding: 1em; background: white; border-radius: 6px; }
@@ -266,17 +276,18 @@ public struct MarkdownHTMLRenderer: Sendable {
         var footnotes: [(String, String)] = []
         var references: [String: String] = [:]
         var filteredLines: [String] = []
-        var activeFence: Int?
+        var activeFence: (marker: Character, length: Int)?
         for line in lines {
             if Task.isCancelled { return "" }
             let trimmed = line.trimmingCharacters(in: .whitespaces)
-            let fenceLength = trimmed.prefix(while: { $0 == "`" }).count
-            if let length = activeFence {
-                if fenceLength >= length && trimmed.dropFirst(fenceLength).allSatisfy(\.isWhitespace) {
+            let marker = trimmed.first
+            let fenceLength = marker == "`" || marker == "~" ? trimmed.prefix { $0 == marker }.count : 0
+            if let fence = activeFence {
+                if marker == fence.marker && fenceLength >= fence.length && trimmed.dropFirst(fenceLength).allSatisfy(\.isWhitespace) {
                     activeFence = nil
                 }
-            } else if fenceLength >= 3 && !trimmed.dropFirst(fenceLength).contains("`") {
-                activeFence = fenceLength
+            } else if let marker, fenceLength >= 3 && (marker != "`" || !trimmed.dropFirst(fenceLength).contains("`")) {
+                activeFence = (marker, fenceLength)
             } else if !line.hasPrefix("    "), !line.hasPrefix("\t"),
                       trimmed.hasPrefix("["), let delimiter = trimmed.range(of: "]:") {
                 let key = String(trimmed[trimmed.index(after: trimmed.startIndex)..<delimiter.lowerBound])
@@ -361,14 +372,15 @@ public struct MarkdownHTMLRenderer: Sendable {
                 continue
             }
 
-            let fenceLength = trimmed.prefix(while: { $0 == "`" }).count
-            if fenceLength >= 3 && !trimmed.dropFirst(fenceLength).contains("`") {
+            let fenceMarker = trimmed.first
+            let fenceLength = fenceMarker == "`" || fenceMarker == "~" ? trimmed.prefix { $0 == fenceMarker }.count : 0
+            if fenceLength >= 3 && (fenceMarker != "`" || !trimmed.dropFirst(fenceLength).contains("`")) {
                 let language = trimmed.dropFirst(fenceLength).split(whereSeparator: \.isWhitespace).first.map(String.init) ?? ""
                 var codeLines: [String] = []
                 i += 1
                 while i < lines.count {
                     let candidate = lines[i].trimmingCharacters(in: .whitespaces)
-                    let ticks = candidate.prefix(while: { $0 == "`" }).count
+                    let ticks = candidate.prefix(while: { $0 == fenceMarker }).count
                     if ticks >= fenceLength && candidate.dropFirst(ticks).allSatisfy(\.isWhitespace) {
                         i += 1
                         break
@@ -499,7 +511,7 @@ public struct MarkdownHTMLRenderer: Sendable {
                         i += 1
                         break
                     }
-                    if text.isEmpty || text.hasPrefix("```") || text.hasPrefix(">") || text.hasPrefix("$$")
+                    if text.isEmpty || text.hasPrefix("```") || text.hasPrefix("~~~") || text.hasPrefix(">") || text.hasPrefix("$$")
                         || parseHeading(text) != nil || isHorizontalRule(text) || listMarker(source) != nil {
                         break
                     }
@@ -611,9 +623,9 @@ public struct MarkdownHTMLRenderer: Sendable {
     }
 
     private func renderInline(_ text: String, references: [String: String]) -> String {
-        var result = escapeHTML(text.replacingOccurrences(of: "\u{0007}", with: "\u{fffd}"))
+        let source = text.replacingOccurrences(of: "\u{0007}", with: "\u{fffd}")
         guard text.utf8.count <= 100_000,
-              text.utf8.contains(where: Self.inlineMarkers.contains) else { return result }
+              text.utf8.contains(where: Self.inlineMarkers.contains) else { return escapeHTML(source) }
 
         // Protect HTML fragments until all Markdown transformations have finished.
         var protected: [String] = []
@@ -621,6 +633,15 @@ public struct MarkdownHTMLRenderer: Sendable {
             defer { protected.append(html) }
             return "\u{0007}\(protected.count)\u{0007}"
         }
+
+        let withEmbedPlaceholders = NSMutableString(string: source)
+        for embed in MarkdownPDFEmbed.parse(source).reversed() {
+            let label = escapeHTML(URL(fileURLWithPath: embed.path).lastPathComponent)
+            let syntax = escapeHTML(embed.source)
+            let html = "<span data-preview-pdf-embed=\"\(syntax)\" style=\"height: \(embed.height)px\">\(label)</span>"
+            withEmbedPlaceholders.replaceCharacters(in: embed.range, with: protect(html))
+        }
+        var result = escapeHTML(withEmbedPlaceholders as String)
 
         result = replacingRegex(#"(\\[[:punct:]])|(?<!`)(`+)(?!`)(.+?)(?<!`)\2(?!`)|\$([^\s\$][^$\n]*?[^\s\$]|[^\s\$])\$"#, in: result) { groups in
             if !groups[1].isEmpty { return protect(String(groups[1].dropFirst())) }
