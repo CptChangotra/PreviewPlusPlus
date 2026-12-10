@@ -2429,7 +2429,21 @@ public final class WorkspaceSessionController {
     }
 
     public func setTag(_ tag: DocumentTag, for url: URL) {
-        let normalized = url.standardizedFileURL.path
+        let source = url.standardizedFileURL
+        let previousTag = self.tag(for: source.path)
+        let ext = source.pathExtension
+        var stem = source.deletingPathExtension().lastPathComponent
+        if previousTag != .none, stem.hasSuffix(" #" + previousTag.rawValue) {
+            stem.removeLast(previousTag.rawValue.count + 2)
+        }
+        let name = stem + (tag == .none ? "" : " #" + tag.rawValue) + (ext.isEmpty ? "" : "." + ext)
+        let normalized: String
+        do {
+            normalized = try coordinator.renameWorkspaceItem(source, to: name).path
+        } catch {
+            showStatus("Could not tag \(source.lastPathComponent). \(error.localizedDescription)", duration: 6)
+            return
+        }
         if tag == .none {
             tagsByPath.removeValue(forKey: normalized)
         } else {

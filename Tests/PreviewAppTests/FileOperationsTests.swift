@@ -75,17 +75,17 @@ final class FileOperationsTests: XCTestCase {
         session.setTag(.doing, for: noteURL)
 
         // Rename the file while dirty
-        let renamedFile = try session.renameSidebarItem(at: noteURL, to: "Lecture Final.md").get()
+        let renamedFile = try session.renameSidebarItem(at: try XCTUnwrap(session.activeTab?.fileURL), to: "Lecture Final #doing.md").get()
         XCTAssertEqual(session.tabs[0].id, tab.id)
         XCTAssertEqual(session.tabs[0].filePath, renamedFile.path)
-        XCTAssertEqual(session.tabs[0].title, "Lecture Final.md")
+        XCTAssertEqual(session.tabs[0].title, "Lecture Final #doing.md")
         XCTAssertEqual(session.tabs[0].zoomScale, 1.65)
         XCTAssertEqual(session.markdownTexts[tab.id], "# Lecture\nUnsaved edits")
         XCTAssertEqual(session.tag(for: renamedFile.path), .doing)
 
         // Rename the parent folder and verify descendant tab + persistence update cleanly
         let renamedFolder = try session.renameSidebarItem(at: week1, to: "Module 1").get()
-        let expectedPath = renamedFolder.appendingPathComponent("Lecture Final.md").path
+        let expectedPath = renamedFolder.appendingPathComponent("Lecture Final #doing.md").path
         XCTAssertEqual(session.tabs[0].id, tab.id)
         XCTAssertEqual(session.tabs[0].filePath, expectedPath)
         XCTAssertEqual(session.markdownTexts[tab.id], "# Lecture\nUnsaved edits")

@@ -66,17 +66,20 @@ final class WorkspaceFileDropTests: XCTestCase {
             session.openFile(source)
             let tab = try XCTUnwrap(session.activeTab)
             session.setTag(.todo, for: source)
+            let taggedSource = try XCTUnwrap(session.activeTab?.fileURL)
+            let taggedDestination = nested.appendingPathComponent("Note #todo.md")
+            XCTAssertEqual(taggedSource.lastPathComponent, "Note #todo.md")
             session.updateMarkdownText("unsaved", for: tab.id)
-            try coordinator.moveWorkspaceFile(source, into: nested, root: root)
+            try coordinator.moveWorkspaceFile(taggedSource, into: nested, root: root)
 
             XCTAssertFalse(FileManager.default.fileExists(atPath: source.path))
             XCTAssertEqual(session.activeTab?.id, tab.id)
-            XCTAssertEqual(session.activeTab?.filePath, destination.path)
+            XCTAssertEqual(session.activeTab?.filePath, taggedDestination.path)
             XCTAssertEqual(session.markdownTexts[tab.id], "unsaved")
-            XCTAssertEqual(try coordinator.store.fetchTabs(for: session.workspace.id).first?.filePath, destination.path)
-            XCTAssertEqual(try coordinator.store.fetchTags(for: session.workspace.id)[destination.path], .todo)
+            XCTAssertEqual(try coordinator.store.fetchTabs(for: session.workspace.id).first?.filePath, taggedDestination.path)
+            XCTAssertEqual(try coordinator.store.fetchTags(for: session.workspace.id)[taggedDestination.path], .todo)
             session.saveActiveDocument()
-            XCTAssertEqual(try Data(contentsOf: destination), Data("unsaved".utf8))
+            XCTAssertEqual(try Data(contentsOf: taggedDestination), Data("unsaved".utf8))
         }
     }
 
