@@ -200,6 +200,9 @@ public final class MarkdownEditorController: ObservableObject {
         if MermaidPreview.hasDiagrams(html) {
             try await MermaidPreview.render(in: offscreen)
         }
+        if MathJaxPreview.hasMath(html) {
+            try await MathJaxPreview.render(in: offscreen)
+        }
         try await Task.sleep(for: .milliseconds(60))
 
         let data = try await offscreen.pdf()
@@ -1162,7 +1165,9 @@ public struct MarkdownWebPreviewView: NSViewRepresentable {
             guard !Task.isCancelled else { return }
             coordinator.diagramNavigation = nil
             let navigation = webView?.loadHTMLString(html, baseURL: baseURL)
-            if MermaidPreview.hasDiagrams(html) {
+            coordinator.needsMath = MathJaxPreview.hasMath(html)
+            coordinator.needsMermaid = MermaidPreview.hasDiagrams(html)
+            if coordinator.needsMermaid || coordinator.needsMath {
                 coordinator.diagramNavigation = navigation
             } else {
                 coordinator.scrollNavigation = navigation
@@ -1189,6 +1194,8 @@ public struct MarkdownWebPreviewView: NSViewRepresentable {
         var renderTask: Task<Void, Never>?
         var diagramTask: Task<Void, Never>?
         var diagramNavigation: WKNavigation?
+        var needsMath = false
+        var needsMermaid = false
         var scrollNavigation: WKNavigation?
         var onWikiLink: ((String) -> Void)?
         var onLinkClick: ((MarkdownRenderedLinkClick) -> Void)?
@@ -1219,8 +1226,11 @@ public struct MarkdownWebPreviewView: NSViewRepresentable {
             }
             guard let navigation, navigation === diagramNavigation else { return }
             diagramNavigation = nil
+            let (renderMath, renderMermaid) = (needsMath, needsMermaid)
             diagramTask = Task { @MainActor [weak webView] in
                 guard let webView else { return }
+                if renderMath { try? await MathJaxPreview.render(in: webView) }
+                guard renderMermaid, !Task.isCancelled else { return }
                 do {
                     try await MermaidPreview.render(in: webView)
                 } catch where !Task.isCancelled {

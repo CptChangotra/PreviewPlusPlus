@@ -333,7 +333,7 @@ public struct MarkdownHTMLRenderer: Sendable {
             if trimmed.hasPrefix("$$") {
                 if trimmed.count > 4 && trimmed.hasSuffix("$$") {
                     let inner = String(trimmed.dropFirst(2).dropLast(2)).trimmingCharacters(in: .whitespaces)
-                    html.append("<div class=\"math-display\">\(TeXMathMLRenderer.render(inner, display: true))</div>")
+                    html.append(renderMath(inner, display: true))
                     i += 1
                     continue
                 }
@@ -353,7 +353,7 @@ public struct MarkdownHTMLRenderer: Sendable {
                     i += 1
                 }
                 let tex = mathLines.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
-                html.append("<div class=\"math-display\">\(TeXMathMLRenderer.render(tex, display: true))</div>")
+                html.append(renderMath(tex, display: true))
                 continue
             }
 
@@ -591,6 +591,17 @@ public struct MarkdownHTMLRenderer: Sendable {
         return "<h\(level) id=\"\(escapeHTML(id))\">\(displayed)</h\(level)>"
     }
 
+    private func renderMath(_ tex: String, display: Bool) -> String {
+        guard tex.utf8.count <= 8_192 else {
+            return "<span class=\"math-error\">Math expression is too large.</span>"
+        }
+        let safeTeX = escapeHTML(tex)
+        if display {
+            return #"<div class="math-display" data-preview-tex>\[\#(safeTeX)\]</div>"#
+        }
+        return #"<span class="math-inline" data-preview-tex>\(\#(safeTeX)\)</span>"#
+    }
+
     public func renderInline(_ text: String) -> String {
         renderInline(text, references: [:])
     }
@@ -611,8 +622,7 @@ public struct MarkdownHTMLRenderer: Sendable {
             if !groups[1].isEmpty { return protect(String(groups[1].dropFirst())) }
             if !groups[4].isEmpty {
                 let tex = unescapeHTML(groups[4])
-                let rendered = TeXMathMLRenderer.render(tex, display: false)
-                return protect("<span class=\"math-inline\">\(rendered)</span>")
+                return protect(renderMath(tex, display: false))
             }
             var code = groups[3]
             if code.hasPrefix(" "), code.hasSuffix(" "), !code.allSatisfy(\.isWhitespace) {
@@ -908,242 +918,3 @@ public struct MarkdownHTMLRenderer: Sendable {
     }
 }
 
-/// Pure-Swift offline TeX-to-MathML converter for WebKit's native MathML engine.
-enum TeXMathMLRenderer {
-    private static let symbols: [String: String] = [
-        "alpha": "α", "beta": "β", "gamma": "γ", "delta": "δ", "epsilon": "ϵ", "varepsilon": "ε",
-        "zeta": "ζ", "eta": "η", "theta": "θ", "iota": "ι", "kappa": "κ", "lambda": "λ",
-        "mu": "μ", "nu": "ν", "xi": "ξ", "pi": "π", "rho": "ρ", "sigma": "σ", "tau": "τ",
-        "upsilon": "υ", "phi": "ϕ", "varphi": "φ", "chi": "χ", "psi": "ψ", "omega": "ω",
-        "Gamma": "Γ", "Delta": "Δ", "Theta": "Θ", "Lambda": "Λ", "Xi": "Ξ", "Pi": "Π",
-        "Sigma": "Σ", "Phi": "Φ", "Psi": "Ψ", "Omega": "Ω",
-        "pm": "±", "mp": "∓", "times": "×", "div": "÷", "cdot": "·", "ast": "∗",
-        "le": "≤", "leq": "≤", "ge": "≥", "geq": "≥", "ne": "≠", "neq": "≠",
-        "approx": "≈", "equiv": "≡", "sim": "∼", "propto": "∝",
-        "infty": "∞", "partial": "∂", "nabla": "∇", "sum": "∑", "prod": "∏", "int": "∫",
-        "in": "∈", "notin": "∉", "subset": "⊂", "subseteq": "⊆", "cup": "∪", "cap": "∩",
-        "forall": "∀", "exists": "∃", "neg": "¬", "land": "∧", "lor": "∨",
-        "to": "→", "rightarrow": "→", "leftarrow": "←", "leftrightarrow": "↔",
-        "Rightarrow": "⇒", "Leftarrow": "⇐", "Leftrightarrow": "⇔", "mapsto": "↦",
-        "lim": "lim", "sin": "sin", "cos": "cos", "tan": "tan", "log": "log", "ln": "ln", "exp": "exp"
-    ]
-
-    static func render(_ tex: String, display: Bool) -> String {
-        guard tex.utf8.count <= 8_192 else { return "<span class=\"math-error\">Math expression is too large.</span>" }
-        var scanner = Scanner(tex)
-        let inner = scanner.parseSequence(stopAt: nil)
-        guard scanner.idx == scanner.chars.count, !scanner.invalid else {
-            return "<span class=\"math-error\">Invalid or unsupported LaTeX.</span>"
-        }
-        let dispAttr = display ? " display=\"block\"" : ""
-        return "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"\(dispAttr)><mrow>\(inner)</mrow></math>"
-    }
-
-    private struct Scanner {
-        let chars: [Character]
-        var idx: Int = 0
-        var depth = 0
-        var invalid = false
-
-        init(_ s: String) {
-            self.chars = Array(s)
-        }
-
-        mutating func skipSpaces() {
-            while idx < chars.count && chars[idx].isWhitespace {
-                idx += 1
-            }
-        }
-
-        mutating func parseSequence(stopAt stop: Character?) -> String {
-            var out = ""
-            while idx < chars.count {
-                skipSpaces()
-                if idx >= chars.count { break }
-                let ch = chars[idx]
-                if let stop, ch == stop {
-                    idx += 1
-                    return out
-                }
-                if ch == "}" { break }
-                out += parseAtomWithScripts()
-            }
-            if stop != nil { invalid = true }
-            return out
-        }
-
-        mutating func parseAtomWithScripts() -> String {
-            var base = parseAtom()
-            var sub: String?
-            var sup: String?
-            while true {
-                skipSpaces()
-                guard idx < chars.count else { break }
-                if chars[idx] == "_" && sub == nil {
-                    idx += 1
-                    sub = parseAtom()
-                } else if chars[idx] == "^" && sup == nil {
-                    idx += 1
-                    sup = parseAtom()
-                } else {
-                    break
-                }
-            }
-            if let sub, let sup {
-                base = "<msubsup>\(base)\(sub)\(sup)</msubsup>"
-            } else if let sub {
-                base = "<msub>\(base)\(sub)</msub>"
-            } else if let sup {
-                base = "<msup>\(base)\(sup)</msup>"
-            }
-            return base
-        }
-
-        mutating func parseAtom() -> String {
-            skipSpaces()
-            guard idx < chars.count, depth < 64 else {
-                invalid = true
-                idx = chars.count
-                return "<mrow></mrow>"
-            }
-            depth += 1
-            defer { depth -= 1 }
-            let ch = chars[idx]
-
-            if ch == "{" {
-                idx += 1
-                return "<mrow>\(parseSequence(stopAt: "}"))</mrow>"
-            }
-
-            if ch == "\\" {
-                idx += 1
-                var cmd = ""
-                while idx < chars.count && chars[idx].isLetter {
-                    cmd.append(chars[idx])
-                    idx += 1
-                }
-                if cmd.isEmpty && idx < chars.count {
-                    let sym = String(chars[idx])
-                    idx += 1
-                    if let width = [",": "0.1667em", ":": "0.2222em", ";": "0.2778em", " ": "0.3333em"][sym] {
-                        return "<mspace width=\"\(width)\"/>"
-                    }
-                    return "<mo>\(escape(sym))</mo>"
-                }
-                switch cmd {
-                case "frac":
-                    let num = parseAtom()
-                    let den = parseAtom()
-                    return "<mfrac>\(num)\(den)</mfrac>"
-                case "sqrt":
-                    skipSpaces()
-                    if idx < chars.count && chars[idx] == "[" {
-                        idx += 1
-                        let root = parseSequence(stopAt: "]")
-                        let body = parseAtom()
-                        return "<mroot>\(body)<mrow>\(root)</mrow></mroot>"
-                    }
-                    let body = parseAtom()
-                    return "<msqrt>\(body)</msqrt>"
-                case "text", "mathrm":
-                    let txt = parseRawBraced()
-                    return "<mtext>\(escape(txt))</mtext>"
-                case "mathbf", "mathbb":
-                    let inner = parseAtom()
-                    return "<mstyle fontweight=\"bold\">\(inner)</mstyle>"
-                case "left", "right":
-                    skipSpaces()
-                    if idx < chars.count {
-                        let delim = chars[idx]
-                        idx += 1
-                        if delim == "." { return "" }
-                        return "<mo>\(escape(String(delim)))</mo>"
-                    }
-                    return ""
-                case "begin":
-                    let env = parseRawBraced()
-                    guard ["matrix", "bmatrix", "pmatrix", "vmatrix", "array"].contains(env) else {
-                        invalid = true
-                        return ""
-                    }
-                    return parseMatrix(env: env)
-                default:
-                    if let sym = TeXMathMLRenderer.symbols[cmd] {
-                        let isFunction = ["lim", "sin", "cos", "tan", "log", "ln", "exp"].contains(cmd)
-                        return isFunction ? "<mi>\(sym)</mi>" : "<mo>\(sym)</mo>"
-                    }
-                    invalid = true
-                    return ""
-                }
-            }
-
-            idx += 1
-            if ch.isNumber {
-                var num = String(ch)
-                while idx < chars.count && (chars[idx].isNumber || chars[idx] == ".") {
-                    num.append(chars[idx])
-                    idx += 1
-                }
-                return "<mn>\(num)</mn>"
-            }
-            if ch.isLetter {
-                return "<mi>\(ch)</mi>"
-            }
-            return "<mo>\(escape(String(ch)))</mo>"
-        }
-
-        mutating func parseRawBraced() -> String {
-            skipSpaces()
-            guard idx < chars.count && chars[idx] == "{" else {
-                invalid = true
-                return ""
-            }
-            idx += 1
-            var depth = 1
-            var out = ""
-            while idx < chars.count && depth > 0 {
-                let c = chars[idx]
-                idx += 1
-                if c == "{" { depth += 1; out.append(c) }
-                else if c == "}" { depth -= 1; if depth > 0 { out.append(c) } }
-                else { out.append(c) }
-            }
-            if depth != 0 { invalid = true }
-            return out
-        }
-
-        mutating func parseMatrix(env: String) -> String {
-            let remaining = String(chars[idx...])
-            guard let end = remaining.range(of: "\\end{\(env)}") else {
-                invalid = true
-                idx = chars.count
-                return ""
-            }
-            let content = String(remaining[..<end.lowerBound])
-            idx += remaining[..<end.upperBound].count
-            let rows = content.components(separatedBy: "\\\\").map { row in
-                row.components(separatedBy: "&").map { cell in
-                    var sub = Scanner(cell)
-                    sub.depth = depth
-                    let value = sub.parseSequence(stopAt: nil)
-                    if sub.invalid || sub.idx != sub.chars.count { invalid = true }
-                    return "<mtd><mrow>\(value)</mrow></mtd>"
-                }.joined()
-            }.map { "<mtr>\($0)</mtr>" }.joined()
-
-            let table = "<mtable>\(rows)</mtable>"
-            if env == "bmatrix" {
-                return "<mrow><mo>[</mo>\(table)<mo>]</mo></mrow>"
-            } else if env == "pmatrix" {
-                return "<mrow><mo>(</mo>\(table)<mo>)</mo></mrow>"
-            }
-            return table
-        }
-
-        private func escape(_ s: String) -> String {
-            s.replacingOccurrences(of: "&", with: "&amp;")
-                .replacingOccurrences(of: "<", with: "&lt;")
-                .replacingOccurrences(of: ">", with: "&gt;")
-        }
-    }
-}
