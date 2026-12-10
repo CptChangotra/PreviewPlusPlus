@@ -3642,7 +3642,7 @@ public final class WorkspaceSessionController {
         case .browse, .eraseInk:
             return .clear
         case .redact:
-            return .systemRed
+            return .clear
         case .highlight, .underline, .strikeOut, .ink, .stickyNote, .rectangle, .ellipse, .line, .arrow:
             return pdfHighlightColor.solidNSColor
         case .freeText:
