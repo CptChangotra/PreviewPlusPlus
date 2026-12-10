@@ -51,6 +51,7 @@ Obsidian lacks PDF annotation, ships ~525 MiB of Electron overhead, & requires v
 | Instant independent windows (zero vault) | ✅ | ✅ | ❌ |
 | Numbered workspaces, groups & split panes | ✅ | ❌ | ❌ |
 | Native Swift 6 macOS app (no Electron) | ✅ | ✅ | ❌ |
+| Official Raycast Integration | ✅ | ❌ |✅ |
 | App bundle size (`du -sk`) | ~27 MiB univ. | ~7.6 MiB | ~525 MiB |
 | Cold open PDF to window (3-run median) | **~344 ms** | ~457 ms | vault required |
 | Resident memory (RSS) | ~227 MiB | ~190 MiB | ~513 MiB |
@@ -71,7 +72,7 @@ Or build from source (`PreviewPlusPlus.xcodeproj` or CLI):
 ./scripts/install.sh
 ```
 
-Also integrates with [Raycast & Tinycast](https://github.com/CptChangotra/raycast-previewplusplus) (`tinycast` branch for Tinycast) to search and jump straight into saved workspaces and groups.
+Also integrates with [Raycast & Tinycast](https://www.raycast.com/cptchangotra/previewplusplus) to search and jump straight into saved workspaces and groups.
 
 ## Features
 
