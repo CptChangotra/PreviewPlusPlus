@@ -170,6 +170,7 @@ public struct PDFCanvasView: NSViewRepresentable {
     public var onSearchMatchCountChanged: ((Int) -> Void)?
     public var onEscapePressed: (() -> Void)?
     public var onFitMetricsChanged: ((PDFZoomFitMetrics) -> Void)?
+    public var onTextBoxResized: ((PDFAnnotation, CGRect, Bool, Bool) -> Void)?
     public var onAnnotationMoved: ((PDFAnnotation, Int, CGRect, Int, CGRect) -> Void)?
 
     public init(
@@ -218,6 +219,7 @@ public struct PDFCanvasView: NSViewRepresentable {
         onSearchMatchCountChanged: ((Int) -> Void)? = nil,
         onEscapePressed: (() -> Void)? = nil,
         onFitMetricsChanged: ((PDFZoomFitMetrics) -> Void)? = nil,
+        onTextBoxResized: ((PDFAnnotation, CGRect, Bool, Bool) -> Void)? = nil,
         onAnnotationMoved: ((PDFAnnotation, Int, CGRect, Int, CGRect) -> Void)? = nil,
         isFocused: Bool = false,
         onDocumentClick: (() -> Void)? = nil
@@ -268,6 +270,7 @@ public struct PDFCanvasView: NSViewRepresentable {
         self.onEscapePressed = onEscapePressed
         self.onFitMetricsChanged = onFitMetricsChanged
         self.onAnnotationMoved = onAnnotationMoved
+        self.onTextBoxResized = onTextBoxResized
         self.isFocused = isFocused
         self.onDocumentClick = onDocumentClick
     }
@@ -860,6 +863,37 @@ public final class InteractivePDFView: PDFView {
     private var cursorTrackingArea: NSTrackingArea?
     private var activeAnnotationDrag: AnnotationDragSession?
     private var dragSelectionLayer: CAShapeLayer?
+    private var resizeHandle: CAShapeLayer?
+    private var activeTextBoxResize: (annotation: PDFAnnotation, page: PDFPage, original: CGRect, wasManual: Bool)?
+
+    private func textBoxCorner(_ annotation: PDFAnnotation, on page: PDFPage) -> CGPoint {
+        convert(CGPoint(x: annotation.bounds.maxX, y: annotation.bounds.minY), from: page)
+    }
+
+    private func showTextBoxHandle(at corner: CGPoint?) {
+        guard let corner else { resizeHandle?.isHidden = true; return }
+        wantsLayer = true
+        let handle = resizeHandle ?? CAShapeLayer()
+        if resizeHandle == nil {
+            handle.zPosition = 999
+            handle.fillColor = NSColor.controlAccentColor.cgColor
+            layer?.addSublayer(handle)
+            resizeHandle = handle
+        }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        handle.isHidden = false
+        handle.path = CGPath(ellipseIn: CGRect(x: corner.x - 4, y: corner.y - 4, width: 8, height: 8), transform: nil)
+        CATransaction.commit()
+    }
+
+    private func textBoxNearCorner(_ point: CGPoint, on page: PDFPage) -> PDFAnnotation? {
+        page.annotations.reversed().first {
+            guard $0.type == "FreeText" else { return false }
+            let corner = textBoxCorner($0, on: page)
+            return hypot(corner.x - point.x, corner.y - point.y) <= 9
+        }
+    }
 
     private weak var editingAnnotation: PDFAnnotation?
     private var inlineTextContainer: NSView?
@@ -1028,6 +1062,17 @@ public final class InteractivePDFView: PDFView {
             NSCursor.crosshair.set()
             return
         }
+        showTextBoxHandle(at: nil)
+        if [.browse, .freeText].contains(interactionMode), let page = page(for: viewPoint, nearest: false) {
+            if let box = textBoxNearCorner(viewPoint, on: page) {
+                showTextBoxHandle(at: textBoxCorner(box, on: page))
+                NSCursor.crosshair.set()
+                return
+            }
+            if let box = page.annotation(at: convert(viewPoint, to: page)), box.type == "FreeText" {
+                showTextBoxHandle(at: textBoxCorner(box, on: page))
+            }
+        }
         if activeAnnotationDrag == nil,
            interactionMode == .browse || interactionMode == .freeText || interactionMode == .stickyNote,
            let page = page(for: viewPoint, nearest: false),
@@ -1156,6 +1201,16 @@ public final class InteractivePDFView: PDFView {
         let pagePoint = convert(viewPoint, to: page)
         let pageIndex = doc.index(for: page)
 
+        if [.browse, .freeText].contains(interactionMode), let box = textBoxNearCorner(viewPoint, on: page) {
+            let wasManual = PDFFreeTextStyle.isManuallySized(box)
+            if event.clickCount == 2 {
+                coordinator?.parent.onTextBoxResized?(box, box.bounds, wasManual, false)
+            } else {
+                activeTextBoxResize = (box, page, box.bounds, wasManual)
+            }
+            return
+        }
+
         switch interactionMode {
         case .browse:
             if event.clickCount == 2,
@@ -1209,6 +1264,18 @@ public final class InteractivePDFView: PDFView {
     }
 
     public override func mouseDragged(with event: NSEvent) {
+        if let resize = activeTextBoxResize {
+            let viewPoint = convert(event.locationInWindow, from: nil)
+            let point = convert(viewPoint, to: resize.page)
+            let original = resize.original
+            let pageBounds = resize.page.bounds(for: displayBox)
+            let right = min(pageBounds.maxX, max(original.minX + 50, point.x))
+            let bottom = max(pageBounds.minY, min(original.maxY - 24, point.y))
+            resize.annotation.bounds = CGRect(x: original.minX, y: bottom, width: right - original.minX, height: original.maxY - bottom)
+            showTextBoxHandle(at: textBoxCorner(resize.annotation, on: resize.page))
+            documentView?.needsDisplay = true
+            return
+        }
         if var drag = activeAnnotationDrag {
             let viewPoint = convert(event.locationInWindow, from: nil)
             if !drag.hasExceededDragThreshold {
@@ -1276,6 +1343,13 @@ public final class InteractivePDFView: PDFView {
     }
 
     public override func mouseUp(with event: NSEvent) {
+        if let resize = activeTextBoxResize {
+            activeTextBoxResize = nil
+            if resize.annotation.bounds != resize.original {
+                coordinator?.parent.onTextBoxResized?(resize.annotation, resize.original, resize.wasManual, true)
+            }
+            return
+        }
         if let drag = activeAnnotationDrag {
             activeAnnotationDrag = nil
             clearDragSelectionLayer()

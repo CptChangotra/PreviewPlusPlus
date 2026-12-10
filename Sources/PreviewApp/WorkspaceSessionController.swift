@@ -3711,6 +3711,28 @@ public final class WorkspaceSessionController {
         markPDFDirty(tab.id)
     }
 
+    func resizePDFTextBox(_ annotation: PDFAnnotation, oldBounds: CGRect, wasManual: Bool, manually: Bool, tabID: UUID) {
+        guard let page = annotation.page, let doc = pdfDocuments[tabID], page.document === doc,
+              !doc.isEncrypted else { return }
+        PDFFreeTextStyle.setManuallySized(manually, for: annotation)
+        let font = annotation.font ?? NSFont.systemFont(ofSize: 15)
+        PDFFreeTextStyle.sizeAnnotation(annotation, text: annotation.contents ?? "", font: font)
+        registerTextBoxResizeUndo(annotation, bounds: oldBounds, manual: wasManual, tabID: tabID)
+        markPDFDirty(tabID)
+    }
+
+    private func registerTextBoxResizeUndo(_ annotation: PDFAnnotation, bounds: CGRect, manual: Bool, tabID: UUID) {
+        registerUndoStep(in: tabID, actionName: "Resize Text Box") { manager in
+            manager.registerUndo(withTarget: self) { target in
+                let currentBounds = annotation.bounds
+                let currentManual = PDFFreeTextStyle.isManuallySized(annotation)
+                annotation.bounds = bounds
+                PDFFreeTextStyle.setManuallySized(manual, for: annotation)
+                target.registerTextBoxResizeUndo(annotation, bounds: currentBounds, manual: currentManual, tabID: tabID)
+            }
+        }
+    }
+
     public func movePDFAnnotation(
         _ annotation: PDFAnnotation,
         fromPageIndex: Int,

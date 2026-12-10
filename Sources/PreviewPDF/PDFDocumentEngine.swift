@@ -224,6 +224,20 @@ public struct PDFFreeTextStyle: Equatable, Sendable {
         }
     }
 
+    private static let manualTextSizeKey = PDFAnnotationKey(rawValue: "/PreviewPPManualTextSize")
+
+    public static func isManuallySized(_ annotation: PDFAnnotation) -> Bool {
+        (annotation.value(forAnnotationKey: manualTextSizeKey) as? NSNumber)?.boolValue == true
+    }
+
+    public static func setManuallySized(_ isManual: Bool, for annotation: PDFAnnotation) {
+        if isManual {
+            annotation.setValue(NSNumber(value: true), forAnnotationKey: manualTextSizeKey)
+        } else {
+            annotation.removeValue(forAnnotationKey: manualTextSizeKey)
+        }
+    }
+
     public func apply(to annotation: PDFAnnotation, text: String) {
         let font = buildNSFont()
         annotation.removeValue(forAnnotationKey: .appearanceDictionary)
@@ -235,6 +249,15 @@ public struct PDFFreeTextStyle: Equatable, Sendable {
             ? NSColor(calibratedRed: 0.99, green: 0.98, blue: 0.93, alpha: 0.92)
             : NSColor.clear
 
+        Self.sizeAnnotation(annotation, text: text, font: font)
+
+        // Force PDFView / PDFPageView to rebuild the annotation's cached appearance stream
+        if let page = annotation.page {
+            page.removeAnnotation(annotation)
+            page.addAnnotation(annotation)
+        }
+    }
+    public static func sizeAnnotation(_ annotation: PDFAnnotation, text: String, font: NSFont) {
         let pageBounds = annotation.page?.bounds(for: .cropBox)
         let availableWidth = max(50, (pageBounds?.maxX ?? 650) - annotation.bounds.minX)
         let text = text.isEmpty ? " " : text
@@ -244,25 +267,22 @@ public struct PDFFreeTextStyle: Equatable, Sendable {
             options: [.usesLineFragmentOrigin, .usesFontLeading],
             attributes: attributes
         )
-        let width = min(availableWidth, max(50, ceil(natural.width) + 18))
+        let manual = Self.isManuallySized(annotation)
+        let preferredWidth = manual ? annotation.bounds.width : max(50, ceil(natural.width) + 18)
+        let width = min(availableWidth, preferredWidth)
         let wrapped = (text as NSString).boundingRect(
             with: CGSize(width: max(1, width - 18), height: 10_000),
             options: [.usesLineFragmentOrigin, .usesFontLeading],
             attributes: attributes
         )
-        let height = max(24, ceil(wrapped.height) + 12)
+        let height = max(manual ? annotation.bounds.height : 24, ceil(wrapped.height) + 12)
         let origin = CGPoint(x: annotation.bounds.minX, y: annotation.bounds.maxY - height)
         let size = CGSize(width: width, height: height)
         annotation.bounds = pageBounds.map {
             PDFDocumentEngine.clampedBounds(for: size, origin: origin, inside: $0)
         } ?? CGRect(origin: origin, size: size)
-
-        // Force PDFView / PDFPageView to rebuild the annotation's cached appearance stream
-        if let page = annotation.page {
-            page.removeAnnotation(annotation)
-            page.addAnnotation(annotation)
-        }
     }
+
 }
 
 public struct PDFAnnotationEntry: Identifiable {
