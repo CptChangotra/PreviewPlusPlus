@@ -552,9 +552,7 @@ public struct FileSystemService: Sendable {
     /// Creates a new Markdown note in the given directory without overwriting existing files.
     public func createMarkdownNote(named baseName: String = "Untitled", in directoryURL: URL) throws -> URL {
         let candidate = uniqueDocumentURL(named: baseName, extension: "md", in: directoryURL)
-        let stem = candidate.deletingPathExtension().lastPathComponent
-        let initialContent = "# \(stem)\n\n"
-        try initialContent.write(to: candidate, atomically: true, encoding: .utf8)
+        try Data().write(to: candidate, options: .withoutOverwriting)
         return candidate
     }
 }

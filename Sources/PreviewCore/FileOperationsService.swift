@@ -227,9 +227,7 @@ public struct FileOperationsService: Sendable {
                 }
             }
 
-            let titleStem = target.deletingPathExtension().lastPathComponent
-            let initialContent = "# \(titleStem)\n\n"
-            try initialContent.write(to: target, atomically: true, encoding: .utf8)
+            try Data().write(to: target, options: .withoutOverwriting)
             return .success(target)
         } catch {
             return .failure(error)
