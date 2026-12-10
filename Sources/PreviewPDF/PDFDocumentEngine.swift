@@ -404,6 +404,21 @@ public final class PDFDocumentEngine: @unchecked Sendable {
 
     // MARK: - Annotations (Preview Parity)
 
+    public func highlights(overlapping selection: PDFSelection) -> [(PDFPage, PDFAnnotation)] {
+        var seen = Set<ObjectIdentifier>()
+        return selection.selectionsByLine().flatMap { line in
+            line.pages.flatMap { page in
+                let bounds = line.bounds(for: page)
+                return page.annotations.compactMap { annotation -> (PDFPage, PDFAnnotation)? in
+                    guard annotation.type == "Highlight",
+                          annotation.bounds.intersects(bounds),
+                          seen.insert(ObjectIdentifier(annotation)).inserted else { return nil }
+                    return (page, annotation)
+                }
+            }
+        }
+    }
+
     @discardableResult
     public func addMarkup(
         subtype: PDFAnnotationSubtype,
