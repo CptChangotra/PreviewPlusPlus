@@ -279,6 +279,7 @@ public final class AppCoordinator {
 
     public func registerWindow(_ window: NSWindow, forSession targetSession: WorkspaceSessionController) {
         registerWindow(window, for: windowKey(for: targetSession))
+        window.title = targetSession.dockWindowTitle
     }
 
     public func unregisterWindow(for sessionID: UUID) {
@@ -302,6 +303,10 @@ public final class AppCoordinator {
 
     func window(forSession session: WorkspaceSessionController) -> NSWindow? {
         openWindowsBySessionID[windowKey(for: session)]?.window
+    }
+
+    func updateWindowTitle(for session: WorkspaceSessionController) {
+        window(forSession: session)?.title = session.dockWindowTitle
     }
 
     /// Closes the NSWindow backing `session`, or cleans up immediately when headless.
@@ -595,7 +600,7 @@ public final class AppCoordinator {
         window.isMovable = false
         window.isMovableByWindowBackground = false
         window.backgroundColor = AppSurfaceColors.windowCanvasBackground
-        window.title = "Preview++"
+        window.title = winSession.dockWindowTitle
         window.titleVisibility = .hidden
         window.titlebarAppearsTransparent = true
 
