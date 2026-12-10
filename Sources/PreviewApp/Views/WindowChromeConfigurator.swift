@@ -4,6 +4,7 @@ import SwiftUI
 /// Configures the macOS window chrome so the traffic lights sit vertically centered
 /// inside the custom-height title bar and tracks key-window changes for reliable shortcuts.
 struct WindowChromeConfigurator: NSViewRepresentable {
+    var windowTitle: String
     let titleBarHeight: CGFloat
     let titleBarTopInset: CGFloat
     let trafficLightInsetX: CGFloat
@@ -23,6 +24,7 @@ struct WindowChromeConfigurator: NSViewRepresentable {
     var onWindowClosed: () -> Void
 
     init(
+        windowTitle: String,
         titleBarHeight: CGFloat = 42,
         titleBarTopInset: CGFloat = 8,
         trafficLightInsetX: CGFloat = 22,
@@ -41,6 +43,7 @@ struct WindowChromeConfigurator: NSViewRepresentable {
         onWindowAttached: @escaping (NSWindow) -> Void = { _ in },
         onWindowClosed: @escaping () -> Void = {}
     ) {
+        self.windowTitle = windowTitle
         self.titleBarHeight = titleBarHeight
         self.titleBarTopInset = titleBarTopInset
         self.trafficLightInsetX = trafficLightInsetX
@@ -89,6 +92,7 @@ struct WindowChromeConfigurator: NSViewRepresentable {
     }
 
     func updateNSView(_ nsView: ChromeObserverNSView, context: Context) {
+        nsView.window?.title = windowTitle
         context.coordinator.titleBarHeight = titleBarHeight
         context.coordinator.titleBarTopInset = titleBarTopInset
         context.coordinator.trafficLightInsetX = trafficLightInsetX

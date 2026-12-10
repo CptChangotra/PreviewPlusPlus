@@ -326,6 +326,7 @@ struct WorkspaceWindowView: View {
         }
         .background(
             WindowChromeConfigurator(
+                windowTitle: session.activeTab?.title ?? "Preview++",
                 titleBarHeight: AppGlassLayout.headerHeight,
                 titleBarTopInset: session.isFullScreen ? 0 : AppGlassLayout.windowPadding,
                 trafficLightInsetX: AppGlassLayout.windowPadding + AppGlassLayout.trafficLightOriginOffsetX,
