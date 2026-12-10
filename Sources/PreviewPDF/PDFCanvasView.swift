@@ -408,7 +408,7 @@ public struct PDFCanvasView: NSViewRepresentable {
             context.coordinator.lastSearchQuery = searchQuery
             context.coordinator.lastSearchOptions = searchOptions
             context.coordinator.lastSearchDocumentID = documentID
-            context.coordinator.lastSearchMatchIndex = 0
+            context.coordinator.lastSearchMatchIndex = activeSearchMatchIndex
             let matches: [PDFSelection]
             if let doc = document, let pattern = try? DocumentSearchPattern(searchQuery, options: searchOptions) {
                 matches = (0..<doc.pageCount).flatMap { index -> [PDFSelection] in
@@ -421,7 +421,7 @@ public struct PDFCanvasView: NSViewRepresentable {
             context.coordinator.cachedSearchMatches = matches
             pdfView.highlightedSelections = matches
             DispatchQueue.main.async { self.onSearchMatchCountChanged?(matches.count) }
-            if let first = matches.first { pdfView.go(to: first) }
+            if matches.indices.contains(activeSearchMatchIndex) { pdfView.go(to: matches[activeSearchMatchIndex]) }
         } else if context.coordinator.lastSearchMatchIndex != activeSearchMatchIndex {
             context.coordinator.lastSearchMatchIndex = activeSearchMatchIndex
             let matches = context.coordinator.cachedSearchMatches

@@ -354,6 +354,12 @@ struct PreviewCommands: Commands {
             .keyboardShortcut("f", modifiers: .command)
             .disabled(activeKind != .pdf && activeKind != .markdown)
 
+            Button("Find in Workspace…") {
+                activeSession?.isWorkspaceContentSearchPresented = true
+            }
+            .keyboardShortcut("f", modifiers: [.command, .shift])
+            .disabled(activeSession == nil)
+
             Button("Find Next") {
                 activeSession?.findNext()
             }
