@@ -38,6 +38,7 @@
 		AA0003010000000000000001 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = BB0001010000000000000012 /* Assets.xcassets */; };
 		AA0003010000000000000002 /* AppIcon.icon in Resources */ = {isa = PBXBuildFile; fileRef = BB0001010000000000000017 /* AppIcon.icon */; };
 		AA0001010000000000000031 /* FindOptionsControls.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0001010000000000000031 /* FindOptionsControls.swift */; };
+		AA0001010000000000000032 /* WorkspaceContentSearchView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0001010000000000000032 /* WorkspaceContentSearchView.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -68,6 +69,7 @@
 		BB0001010000000000000018 /* NavigationPillView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NavigationPillView.swift; sourceTree = "<group>"; };
 		BB0001010000000000000019 /* WorkspaceGraphView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkspaceGraphView.swift; sourceTree = "<group>"; };
 		BB0001010000000000000031 /* FindOptionsControls.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FindOptionsControls.swift; sourceTree = "<group>"; };
+		BB0001010000000000000032 /* WorkspaceContentSearchView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkspaceContentSearchView.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -138,6 +140,7 @@
 				BB0001010000000000000018 /* NavigationPillView.swift */,
 				BB0001010000000000000019 /* WorkspaceGraphView.swift */,
 				BB0001010000000000000031 /* FindOptionsControls.swift */,
+				BB0001010000000000000032 /* WorkspaceContentSearchView.swift */,
 			);
 			path = Views;
 			sourceTree = "<group>";
@@ -259,6 +262,7 @@
 				AA0001010000000000000015 /* NavigationPillView.swift in Sources */,
 				AA0001010000000000000016 /* WorkspaceGraphView.swift in Sources */,
 				AA0001010000000000000031 /* FindOptionsControls.swift in Sources */,
+				AA0001010000000000000032 /* WorkspaceContentSearchView.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

@@ -9,16 +9,19 @@ public struct EPUBReaderView: View {
     @Binding public var chapterIndex: Int
     private let isFocused: Bool
     private let onDocumentClick: (() -> Void)?
+    private let revealRequest: EPUBTextRevealRequest?
     @State private var fontScalePercent: Int = 105
 
     public init(
         document: EPUBDocument, chapterIndex: Binding<Int>, isFocused: Bool = true,
-        onDocumentClick: (() -> Void)? = nil
+        onDocumentClick: (() -> Void)? = nil,
+        revealRequest: EPUBTextRevealRequest? = nil
     ) {
         self.document = document
         self._chapterIndex = chapterIndex
         self.isFocused = isFocused
         self.onDocumentClick = onDocumentClick
+        self.revealRequest = revealRequest
     }
 
     private var safeIndex: Int {
@@ -115,7 +118,8 @@ public struct EPUBReaderView: View {
                     rootDirectoryURL: document.rootDirectoryURL,
                     fontScalePercent: fontScalePercent,
                     isFocused: isFocused,
-                    onDocumentClick: onDocumentClick
+                    onDocumentClick: onDocumentClick,
+                    revealRequest: revealRequest
                 )
             } else {
                 ContentUnavailableView("Empty EPUB", systemImage: "book.closed")
@@ -135,6 +139,7 @@ struct EPUBWebView: NSViewRepresentable {
     let fontScalePercent: Int
     let isFocused: Bool
     var onDocumentClick: (() -> Void)? = nil
+    var revealRequest: EPUBTextRevealRequest? = nil
 
     func makeCoordinator() -> Coordinator {
         Coordinator()
@@ -156,13 +161,16 @@ struct EPUBWebView: NSViewRepresentable {
         coordinator.clickMonitor?.onClick = onDocumentClick
         let becameFocused = isFocused && !coordinator.isFocused
         coordinator.isFocused = isFocused
+        let revealChanged = coordinator.revealRequest != revealRequest
+        coordinator.revealRequest = revealRequest
         let typographyChanged = coordinator.fontScalePercent != fontScalePercent
         coordinator.fontScalePercent = fontScalePercent
         if coordinator.lastLoadedURL != chapterURL {
             coordinator.lastLoadedURL = chapterURL
             coordinator.chapterNavigation = webView.loadFileURL(chapterURL, allowingReadAccessTo: rootDirectoryURL)
-        } else if typographyChanged {
-            coordinator.applyTypographyCSS(to: webView)
+        } else {
+            if typographyChanged { coordinator.applyTypographyCSS(to: webView) }
+            if revealChanged { coordinator.revealText(in: webView) }
         }
         if becameFocused {
             DispatchQueue.main.async { [weak coordinator, weak webView] in
@@ -181,6 +189,7 @@ struct EPUBWebView: NSViewRepresentable {
 
         var lastLoadedURL: URL?
         var chapterNavigation: WKNavigation?
+        var revealRequest: EPUBTextRevealRequest?
         var isFocused = false
         var fontScalePercent: Int = 105
         var clickMonitor: DocumentClickMonitor?
@@ -194,10 +203,49 @@ struct EPUBWebView: NSViewRepresentable {
 
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
             applyTypographyCSS(to: webView)
+            revealText(in: webView)
             if let navigation, navigation === chapterNavigation {
                 chapterNavigation = nil
                 if isFocused { webView.window?.makeFirstResponder(webView) }
             }
+        }
+
+        func revealText(in webView: WKWebView) {
+            guard let revealRequest, !revealRequest.text.isEmpty else { return }
+            webView.callAsyncJavaScript(#"""
+            const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, {
+                acceptNode: node => node.parentElement.closest('script,style,[hidden]') ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT
+            });
+            let corpus = '';
+            const nodes = [];
+            while (walker.nextNode()) {
+                const node = walker.currentNode;
+                nodes.push({ node, start: corpus.length, end: corpus.length + node.length });
+                corpus += node.data;
+            }
+            const slash = String.fromCharCode(92);
+            const special = '.+*?^$' + '{}' + '()|[]' + slash;
+            const literal = text.trim().split(/\s+/).map(part =>
+                [...part].map(ch => special.includes(ch) ? slash + ch : ch).join('')
+            ).join(slash + 's*');
+            if (!literal) return false;
+            const pattern = new RegExp(literal, 'gu');
+            const matches = [...corpus.matchAll(pattern)];
+            const hit = matches[occurrence] ?? matches[0];
+            if (!hit) return false;
+            const start = nodes.find(entry => entry.end > hit.index);
+            const end = nodes.find(entry => entry.end >= hit.index + hit[0].length);
+            if (!start || !end) return false;
+            const range = document.createRange();
+            range.setStart(start.node, hit.index - start.start);
+            range.setEnd(end.node, hit.index + hit[0].length - end.start);
+            const selection = window.getSelection();
+            selection.removeAllRanges();
+            selection.addRange(range);
+            start.node.parentElement.scrollIntoView({ block: 'center' });
+            return true;
+            """#, arguments: ["text": revealRequest.text, "occurrence": revealRequest.occurrence],
+            in: nil, in: Self.readerWorld) { _ in }
         }
 
         func applyTypographyCSS(to webView: WKWebView) {

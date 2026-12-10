@@ -260,6 +260,9 @@ struct WorkspaceWindowView: View {
         .animation(.easeOut(duration: 0.14), value: session.isQuickOpenPresented)
         .animation(.easeOut(duration: 0.16), value: session.uiState.isLeftSidebarVisible)
         .animation(.easeOut(duration: 0.16), value: session.uiState.isRightInspectorVisible)
+        .sheet(isPresented: $session.isWorkspaceContentSearchPresented) {
+            WorkspaceContentSearchView(session: session)
+        }
         .sheet(isPresented: $showNewWorkspaceSheet) {
             NewWorkspaceSheet { created in
                 session.switchWorkspace(to: created)
@@ -924,7 +927,8 @@ struct WorkspaceWindowView: View {
                 )
                 EPUBReaderView(
                     document: epub, chapterIndex: chapterBinding, isFocused: isFocusedPane,
-                    onDocumentClick: { focusClickedPane(pane.id) }
+                    onDocumentClick: { focusClickedPane(pane.id) },
+                    revealRequest: session.epubSearchReveals[tab.id]
                 )
             } else {
                 ProgressView("Opening EPUB…")
@@ -1068,7 +1072,6 @@ struct WorkspaceWindowView: View {
                     onSearchMatchCountChanged: { count in
                         if isFocusedPane {
                             session.findMatchCount = count
-                            session.findMatchIndex = 0
                         }
                     },
                     onEscapePressed: {

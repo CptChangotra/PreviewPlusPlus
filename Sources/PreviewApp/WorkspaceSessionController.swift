@@ -1550,6 +1550,42 @@ public final class WorkspaceSessionController {
         )
     }
 
+    var epubSearchReveals: [UUID: EPUBTextRevealRequest] = [:]
+    var isWorkspaceContentSearchPresented = false
+
+    func workspaceContentSearchScope() -> (URL?, [URL], [URL: String]) {
+        let group = activeGroup
+        let root = group == nil ? workspace.rootURL : nil
+        let additional = (group?.filePaths ?? externalFilePaths).map { URL(fileURLWithPath: $0) }
+        var buffers: [URL: String] = [:]
+        for tab in tabs where tab.kind == .markdown {
+            buffers[tab.fileURL] = markdownTexts[tab.id]
+        }
+        return (root, tabs.map(\.fileURL) + additional, buffers)
+    }
+
+    func openWorkspaceContentMatch(_ match: WorkspaceContentMatch, query: String) {
+        openFile(match.file.url, inNewTab: true, allowOutsideWorkspacePrompt: false)
+        guard let tab = activeTab, tab.fileURL == match.file.url else { return }
+        switch match.location {
+        case .filename:
+            break
+        case .markdown(let range):
+            if markdownViewMode(for: tab.id) == .preview { setMarkdownViewMode(.split, for: tab.id) }
+            isFindPresented = false
+            markdownController(for: tab.id).revealTextMatch(range)
+        case .epub(let chapter, let request):
+            isFindPresented = false
+            setEPUBChapter(chapter, for: tab.id)
+            epubSearchReveals[tab.id] = request
+        case .pdf(let page, let index):
+            updateTabPDFPosition(tabID: tab.id, pageIndex: page, zoomScale: tab.zoomScale)
+            findQuery = query
+            isFindPresented = true
+            findMatchIndex = index
+        }
+    }
+
     public func openSearch(inFolder folderURL: URL? = nil) {
         scopedSearchFolderURL = folderURL?.standardizedFileURL
         isQuickOpenPresented = true
@@ -1854,6 +1890,7 @@ public final class WorkspaceSessionController {
     }
 
     private func unloadCachedResources(for tabID: UUID) {
+        epubSearchReveals.removeValue(forKey: tabID)
         pdfDocuments.removeValue(forKey: tabID)
         newPDFTabIDs.remove(tabID)
         pdfRedactions.removeValue(forKey: tabID)
