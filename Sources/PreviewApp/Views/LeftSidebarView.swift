@@ -954,14 +954,14 @@ private struct FileTreeRow: View {
                             .foregroundStyle(isHovered ? AppSurfaceColors.sidebarLabelHovered : AppSurfaceColors.sidebarLabel)
                             .lineLimit(1)
                         Spacer(minLength: 4)
-                        FileExtensionBadgeView(url: node.url)
                         if tag != .none {
                             Circle()
                                 .fill(tag.swiftUIColor)
                                 .frame(width: 7, height: 7)
                                 .help(tag.displayName)
                         }
-                    }
+
+                        FileExtensionBadgeView(url: node.url)                    }
                     .padding(.leading, CGFloat(depth) * 14 + 6)
                     .padding(.trailing, 8)
                     .padding(.vertical, 4.5)
@@ -1696,7 +1696,6 @@ struct VerticalTabsSpaceView: View {
                     .foregroundStyle(.tertiary)
                     .help("Part of a split group")
             }
-            FileExtensionBadgeView(url: tab.fileURL)
             if tag != .none {
                 Circle()
                     .fill(tag.swiftUIColor)
@@ -1704,6 +1703,7 @@ struct VerticalTabsSpaceView: View {
                     .help(tag.displayName)
             }
 
+            FileExtensionBadgeView(url: tab.fileURL)
             if index < 9 && !isHovered {
                 Text("⌘\(index + 1)")
                     .font(.system(size: 9.5).monospacedDigit())

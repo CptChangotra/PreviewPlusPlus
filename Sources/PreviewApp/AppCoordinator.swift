@@ -633,6 +633,7 @@ public final class AppCoordinator {
     }
 
     @ObservationIgnored private var preferencesPanel: NSPanel?
+    @ObservationIgnored private var preferencesToolbar: PreferencesToolbar?
 
     func showPreferences() {
         if let preferencesPanel {
@@ -640,7 +641,7 @@ public final class AppCoordinator {
             return
         }
         let panel = NSPanel(
-            contentRect: NSRect(x: 0, y: 0, width: 620, height: 460),
+            contentRect: NSRect(x: 0, y: 0, width: 660, height: 420),
             styleMask: [.titled, .closable, .utilityWindow, .nonactivatingPanel],
             backing: .buffered,
             defer: false
@@ -649,7 +650,12 @@ public final class AppCoordinator {
         panel.isReleasedWhenClosed = false
         panel.becomesKeyOnlyIfNeeded = true
         panel.hidesOnDeactivate = false
-        panel.contentViewController = NSHostingController(rootView: PreferencesSettingsView().environment(self))
+        let toolbar = PreferencesToolbar()
+        preferencesToolbar = toolbar
+        panel.titleVisibility = .hidden
+        panel.toolbarStyle = .unifiedCompact
+        panel.toolbar = toolbar.makeToolbar()
+        panel.contentViewController = NSHostingController(rootView: PreferencesSettingsView(toolbar: toolbar).environment(self))
         panel.center()
         preferencesPanel = panel
         panel.orderFront(nil)

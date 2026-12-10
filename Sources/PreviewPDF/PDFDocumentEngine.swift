@@ -254,7 +254,7 @@ public struct PDFFreeTextStyle: Equatable, Codable, Sendable {
             ?? NSColor(calibratedRed: 0.99, green: 0.98, blue: 0.93, alpha: 0.94)
     }
 
-    public func apply(to annotation: PDFAnnotation, text: String) {
+    public func apply(to annotation: PDFAnnotation, text: String, pageBounds: CGRect? = nil) {
         let font = buildNSFont()
         annotation.removeValue(forAnnotationKey: .appearanceDictionary)
         annotation.contents = text
@@ -266,16 +266,13 @@ public struct PDFFreeTextStyle: Equatable, Codable, Sendable {
         border.lineWidth = borderWidth
         annotation.border = border
 
-        Self.sizeAnnotation(annotation, text: text, font: font)
-
-        // Force PDFView / PDFPageView to rebuild the annotation's cached appearance stream
-        if let page = annotation.page {
-            page.removeAnnotation(annotation)
-            page.addAnnotation(annotation)
-        }
+        Self.sizeAnnotation(annotation, text: text, font: font, pageBounds: pageBounds)
     }
-    public static func sizeAnnotation(_ annotation: PDFAnnotation, text: String, font: NSFont) {
-        let pageBounds = annotation.page?.bounds(for: .cropBox)
+
+    public static func sizeAnnotation(
+        _ annotation: PDFAnnotation, text: String, font: NSFont, pageBounds explicitBounds: CGRect? = nil
+    ) {
+        let pageBounds = explicitBounds ?? annotation.page?.bounds(for: .cropBox)
         let availableWidth = max(50, (pageBounds?.maxX ?? 650) - annotation.bounds.minX)
         let text = text.isEmpty ? " " : text
         let attributes: [NSAttributedString.Key: Any] = [.font: font]
@@ -513,7 +510,9 @@ public final class PDFDocumentEngine: @unchecked Sendable {
         onPageAt pageIndex: Int,
         in document: PDFDocument,
         fontSize: CGFloat = 14,
-        textColor: NSColor = .labelColor
+        textColor: NSColor = .labelColor,
+        style: PDFFreeTextStyle? = nil,
+        initiallyVisible: Bool = true
     ) throws -> PDFAnnotation {
         guard let page = document.page(at: pageIndex) else {
             throw PDFEngineError.invalidPageIndex(pageIndex)
@@ -523,6 +522,8 @@ public final class PDFDocumentEngine: @unchecked Sendable {
         annotation.font = NSFont.systemFont(ofSize: fontSize)
         annotation.fontColor = textColor
         annotation.color = NSColor.clear
+        style?.apply(to: annotation, text: text, pageBounds: page.bounds(for: .cropBox))
+        annotation.shouldDisplay = initiallyVisible
         page.addAnnotation(annotation)
         return annotation
     }

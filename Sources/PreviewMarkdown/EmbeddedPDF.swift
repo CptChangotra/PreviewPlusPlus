@@ -127,6 +127,7 @@ struct EmbeddedPDFViewport {
     let page: Int
     let anchor: CGPoint
     let zoom: CGFloat
+    let fitsWidth: Bool
     let highlights: [Int: [CGRect]]
 }
 
@@ -135,6 +136,17 @@ final class EmbeddedPDFBlockView: NSView {
     private let titleButton = NSButton()
     private let copyButton = NSButton()
     private let pageLabel = NSTextField(labelWithString: "")
+    private let zoomPane = NSView()
+    private let zoomOutButton = NSButton()
+    private let zoomInButton = NSButton()
+    private let zoomLabel = NSTextField(labelWithString: "")
+    private let fitWidthButton = NSButton()
+    private var fitsWidth = true
+    private var lastFittedWidth: CGFloat = 0
+    private var pendingMagnification: CGFloat = 1
+    private var isTrackingMagnification = false
+    private var queuedZoomTask: Task<Void, Never>?
+    private var scaleObserver: NSObjectProtocol?
     private let placeholder = NSTextField(wrappingLabelWithString: "")
     private let grip = PDFEmbedResizeGrip(frame: .zero)
     private var pdfView: PDFView?
@@ -178,6 +190,18 @@ final class EmbeddedPDFBlockView: NSView {
         placeholder.alignment = .center
         placeholder.textColor = .secondaryLabelColor
         [titleButton, pageLabel, copyButton, placeholder, grip].forEach { addSubview($0) }
+        zoomPane.wantsLayer = true
+        zoomPane.layer?.backgroundColor = NSColor.controlBackgroundColor.cgColor
+        configureZoomButton(zoomOutButton, symbol: "minus", title: "Zoom Out", action: #selector(zoomOut))
+        configureZoomButton(zoomInButton, symbol: "plus", title: "Zoom In", action: #selector(zoomIn))
+        configureZoomButton(fitWidthButton, symbol: "arrow.left.and.right", title: "Fit Width", action: #selector(fitWidth))
+        zoomLabel.alignment = .center
+        zoomLabel.font = .monospacedDigitSystemFont(ofSize: 11, weight: .medium)
+        zoomLabel.setAccessibilityLabel("Embedded PDF Zoom")
+        for control in [zoomOutButton, zoomLabel, zoomInButton, fitWidthButton] { zoomPane.addSubview(control) }
+        addSubview(zoomPane)
+        zoomPane.isHidden = true
+
         grip.onChange = { [weak self] delta, finished in
             guard let self, let embed else { return }
             let height = min(1200, max(120, embed.height + Int(delta.rounded())))
@@ -189,6 +213,15 @@ final class EmbeddedPDFBlockView: NSView {
             }
             needsLayout = true
         }
+    }
+
+    private func configureZoomButton(_ button: NSButton, symbol: String, title: String, action: Selector) {
+        button.target = self
+        button.action = action
+        button.bezelStyle = .inline
+        button.image = NSImage(systemSymbolName: symbol, accessibilityDescription: title)
+        button.toolTip = title
+        button.setAccessibilityLabel(title)
     }
 
     required init?(coder: NSCoder) { nil }
@@ -220,7 +253,7 @@ final class EmbeddedPDFBlockView: NSView {
         }
         return EmbeddedPDFViewport(
             sourceURL: currentURL, requestedPage: embed.page, page: document.index(for: page),
-            anchor: destination.point, zoom: view.scaleFactor, highlights: rectangles
+            anchor: destination.point, zoom: view.scaleFactor, fitsWidth: fitsWidth, highlights: rectangles
         )
     }
 
@@ -228,8 +261,9 @@ final class EmbeddedPDFBlockView: NSView {
         guard viewport.sourceURL == currentURL, viewport.requestedPage == embed?.page,
               let view = pdfView, let document = view.document, let page = document.page(at: viewport.page)
         else { return }
-        view.autoScales = false
-        view.scaleFactor = viewport.zoom
+        fitsWidth = viewport.fitsWidth
+        view.scaleFactor = Self.constrainedScale(viewport.zoom)
+        lastFittedWidth = fitsWidth ? 0 : view.bounds.width
         view.go(to: PDFDestination(page: page, at: viewport.anchor))
         highlights = viewport.highlights.flatMap { index, rectangles -> [PDFSelection] in
             guard let page = document.page(at: index) else { return [] }
@@ -241,14 +275,25 @@ final class EmbeddedPDFBlockView: NSView {
         }
         view.highlightedSelections = highlights
         updatePageLabel()
+        updateZoomPane()
         if !highlights.isEmpty, let currentURL { openedVersion = try? DocumentFileVersion.read(at: currentURL) }
     }
 
     override func layout() {
         super.layout()
         let visibleHeight = targetHeight ?? bounds.height
-        let content = CGRect(x: 0, y: 10, width: bounds.width, height: max(1, visibleHeight - 37))
-        pdfView?.frame = content
+        let contentBottom: CGFloat = pdfView == nil ? 10 : 36
+        let content = CGRect(x: 0, y: contentBottom, width: bounds.width, height: max(1, visibleHeight - contentBottom - 27))
+        if let pdfView {
+            if pdfView.frame != content { pdfView.frame = content }
+            if fitsWidth, abs(content.width - lastFittedWidth) > 0.5 { scheduleFitWidth() }
+        }
+        zoomPane.frame = CGRect(x: 0, y: 10, width: bounds.width, height: 26)
+        let zoomStart = max(0, (bounds.width - 126) / 2)
+        zoomOutButton.frame = CGRect(x: zoomStart, y: 2, width: 24, height: 22)
+        zoomLabel.frame = CGRect(x: zoomStart + 25, y: 5, width: 51, height: 16)
+        zoomInButton.frame = CGRect(x: zoomStart + 77, y: 2, width: 24, height: 22)
+        fitWidthButton.frame = CGRect(x: zoomStart + 102, y: 2, width: 24, height: 22)
         placeholder.frame = CGRect(x: 10, y: content.midY - 12, width: max(0, content.width - 20), height: 24)
         grip.frame = CGRect(x: 0, y: 0, width: bounds.width, height: 10)
         titleButton.frame = CGRect(x: 8, y: visibleHeight - 26, width: max(0, bounds.width - 120), height: 24)
@@ -278,11 +323,38 @@ final class EmbeddedPDFBlockView: NSView {
         super.viewDidMoveToWindow()
         if window == nil { stopMonitoring(); return }
         guard scrollMonitor == nil else { return }
-        scrollMonitor = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { [weak self] event in
-            guard let self, let pdfView, event.window === window,
-                  pdfView.bounds.contains(pdfView.convert(event.locationInWindow, from: nil)),
-                  !event.modifierFlags.contains(.command),
-                  let scrollView = Self.scrollView(in: pdfView), let documentView = scrollView.documentView else { return event }
+        scrollMonitor = NSEvent.addLocalMonitorForEvents(matching: [.scrollWheel, .magnify, .smartMagnify]) { [weak self] event in
+            guard let self, let pdfView, event.window === window else { return event }
+            let point = pdfView.convert(event.locationInWindow, from: nil)
+            guard pdfView.bounds.contains(point) || (event.type == .magnify && isTrackingMagnification) else { return event }
+            // Keep AppKit's PDFKit gesture recognizer out of the nested editor/WebKit view.
+            // Apply one scale change when a pinch finishes so no PDF layout runs mid-gesture.
+            if event.type == .magnify {
+                if event.phase.contains(.began) {
+                    pendingMagnification = 1
+                    isTrackingMagnification = true
+                }
+                pendingMagnification *= max(0.1, 1 + event.magnification)
+                if event.phase.contains(.cancelled) {
+                    pendingMagnification = 1
+                    isTrackingMagnification = false
+                } else if event.phase.contains(.ended) || event.phase.isEmpty {
+                    queueZoom(by: pendingMagnification)
+                    pendingMagnification = 1
+                    isTrackingMagnification = false
+                }
+                return nil
+            }
+            if event.type == .smartMagnify {
+                if fitsWidth { queueZoom(by: 1.5) } else { fitWidth() }
+                return nil
+            }
+            if event.modifierFlags.contains(.command) {
+                let delta = max(-40, min(40, event.scrollingDeltaY))
+                if delta != 0 { queueZoom(by: exp(delta * 0.025)) }
+                return nil
+            }
+            guard let scrollView = Self.scrollView(in: pdfView), let documentView = scrollView.documentView else { return event }
             let clip = scrollView.contentView.bounds
             let document = documentView.frame
             let atTop = documentView.isFlipped ? clip.minY <= document.minY + 1 : clip.maxY >= document.maxY - 1
@@ -297,11 +369,87 @@ final class EmbeddedPDFBlockView: NSView {
         }
     }
 
+    static func constrainedScale(_ scale: CGFloat) -> CGFloat {
+        guard scale.isFinite else { return 1 }
+        return max(0.15, min(5, scale))
+    }
+
+    @objc private func zoomOut() { queueZoom(by: 1 / 1.2) }
+    @objc private func zoomIn() { queueZoom(by: 1.2) }
+
+    @objc private func fitWidth() {
+        cancelScheduledZoom()
+        fitsWidth = true
+        scheduleFitWidth()
+    }
+
+    private func scheduleFitWidth() {
+        guard queuedZoomTask == nil, let view = pdfView else { return }
+        queuedZoomTask = Task { @MainActor [weak self, weak view] in
+            guard !Task.isCancelled, let self else { return }
+            queuedZoomTask = nil
+            guard fitsWidth, let view, view === pdfView, let page = view.currentPage else { return }
+            let width = page.bounds(for: view.displayBox).width
+            guard width.isFinite, width > 0, view.bounds.width > 18 else { return }
+            lastFittedWidth = view.bounds.width
+            applyScale((view.bounds.width - 18) / width, to: view)
+        }
+    }
+
+    private var queuedZoomFactor: CGFloat = 1
+
+    private func queueZoom(by factor: CGFloat) {
+        guard let view = pdfView, factor.isFinite, factor > 0 else { return }
+        fitsWidth = false
+        queuedZoomFactor = max(0.03, min(34, queuedZoomFactor * factor))
+        queuedZoomTask?.cancel()
+        queuedZoomTask = Task { @MainActor [weak self, weak view] in
+            guard !Task.isCancelled, let self else { return }
+            queuedZoomTask = nil
+            let factor = queuedZoomFactor
+            queuedZoomFactor = 1
+            guard let view, view === pdfView else { return }
+            applyScale(view.scaleFactor * factor, to: view)
+        }
+    }
+
+    private func applyScale(_ scale: CGFloat, to view: PDFView) {
+        let target = Self.constrainedScale(scale)
+        guard abs(view.scaleFactor - target) > 0.001 else { updateZoomPane(); return }
+        let destination = view.currentDestination
+        view.scaleFactor = target
+        if let destination, destination.point.x.isFinite, destination.point.y.isFinite,
+           destination.page != nil {
+            view.go(to: destination)
+        }
+        updateZoomPane()
+    }
+
+    private func updateZoomPane() {
+        guard let pdfView else { zoomPane.isHidden = true; return }
+        let scale = Self.constrainedScale(pdfView.scaleFactor)
+        zoomPane.isHidden = false
+        zoomLabel.stringValue = "\(Int((scale * 100).rounded()))%"
+        zoomOutButton.isEnabled = scale > 0.151
+        zoomInButton.isEnabled = scale < 4.999
+    }
+
+    private func cancelScheduledZoom() {
+        queuedZoomTask?.cancel()
+        queuedZoomTask = nil
+        queuedZoomFactor = 1
+        pendingMagnification = 1
+        isTrackingMagnification = false
+    }
+
     func stopMonitoring() {
         if let scrollMonitor { NSEvent.removeMonitor(scrollMonitor) }
         scrollMonitor = nil
+        cancelScheduledZoom()
         if let pageObserver { NotificationCenter.default.removeObserver(pageObserver) }
+        if let scaleObserver { NotificationCenter.default.removeObserver(scaleObserver) }
         pageObserver = nil
+        scaleObserver = nil
         watcher?.cancel()
         watcher = nil
     }
@@ -313,13 +461,19 @@ final class EmbeddedPDFBlockView: NSView {
 
     private func reload(preservePage: Bool) {
         let pageIndex = preservePage ? pdfView?.currentPage.flatMap { pdfView?.document?.index(for: $0) } : nil
-        let scale = preservePage ? pdfView?.scaleFactor : nil
+        let scale = preservePage && !fitsWidth ? pdfView?.scaleFactor : nil
+        fitsWidth = scale == nil
+        lastFittedWidth = 0
+        cancelScheduledZoom()
         if let pageObserver { NotificationCenter.default.removeObserver(pageObserver) }
+        if let scaleObserver { NotificationCenter.default.removeObserver(scaleObserver) }
         pageObserver = nil
+        scaleObserver = nil
         watcher?.cancel()
         watcher = nil
         pdfView?.removeFromSuperview()
         pdfView = nil
+        updateZoomPane()
         pageLabel.stringValue = ""
         guard let url = currentURL else {
             showPlaceholder("PDF not found: \(embed?.path ?? "")")
@@ -336,14 +490,17 @@ final class EmbeddedPDFBlockView: NSView {
         }
         guard !document.isLocked else { showPlaceholder("Locked PDF"); return }
         placeholder.isHidden = true
-        let view = EmbeddedPDFKitView(frame: CGRect(x: 0, y: 10, width: bounds.width, height: max(1, bounds.height - 37)))
+        let view = EmbeddedPDFKitView(frame: CGRect(x: 0, y: 36, width: bounds.width, height: max(1, bounds.height - 63)))
         view.block = self
         view.displaysPageBreaks = true
         view.displayMode = .singlePageContinuous
         view.document = document
-        view.autoScales = true
-        if let scale { view.scaleFactor = scale }
+        view.autoScales = false
+        view.minScaleFactor = Self.constrainedScale(0)
+        view.maxScaleFactor = Self.constrainedScale(10)
+        if let scale { view.scaleFactor = Self.constrainedScale(scale) }
         addSubview(view, positioned: .below, relativeTo: titleButton)
+        Self.scrollView(in: view)?.allowsMagnification = false
         pdfView = view
         openedVersion = nil
         highlights = []
@@ -351,13 +508,11 @@ final class EmbeddedPDFBlockView: NSView {
             MainActor.assumeIsolated { self?.updatePageLabel() }
         }
         navigate(to: pageIndex.map { $0 + 1 } ?? embed?.page ?? 1)
-        if scale == nil {
-            DispatchQueue.main.async { [weak self, weak view] in
-                guard let self, let view, view === pdfView, view.autoScales, let page = view.currentPage else { return }
-                let width = page.bounds(for: view.displayBox).width
-                if width > 0 { view.scaleFactor = max(view.minScaleFactor, min(view.maxScaleFactor, (view.bounds.width - 18) / width)) }
-            }
+        scaleObserver = NotificationCenter.default.addObserver(forName: .PDFViewScaleChanged, object: view, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.updateZoomPane() }
         }
+        updateZoomPane()
+        if fitsWidth { scheduleFitWidth() }
         needsLayout = true
     }
 

@@ -2,43 +2,79 @@ import AppKit
 import PreviewCore
 import SwiftUI
 
+@MainActor
+final class PreferencesToolbar: NSObject, ObservableObject, NSToolbarDelegate {
+    enum Section: String, CaseIterable {
+        case workspaces = "Workspaces"
+        case panels = "Panels & Views"
+        case markdown = "Markdown"
+        case annotations = "Annotations"
+        case search = "Search"
+        case about = "About"
+
+        var identifier: NSToolbarItem.Identifier { .init(rawValue) }
+
+        var icon: String {
+            switch self {
+            case .workspaces: "folder.badge.gearshape"
+            case .panels: "sidebar.squares.left"
+            case .markdown: "doc.text"
+            case .annotations: "textbox"
+            case .search: "magnifyingglass"
+            case .about: "info.circle"
+            }
+        }
+    }
+
+    @Published private(set) var section: Section = .workspaces
+    private var itemIdentifiers: [NSToolbarItem.Identifier] { Section.allCases.map(\.identifier) }
+
+    func makeToolbar() -> NSToolbar {
+        let toolbar = NSToolbar(identifier: "PreviewPlusPlus.Preferences")
+        toolbar.displayMode = .iconAndLabel
+        toolbar.delegate = self
+        toolbar.selectedItemIdentifier = section.identifier
+        return toolbar
+    }
+
+    func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] { itemIdentifiers }
+    func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] { itemIdentifiers }
+    func toolbarSelectableItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] { itemIdentifiers }
+
+    func toolbar(
+        _ toolbar: NSToolbar, itemForItemIdentifier identifier: NSToolbarItem.Identifier,
+        willBeInsertedIntoToolbar flag: Bool
+    ) -> NSToolbarItem? {
+        guard let section = Section(rawValue: identifier.rawValue) else { return nil }
+        let item = NSToolbarItem(itemIdentifier: identifier)
+        item.label = section.rawValue
+        item.image = NSImage(systemSymbolName: section.icon, accessibilityDescription: section.rawValue)?
+            .withSymbolConfiguration(.init(pointSize: 13, weight: .regular))
+        item.target = self
+        item.action = #selector(selectSection(_:))
+        return item
+    }
+
+    @objc private func selectSection(_ item: NSToolbarItem) {
+        if let selected = Section(rawValue: item.itemIdentifier.rawValue) { section = selected }
+    }
+}
+
 struct PreferencesSettingsView: View {
-    @Environment(AppCoordinator.self) private var coordinator
+    @ObservedObject var toolbar: PreferencesToolbar
 
     var body: some View {
-        TabView {
-            WorkspacesSettingsTab()
-                .tabItem {
-                    Label("Workspaces", systemImage: "folder.badge.gearshape")
-                }
-
-            PanelsAndViewsSettingsTab()
-                .tabItem {
-                    Label("Panels & Views", systemImage: "sidebar.squares.left")
-                }
-
-            MarkdownSettingsTab()
-                .tabItem {
-                    Label("Markdown", systemImage: "doc.text")
-                }
-
-            TextBoxSettingsView()
-                .tabItem {
-                    Label("Annotations", systemImage: "textbox")
-                }
-
-            SearchSettingsTab()
-                .tabItem {
-                    Label("Search", systemImage: "magnifyingglass")
-                }
-
-            AboutPreviewSectionView()
-                .tabItem {
-                    Label("About", systemImage: "info.circle")
-                }
+        Group {
+            switch toolbar.section {
+            case .workspaces: WorkspacesSettingsTab()
+            case .panels: PanelsAndViewsSettingsTab()
+            case .markdown: MarkdownSettingsTab()
+            case .annotations: TextBoxSettingsView()
+            case .search: SearchSettingsTab()
+            case .about: AboutPreviewSectionView()
+            }
         }
-        .frame(width: 620, height: 460)
-        .background(Color(nsColor: AppSurfaceColors.sidePanelBackground))
+        .frame(width: 660, height: 420)
     }
 }
 

@@ -3612,10 +3612,12 @@ public final class WorkspaceSessionController {
         guard let (tab, doc) = editablePDFDocument() else { return }
         let style = armedTextBoxPreset ?? TextBoxPreferences.load().defaultStyle
         let initialText = "Text"
-        let bounds = CGRect(x: point.x, y: point.y - 20, width: 220, height: 34)
+        let bounds = CGRect(x: point.x, y: point.y - 24, width: 50, height: 24)
         do {
-            let annotation = try coordinator.pdfEngine.addFreeText(initialText, bounds: bounds, onPageAt: pageIndex, in: doc)
-            style.apply(to: annotation, text: initialText)
+            let annotation = try coordinator.pdfEngine.addFreeText(
+                initialText, bounds: bounds, onPageAt: pageIndex, in: doc,
+                style: style, initiallyVisible: false
+            )
             registerAnnotationsUndo([annotation], actionName: "Text Box", tabID: tab.id)
             activeFreeTextSession = FreeTextEditingSession(
                 tabID: tab.id,
@@ -3727,7 +3729,6 @@ public final class WorkspaceSessionController {
     public func finishFreeTextEditing() {
         guard let session = activeFreeTextSession else { return }
         session.annotation.shouldDisplay = true
-        session.style.apply(to: session.annotation, text: session.text)
         if !session.isNewAnnotation,
            session.text != session.initialText || session.style != session.initialStyle {
             registerFreeTextEditUndo(
@@ -3786,6 +3787,8 @@ public final class WorkspaceSessionController {
         PDFFreeTextStyle.setManuallySized(manually, for: annotation)
         let font = annotation.font ?? NSFont.systemFont(ofSize: 15)
         PDFFreeTextStyle.sizeAnnotation(annotation, text: annotation.contents ?? "", font: font)
+        guard annotation.bounds != oldBounds || manually != wasManual else { return }
+        annotation.removeValue(forAnnotationKey: .appearanceDictionary)
         registerTextBoxResizeUndo(annotation, bounds: oldBounds, manual: wasManual, tabID: tabID)
         markPDFDirty(tabID)
     }
@@ -3796,6 +3799,7 @@ public final class WorkspaceSessionController {
                 let currentBounds = annotation.bounds
                 let currentManual = PDFFreeTextStyle.isManuallySized(annotation)
                 annotation.bounds = bounds
+                annotation.removeValue(forAnnotationKey: .appearanceDictionary)
                 PDFFreeTextStyle.setManuallySized(manual, for: annotation)
                 target.registerTextBoxResizeUndo(annotation, bounds: currentBounds, manual: currentManual, tabID: tabID)
             }
