@@ -591,6 +591,7 @@ public final class AppCoordinator {
         window.isMovable = false
         window.isMovableByWindowBackground = false
         window.backgroundColor = AppSurfaceColors.windowCanvasBackground
+        window.title = winSession.activeTab?.title ?? "Preview++"
         window.titleVisibility = .hidden
         window.titlebarAppearsTransparent = true
 
