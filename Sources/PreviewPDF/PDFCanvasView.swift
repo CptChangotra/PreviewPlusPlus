@@ -926,7 +926,7 @@ public final class InteractivePDFView: PDFView {
     }
 
     func updateCursorBadgeVisibility() {
-        if interactionMode == .browse {
+        if [.browse, .redact, .eraseInk].contains(interactionMode) {
             cursorBadgeLayer?.isHidden = true
             if pendingPlacementImage == nil {
                 livePreviewImageLayer?.isHidden = true
@@ -976,7 +976,7 @@ public final class InteractivePDFView: PDFView {
     }
 
     private func updateCursorBadge(at viewPoint: CGPoint) {
-        guard interactionMode != .browse else {
+        guard ![.browse, .redact, .eraseInk].contains(interactionMode) else {
             cursorBadgeLayer?.isHidden = true
             return
         }
@@ -1017,6 +1017,10 @@ public final class InteractivePDFView: PDFView {
             showLiveImagePreview(image, at: viewPoint, isSignature: interactionMode == .placeSignature)
         }
         super.mouseMoved(with: event)
+        if interactionMode == .redact {
+            NSCursor.crosshair.set()
+            return
+        }
         if activeAnnotationDrag == nil,
            interactionMode == .browse || interactionMode == .freeText || interactionMode == .stickyNote,
            let page = page(for: viewPoint, nearest: false),
@@ -1389,7 +1393,7 @@ public final class InteractivePDFView: PDFView {
     private func ensureLiveStrokeLayer(startingAt viewPoint: CGPoint) {
         wantsLayer = true
         let layer = CAShapeLayer()
-        layer.strokeColor = inkColor.cgColor
+        layer.strokeColor = (interactionMode == .redact ? NSColor.labelColor : inkColor).cgColor
         layer.fillColor = NSColor.clear.cgColor
         layer.lineWidth = 2.5
         layer.lineCap = .round
