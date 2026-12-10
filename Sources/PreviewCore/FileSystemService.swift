@@ -137,6 +137,12 @@ public struct WorkspaceSearchResult: Identifiable, Hashable, Sendable {
         self.relativePath = relativePath
         self.kind = kind
     }
+
+    public static func orderedByName(_ lhs: Self, _ rhs: Self) -> Bool {
+        let comparison = lhs.fileName.localizedStandardCompare(rhs.fileName)
+        if comparison != .orderedSame { return comparison == .orderedAscending }
+        return lhs.url.path.localizedStandardCompare(rhs.url.path) == .orderedAscending
+    }
 }
 
 /// Lightweight, modular file tree scanner and note creator for workspace folders.
@@ -241,7 +247,7 @@ public struct FileSystemService: Sendable {
 
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         if trimmed.isEmpty {
-            return Array(candidates.prefix(limit))
+            return Array(candidates.sorted(by: WorkspaceSearchResult.orderedByName).prefix(limit))
         }
 
         let scored: [(WorkspaceSearchResult, Int)] = candidates.compactMap { item in
@@ -268,10 +274,11 @@ public struct FileSystemService: Sendable {
         return scored
             .sorted { lhs, rhs in
                 if lhs.1 != rhs.1 { return lhs.1 > rhs.1 }
-                return lhs.0.fileName.localizedStandardCompare(rhs.0.fileName) == .orderedAscending
+                return WorkspaceSearchResult.orderedByName(lhs.0, rhs.0)
             }
             .prefix(limit)
             .map(\.0)
+            .sorted(by: WorkspaceSearchResult.orderedByName)
     }
 
     public static let skippedSearchFolderNames: Set<String> = [
@@ -405,16 +412,17 @@ public struct FileSystemService: Sendable {
                 if !addedAny { break }
                 index += 1
             }
-            return interleaved
+            return interleaved.sorted(by: WorkspaceSearchResult.orderedByName)
         }
 
         return scored
             .sorted { lhs, rhs in
                 if lhs.1 != rhs.1 { return lhs.1 > rhs.1 }
-                return lhs.0.fileName.localizedStandardCompare(rhs.0.fileName) == .orderedAscending
+                return WorkspaceSearchResult.orderedByName(lhs.0, rhs.0)
             }
             .prefix(limit)
             .map(\.0)
+            .sorted(by: WorkspaceSearchResult.orderedByName)
     }
 
     private func isSubsequence(_ needle: String, of haystack: String) -> Bool {

@@ -626,7 +626,7 @@ private final class MacSpotlightSearchRunner {
                     combined.append(item)
                 }
             }
-            results = Array(combined.prefix(36))
+            results = Array(combined.prefix(36)).sorted(by: WorkspaceSearchResult.orderedByName)
         } else {
             var merged = localResults
             var mergedSeen = Set(localResults.map { $0.url.standardizedFileURL.path })
@@ -642,10 +642,10 @@ private final class MacSpotlightSearchRunner {
                     let lScore = relevanceScore(for: lhs, query: lowerQ)
                     let rScore = relevanceScore(for: rhs, query: lowerQ)
                     if lScore != rScore { return lScore > rScore }
-                    return lhs.fileName.localizedStandardCompare(rhs.fileName) == .orderedAscending
+                    return WorkspaceSearchResult.orderedByName(lhs, rhs)
                 }
                 .prefix(36)
-            )
+            ).sorted(by: WorkspaceSearchResult.orderedByName)
         }
     }
 

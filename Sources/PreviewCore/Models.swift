@@ -550,7 +550,7 @@ public struct FileTreeNode: Identifiable, Hashable, Sendable {
 
     public static func orderedByName(_ lhs: FileTreeNode, _ rhs: FileTreeNode) -> Bool {
         if lhs.isDirectory != rhs.isDirectory { return lhs.isDirectory }
-        let comparison = lhs.name.localizedCaseInsensitiveCompare(rhs.name)
+        let comparison = lhs.name.localizedStandardCompare(rhs.name)
         return comparison == .orderedSame ? lhs.id < rhs.id : comparison == .orderedAscending
     }
 }
