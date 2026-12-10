@@ -10,6 +10,7 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 struct WorkspaceWindowView: View {
+    @Environment(\.openSettings) private var openSettings
     @Environment(AppCoordinator.self) private var coordinator
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Bindable var session: WorkspaceSessionController
@@ -60,51 +61,53 @@ struct WorkspaceWindowView: View {
                 let effectiveLeftWidth = min(max(180, leftSidebarWidth), maxPaneWidth)
                 let effectiveRightWidth = min(max(180, rightInspectorWidth), maxPaneWidth)
 
-                HStack(spacing: 0) {
-                    if !session.isFullScreen && session.uiState.isLeftSidebarVisible {
-                        HStack(spacing: 0) {
-                            leftIsland(width: effectiveLeftWidth, shape: islandShape)
+                GlassEffectContainer(spacing: AppGlassLayout.islandGap) {
+                    HStack(spacing: 0) {
+                        if !session.isFullScreen && session.uiState.isLeftSidebarVisible {
+                            HStack(spacing: 0) {
+                                leftIsland(width: effectiveLeftWidth, shape: islandShape)
 
-                            PaneResizeDivider(width: AppGlassLayout.islandGap, isLeading: true) { delta in
-                                if dragStartLeftWidth == nil {
-                                    dragStartLeftWidth = effectiveLeftWidth
+                                PaneResizeDivider(width: AppGlassLayout.islandGap, isLeading: true) { delta in
+                                    if dragStartLeftWidth == nil {
+                                        dragStartLeftWidth = effectiveLeftWidth
+                                    }
+                                    let base = dragStartLeftWidth ?? effectiveLeftWidth
+                                    leftSidebarWidth = min(max(180, base + delta), maxPaneWidth)
+                                } onEnded: {
+                                    dragStartLeftWidth = nil
                                 }
-                                let base = dragStartLeftWidth ?? effectiveLeftWidth
-                                leftSidebarWidth = min(max(180, base + delta), maxPaneWidth)
-                            } onEnded: {
-                                dragStartLeftWidth = nil
                             }
+                            .transition(.move(edge: .leading).combined(with: .opacity))
                         }
-                        .transition(.move(edge: .leading).combined(with: .opacity))
-                    }
 
-                    contentSurface(shape: islandShape)
+                        contentSurface(shape: islandShape)
 
-                    if !session.isFullScreen && session.uiState.isRightInspectorVisible {
-                        HStack(spacing: 0) {
-                            PaneResizeDivider(width: AppGlassLayout.islandGap, isLeading: false) { delta in
-                                if dragStartRightWidth == nil {
-                                    dragStartRightWidth = effectiveRightWidth
+                        if !session.isFullScreen && session.uiState.isRightInspectorVisible {
+                            HStack(spacing: 0) {
+                                PaneResizeDivider(width: AppGlassLayout.islandGap, isLeading: false) { delta in
+                                    if dragStartRightWidth == nil {
+                                        dragStartRightWidth = effectiveRightWidth
+                                    }
+                                    let base = dragStartRightWidth ?? effectiveRightWidth
+                                    rightInspectorWidth = min(max(180, base - delta), maxPaneWidth)
+                                } onEnded: {
+                                    dragStartRightWidth = nil
                                 }
-                                let base = dragStartRightWidth ?? effectiveRightWidth
-                                rightInspectorWidth = min(max(180, base - delta), maxPaneWidth)
-                            } onEnded: {
-                                dragStartRightWidth = nil
-                            }
 
-                            rightIsland(width: effectiveRightWidth, shape: islandShape)
+                                rightIsland(width: effectiveRightWidth, shape: islandShape)
+                            }
+                            .transition(.move(edge: .trailing).combined(with: .opacity))
                         }
-                        .transition(.move(edge: .trailing).combined(with: .opacity))
                     }
+                    .padding(session.isFullScreen ? 0 : edgePad)
                 }
-                .padding(session.isFullScreen ? 0 : edgePad)
                 .overlay(alignment: .leading) {
                     if session.isFullScreen || !session.uiState.isLeftSidebarVisible {
                         HStack(spacing: 0) {
                             if session.leftSidebarOverlay.isVisible {
                                 LeftSidebarView(session: session)
                                     .frame(width: effectiveLeftWidth)
-                                    .modifier(SidePanelSurface(shape: islandShape))
+                                    .modifier(SidePanelSurface(shape: RoundedRectangle(cornerRadius: AppGlassLayout.islandCornerRadius)))
                                     .shadow(color: .black.opacity(0.14), radius: 14, x: 4)
                                     .padding(.vertical, edgePad)
                                     .padding(.leading, edgePad)
@@ -134,7 +137,7 @@ struct WorkspaceWindowView: View {
                                     onRequestSignaturePad: { session.isSignaturePadPresented = true }
                                 )
                                 .frame(width: effectiveRightWidth)
-                                .modifier(SidePanelSurface(shape: islandShape))
+                                .modifier(SidePanelSurface(shape: RoundedRectangle(cornerRadius: AppGlassLayout.islandCornerRadius)))
                                 .shadow(color: .black.opacity(0.14), radius: 14, x: -4)
                                 .padding(.vertical, edgePad)
                                 .padding(.trailing, edgePad)
@@ -311,7 +314,6 @@ struct WorkspaceWindowView: View {
         }
         .background(
             WindowChromeConfigurator(
-                windowTitle: session.activeTab?.title ?? "Preview++",
                 titleBarHeight: AppGlassLayout.headerHeight,
                 titleBarTopInset: session.isFullScreen ? 0 : AppGlassLayout.windowPadding,
                 trafficLightInsetX: AppGlassLayout.windowPadding + AppGlassLayout.trafficLightOriginOffsetX,
@@ -492,7 +494,7 @@ struct WorkspaceWindowView: View {
             .overlay(alignment: .topTrailing) {
                 if session.activeFreeTextSession != nil {
                     FreeTextInspectorMiniPane(session: session)
-                        .padding(.top, 12)
+                        .padding(.top, 44)
                         .padding(.trailing, 8)
                 }
             }
@@ -1148,7 +1150,8 @@ struct WorkspaceWindowView: View {
     private func makeTextBoxContextMenuItems() -> [NSMenuItem] {
         let preferences = TextBoxPreferences.load()
         let defaults = TextBoxMenuAction.item("Text Box Defaults…") {
-            coordinator.showPreferences()
+            coordinator.textBoxSettingsRequest = UUID()
+            openSettings()
         }
         let presets = NSMenuItem(title: "Text Box Presets", action: nil, keyEquivalent: "")
         let menu = NSMenu()
@@ -1770,12 +1773,14 @@ private struct LockedPDFView: View {
 private struct SidePanelSurface<PanelShape: Shape>: ViewModifier {
     let shape: PanelShape
 
+    private var border: some View {
+        shape.stroke(AppSurfaceColors.islandBorderStroke, lineWidth: 1)
+            .allowsHitTesting(false)
+    }
+
     func body(content: Content) -> some View {
         content
-            .overlay {
-                shape.stroke(AppSurfaceColors.islandBorderStroke, lineWidth: 1)
-                    .allowsHitTesting(false)
-            }
+            .overlay { border }
             .clipShape(shape)
             .glassEffect(.regular, in: shape)
     }

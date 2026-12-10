@@ -13,86 +13,109 @@ struct FreeTextInspectorMiniPane: View {
                 get: { session.activeFreeTextSession?.style ?? editing.style },
                 set: { session.updateActiveFreeText(style: $0) }
             )
+            let panelShape = RoundedRectangle(cornerRadius: 16, style: .continuous)
 
-            VStack(alignment: .leading, spacing: 12) {
-                HStack {
-                    Label("Text Format", systemImage: "textbox")
-                        .font(.system(size: 12, weight: .semibold))
-                    Spacer()
+            VStack(alignment: .leading, spacing: 11) {
+                HStack(spacing: 8) {
+                    Image(systemName: "textformat")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .frame(width: 27, height: 27)
+                        .background(Color.accentColor.gradient, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text("Text Format")
+                            .font(.system(size: 12, weight: .semibold))
+                        Text("Appearance")
+                            .font(.system(size: 10))
+                            .foregroundStyle(.secondary)
+                    }
+
+                    Spacer(minLength: 2)
+                    TextBoxPresetMenu(style: styleBinding)
                     Button {
                         session.deleteActiveFreeText()
                     } label: {
                         Image(systemName: "trash")
-                            .font(.system(size: 11.5))
+                            .font(.system(size: 11, weight: .medium))
                             .foregroundStyle(AppSurfaceColors.sidebarLabel)
+                            .frame(width: 24, height: 24)
                     }
                     .buttonStyle(.borderless)
                     .help("Delete Text Box")
 
-                    TextBoxPresetMenu(style: styleBinding)
-
                     Button("Done") {
                         session.finishFreeTextEditing()
                     }
-                    .font(.caption.weight(.medium))
-                    .buttonStyle(.bordered)
-                    .controlSize(.mini)
+                    .font(.caption.weight(.semibold))
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.small)
                 }
 
-                // Font family & size
-                HStack(spacing: 8) {
-                    Picker("Font", selection: Binding(
-                        get: { styleBinding.wrappedValue.fontFamily },
-                        set: {
-                            var next = styleBinding.wrappedValue
-                            next.fontFamily = $0
-                            styleBinding.wrappedValue = next
+                HStack(spacing: 10) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("FONT")
+                            .font(.system(size: 9, weight: .semibold))
+                            .foregroundStyle(.secondary)
+                        Picker("Font", selection: Binding(
+                            get: { styleBinding.wrappedValue.fontFamily },
+                            set: {
+                                var next = styleBinding.wrappedValue
+                                next.fontFamily = $0
+                                styleBinding.wrappedValue = next
+                            }
+                        )) {
+                            ForEach(PDFFontFamily.allCases) { family in
+                                Text(family.displayName).tag(family)
+                            }
                         }
-                    )) {
-                        ForEach(PDFFontFamily.allCases) { family in
-                            Text(family.displayName)
-                                .foregroundStyle(AppSurfaceColors.sidebarLabel)
-                                .tag(family)
-                        }
+                        .labelsHidden()
+                        .frame(maxWidth: .infinity)
                     }
-                    .labelsHidden()
-                    .frame(width: 94)
 
-                    Spacer()
+                    Rectangle()
+                        .fill(Color.primary.opacity(0.12))
+                        .frame(width: 1, height: 34)
 
-                    HStack(spacing: 4) {
-                        Button {
-                            var next = styleBinding.wrappedValue
-                            next.fontSize = max(9, next.fontSize - 1)
-                            styleBinding.wrappedValue = next
-                        } label: {
-                            Image(systemName: "minus")
-                                .font(.system(size: 10, weight: .semibold))
-                                .frame(width: 20, height: 20)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("SIZE")
+                            .font(.system(size: 9, weight: .semibold))
+                            .foregroundStyle(.secondary)
+                        HStack(spacing: 3) {
+                            Button {
+                                var next = styleBinding.wrappedValue
+                                next.fontSize = max(9, next.fontSize - 1)
+                                styleBinding.wrappedValue = next
+                            } label: {
+                                Image(systemName: "minus")
+                                    .font(.system(size: 9, weight: .semibold))
+                                    .frame(width: 19, height: 20)
+                            }
+                            .buttonStyle(.bordered)
+                            .controlSize(.mini)
+                            .accessibilityLabel("Decrease font size")
+
+                            Text("\(Int(styleBinding.wrappedValue.fontSize)) pt")
+                                .font(.system(size: 10, weight: .medium).monospacedDigit())
+                                .frame(width: 36)
+
+                            Button {
+                                var next = styleBinding.wrappedValue
+                                next.fontSize = min(64, next.fontSize + 1)
+                                styleBinding.wrappedValue = next
+                            } label: {
+                                Image(systemName: "plus")
+                                    .font(.system(size: 9, weight: .semibold))
+                                    .frame(width: 19, height: 20)
+                            }
+                            .buttonStyle(.bordered)
+                            .controlSize(.mini)
+                            .accessibilityLabel("Increase font size")
                         }
-                        .buttonStyle(.bordered)
-                        .controlSize(.mini)
-
-                        Text("\(Int(styleBinding.wrappedValue.fontSize)) pt")
-                            .font(.caption.monospacedDigit())
-                            .frame(width: 38)
-
-                        Button {
-                            var next = styleBinding.wrappedValue
-                            next.fontSize = min(64, next.fontSize + 1)
-                            styleBinding.wrappedValue = next
-                        } label: {
-                            Image(systemName: "plus")
-                                .font(.system(size: 10, weight: .semibold))
-                                .frame(width: 20, height: 20)
-                        }
-                        .buttonStyle(.bordered)
-                        .controlSize(.mini)
                     }
                 }
 
-                // Bold, Italic, Alignment
-                HStack(spacing: 6) {
+                HStack(spacing: 5) {
                     formatToggleButton(
                         icon: "bold",
                         isSelected: styleBinding.wrappedValue.isBold
@@ -111,7 +134,10 @@ struct FreeTextInspectorMiniPane: View {
                         styleBinding.wrappedValue = next
                     }
 
-                    Divider().frame(height: 16)
+                    Rectangle()
+                        .fill(Color.primary.opacity(0.15))
+                        .frame(width: 1, height: 16)
+                        .padding(.horizontal, 2)
 
                     formatToggleButton(
                         icon: "text.alignleft",
@@ -138,7 +164,10 @@ struct FreeTextInspectorMiniPane: View {
                         styleBinding.wrappedValue = next
                     }
 
-                    Spacer()
+                    Rectangle()
+                        .fill(Color.primary.opacity(0.15))
+                        .frame(width: 1, height: 16)
+                        .padding(.horizontal, 2)
 
                     formatToggleButton(
                         icon: "rectangle.fill",
@@ -148,11 +177,17 @@ struct FreeTextInspectorMiniPane: View {
                         next.hasBackgroundFill.toggle()
                         styleBinding.wrappedValue = next
                     }
-                    .help("Toggle Paper Background Fill")
+                    .help("Toggle paper background fill")
                 }
+                .padding(4)
+                .frame(maxWidth: .infinity)
+                .glassEffect(.regular, in: Capsule())
 
-                // Text colors
                 HStack(spacing: 8) {
+                    Label("Text", systemImage: "a")
+                        .font(.system(size: 10, weight: .medium))
+                        .foregroundStyle(.secondary)
+                    Spacer(minLength: 0)
                     ForEach(PDFTextColorOption.allCases) { colorOption in
                         let isSelected = styleBinding.wrappedValue.textColor == colorOption
                         Button {
@@ -163,26 +198,31 @@ struct FreeTextInspectorMiniPane: View {
                             Circle()
                                 .fill(Color(nsColor: colorOption.nsColor))
                                 .frame(width: 16, height: 16)
-                                .overlay(
-                                    Circle()
-                                        .strokeBorder(Color.primary.opacity(isSelected ? 0.9 : 0.15), lineWidth: isSelected ? 2 : 1)
-                                )
+                                .overlay {
+                                    if isSelected {
+                                        Circle()
+                                            .strokeBorder(Color.primary.opacity(0.85), lineWidth: 1.5)
+                                            .padding(-3)
+                                    }
+                                }
                         }
                         .buttonStyle(.plain)
                         .help(colorOption.displayName)
+                        .accessibilityLabel("\(colorOption.displayName) text color")
                     }
-                    Spacer()
                 }
             }
             .foregroundStyle(AppSurfaceColors.sidebarLabel)
-            .padding(14)
-            .frame(width: 268)
-            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .strokeBorder(Color.primary.opacity(0.12), lineWidth: 1)
-            )
-            .shadow(color: .black.opacity(0.18), radius: 18, x: -4, y: 6)
+            .padding(13)
+            .frame(width: 298)
+            .overlay {
+                panelShape
+                    .strokeBorder(AppSurfaceColors.islandBorderStroke, lineWidth: 1)
+                    .allowsHitTesting(false)
+            }
+            .clipShape(panelShape)
+            .glassEffect(.regular, in: panelShape)
+            .shadow(color: .black.opacity(0.18), radius: 16, x: -3, y: 7)
         }
     }
 
@@ -194,8 +234,9 @@ struct FreeTextInspectorMiniPane: View {
                 .frame(width: 24, height: 22)
                 .background(
                     RoundedRectangle(cornerRadius: 5, style: .continuous)
-                        .fill(isSelected ? Color.accentColor.opacity(0.16) : Color.primary.opacity(0.05))
+                        .fill(isSelected ? Color.accentColor.opacity(0.17) : Color.clear)
                 )
+                .contentShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
         }
         .buttonStyle(.plain)
     }
