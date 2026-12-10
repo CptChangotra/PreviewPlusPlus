@@ -1,5 +1,6 @@
 import PDFKit
 import PreviewCore
+import PreviewMarkdown
 import PreviewPDF
 import SwiftUI
 import UniformTypeIdentifiers
@@ -571,6 +572,32 @@ private struct PDFPagesGridSpaceView: View {
 private struct NotesAndHighlightsSpaceView: View {
     @Bindable var session: WorkspaceSessionController
 
+    @AppStorage("sidebarShowHighlights") private var showHighlights = true
+    @AppStorage("sidebarShowNotes") private var showNotes = true
+    @AppStorage("sidebarShowTextBoxes") private var showTextBoxes = true
+    @AppStorage("sidebarShowLinks") private var showLinks = true
+    @AppStorage("sidebarShowHyperlinks") private var showHyperlinks = true
+    @AppStorage("sidebarShowOtherAnnotations") private var showOther = true
+
+    private var pdfEntries: [PDFAnnotationEntry] {
+        session.activePDFAnnotations().filter { entry in
+            switch entry.annotation.type {
+            case "Highlight", "Underline", "StrikeOut": showHighlights
+            case "Text": showNotes
+            case "FreeText": showTextBoxes
+            case "Link": entry.annotation.action is PDFActionURL ? showHyperlinks : showLinks
+            default: showOther
+            }
+        }
+    }
+
+    private func markdownLinks(_ tabID: UUID) -> [(offset: Int, element: MarkdownParsedLink)] {
+        WorkspaceLinkParser.parse(markdown: session.markdownTexts[tabID] ?? "").links.enumerated().filter { _, link in
+            let scheme = URL(string: link.rawTarget)?.scheme
+            return !link.isWikilink && scheme != nil ? showHyperlinks : showLinks
+        }
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack {
@@ -579,7 +606,7 @@ private struct NotesAndHighlightsSpaceView: View {
                     .foregroundStyle(AppSurfaceColors.sidebarLabel)
                 Spacer()
                 if session.activeTab?.kind == .pdf {
-                    Text("\(session.activePDFAnnotations().count)")
+                    Text("\(pdfEntries.count)")
                         .font(.caption2.monospacedDigit())
                         .foregroundStyle(AppSurfaceColors.sidebarMetadata)
                 }
@@ -592,7 +619,7 @@ private struct NotesAndHighlightsSpaceView: View {
             if let tab = session.activeTab {
                 switch tab.kind {
                 case .pdf:
-                    let entries = session.activePDFAnnotations()
+                    let entries = pdfEntries
                     if entries.isEmpty {
                         ContentUnavailableView(
                             "No Highlights or Notes",
@@ -613,7 +640,8 @@ private struct NotesAndHighlightsSpaceView: View {
 
                 case .markdown:
                     let outline = session.activeMarkdownOutline()
-                    if outline.isEmpty {
+                    let links = markdownLinks(tab.id)
+                    if outline.isEmpty && links.isEmpty {
                         ContentUnavailableView(
                             "No Headings or Tasks",
                             systemImage: "brain",
@@ -644,6 +672,18 @@ private struct NotesAndHighlightsSpaceView: View {
                                     .padding(.vertical, 5)
                                     .background(RoundedRectangle(cornerRadius: 6).fill(AppSurfaceColors.sidebarButtonFill))
                                 }
+                                ForEach(links, id: \.offset) { _, link in
+                                    Button {
+                                        session.openMarkdownLink(.init(target: link.rawTarget, isWikilink: link.isWikilink, openInNewTab: false), from: tab)
+                                    } label: {
+                                        Label(link.displayLabel.isEmpty ? link.rawTarget : link.displayLabel, systemImage: "link")
+                                            .font(.system(size: 12))
+                                            .lineLimit(1)
+                                    }
+                                    .buttonStyle(.plain)
+                                    .padding(.horizontal, 8)
+                                    .padding(.vertical, 4)
+                                }
                             }
                             .padding(10)
                         }
@@ -671,6 +711,16 @@ private struct NotesAndHighlightsSpaceView: View {
 
     private func pdfAnnotationRow(_ entry: PDFAnnotationEntry) -> some View {
         Button {
+            if let external = entry.annotation.action as? PDFActionURL, let url = external.url,
+               ["http", "https", "mailto"].contains(url.scheme?.lowercased() ?? "") {
+                NSWorkspace.shared.open(url)
+                return
+            }
+            if let destination = (entry.annotation.action as? PDFActionGoTo)?.destination,
+               let page = destination.page, let doc = page.document {
+                session.goToPDFPage(doc.index(for: page))
+                return
+            }
             session.goToPDFPage(entry.pageIndex)
             if entry.annotation.type == "FreeText" {
                 session.editExistingFreeText(entry.annotation, onPageAt: entry.pageIndex)
