@@ -1495,6 +1495,7 @@ public final class WorkspaceSessionController {
     }
 
     public func toggleLeftSidebar() {
+        isSidebarInteractionActive = false
         if isFullScreen {
             leftSidebarOverlay.toggle()
             return
@@ -1504,6 +1505,7 @@ public final class WorkspaceSessionController {
     }
 
     public func toggleRightInspector() {
+        isSidebarInteractionActive = false
         if isFullScreen {
             rightInspectorOverlay.toggle()
             return

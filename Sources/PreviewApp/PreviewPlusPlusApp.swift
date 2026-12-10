@@ -181,10 +181,7 @@ struct PreviewPlusPlusApp: App {
     }
 
     var body: some Scene {
-        Settings {
-            PreferencesSettingsView()
-                .environment(coordinator)
-        }
+        Settings { EmptyView() }
         .commands {
             PreviewCommands(coordinator: coordinator)
         }
@@ -228,6 +225,13 @@ struct PreviewCommands: Commands {
             Button("About Preview++") {
                 coordinator.showAboutWindow()
             }
+        }
+
+        CommandGroup(replacing: .appSettings) {
+            Button("Settings…") {
+                coordinator.showPreferences()
+            }
+            .keyboardShortcut(",", modifiers: .command)
         }
 
         CommandGroup(replacing: .newItem) {

@@ -884,6 +884,8 @@ public final class InteractivePDFView: PDFView {
         DispatchQueue.main.async { [weak self] in
             guard let self, isActivePane, !isHiddenOrHasHiddenAncestor,
                   let window, window.attachedSheet == nil else { return }
+            // A clicked field keeps its responder when sidebar layout or search state changes.
+            if let text = window.firstResponder as? NSTextView, text.isEditable { return }
             if let responder = window.firstResponder as? NSView,
                responder === self || responder.isDescendant(of: self) { return }
             window.makeFirstResponder(self)

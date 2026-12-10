@@ -632,6 +632,29 @@ public final class AppCoordinator {
         NSRunningApplication.current.activate(options: [])
     }
 
+    @ObservationIgnored private var preferencesPanel: NSPanel?
+
+    func showPreferences() {
+        if let preferencesPanel {
+            preferencesPanel.orderFront(nil)
+            return
+        }
+        let panel = NSPanel(
+            contentRect: NSRect(x: 0, y: 0, width: 620, height: 460),
+            styleMask: [.titled, .closable, .utilityWindow, .nonactivatingPanel],
+            backing: .buffered,
+            defer: false
+        )
+        panel.title = "Preview++ Preferences"
+        panel.isReleasedWhenClosed = false
+        panel.becomesKeyOnlyIfNeeded = true
+        panel.hidesOnDeactivate = false
+        panel.contentViewController = NSHostingController(rootView: PreferencesSettingsView().environment(self))
+        panel.center()
+        preferencesPanel = panel
+        panel.orderFront(nil)
+    }
+
     public func showAboutWindow() {
         if let existing = aboutWindow {
             existing.makeKeyAndOrderFront(nil)
