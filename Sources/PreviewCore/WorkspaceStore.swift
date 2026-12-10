@@ -332,6 +332,15 @@ public final class WorkspaceStore: @unchecked Sendable {
                 try db.execute("INSERT INTO schema_version (version) VALUES (11);")
             }
         }
+        if currentVersion < 12 {
+            try db.inTransaction {
+                for table in ["workspace_tabs", "group_tabs"] {
+                    try addColumnIfMissing(table: table, column: "pdf_layout", definition: "TEXT")
+                    try addColumnIfMissing(table: table, column: "markdown_layout", definition: "TEXT")
+                }
+                try db.execute("INSERT INTO schema_version (version) VALUES (12);")
+            }
+        }
     }
 
     private func migrateLegacySplit(tabs: String, panes: String, scope: String) throws {
@@ -530,7 +539,7 @@ public final class WorkspaceStore: @unchecked Sendable {
     public func fetchTabs(for workspaceID: UUID) throws -> [TabState] {
         try db.query("""
             SELECT id, workspace_id, file_path, title, kind, pdf_page_index, scroll_offset_y,
-                   zoom_scale, is_pinned, order_index, last_accessed_at, split_group_id, split_weight, zoom_mode
+                   zoom_scale, is_pinned, order_index, last_accessed_at, split_group_id, split_weight, zoom_mode, pdf_layout, markdown_layout
             FROM workspace_tabs
             WHERE workspace_id = ?
             ORDER BY order_index ASC, last_accessed_at DESC;
@@ -545,6 +554,8 @@ public final class WorkspaceStore: @unchecked Sendable {
                 scrollOffsetY: row.double(at: 6),
                 zoomScale: row.double(at: 7),
                 zoomMode: TabZoomMode(rawValue: row.string(at: 13) ?? "") ?? .fitWidth,
+                pdfLayout: row.string(at: 14).flatMap(DefaultPDFDisplayMode.init(rawValue:)),
+                markdownLayout: row.string(at: 15).flatMap(MarkdownViewMode.init(rawValue:)),
                 isPinned: row.bool(at: 8),
                 orderIndex: row.int(at: 9),
                 lastAccessedAt: Date(timeIntervalSince1970: row.double(at: 10)),
@@ -567,8 +578,8 @@ public final class WorkspaceStore: @unchecked Sendable {
                     INSERT INTO workspace_tabs (
                         id, workspace_id, file_path, title, kind, pdf_page_index,
                         scroll_offset_y, zoom_scale, is_pinned, order_index, last_accessed_at,
-                        split_group_id, split_weight, zoom_mode
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+                        split_group_id, split_weight, zoom_mode, pdf_layout, markdown_layout
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
                     """, bindings: [
                         .text(tab.id.uuidString),
                         .text(workspaceID.uuidString),
@@ -583,7 +594,9 @@ public final class WorkspaceStore: @unchecked Sendable {
                         .real(tab.lastAccessedAt.timeIntervalSince1970),
                         tab.splitGroupID.map { .text($0.uuidString) } ?? .null,
                         tab.splitWeight.map { .real($0) } ?? .null,
-                        .text(tab.zoomMode.rawValue)
+                        .text(tab.zoomMode.rawValue),
+                        tab.pdfLayout.map { .text($0.rawValue) } ?? .null,
+                        tab.markdownLayout.map { .text($0.rawValue) } ?? .null
                     ])
             }
             if let uiState { try saveUIState(uiState) }
@@ -905,7 +918,7 @@ public final class WorkspaceStore: @unchecked Sendable {
     public func fetchGroupTabs(for groupID: UUID) throws -> [TabState] {
         try db.query("""
             SELECT id, group_id, file_path, title, kind, pdf_page_index, scroll_offset_y,
-                   zoom_scale, is_pinned, order_index, last_accessed_at, split_group_id, split_weight, zoom_mode
+                   zoom_scale, is_pinned, order_index, last_accessed_at, split_group_id, split_weight, zoom_mode, pdf_layout, markdown_layout
             FROM group_tabs
             WHERE group_id = ?
             ORDER BY order_index ASC, last_accessed_at DESC;
@@ -920,6 +933,8 @@ public final class WorkspaceStore: @unchecked Sendable {
                 scrollOffsetY: row.double(at: 6),
                 zoomScale: row.double(at: 7),
                 zoomMode: TabZoomMode(rawValue: row.string(at: 13) ?? "") ?? .fitWidth,
+                pdfLayout: row.string(at: 14).flatMap(DefaultPDFDisplayMode.init(rawValue:)),
+                markdownLayout: row.string(at: 15).flatMap(MarkdownViewMode.init(rawValue:)),
                 isPinned: row.bool(at: 8),
                 orderIndex: row.int(at: 9),
                 lastAccessedAt: Date(timeIntervalSince1970: row.double(at: 10)),
@@ -939,8 +954,8 @@ public final class WorkspaceStore: @unchecked Sendable {
                     INSERT INTO group_tabs (
                         id, group_id, file_path, title, kind, pdf_page_index,
                         scroll_offset_y, zoom_scale, is_pinned, order_index, last_accessed_at,
-                        split_group_id, split_weight, zoom_mode
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+                        split_group_id, split_weight, zoom_mode, pdf_layout, markdown_layout
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
                     """, bindings: [
                         .text(tab.id.uuidString),
                         .text(groupID.uuidString),
@@ -955,7 +970,9 @@ public final class WorkspaceStore: @unchecked Sendable {
                         .real(tab.lastAccessedAt.timeIntervalSince1970),
                         tab.splitGroupID.map { .text($0.uuidString) } ?? .null,
                         tab.splitWeight.map { .real($0) } ?? .null,
-                        .text(tab.zoomMode.rawValue)
+                        .text(tab.zoomMode.rawValue),
+                        tab.pdfLayout.map { .text($0.rawValue) } ?? .null,
+                        tab.markdownLayout.map { .text($0.rawValue) } ?? .null
                     ])
             }
             if let uiState { try saveGroupUIState(uiState, for: groupID) }

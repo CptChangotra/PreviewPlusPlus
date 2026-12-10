@@ -288,6 +288,8 @@ extension WorkspaceSessionController {
                     scrollOffsetY: tab.scrollOffsetY,
                     zoomScale: tab.zoomScale,
                     zoomMode: tab.zoomMode,
+                    pdfLayout: tab.pdfLayout,
+                    markdownLayout: tab.markdownLayout,
                     epubChapterIndex: epubChapterIndices[tab.id],
                     orderIndex: idx,
                     splitGroupID: tab.splitGroupID,

@@ -964,7 +964,7 @@ struct WorkspaceWindowView: View {
                     currentPageIndex: pageBinding,
                     zoomScale: zoomBinding,
                     zoomMode: zoomModeBinding,
-                    displayMode: session.pdfDisplayMode,
+                    displayMode: session.pdfDisplayMode(for: tab),
                     interactionMode: isFocusedPane && session.pdfDocuments[tab.id]?.isEncrypted == false
                         ? session.pdfInteractionMode : .browse,
                     inkColor: session.pdfHighlightColor.solidNSColor,

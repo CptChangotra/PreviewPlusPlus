@@ -744,7 +744,7 @@ final class PreviewCoreTests: XCTestCase {
                 try store.saveWorkspace(first)
                 try store.saveWorkspace(second)
                 try store.moveWorkspace(id: second.id, by: -1)
-                try store.db.execute("DELETE FROM schema_version WHERE version = 11;")
+                try store.db.execute("DELETE FROM schema_version WHERE version >= 11;")
                 try store.db.execute("INSERT INTO schema_version (version) VALUES (10);")
                 if usedManualOrder {
                     try store.db.execute("INSERT INTO app_settings (key, value) VALUES ('workspace_manual_order', '1');")

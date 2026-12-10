@@ -138,7 +138,14 @@ public final class WorkspaceSessionController {
     public var pdfFitHeightRevisions: [UUID: Int] = [:]
     public var pdfFitMetricsByTab: [UUID: PDFZoomFitMetrics] = [:]
     public var pdfDirtyTabs: Set<UUID> = []
-    public var pdfDisplayMode: PDFDisplayMode = .singlePageContinuous
+    private var defaultPDFDisplayMode: DefaultPDFDisplayMode
+    public var pdfDisplayMode: PDFDisplayMode {
+        activeTab.map { pdfDisplayMode(for: $0) } ?? Self.mapPDFDisplayMode(defaultPDFDisplayMode)
+    }
+
+    func pdfDisplayMode(for tab: TabState) -> PDFDisplayMode {
+        Self.mapPDFDisplayMode(tab.pdfLayout ?? defaultPDFDisplayMode)
+    }
     public var sidebarSpace: SidebarSpace = .directory
     var visibleSidebarSpace: SidebarSpace? {
         coordinator.appSettings.visibleSidebarSpace(preferred: sidebarSpace)
@@ -194,7 +201,6 @@ public final class WorkspaceSessionController {
     public private(set) var documentSaveErrors: [UUID: String] = [:]
     public private(set) var documentConflicts: Set<UUID> = []
     private var defaultMarkdownViewMode: MarkdownViewMode
-    private var markdownViewModes: [UUID: MarkdownViewMode] = [:]
     @ObservationIgnored private var markdownControllers: [UUID: MarkdownEditorController] = [:]
     public struct IndependentFileNotice: Identifiable, Equatable {
         public let id = UUID()
@@ -313,7 +319,7 @@ public final class WorkspaceSessionController {
         self.isTemporaryWindow = isTemporaryWindow
         let settings = coordinator.appSettings
         self.defaultMarkdownViewMode = settings.defaultMarkdownViewMode
-        self.pdfDisplayMode = Self.mapPDFDisplayMode(settings.defaultPDFDisplayMode)
+        self.defaultPDFDisplayMode = settings.defaultPDFDisplayMode
         self.isPDFThumbnailsVisible = settings.defaultShowPDFThumbnails
 
         let isPersistedWS = coordinator.isPersistedWorkspace(workspace.id)
@@ -1889,7 +1895,10 @@ public final class WorkspaceSessionController {
     ]
 
     func setPDFDisplayMode(_ mode: PDFDisplayMode) {
-        pdfDisplayMode = mode
+        guard let index = activeTabIndex, tabs[index].kind == .pdf,
+              let layout = DefaultPDFDisplayMode.allCases.first(where: { Self.mapPDFDisplayMode($0) == mode }) else { return }
+        tabs[index].pdfLayout = layout
+        persistTabsAndUI()
         if activeTab?.kind == .pdf, activeZoomMode == .fitPage, mode.isContinuous {
             zoomToFitWidth()
         }
@@ -2024,6 +2033,8 @@ public final class WorkspaceSessionController {
             scrollOffsetY: snapshot.scrollOffsetY,
             zoomScale: snapshot.zoomScale,
             zoomMode: snapshot.zoomMode ?? .fitWidth,
+            pdfLayout: snapshot.pdfLayout,
+            markdownLayout: snapshot.markdownLayout,
             orderIndex: insertAt
         )
         tabs.insert(restored, at: insertAt)
@@ -2055,6 +2066,8 @@ public final class WorkspaceSessionController {
                 scrollOffsetY: snapshot.scrollOffsetY,
                 zoomScale: snapshot.zoomScale,
                 zoomMode: snapshot.zoomMode ?? .fitWidth,
+                pdfLayout: snapshot.pdfLayout,
+                markdownLayout: snapshot.markdownLayout,
                 orderIndex: tabs.count
             )
             tabs.append(tab)
@@ -2074,7 +2087,6 @@ public final class WorkspaceSessionController {
     public func restoreClosedSessionTabs(_ snapshots: [ClosedTabSnapshot], activeIndex: Int?) {
         tabs.removeAll()
         epubChapterIndices.removeAll()
-        markdownViewModes.removeAll()
         markdownControllers.removeAll()
         var restoredActiveID: UUID?
         for (index, snapshot) in snapshots.enumerated() {
@@ -2089,6 +2101,8 @@ public final class WorkspaceSessionController {
                 scrollOffsetY: snapshot.scrollOffsetY,
                 zoomScale: snapshot.zoomScale,
                 zoomMode: snapshot.zoomMode ?? .fitWidth,
+                pdfLayout: snapshot.pdfLayout,
+                markdownLayout: snapshot.markdownLayout,
                 orderIndex: tabs.count,
                 splitGroupID: snapshot.splitGroupID,
                 splitWeight: snapshot.splitWeight
@@ -2741,23 +2755,25 @@ public final class WorkspaceSessionController {
     }
 
     public func markdownViewMode(for tabID: UUID) -> MarkdownViewMode {
-        markdownViewModes[tabID] ?? defaultMarkdownViewMode
+        tabs.first(where: { $0.id == tabID })?.markdownLayout ?? defaultMarkdownViewMode
     }
 
     public func setMarkdownViewMode(_ mode: MarkdownViewMode, for tabID: UUID) {
-        markdownViewModes[tabID] = mode
+        guard let index = tabs.firstIndex(where: { $0.id == tabID }) else { return }
+        tabs[index].markdownLayout = mode
+        persistTabsAndUI()
     }
 
     func updateDefaultMarkdownViewMode(_ mode: MarkdownViewMode) {
         guard defaultMarkdownViewMode != mode else { return }
-        for tab in tabs where tab.kind == .markdown && markdownViewModes[tab.id] == nil {
-            markdownViewModes[tab.id] = defaultMarkdownViewMode
+        for index in tabs.indices where tabs[index].kind == .markdown && tabs[index].markdownLayout == nil {
+            tabs[index].markdownLayout = defaultMarkdownViewMode
         }
+        persistTabsAndUI()
         defaultMarkdownViewMode = mode
     }
 
     private func forgetMarkdownView(for tabID: UUID) {
-        markdownViewModes.removeValue(forKey: tabID)
         markdownControllers.removeValue(forKey: tabID)
     }
 
@@ -3037,7 +3053,7 @@ public final class WorkspaceSessionController {
         guard let (tab, document) = activePDFDocument(), !document.isLocked, document.pageCount > 0 else {
             return false
         }
-        let isContinuous = pdfDisplayMode.readingLayout(for: tab.zoomMode).isContinuous
+        let isContinuous = pdfDisplayMode(for: tab).readingLayout(for: tab.zoomMode).isContinuous
         if isContinuous && (direction == .up || direction == .down) {
             return false // Let PDFKit scroll the focused document.
         }
@@ -4366,8 +4382,12 @@ public final class WorkspaceSessionController {
 
     public func applySettingsDefaults(_ settings: AppSettings) {
         defaultMarkdownViewMode = settings.defaultMarkdownViewMode
-        markdownViewModes.removeAll()
-        pdfDisplayMode = Self.mapPDFDisplayMode(settings.defaultPDFDisplayMode)
+        defaultPDFDisplayMode = settings.defaultPDFDisplayMode
+        for index in tabs.indices {
+            tabs[index].pdfLayout = nil
+            tabs[index].markdownLayout = nil
+        }
+        persistTabsAndUI()
         isPDFThumbnailsVisible = settings.defaultShowPDFThumbnails
         uiState.isLeftSidebarVisible = settings.defaultShowLeftSidebar
         uiState.isRightInspectorVisible = settings.defaultShowRightInspector

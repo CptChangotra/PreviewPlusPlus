@@ -266,6 +266,30 @@ final class DocumentPersistenceTests: XCTestCase {
     }
 
     @MainActor
+    func testPDFLayoutStaysWithItsTabAcrossRestoration() throws {
+        try withSession(persistent: true) { session, folder in
+            for name in ["First.pdf", "Second.pdf"] {
+                let url = folder.appendingPathComponent(name)
+                try makePDF(at: url, with: session.coordinator.pdfEngine)
+                session.openFile(url, inNewTab: true, allowOutsideWorkspacePrompt: false)
+            }
+            let first = session.tabs[0]
+            let second = session.tabs[1]
+            let initialLayout = session.pdfDisplayMode(for: second)
+            session.selectTab(first.id)
+            session.setPDFDisplayMode(.twoUp)
+            XCTAssertEqual(session.pdfDisplayMode, .twoUp)
+            XCTAssertEqual(session.pdfDisplayMode(for: second), initialLayout)
+
+            let restored = WorkspaceSessionController(workspace: session.workspace, coordinator: session.coordinator)
+            let firstReloaded = try XCTUnwrap(restored.tabs.first(where: { $0.id == first.id }))
+            let secondReloaded = try XCTUnwrap(restored.tabs.first(where: { $0.id == second.id }))
+            XCTAssertEqual(restored.pdfDisplayMode(for: firstReloaded), .twoUp)
+            XCTAssertEqual(restored.pdfDisplayMode(for: secondReloaded), initialLayout)
+        }
+    }
+
+    @MainActor
     func testOpeningMarkdownInAnExistingWindowUsesTheLatestDefault() throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
