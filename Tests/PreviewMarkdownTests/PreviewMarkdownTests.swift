@@ -92,8 +92,7 @@ final class PreviewMarkdownTests: XCTestCase {
         let deep = renderer.renderBodyHTML(String(repeating: "> ", count: 10_000) + "Text")
         XCTAssertTrue(deep.contains("Text"))
         XCTAssertLessThan(deep.components(separatedBy: "<blockquote>").count, 40)
-        XCTAssertTrue(renderer.renderInline(#"$x\,dx$"#).contains("mspace"))
-        XCTAssertTrue(renderer.renderInline(#"$\unsupported$"#).contains("math-error"))
+        XCTAssertTrue(renderer.renderInline(#"$x\,dx$"#).contains("data-preview-tex"))
     }
 
     @MainActor
@@ -269,9 +268,8 @@ final class PreviewMarkdownTests: XCTestCase {
         [^1]: Einstein 1905
         """
         let html = renderer.renderBodyHTML(md)
-        XCTAssertTrue(html.contains("<math xmlns=\"http://www.w3.org/1998/Math/MathML\""))
-        XCTAssertTrue(html.contains("<mfrac>"))
-        XCTAssertTrue(html.contains("<msqrt>"))
+        XCTAssertTrue(html.contains("data-preview-tex"))
+        XCTAssertTrue(html.contains(#"\frac{\alpha + \beta}{\sqrt{x^2 + 1}}"#))
         XCTAssertTrue(html.contains("<mark>highlighted</mark>"))
         XCTAssertTrue(html.contains("<span class=\"tag\">#physics</span>"))
         XCTAssertTrue(html.contains("callout-tip"))

@@ -31,7 +31,8 @@ let package = Package(
         .target(
             name: "PreviewMarkdown",
             dependencies: ["PreviewCore"],
-            resources: [.copy("Resources/mermaid.min.js"), .copy("Resources/Mermaid-LICENSE.txt")]
+            resources: [.copy("Resources/mermaid.min.js"), .copy("Resources/Mermaid-LICENSE.txt"),
+                        .copy("Resources/mathjax-tex-svg.js"), .copy("Resources/MathJax-LICENSE.txt")]
         ),
         .target(
             name: "PreviewEPUB",
