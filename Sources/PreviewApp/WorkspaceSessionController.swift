@@ -3396,6 +3396,29 @@ public final class WorkspaceSessionController {
         }
     }
 
+    public func convertActivePDFToMarkdown() {
+        guard let tab = activeTab, tab.kind == .pdf, let document = pdfDocuments[tab.id], !document.isLocked else { return }
+        guard !isDocumentDirty(tab.id) || saveDocument(tab.id) else { return }
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [UTType(filenameExtension: "md") ?? .plainText]
+        panel.nameFieldStringValue = tab.fileURL.deletingPathExtension().lastPathComponent + ".md"
+        panel.directoryURL = tab.fileURL.deletingLastPathComponent()
+        guard panel.runModal() == .OK, let destination = panel.url else { return }
+        let source = tab.fileURL
+        Task { [weak self] in
+            do {
+                try await Task.detached(priority: .userInitiated) {
+                    let markdown = try MarkdownPDFConversion.markdown(from: source)
+                    try Data(markdown.utf8).write(to: destination, options: .atomic)
+                }.value
+                self?.refreshFileTree()
+                self?.openFile(destination, inNewTab: true, allowOutsideWorkspacePrompt: false)
+            } catch {
+                self?.showStatus("Could not export Markdown. \(error.localizedDescription)", duration: 6)
+            }
+        }
+    }
+
     public func exportActiveDocumentAsPDF(flattenAnnotations: Bool = false) {
         guard let tab = activeTab else { return }
         let panel = NSSavePanel()

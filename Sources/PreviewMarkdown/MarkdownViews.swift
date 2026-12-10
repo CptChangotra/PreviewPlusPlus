@@ -194,7 +194,7 @@ public final class MarkdownEditorController: ObservableObject {
         try await Task.sleep(for: .milliseconds(60))
 
         let data = try await offscreen.pdf()
-        try data.write(to: url, options: .atomic)
+        try MarkdownPDFConversion.pdfData(data, preserving: markdown).write(to: url, options: .atomic)
     }
 
     public func toggleBold() { applyWrap("**") }

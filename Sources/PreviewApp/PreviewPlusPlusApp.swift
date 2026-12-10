@@ -299,6 +299,11 @@ struct PreviewCommands: Commands {
             .keyboardShortcut("e", modifiers: [.command, .shift])
             .disabled(activeKind != .pdf && activeKind != .markdown)
 
+            Button("Convert PDF to Markdown…") {
+                activeSession?.convertActivePDFToMarkdown()
+            }
+            .disabled(activeKind != .pdf)
+
             Divider()
 
             Button(activeSession?.activeTab == nil ? "Close Window" : "Close Tab") {
