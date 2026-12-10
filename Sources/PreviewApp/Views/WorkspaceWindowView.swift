@@ -394,6 +394,7 @@ struct WorkspaceWindowView: View {
                     return true
                 },
                 onCtrlTabPressed: { backward in
+                    if coordinator.cycleWindows(backward: backward, from: session) { return true }
                     guard session.tabs.count >= 2 else { return false }
                     session.stepTabSwitcher(backward: backward)
                     return true
@@ -413,6 +414,7 @@ struct WorkspaceWindowView: View {
                     return session.handlePDFArrow(direction)
                 },
                 onControlReleased: {
+                    coordinator.finishWindowCycle()
                     session.commitTabSwitcherSelection()
                 },
                 onUndoStateChanged: {
