@@ -3404,20 +3404,10 @@ public final class WorkspaceSessionController {
     /// Triggers Highlight / Underline / Strikethrough:
     /// applies immediately if text is selected, and keeps the tool persistently armed until Esc.
     public func triggerPDFMarkup(_ mode: PDFInteractionMode) {
-        guard let subtype = mode.markupSubtype, let (tab, doc) = editablePDFDocument() else { return }
+        guard let subtype = mode.markupSubtype, editablePDFDocument() != nil else { return }
         if let selection = activePDFSelection,
            !(selection.string ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            let added = coordinator.pdfEngine.addMarkup(
-                subtype: subtype,
-                for: selection,
-                color: pdfHighlightColor,
-                in: doc
-            )
-            if !added.isEmpty {
-                registerAnnotationsUndo(added, actionName: mode.displayLabel, tabID: tab.id)
-                markPDFDirty(tab.id)
-                activePDFSelection = nil
-            }
+            applyArmedPDFMarkup(selection, subtype: subtype)
         }
         pdfInteractionMode = mode
         showStatus("\(mode.displayLabel) (Esc to exit • ⌥↑/↓ color)")
@@ -3425,6 +3415,16 @@ public final class WorkspaceSessionController {
 
     public func applyArmedPDFMarkup(_ selection: PDFSelection, subtype: PDFAnnotationSubtype) {
         guard let (tab, doc) = editablePDFDocument() else { return }
+        if subtype == .highlight {
+            let removed = coordinator.pdfEngine.highlights(overlapping: selection)
+            if !removed.isEmpty {
+                for (page, annotation) in removed { page.removeAnnotation(annotation) }
+                registerAnnotationsRedo(removed, actionName: "Remove Highlight", tabID: tab.id)
+                markPDFDirty(tab.id)
+                activePDFSelection = nil
+                return
+            }
+        }
         let added = coordinator.pdfEngine.addMarkup(
             subtype: subtype,
             for: selection,
