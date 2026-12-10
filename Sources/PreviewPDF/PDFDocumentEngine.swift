@@ -149,6 +149,12 @@ public enum PDFTextColorOption: String, CaseIterable, Codable, Sendable, Identif
 }
 
 public struct PDFFreeTextStyle: Equatable, Codable, Sendable {
+    public static let textContainerInsetX: CGFloat = 7
+    public static let textContainerInsetY: CGFloat = 3
+    public static let lineFragmentPadding: CGFloat = 2
+    public static let horizontalTextPadding = 2 * textContainerInsetX + 2 * lineFragmentPadding
+    public static let verticalTextPadding = 2 * textContainerInsetY
+
     public var fontFamily: PDFFontFamily
     public var fontSize: CGFloat
     public var isBold: Bool
@@ -272,29 +278,72 @@ public struct PDFFreeTextStyle: Equatable, Codable, Sendable {
     public static func sizeAnnotation(
         _ annotation: PDFAnnotation, text: String, font: NSFont, pageBounds explicitBounds: CGRect? = nil
     ) {
-        let pageBounds = explicitBounds ?? annotation.page?.bounds(for: .cropBox)
-        let availableWidth = max(50, (pageBounds?.maxX ?? 650) - annotation.bounds.minX)
-        let text = text.isEmpty ? " " : text
-        let attributes: [NSAttributedString.Key: Any] = [.font: font]
-        let natural = (text as NSString).boundingRect(
-            with: CGSize(width: 10_000, height: 10_000),
-            options: [.usesLineFragmentOrigin, .usesFontLeading],
-            attributes: attributes
+        annotation.bounds = Self.sizedBounds(
+            text: text,
+            font: font,
+            alignment: annotation.alignment,
+            baseBounds: annotation.bounds,
+            isManuallySized: isManuallySized(annotation),
+            pageBounds: explicitBounds ?? annotation.page?.bounds(for: .cropBox)
         )
-        let manual = Self.isManuallySized(annotation)
-        let preferredWidth = manual ? annotation.bounds.width : max(50, ceil(natural.width) + 18)
+    }
+
+    public static func sizedBounds(
+        text: String,
+        font: NSFont,
+        alignment: NSTextAlignment,
+        baseBounds: CGRect,
+        isManuallySized: Bool,
+        pageBounds: CGRect?
+    ) -> CGRect {
+        let content = text.isEmpty ? " " : text
+        let availableWidth = max(1, (pageBounds?.maxX ?? 650) - baseBounds.minX)
+        let naturalSize = measuredTextSize(content, font: font, alignment: alignment, textContainerWidth: 100_000)
+        let preferredWidth = isManuallySized
+            ? baseBounds.width
+            : max(50, naturalSize.width + horizontalTextPadding)
         let width = min(availableWidth, preferredWidth)
-        let wrapped = (text as NSString).boundingRect(
-            with: CGSize(width: max(1, width - 18), height: 10_000),
-            options: [.usesLineFragmentOrigin, .usesFontLeading],
-            attributes: attributes
+        let containerWidth = max(1, width - 2 * textContainerInsetX)
+        let wrappedSize = measuredTextSize(
+            content,
+            font: font,
+            alignment: alignment,
+            textContainerWidth: containerWidth
         )
-        let height = max(manual ? annotation.bounds.height : 24, ceil(wrapped.height) + 12)
-        let origin = CGPoint(x: annotation.bounds.minX, y: annotation.bounds.maxY - height)
+        let requiredHeight = ceil(wrappedSize.height) + verticalTextPadding
+        let height = isManuallySized
+            ? max(baseBounds.height, requiredHeight)
+            : max(24, requiredHeight)
+        let origin = CGPoint(x: baseBounds.minX, y: baseBounds.maxY - height)
         let size = CGSize(width: width, height: height)
-        annotation.bounds = pageBounds.map {
-            PDFDocumentEngine.clampedBounds(for: size, origin: origin, inside: $0)
-        } ?? CGRect(origin: origin, size: size)
+        guard let pageBounds else { return CGRect(origin: origin, size: size) }
+        return PDFDocumentEngine.clampedBounds(for: size, origin: origin, inside: pageBounds)
+    }
+
+    private static func measuredTextSize(
+        _ text: String,
+        font: NSFont,
+        alignment: NSTextAlignment,
+        textContainerWidth: CGFloat
+    ) -> CGSize {
+        let paragraphStyle = NSMutableParagraphStyle()
+        paragraphStyle.alignment = alignment
+        paragraphStyle.lineBreakMode = .byCharWrapping
+
+        let storage = NSTextStorage(attributedString: NSAttributedString(
+            string: text,
+            attributes: [.font: font, .paragraphStyle: paragraphStyle]
+        ))
+        let layoutManager = NSLayoutManager()
+        let textContainer = NSTextContainer(
+            containerSize: CGSize(width: textContainerWidth, height: 1_000_000)
+        )
+        textContainer.lineFragmentPadding = lineFragmentPadding
+        textContainer.lineBreakMode = .byCharWrapping
+        layoutManager.addTextContainer(textContainer)
+        storage.addLayoutManager(layoutManager)
+        layoutManager.ensureLayout(for: textContainer)
+        return layoutManager.usedRect(for: textContainer).size
     }
 
 }

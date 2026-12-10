@@ -1539,6 +1539,9 @@ private struct TableOfSectionsSpaceView: View {
 
     private func jump(to item: SectionNode, in tab: TabState) {
         if let pageIndex = item.pageIndex, let idx = session.tabs.firstIndex(where: { $0.id == tab.id }) {
+            if session.activeFreeTextSession?.tabID == tab.id {
+                session.finishFreeTextEditing()
+            }
             session.updateTabPDFPosition(
                 tabID: tab.id,
                 pageIndex: pageIndex,

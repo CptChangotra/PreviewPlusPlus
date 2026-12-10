@@ -494,7 +494,7 @@ struct WorkspaceWindowView: View {
             .overlay(alignment: .topTrailing) {
                 if session.activeFreeTextSession != nil {
                     FreeTextInspectorMiniPane(session: session)
-                        .padding(.top, 44)
+                        .padding(.top, session.isFullScreen ? fullScreenToolbarBottom + 12 : 44)
                         .padding(.trailing, 8)
                 }
             }
