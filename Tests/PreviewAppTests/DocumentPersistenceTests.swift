@@ -7,6 +7,18 @@ import PDFKit
 import XCTest
 
 final class DocumentPersistenceTests: XCTestCase {
+    func testHomebrewUpdateCheckerRecognizesOutdatedCask() throws {
+        let outdated = Data(#"{"formulae":[],"casks":[{"name":"previewplusplus","installed_versions":["1.2.0"],"current_version":"1.3.0","pinned":false}]}"#.utf8)
+        let current = Data(#"{"formulae":[],"casks":[]}"#.utf8)
+
+        XCTAssertTrue(try HomebrewUpdateService.hasOutdatedCask(in: outdated))
+        XCTAssertFalse(try HomebrewUpdateService.hasOutdatedCask(in: current))
+    }
+
+    func testHomebrewUpdateCheckerRejectsMalformedResponse() {
+        XCTAssertThrowsError(try HomebrewUpdateService.hasOutdatedCask(in: Data(#"{"formulae":[]}"#.utf8)))
+    }
+
     func testTitleBarDragSpaceExcludesTabsControlsAndTabGaps() {
         let regions: [TitleBarHitRegion] = [
             .init(kind: .bar, frame: CGRect(x: 0, y: 0, width: 400, height: 42)),
@@ -253,7 +265,7 @@ final class DocumentPersistenceTests: XCTestCase {
             let page = try XCTUnwrap(session.pdfDocuments[tab.id]?.page(at: 0))
 
             session.startFreeTextBox(at: CGPoint(x: 70, y: 120), onPageAt: 0)
-            XCTAssertEqual(session.activeFreeTextSession?.text, "")
+            XCTAssertEqual(session.activeFreeTextSession?.draft.text, "")
             session.updateActiveFreeText(text: "  \n")
             session.saveActiveDocument()
             XCTAssertNil(session.activeFreeTextSession)
@@ -265,7 +277,37 @@ final class DocumentPersistenceTests: XCTestCase {
     }
 
     @MainActor
-    func testFreeTextEditAndResizeUndoRestoreBoundsAndManualSizing() throws {
+    func testDismissingFreeTextCommitsEditsAndClearsSelection() throws {
+        try withSession { session, folder in
+            let url = folder.appendingPathComponent("DeselectTextBox.pdf")
+            try makePDF(at: url, with: session.coordinator.pdfEngine)
+            session.openFile(url)
+            let tabID = try XCTUnwrap(session.activeTab?.id)
+            let page = try XCTUnwrap(session.pdfDocuments[tabID]?.page(at: 0))
+
+            session.armPDFInteractionMode(.freeText)
+            session.startFreeTextBox(at: CGPoint(x: 70, y: 120), onPageAt: 0)
+            session.updateActiveFreeText(text: "New box")
+            session.dismissTextBoxSelection()
+            let annotation = try XCTUnwrap(page.annotations.first)
+            XCTAssertEqual(annotation.contents, "New box")
+            XCTAssertNil(session.textBoxController.selection)
+
+            session.editExistingFreeText(annotation, onPageAt: 0)
+            XCTAssertEqual(session.selectedTextBoxes(in: tabID).count, 1)
+            session.updateActiveFreeText(text: "Updated box")
+            session.dismissTextBoxSelection()
+            XCTAssertEqual(annotation.contents, "Updated box")
+            XCTAssertNil(session.activeFreeTextSession)
+            XCTAssertNil(session.inspectorTextBoxStyle)
+            XCTAssertTrue(session.selectedTextBoxes(in: tabID).isEmpty)
+            XCTAssertEqual(session.textBoxController.phase, .armed)
+            XCTAssertEqual(session.pdfInteractionMode, .freeText)
+        }
+    }
+
+    @MainActor
+    func testFreeTextEditAndResizeCommitTogetherAndUndo() throws {
         _ = NSApplication.shared
         try withSession { session, folder in
             let url = folder.appendingPathComponent("TextBoxUndo.pdf")
@@ -275,89 +317,56 @@ final class DocumentPersistenceTests: XCTestCase {
             let page = try XCTUnwrap(session.pdfDocuments[tabID]?.page(at: 0))
 
             session.startFreeTextBox(at: CGPoint(x: 70, y: 200), onPageAt: 0)
-            session.updateActiveFreeText(style: PDFFreeTextStyle(
-                hasBackgroundFill: true,
-                backgroundColor: .purple,
-                borderWidth: 1
-            ))
-            session.updateActiveFreeText(text: "A longer first line that determines the original width")
+            var style = TextBoxStyle()
+            style.fill = .purple
+            style.borderWidth = 1
+            session.updateActiveFreeText(style: style)
+            session.updateActiveFreeText(text: "Initial")
+            XCTAssertTrue(page.annotations.isEmpty)
+            XCTAssertFalse(session.isDocumentDirty(tabID))
             session.finishFreeTextEditing()
-            session.undoActiveDocument()
-            XCTAssertFalse(page.annotations.contains { $0.type == "FreeText" })
-            session.redoActiveDocument()
             let annotation = try XCTUnwrap(page.annotations.first { $0.type == "FreeText" })
             let originalBounds = annotation.bounds
-            let originalFill = annotation.color
 
             session.editExistingFreeText(annotation, onPageAt: 0)
-            XCTAssertEqual(session.pdfInteractionMode, .freeText)
-            session.updateActiveFreeText(text: "Short")
+            session.updateActiveFreeText(text: "Edited")
+            let resizedBounds = originalBounds.insetBy(dx: -10, dy: -10)
+            session.resizeActiveFreeText(to: resizedBounds)
+            XCTAssertEqual(annotation.contents, "Initial")
+            XCTAssertEqual(annotation.bounds, originalBounds)
             session.finishFreeTextEditing()
-            let editedBounds = annotation.bounds
-            XCTAssertNotEqual(editedBounds, originalBounds)
-            XCTAssertTrue(annotation.color.isEqual(originalFill))
-
-            session.undoActiveDocument()
-            XCTAssertEqual(annotation.contents, "A longer first line that determines the original width")
-            XCTAssertEqual(annotation.bounds, originalBounds)
-            XCTAssertFalse(PDFFreeTextStyle.isManuallySized(annotation))
-
-            session.redoActiveDocument()
-            XCTAssertEqual(annotation.contents, "Short")
-            XCTAssertEqual(annotation.bounds, editedBounds)
-
-            session.editExistingFreeText(annotation, onPageAt: 0)
-            session.updateActiveFreeText(text: "Short with additional words")
-            let preResizeBounds = annotation.bounds
-            let resizeOrigin = CGRect(
-                x: preResizeBounds.minX - 10,
-                y: preResizeBounds.minY - 12,
-                width: preResizeBounds.width + 40,
-                height: 30
-            )
-            annotation.bounds = resizeOrigin
-            session.resizePDFTextBox(
-                annotation,
-                oldBounds: preResizeBounds,
-                wasManual: false,
-                manually: true,
-                tabID: tabID
-            )
-            let resizedBounds = annotation.bounds
-            XCTAssertNil(session.activeFreeTextSession)
-            XCTAssertTrue(PDFFreeTextStyle.isManuallySized(annotation))
-            XCTAssertEqual(resizedBounds.width, resizeOrigin.width)
-
-            session.undoActiveDocument()
-            XCTAssertEqual(annotation.contents, "Short with additional words")
-            XCTAssertEqual(annotation.bounds, preResizeBounds)
-            XCTAssertFalse(PDFFreeTextStyle.isManuallySized(annotation))
-
-            session.redoActiveDocument()
-            XCTAssertEqual(annotation.contents, "Short with additional words")
+            XCTAssertEqual(annotation.contents, "Edited")
             XCTAssertEqual(annotation.bounds, resizedBounds)
-            XCTAssertTrue(PDFFreeTextStyle.isManuallySized(annotation))
+            XCTAssertEqual(annotation.interiorColor, style.fill)
 
             session.undoActiveDocument()
-            session.undoActiveDocument()
-            XCTAssertEqual(annotation.contents, "Short")
-            XCTAssertEqual(annotation.bounds, editedBounds)
-            XCTAssertFalse(PDFFreeTextStyle.isManuallySized(annotation))
-            session.undoActiveDocument()
-            XCTAssertEqual(annotation.contents, "A longer first line that determines the original width")
+            XCTAssertEqual(annotation.contents, "Initial")
             XCTAssertEqual(annotation.bounds, originalBounds)
-            XCTAssertFalse(PDFFreeTextStyle.isManuallySized(annotation))
             session.redoActiveDocument()
-            session.redoActiveDocument()
-            session.redoActiveDocument()
+            XCTAssertEqual(annotation.contents, "Edited")
+            XCTAssertEqual(annotation.bounds, resizedBounds)
 
-            session.editExistingFreeText(annotation, onPageAt: 0)
-            session.deleteActiveFreeText()
+            session.changePDFTextBox(annotation, bounds: nil, on: page, displayBox: .cropBox, tabID: tabID)
             XCTAssertFalse(page.annotations.contains { $0 === annotation })
             session.undoActiveDocument()
             XCTAssertTrue(page.annotations.contains { $0 === annotation })
-            session.redoActiveDocument()
-            XCTAssertFalse(page.annotations.contains { $0 === annotation })
+            XCTAssertEqual(annotation.interiorColor, style.fill)
+        }
+    }
+
+    @MainActor
+    func testClosingTabDiscardsAnUncommittedTextBox() throws {
+        try withSession { session, folder in
+            let url = folder.appendingPathComponent("TextBoxDraft.pdf")
+            try makePDF(at: url, with: session.coordinator.pdfEngine)
+            session.openFile(url)
+            let tab = try XCTUnwrap(session.activeTab)
+            session.startFreeTextBox(at: CGPoint(x: 60, y: 120), onPageAt: 0)
+            session.updateActiveFreeText(text: "Draft")
+            session.closeTab(tab.id)
+            XCTAssertNil(session.activeFreeTextSession)
+            let document = try session.coordinator.pdfEngine.openDocument(at: url)
+            XCTAssertEqual(document.page(at: 0)?.annotations.isEmpty, true)
         }
     }
 

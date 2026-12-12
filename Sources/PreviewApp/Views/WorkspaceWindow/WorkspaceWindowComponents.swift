@@ -1,0 +1,109 @@
+import AppKit
+import Combine
+import PDFKit
+import PreviewCore
+import PreviewEPUB
+import PreviewImage
+import PreviewMarkdown
+import PreviewPDF
+import SwiftUI
+import UniformTypeIdentifiers
+
+struct ActiveWorkspaceSessionKey: FocusedValueKey {
+    typealias Value = WorkspaceSessionController
+}
+
+struct WelcomeShortcutButton: View {
+    let keys: String
+    let label: String
+    let action: () -> Void
+
+    @State private var isHovered = false
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 6) {
+                KeycapShortcutView(shortcut: keys, isActive: isHovered)
+                Text(label)
+                    .font(.caption)
+                    .foregroundStyle(isHovered ? .primary : .secondary)
+            }
+            .padding(.horizontal, 8)
+            .padding(.vertical, 5)
+            .background(
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .fill(isHovered ? Color.primary.opacity(0.06) : Color.clear)
+            )
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { isHovered = $0 }
+    }
+}
+
+extension FocusedValues {
+    var activeWorkspaceSession: WorkspaceSessionController? {
+        get { self[ActiveWorkspaceSessionKey.self] }
+        set { self[ActiveWorkspaceSessionKey.self] = newValue }
+    }
+}
+
+struct LockedPDFView: View {
+    let document: PDFDocument
+    let onUnlock: () -> Void
+    @State private var password = ""
+    @State private var rejected = false
+
+    var body: some View {
+        ContentUnavailableView {
+            Label("Password Required", systemImage: "lock.doc")
+        } description: {
+            Text(rejected ? "Incorrect password. Try again." : "Enter the document password to view this PDF.")
+        } actions: {
+            SecureField("Password", text: $password)
+                .textFieldStyle(.roundedBorder)
+                .frame(maxWidth: 250)
+                .onSubmit(unlock)
+            Button("Unlock", action: unlock)
+        }
+    }
+
+    private func unlock() {
+        if document.unlock(withPassword: password) {
+            password = ""
+            onUnlock()
+        } else {
+            rejected = true
+        }
+    }
+}
+
+struct SidePanelSurface<PanelShape: Shape>: ViewModifier {
+    let shape: PanelShape
+
+    private var border: some View {
+        shape.stroke(AppSurfaceColors.islandBorderStroke, lineWidth: 1)
+            .allowsHitTesting(false)
+    }
+
+    func body(content: Content) -> some View {
+        content
+            .overlay { border }
+            .clipShape(shape)
+            .glassEffect(.regular, in: shape)
+    }
+}
+
+@MainActor
+enum WorkspaceSwitcherLayout {
+    static func panelOffset(
+        pillFrame: CGRect,
+        isFullScreen: Bool,
+        fullScreenTopInset: CGFloat
+    ) -> CGPoint {
+        let xOffset = max(12, pillFrame.width > 0 ? pillFrame.minX : 82)
+        let toolbarBottom = TopTabBarView.barHeight + (isFullScreen ? max(24, fullScreenTopInset) : 0)
+        let yOffset = max(0, pillFrame.height > 0 ? pillFrame.maxY + 1 : toolbarBottom - 3)
+        return CGPoint(x: xOffset, y: yOffset)
+    }
+}

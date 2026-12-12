@@ -1,4 +1,5 @@
 import AppKit
+import Foundation
 import PDFKit
 import PreviewCore
 import PreviewPDF
@@ -61,6 +62,7 @@ final class PreviewAppDelegate: NSObject, NSApplicationDelegate {
         NSApp.setActivationPolicy(.regular)
         NSApp.servicesProvider = self
         NSUpdateDynamicServices()
+        HomebrewUpdateService.checkForUpdates()
 
         if let coordinator = Self.coordinator {
             coordinator.processPendingCLICommands()
@@ -85,6 +87,10 @@ final class PreviewAppDelegate: NSObject, NSApplicationDelegate {
         guard Self.coordinator?.confirmQuit() != false else { return .terminateCancel }
         Self.coordinator?.recordOpenTemporarySessionsBeforeQuit()
         return .terminateNow
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        HomebrewUpdateService.installPendingUpdateOnQuit()
     }
 
     func application(_ application: NSApplication, open urls: [URL]) {
@@ -184,602 +190,132 @@ struct PreviewPlusPlusApp: App {
         Settings {
             PreferencesSettingsView().environment(coordinator)
         }
+        .windowResizability(.contentMinSize)
         .commands {
             PreviewCommands(coordinator: coordinator)
         }
     }
 }
 
-struct PreviewCommands: Commands {
-    let coordinator: AppCoordinator
-    @FocusedValue(\.activeWorkspaceSession) private var focusedSession
+enum HomebrewUpdateService {
+    static let automaticUpdatesEnabledKey = "automaticHomebrewUpdatesEnabled"
+    static let pendingUpdateKey = "homebrewUpdatePending"
 
-    private var activeSession: WorkspaceSessionController? {
-        focusedSession ?? coordinator.activeSession
+    private static let lastCheckKey = "homebrewUpdateLastCheck"
+    private static let checkInterval: TimeInterval = 24 * 60 * 60
+    private static let caskToken = "cptchangotra/tap/previewplusplus"
+
+    private struct OutdatedResponse: Decodable {
+        let casks: [OutdatedCask]
     }
 
-    private var activeKind: DocumentKind? {
-        activeSession?.activeTab?.kind
+    private struct OutdatedCask: Decodable {
+        let name: String
     }
 
-    private var canPerformUndo: Bool {
-        _ = activeSession?.undoStateVersion
-        if let tv = NSApp.keyWindow?.firstResponder as? NSTextView,
-           tv.isEditable,
-           tv.undoManager?.canUndo == true {
-            return true
-        }
-        return activeSession?.canUndoActiveDocument ?? false
+    private struct BrewCommandResult {
+        let status: Int32
+        let output: Data
     }
 
-    private var canPerformRedo: Bool {
-        _ = activeSession?.undoStateVersion
-        if let tv = NSApp.keyWindow?.firstResponder as? NSTextView,
-           tv.isEditable,
-           tv.undoManager?.canRedo == true {
-            return true
+    static func checkForUpdates(force: Bool = false) {
+        let defaults = UserDefaults.standard
+        guard defaults.object(forKey: automaticUpdatesEnabledKey) as? Bool ?? true else { return }
+
+        let now = Date()
+        let hasPendingUpdate = defaults.bool(forKey: pendingUpdateKey)
+        let lastCheck = defaults.object(forKey: lastCheckKey) as? Date ?? .distantPast
+        guard force || hasPendingUpdate || now.timeIntervalSince(lastCheck) >= checkInterval else { return }
+        guard let brewURL = brewExecutableURL() else { return }
+
+        defaults.set(now, forKey: lastCheckKey)
+        Task.detached(priority: .utility) {
+            do {
+                let installed = try runBrew(brewURL, arguments: ["list", "--cask", "--versions", "previewplusplus"])
+                guard installed.status == 0 else {
+                    let details = String(data: installed.output, encoding: .utf8) ?? ""
+                    if details.localizedCaseInsensitiveContains("not installed")
+                        || details.localizedCaseInsensitiveContains("no such keg") {
+                        UserDefaults.standard.set(false, forKey: pendingUpdateKey)
+                        return
+                    }
+                    throw HomebrewUpdateError.commandFailed(installed.status, details)
+                }
+
+                let outdated = try runBrew(brewURL, arguments: ["outdated", "--json", "--cask", caskToken])
+                guard outdated.status == 0 else {
+                    let details = String(data: outdated.output, encoding: .utf8) ?? ""
+                    throw HomebrewUpdateError.commandFailed(outdated.status, details)
+                }
+                UserDefaults.standard.set(
+                    try hasOutdatedCask(in: outdated.output),
+                    forKey: pendingUpdateKey
+                )
+            } catch {
+                NSLog("Preview++ automatic update check failed: %@", String(describing: error))
+            }
         }
-        return activeSession?.canRedoActiveDocument ?? false
     }
 
-    var body: some Commands {
-        CommandGroup(replacing: .appInfo) {
-            Button("About Preview++") {
-                coordinator.showAboutWindow()
-            }
+    static func installPendingUpdateOnQuit() {
+        let defaults = UserDefaults.standard
+        guard defaults.object(forKey: automaticUpdatesEnabledKey) as? Bool ?? true,
+              defaults.bool(forKey: pendingUpdateKey) else {
+            return
+        }
+        guard let brewURL = brewExecutableURL() else {
+            NSLog("Preview++ has a pending Homebrew update, but Homebrew could not be found.")
+            return
         }
 
-        CommandGroup(replacing: .newItem) {
-            Button("New Window") {
-                let id = coordinator.createEmptyWindowID()
-                coordinator.presentWindow(for: id)
-            }
-            .keyboardShortcut("n", modifiers: .command)
-
-            Button("New Independent Window") {
-                let id = coordinator.createTemporaryWindowID()
-                coordinator.presentWindow(for: id)
-            }
-            .keyboardShortcut("n", modifiers: [.command, .shift])
-
-            Button("New Document (.md or .pdf)…") {
-                activeSession?.presentNewDocumentPopup()
-            }
-            .keyboardShortcut("n", modifiers: [.command, .option])
-
-            Button("New Untitled Markdown Note") {
-                activeSession?.createUntitledMarkdownNote()
-            }
-            .disabled(activeSession == nil)
-
-            Button("Open File…") {
-                activeSession?.openFilePanel()
-            }
-            .keyboardShortcut("o", modifiers: .command)
-
-            Button("Open Workspace Folder…") {
-                activeSession?.openFolderPanel()
-            }
-            .keyboardShortcut("o", modifiers: [.command, .shift])
-
-            Divider()
-
-            Button("Quick Open in Workspace…") {
-                activeSession?.isQuickOpenPresented.toggle()
-            }
-            .keyboardShortcut("t", modifiers: .command)
-
-            Button(coordinator.restoreClosedMenuTitle) {
-                coordinator.restoreLastClosed(preferringSession: activeSession)
-            }
-            .keyboardShortcut("t", modifiers: [.command, .shift])
-            .disabled(!coordinator.canRestoreClosedEntry)
-
-            if activeSession?.activeGroup == nil {
-                Button("New Group…") {
-                    activeSession?.requestNewGroup()
-                }
-                .keyboardShortcut("g", modifiers: [.command, .control])
-            } else {
-                Button("Exit Group") {
-                    activeSession?.exitGroup()
-                }
-            }
+        let process = Process()
+        process.executableURL = brewURL
+        process.arguments = ["upgrade", "--cask", caskToken]
+        process.standardInput = FileHandle.nullDevice
+        do {
+            try process.run()
+            NSLog("Preview++ is installing its pending Homebrew cask update.")
+        } catch {
+            NSLog("Preview++ could not start its Homebrew update: %@", String(describing: error))
         }
-
-        CommandGroup(replacing: .saveItem) {
-            Button("Export as PDF…") {
-                activeSession?.exportActiveDocumentAsPDF()
-            }
-            .keyboardShortcut("e", modifiers: [.command, .shift])
-            .disabled(activeKind != .pdf && activeKind != .markdown)
-
-            Button("Convert PDF to Markdown…") {
-                activeSession?.convertActivePDFToMarkdown()
-            }
-            .disabled(activeKind != .pdf)
-
-            Divider()
-
-            Button(activeSession?.activeTab == nil ? "Close Window" : "Close Tab") {
-                if let tabID = activeSession?.activeTab?.id {
-                    activeSession?.requestCloseTab(tabID)
-                } else if let targetWindow = NSApp.keyWindow ?? NSApp.mainWindow {
-                    targetWindow.performClose(nil)
-                }
-            }
-            .keyboardShortcut("w", modifiers: .command)
-            .disabled(activeSession?.activeTab == nil && NSApp.keyWindow == nil && NSApp.mainWindow == nil)
-        }
-
-        CommandGroup(replacing: .printItem) {
-            Button("Print…") {
-                activeSession?.printActiveDocument()
-            }
-            .keyboardShortcut("p", modifiers: .command)
-            .disabled(activeSession?.activeTab == nil)
-        }
-
-        CommandGroup(replacing: .undoRedo) {
-            Button("Undo") {
-                if let tv = NSApp.keyWindow?.firstResponder as? NSTextView,
-                   tv.isEditable,
-                   let manager = tv.undoManager,
-                   manager.canUndo {
-                    manager.undo()
-                    activeSession?.notifyUndoStateChanged()
-                } else {
-                    activeSession?.undoActiveDocument()
-                }
-            }
-            .keyboardShortcut("z", modifiers: .command)
-            .disabled(!canPerformUndo)
-
-            Button("Redo") {
-                if let tv = NSApp.keyWindow?.firstResponder as? NSTextView,
-                   tv.isEditable,
-                   let manager = tv.undoManager,
-                   manager.canRedo {
-                    manager.redo()
-                    activeSession?.notifyUndoStateChanged()
-                } else {
-                    activeSession?.redoActiveDocument()
-                }
-            }
-            .keyboardShortcut("z", modifiers: [.command, .shift])
-            .disabled(!canPerformRedo)
-        }
-
-        CommandGroup(after: .textEditing) {
-            Divider()
-            Button("Find…") {
-                activeSession?.openFind()
-            }
-            .keyboardShortcut("f", modifiers: .command)
-            .disabled(activeKind != .pdf && activeKind != .markdown && activeKind != .image)
-
-            Button("Find in Workspace…") {
-                activeSession?.isWorkspaceContentSearchPresented = true
-            }
-            .keyboardShortcut("f", modifiers: [.command, .shift])
-            .disabled(activeSession == nil)
-
-            Button("Find Next") {
-                activeSession?.findNext()
-            }
-            .keyboardShortcut("g", modifiers: .command)
-            .disabled(activeKind != .pdf && activeKind != .markdown && activeKind != .image)
-
-            Button("Find Previous") {
-                activeSession?.findPrevious()
-            }
-            .keyboardShortcut("g", modifiers: [.command, .shift])
-            .disabled(activeKind != .pdf && activeKind != .markdown && activeKind != .image)
-        }
-
-        CommandGroup(after: .sidebar) {
-            Button("Toggle Folder Pane") {
-                activeSession?.toggleLeftSidebar()
-            }
-            .keyboardShortcut("b", modifiers: .command)
-
-            Button("Toggle Tools Inspector") {
-                activeSession?.toggleRightInspector()
-            }
-            .keyboardShortcut("b", modifiers: [.command, .option])
-
-            Button("Toggle PDF Thumbnails") {
-                activeSession?.isPDFThumbnailsVisible.toggle()
-            }
-            .keyboardShortcut("p", modifiers: [.command, .option])
-            .disabled(activeKind != .pdf)
-
-            Divider()
-
-            Button("Sidebar: Files") {
-                activeSession?.selectSidebarSpace(.directory)
-            }
-            .keyboardShortcut("1", modifiers: .option)
-            .disabled(coordinator.appSettings.hiddenSidebarSpaces.contains(.directory))
-
-            Button("Sidebar: Pages Grid") {
-                activeSession?.selectSidebarSpace(.pdfPages)
-            }
-            .keyboardShortcut("2", modifiers: .option)
-            .disabled(coordinator.appSettings.hiddenSidebarSpaces.contains(.pdfPages))
-
-            Button("Sidebar: Highlights & Notes") {
-                activeSession?.selectSidebarSpace(.notes)
-            }
-            .keyboardShortcut("3", modifiers: .option)
-            .disabled(coordinator.appSettings.hiddenSidebarSpaces.contains(.notes))
-
-            Button("Sidebar: Table of Sections") {
-                activeSession?.selectSidebarSpace(.outline)
-            }
-            .keyboardShortcut("4", modifiers: .option)
-            .disabled(coordinator.appSettings.hiddenSidebarSpaces.contains(.outline))
-
-            Button("Sidebar: Vertical Tabs") {
-                activeSession?.selectSidebarSpace(.verticalTabs)
-            }
-            .keyboardShortcut("5", modifiers: .option)
-            .disabled(coordinator.appSettings.hiddenSidebarSpaces.contains(.verticalTabs))
-
-            Divider()
-
-            Button("Graph View") {
-                activeSession?.openGraphTab()
-            }
-            .keyboardShortcut("g", modifiers: [.command, .option, .shift])
-            .disabled(activeSession?.isWorkspaceGraphEnabled != true)
-            .help("Open a workspace to use the graph")
-
-            Divider()
-
-            Button("Split Pane") {
-                activeSession?.splitFocusedPane()
-            }
-            .keyboardShortcut("\\", modifiers: .command)
-            .disabled(!(activeSession?.canSplitFocusedPane ?? false))
-
-            Button("Close Split Pane") {
-                if let focused = activeSession?.uiState.focusedPaneID {
-                    activeSession?.closeSplitPane(focused)
-                }
-            }
-            .keyboardShortcut("\\", modifiers: [.command, .shift])
-            .disabled((activeSession?.panes.count ?? 0) <= 1)
-        }
-
-        CommandMenu("PDF Tools") {
-            Button("Highlight (Apply / Arm Selection)") {
-                activeSession?.triggerPDFMarkup(.highlight)
-            }
-            .keyboardShortcut("h", modifiers: [.command, .shift])
-            .disabled(activeKind != .pdf)
-
-            Button("Underline (Apply / Arm Selection)") {
-                activeSession?.triggerPDFMarkup(.underline)
-            }
-            .keyboardShortcut("u", modifiers: [.command, .shift])
-            .disabled(activeKind != .pdf)
-
-            Button("Strikethrough (Apply / Arm Selection)") {
-                activeSession?.triggerPDFMarkup(.strikeOut)
-            }
-            .keyboardShortcut("x", modifiers: [.command, .shift])
-            .disabled(activeKind != .pdf)
-
-            Divider()
-
-            Button("Sticky Note") {
-                activeSession?.togglePDFInteractionMode(.stickyNote)
-            }
-            .keyboardShortcut("m", modifiers: [.command, .shift])
-            .disabled(activeKind != .pdf)
-
-            Button("Text Box") {
-                activeSession?.togglePDFInteractionMode(.freeText)
-            }
-            .keyboardShortcut("t", modifiers: [.command, .option])
-            .disabled(activeKind != .pdf)
-
-            Button("Freehand Draw (Ink)") {
-                activeSession?.togglePDFInteractionMode(.ink)
-            }
-            .keyboardShortcut("d", modifiers: [.command, .shift])
-            .disabled(activeKind != .pdf)
-
-            Menu("Shapes") {
-                ForEach([PDFInteractionMode.rectangle, .ellipse, .line, .arrow], id: \.self) { mode in
-                    Button(mode.displayLabel) { activeSession?.togglePDFInteractionMode(mode) }
-                }
-            }
-            .disabled(activeKind != .pdf)
-
-            Button("Erase Annotation") {
-                activeSession?.togglePDFInteractionMode(.eraseInk)
-            }
-            .keyboardShortcut("e", modifiers: [.command, .option])
-            .disabled(activeKind != .pdf)
-
-            Button("Export Flattened PDF…") {
-                activeSession?.exportActiveDocumentAsPDF(flattenAnnotations: true)
-            }
-            .disabled(activeKind != .pdf)
-
-            Button("Mark Redaction") {
-                activeSession?.armPDFInteractionMode(.redact)
-            }
-            .keyboardShortcut("r", modifiers: [.command, .shift])
-            .disabled(activeKind != .pdf)
-
-            Button("Export Redacted Copy…") {
-                if let session = activeSession, let tabID = session.activeTab?.id {
-                    session.exportRedactedPDF(for: tabID)
-                }
-            }
-            .disabled(activeSession?.activeTab.map { activeSession?.pdfRedactions[$0.id]?.isEmpty != false } ?? true)
-
-            Button("Sign PDF") {
-                activeSession?.toggleSignatureTool()
-            }
-            .keyboardShortcut("g", modifiers: [.command, .option])
-            .disabled(activeKind != .pdf)
-
-            Divider()
-
-            Button("Insert Image…") {
-                activeSession?.pickAndEmbedImageOnCurrentPage()
-            }
-            .keyboardShortcut("i", modifiers: [.command, .shift])
-            .disabled(activeKind != .pdf)
-
-            Button("Add Blank Page") {
-                activeSession?.addStyledPage(.blank)
-            }
-            .disabled(activeKind != .pdf)
-
-            Button("Add Ruled Page") {
-                activeSession?.addStyledPage(.ruled)
-            }
-            .keyboardShortcut("2", modifiers: [.command, .option])
-            .disabled(activeKind != .pdf)
-
-            Button("Add Grid Page") {
-                activeSession?.addStyledPage(.grid)
+    }
+
+    static func hasOutdatedCask(in data: Data) throws -> Bool {
+        let response = try JSONDecoder().decode(OutdatedResponse.self, from: data)
+        return !response.casks.isEmpty
+    }
+
+    private static func runBrew(_ brewURL: URL, arguments: [String]) throws -> BrewCommandResult {
+        let process = Process()
+        let output = Pipe()
+        process.executableURL = brewURL
+        process.arguments = arguments
+        process.standardInput = FileHandle.nullDevice
+        process.standardOutput = output
+        process.standardError = output
+        try process.run()
+        let data = output.fileHandleForReading.readDataToEndOfFile()
+        process.waitUntilExit()
+        return BrewCommandResult(status: process.terminationStatus, output: data)
+    }
+
+    private static func brewExecutableURL() -> URL? {
+        [
+            "/opt/homebrew/bin/brew",
+            "/usr/local/bin/brew"
+        ]
+        .map { URL(fileURLWithPath: $0) }
+        .first { FileManager.default.isExecutableFile(atPath: $0.path) }
+    }
+
+    private enum HomebrewUpdateError: LocalizedError {
+        case commandFailed(Int32, String)
+
+        var errorDescription: String? {
+            switch self {
+            case let .commandFailed(status, details):
+                "brew outdated exited with status \(status): \(details)"
             }
-            .keyboardShortcut("3", modifiers: [.command, .option])
-            .disabled(activeKind != .pdf)
-
-            Button("Slide In Pages from PDF…") {
-                activeSession?.isSlideInSheetPresented = true
-            }
-            .keyboardShortcut("s", modifiers: [.command, .option])
-            .disabled(activeKind != .pdf)
-
-            Button("Merge PDF at End…") {
-                activeSession?.mergePDFPanel()
-            }
-            .keyboardShortcut("m", modifiers: [.command, .option])
-            .disabled(activeKind != .pdf)
-
-            Divider()
-
-            Button("Delete Current Page") {
-                activeSession?.deleteCurrentPDFPage()
-            }
-            .keyboardShortcut(.delete, modifiers: [.command, .option])
-            .disabled(activeKind != .pdf)
-        }
-
-        CommandMenu("Markdown") {
-            Button("Cycle View Mode (Edit / Split / Preview)") {
-                activeSession?.cycleMarkdownViewMode()
-            }
-            .keyboardShortcut("p", modifiers: [.command, .shift])
-            .disabled(activeKind != .markdown)
-
-            Button("Auto-Format Document") {
-                activeSession?.autoFormatActiveMarkdown()
-            }
-            .keyboardShortcut("f", modifiers: [.command, .option, .shift])
-            .disabled(activeKind != .markdown)
-
-            Divider()
-
-            Button("Bold (Apply / Arm Selection)") {
-                activeSession?.triggerMarkdownFormat(.bold)
-            }
-            .keyboardShortcut("b", modifiers: [.command, .shift])
-            .disabled(activeKind != .markdown)
-
-            Button("Italic (Apply / Arm Selection)") {
-                activeSession?.triggerMarkdownFormat(.italic)
-            }
-            .keyboardShortcut("i", modifiers: .command)
-            .disabled(activeKind != .markdown)
-
-            Button("Inline Code (Apply / Arm Selection)") {
-                activeSession?.triggerMarkdownFormat(.inlineCode)
-            }
-            .keyboardShortcut("c", modifiers: [.command, .shift])
-            .disabled(activeKind != .markdown)
-
-            Divider()
-
-            Button("Checklist (- [ ] )") {
-                activeSession?.activeMarkdownController?.insertPrefixAtCurrentLine("- [ ] ")
-            }
-            .keyboardShortcut("l", modifiers: [.command, .shift])
-            .disabled(activeKind != .markdown)
-
-            Button("Insert Table") {
-                activeSession?.activeMarkdownController?.insertSnippet("\n| Column 1 | Column 2 |\n| --- | --- |\n|  |  |\n")
-            }
-            .keyboardShortcut("k", modifiers: [.command, .shift])
-            .disabled(activeKind != .markdown)
-        }
-
-        CommandMenu("View & Go") {
-            Button("Zoom In") {
-                activeSession?.zoomActiveDocument(by: 0.25)
-            }
-            .keyboardShortcut("+", modifiers: .command)
-            .disabled(activeKind != .pdf && activeKind != .image)
-
-            Button("Zoom Out") {
-                activeSession?.zoomActiveDocument(by: -0.25)
-            }
-            .keyboardShortcut("-", modifiers: .command)
-            .disabled(activeKind != .pdf && activeKind != .image)
-
-            Button("Fit Width") {
-                activeSession?.zoomToFitWidth()
-            }
-            .keyboardShortcut("0", modifiers: .command)
-            .disabled(activeKind != .pdf && activeKind != .image)
-
-            Button("Fit Height") {
-                activeSession?.zoomToFitHeight()
-            }
-            .keyboardShortcut("0", modifiers: [.command, .option])
-            .disabled(activeKind != .pdf && activeKind != .image)
-
-            Button("Actual Size (100%)") {
-                activeSession?.zoomActiveDocument(by: nil, reset: true)
-            }
-            .disabled(activeKind != .pdf && activeKind != .image)
-
-            Button("Fit Width (Alias)") {
-                activeSession?.zoomToFitWidth()
-            }
-            .keyboardShortcut("w", modifiers: [.command, .option])
-            .disabled(activeKind != .pdf && activeKind != .image)
-
-            Button("Fit Height (Alias)") {
-                activeSession?.zoomToFitHeight()
-            }
-            .keyboardShortcut("h", modifiers: [.command, .option])
-            .disabled(activeKind != .pdf && activeKind != .image)
-
-            Divider()
-
-            Button(activeKind == .epub ? "Previous Chapter" : "Previous View Mode") {
-                if activeKind == .epub { activeSession?.stepEPUBChapter(by: -1) }
-                else { activeSession?.cyclePDFDisplayMode(by: -1) }
-            }
-            .keyboardShortcut(.leftArrow, modifiers: [.command, .option])
-            .disabled(activeKind != .pdf && activeKind != .epub)
-
-            Button(activeKind == .epub ? "Next Chapter" : "Next View Mode") {
-                if activeKind == .epub { activeSession?.stepEPUBChapter(by: 1) }
-                else { activeSession?.cyclePDFDisplayMode(by: 1) }
-            }
-            .keyboardShortcut(.rightArrow, modifiers: [.command, .option])
-            .disabled(activeKind != .pdf && activeKind != .epub)
-
-            Button("Single Page") {
-                activeSession?.setPDFDisplayMode(.singlePage)
-            }
-            .disabled(activeKind != .pdf)
-
-            Button("Continuous Scroll") {
-                activeSession?.setPDFDisplayMode(.singlePageContinuous)
-            }
-            .disabled(activeKind != .pdf)
-
-            Button("Two Pages") {
-                activeSession?.setPDFDisplayMode(.twoUp)
-            }
-            .disabled(activeKind != .pdf)
-
-            Button("Two Pages Continuous") {
-                activeSession?.setPDFDisplayMode(.twoUpContinuous)
-            }
-            .disabled(activeKind != .pdf)
-
-            Divider()
-
-            Button("Back") {
-                activeSession?.navigateBack()
-            }
-            .disabled(!(activeSession?.canGoBack ?? false))
-
-            Button("Forward") {
-                activeSession?.navigateForward()
-            }
-            .disabled(!(activeSession?.canGoForward ?? false))
-
-            Divider()
-
-            ForEach(0..<9, id: \.self) { index in
-                Button("Tab \(index + 1)") {
-                    activeSession?.selectTab(at: index)
-                }
-                .keyboardShortcut(KeyEquivalent(Character("\(index + 1)")), modifiers: .command)
-                .disabled((activeSession?.tabs.count ?? 0) <= index)
-            }
-
-            Divider()
-
-            Button(activeKind == .epub ? "Previous Chapter" : "Previous Page") {
-                if activeKind == .epub { activeSession?.stepEPUBChapter(by: -1) }
-                else { activeSession?.stepPDFPage(by: -1) }
-            }
-            .keyboardShortcut(.upArrow, modifiers: .command)
-            .disabled(activeKind != .pdf && activeKind != .epub)
-
-            Button(activeKind == .epub ? "Next Chapter" : "Next Page") {
-                if activeKind == .epub { activeSession?.stepEPUBChapter(by: 1) }
-                else { activeSession?.stepPDFPage(by: 1) }
-            }
-            .keyboardShortcut(.downArrow, modifiers: .command)
-            .disabled(activeKind != .pdf && activeKind != .epub)
-
-            Divider()
-
-            Button("Rotate Left") {
-                activeSession?.rotateActiveDocument(by: -90)
-            }
-            .keyboardShortcut("l", modifiers: .command)
-            .disabled(activeKind != .pdf && activeKind != .image)
-
-            Button("Rotate Right") {
-                activeSession?.rotateActiveDocument(by: 90)
-            }
-            .keyboardShortcut("r", modifiers: .command)
-            .disabled(activeKind != .pdf && activeKind != .image)
-
-            Divider()
-
-            Button("Tag: Todo") {
-                activeSession?.setTagForActiveDocument(.todo)
-            }
-            .keyboardShortcut("1", modifiers: [.command, .shift])
-            .disabled(activeSession?.activeTab == nil)
-
-            Button("Tag: Doing") {
-                activeSession?.setTagForActiveDocument(.doing)
-            }
-            .keyboardShortcut("2", modifiers: [.command, .shift])
-            .disabled(activeSession?.activeTab == nil)
-
-            Button("Tag: Done") {
-                activeSession?.setTagForActiveDocument(.done)
-            }
-            .keyboardShortcut("3", modifiers: [.command, .shift])
-            .disabled(activeSession?.activeTab == nil)
-
-            Divider()
-
-            Button("Disarm Active Tool") {
-                activeSession?.disarmAllTools()
-            }
-
-            Button("AI Features (coming soon! let vaasu know you want it!)") {}
-                .disabled(true)
         }
     }
 }

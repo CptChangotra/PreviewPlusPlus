@@ -1,0 +1,315 @@
+import AppKit
+import PreviewCore
+import SwiftUI
+import UniformTypeIdentifiers
+import WebKit
+
+/// Native WebKit-based Markdown preview with zero external dependencies or network requests.
+public struct MarkdownWebPreviewView: NSViewRepresentable {
+    public let markdown: String
+    public let title: String
+    public let baseDirectoryURL: URL?
+    public var workspaceRootURL: URL?
+    public var isInsideWorkspace: Bool
+    public var loadRemoteImages: Bool
+    public var assetRevision: Int
+    public var controller: MarkdownEditorController?
+    public var resolveImageURL: (@Sendable (String, Bool) -> URL?)?
+    public var resolveLinkMeta: (@Sendable (String, Bool) -> MarkdownResolvedLinkMeta)?
+    public var onWikiLink: ((String) -> Void)?
+    public var onLinkClick: ((MarkdownRenderedLinkClick) -> Void)?
+    public var onSelectMissingImageSyntax: ((String) -> Void)?
+    var onOpenPDFEmbed: ((URL) -> Void)?
+    var onResizePDFEmbed: ((MarkdownPDFEmbed, Int) -> Void)?
+    var onEditPDFEmbed: ((MarkdownPDFEmbed) -> Void)?
+    public var onDocumentClick: (() -> Void)?
+
+    public init(
+        markdown: String,
+        title: String,
+        baseDirectoryURL: URL? = nil,
+        workspaceRootURL: URL? = nil,
+        isInsideWorkspace: Bool = true,
+        loadRemoteImages: Bool = false,
+        assetRevision: Int = 0,
+        controller: MarkdownEditorController? = nil,
+        resolveImageURL: (@Sendable (String, Bool) -> URL?)? = nil,
+        resolveLinkMeta: (@Sendable (String, Bool) -> MarkdownResolvedLinkMeta)? = nil,
+        onWikiLink: ((String) -> Void)? = nil,
+        onLinkClick: ((MarkdownRenderedLinkClick) -> Void)? = nil,
+        onSelectMissingImageSyntax: ((String) -> Void)? = nil,
+        onDocumentClick: (() -> Void)? = nil
+    ) {
+        self.markdown = markdown
+        self.title = title
+        self.baseDirectoryURL = baseDirectoryURL
+        self.workspaceRootURL = workspaceRootURL
+        self.isInsideWorkspace = isInsideWorkspace
+        self.loadRemoteImages = loadRemoteImages
+        self.assetRevision = assetRevision
+        self.controller = controller
+        self.resolveImageURL = resolveImageURL
+        self.resolveLinkMeta = resolveLinkMeta
+        self.onWikiLink = onWikiLink
+        self.onLinkClick = onLinkClick
+        self.onSelectMissingImageSyntax = onSelectMissingImageSyntax
+        self.onDocumentClick = onDocumentClick
+    }
+
+    func pdfEmbedCallbacks(
+        onOpen: ((URL) -> Void)?,
+        onResize: @escaping (MarkdownPDFEmbed, Int) -> Void,
+        onEdit: @escaping (MarkdownPDFEmbed) -> Void
+    ) -> Self {
+        var view = self
+        view.onOpenPDFEmbed = onOpen
+        view.onResizePDFEmbed = onResize
+        view.onEditPDFEmbed = onEdit
+        return view
+    }
+
+    private func configurePDFEmbeds(_ coordinator: Coordinator) {
+        coordinator.pdfEmbeds.onOpen = onOpenPDFEmbed
+        coordinator.pdfEmbeds.onResize = onResizePDFEmbed
+        coordinator.pdfEmbeds.onEdit = onEditPDFEmbed
+        coordinator.pdfEmbeds.configure(markdown, base: baseDirectoryURL, root: workspaceRootURL, revision: assetRevision)
+    }
+
+    public func makeCoordinator() -> Coordinator {
+        Coordinator()
+    }
+
+    public func makeNSView(context: Context) -> WKWebView {
+        let config = WKWebViewConfiguration()
+        config.websiteDataStore = .nonPersistent()
+        config.defaultWebpagePreferences.allowsContentJavaScript = false
+        config.setURLSchemeHandler(MarkdownLocalImages(), forURLScheme: MarkdownLocalImages.scheme)
+        MarkdownCodeCopy().install(in: config.userContentController)
+        let webView = WKWebView(frame: .zero, configuration: config)
+        context.coordinator.clickMonitor = DocumentClickMonitor(view: webView, onClick: onDocumentClick)
+        webView.setValue(false, forKey: "drawsBackground")
+        webView.navigationDelegate = context.coordinator
+        controller?.webView = webView
+        context.coordinator.pdfEmbeds.attach(to: webView)
+        configurePDFEmbeds(context.coordinator)
+        loadHTML(into: webView, coordinator: context.coordinator)
+        return webView
+    }
+
+    public func updateNSView(_ webView: WKWebView, context: Context) {
+        context.coordinator.clickMonitor?.onClick = onDocumentClick
+        controller?.webView = webView
+        context.coordinator.onWikiLink = onWikiLink
+        context.coordinator.onLinkClick = onLinkClick
+        context.coordinator.onSelectMissingImageSyntax = onSelectMissingImageSyntax
+
+        if let scrollReq = controller?.headingScrollRequest,
+           context.coordinator.lastHeadingScrollID != scrollReq.id {
+            context.coordinator.lastHeadingScrollID = scrollReq.id
+            context.coordinator.pendingHeadingSlug = scrollReq.slug
+            context.coordinator.scrollToHeadingIfLoaded(slug: scrollReq.slug, in: webView)
+        }
+
+        let coordinator = context.coordinator
+        if coordinator.lastMarkdown != markdown || coordinator.lastAssetRevision != assetRevision {
+            configurePDFEmbeds(coordinator)
+        } else {
+            coordinator.pdfEmbeds.onOpen = onOpenPDFEmbed
+            coordinator.pdfEmbeds.onResize = onResizePDFEmbed
+            coordinator.pdfEmbeds.onEdit = onEditPDFEmbed
+        }
+        if coordinator.lastMarkdown != markdown,
+           coordinator.lastTitle == title,
+           coordinator.lastBaseURL == baseDirectoryURL,
+           coordinator.lastIsInsideWorkspace == isInsideWorkspace,
+           coordinator.lastLoadRemoteImages == loadRemoteImages,
+           coordinator.pdfEmbeds.updateParameters(oldMarkdown: coordinator.lastMarkdown, newMarkdown: markdown) {
+            coordinator.lastMarkdown = markdown
+            coordinator.lastAssetRevision = assetRevision
+            return
+        }
+
+        guard context.coordinator.lastMarkdown != markdown
+                || context.coordinator.lastTitle != title
+                || context.coordinator.lastBaseURL != baseDirectoryURL
+                || context.coordinator.lastIsInsideWorkspace != isInsideWorkspace
+                || context.coordinator.lastLoadRemoteImages != loadRemoteImages
+                || context.coordinator.lastAssetRevision != assetRevision else {
+            return
+        }
+        loadHTML(into: webView, coordinator: context.coordinator)
+    }
+
+    private func loadHTML(into webView: WKWebView, coordinator: Coordinator) {
+        coordinator.lastMarkdown = markdown
+        coordinator.lastTitle = title
+        coordinator.lastBaseURL = baseDirectoryURL
+        coordinator.lastIsInsideWorkspace = isInsideWorkspace
+        coordinator.lastLoadRemoteImages = loadRemoteImages
+        coordinator.lastAssetRevision = assetRevision
+        coordinator.onWikiLink = onWikiLink
+        coordinator.onLinkClick = onLinkClick
+        coordinator.onSelectMissingImageSyntax = onSelectMissingImageSyntax
+        coordinator.renderTask?.cancel()
+        coordinator.diagramTask?.cancel()
+
+        let context = MarkdownHTMLRenderContext(
+            baseDirectoryURL: baseDirectoryURL,
+            workspaceRootURL: workspaceRootURL,
+            isInsideWorkspace: isInsideWorkspace,
+            loadRemoteImages: loadRemoteImages,
+            resolveImageURL: resolveImageURL,
+            resolveLinkMeta: resolveLinkMeta
+        )
+        let (source, documentTitle, baseURL) = (markdown, title, baseDirectoryURL)
+        coordinator.renderTask = Task { @MainActor [weak webView] in
+            do { try await Task.sleep(for: .milliseconds(120)) }
+            catch { return }
+            let worker = Task.detached(priority: .userInitiated) {
+                MarkdownHTMLRenderer(context: context).renderDocument(source, title: documentTitle)
+            }
+            let html = await withTaskCancellationHandler {
+                await worker.value
+            } onCancel: {
+                worker.cancel()
+            }
+            guard !Task.isCancelled else { return }
+            coordinator.pdfEmbeds.clear()
+            coordinator.diagramNavigation = nil
+            let navigation = webView?.loadHTMLString(html, baseURL: baseURL)
+            coordinator.needsMath = MathJaxPreview.hasMath(html)
+            coordinator.needsMermaid = MermaidPreview.hasDiagrams(html)
+            if coordinator.needsMermaid || coordinator.needsMath {
+                coordinator.diagramNavigation = navigation
+            } else {
+                coordinator.scrollNavigation = navigation
+            }
+        }
+    }
+
+    public static func dismantleNSView(_ nsView: WKWebView, coordinator: Coordinator) {
+        coordinator.pdfEmbeds.detach()
+        coordinator.clickMonitor = nil
+        coordinator.renderTask?.cancel()
+        coordinator.diagramTask?.cancel()
+    }
+
+    @MainActor
+    public final class Coordinator: NSObject, WKNavigationDelegate {
+        let pdfEmbeds = EmbeddedPDFWebBridge()
+        var lastMarkdown: String = ""
+        var lastTitle: String = ""
+        var lastBaseURL: URL?
+        var lastIsInsideWorkspace: Bool = true
+        var lastLoadRemoteImages: Bool = false
+        var lastAssetRevision: Int = 0
+        var lastHeadingScrollID: UUID?
+        var pendingHeadingSlug: String?
+        var renderTask: Task<Void, Never>?
+        var diagramTask: Task<Void, Never>?
+        var diagramNavigation: WKNavigation?
+        var needsMath = false
+        var needsMermaid = false
+        var scrollNavigation: WKNavigation?
+        var onWikiLink: ((String) -> Void)?
+        var onLinkClick: ((MarkdownRenderedLinkClick) -> Void)?
+        var onSelectMissingImageSyntax: ((String) -> Void)?
+        var clickMonitor: DocumentClickMonitor?
+
+        func scrollToHeadingIfLoaded(slug: String, in webView: WKWebView) {
+            guard let encoded = try? JSONEncoder().encode(slug),
+                  let json = String(data: encoded, encoding: .utf8) else { return }
+            let script = """
+            (() => {
+              const el = document.getElementById(\(json));
+              if (!el) return;
+              el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+              const prev = el.style.backgroundColor;
+              el.style.transition = 'background-color 0.35s ease';
+              el.style.backgroundColor = 'rgba(116, 169, 196, 0.25)';
+              setTimeout(() => { el.style.backgroundColor = prev; }, 900);
+            })();
+            """
+            webView.evaluateJavaScript(script, completionHandler: nil)
+        }
+
+        public func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+            pdfEmbeds.install()
+            if let slug = pendingHeadingSlug, !slug.isEmpty {
+                pendingHeadingSlug = nil
+                scrollToHeadingIfLoaded(slug: slug, in: webView)
+            }
+            guard let navigation, navigation === diagramNavigation else { return }
+            diagramNavigation = nil
+            let (renderMath, renderMermaid) = (needsMath, needsMermaid)
+            diagramTask = Task { @MainActor [weak webView] in
+                guard let webView else { return }
+                if renderMath { try? await MathJaxPreview.render(in: webView) }
+                guard renderMermaid, !Task.isCancelled else { return }
+                do {
+                    try await MermaidPreview.render(in: webView)
+                } catch where !Task.isCancelled {
+                    await MermaidPreview.showUnavailable(in: webView)
+                } catch {}
+            }
+        }
+
+        public func webView(
+            _ webView: WKWebView,
+            decidePolicyFor navigationAction: WKNavigationAction,
+            decisionHandler: @escaping @MainActor @Sendable (WKNavigationActionPolicy) -> Void
+        ) {
+            guard navigationAction.navigationType == .linkActivated, let url = navigationAction.request.url else {
+                decisionHandler(.allow)
+                return
+            }
+            if let fragment = url.fragment {
+                var target = URLComponents(url: url, resolvingAgainstBaseURL: true)
+                target?.fragment = nil
+                var current = webView.url.flatMap { URLComponents(url: $0, resolvingAgainstBaseURL: true) }
+                current?.fragment = nil
+                if !fragment.isEmpty, target?.url == current?.url || target?.url == lastBaseURL {
+                    decisionHandler(.allow)
+                    return
+                }
+            }
+            decisionHandler(.cancel)
+            let isCommandClick = navigationAction.modifierFlags.contains(.command)
+                || (NSApp.currentEvent?.modifierFlags.contains(.command) == true)
+            switch url.scheme?.lowercased() {
+            case "https", "http", "mailto":
+                NSWorkspace.shared.open(url)
+            case "previewpp-note":
+                let target = String(url.absoluteString.dropFirst("previewpp-note:".count))
+                if let decoded = target.removingPercentEncoding {
+                    if let onLinkClick {
+                        onLinkClick(MarkdownRenderedLinkClick(target: decoded, isWikilink: true, openInNewTab: isCommandClick))
+                    } else {
+                        onWikiLink?(decoded)
+                    }
+                }
+            case "previewpp-mdlink":
+                let target = String(url.absoluteString.dropFirst("previewpp-mdlink:".count))
+                if let decoded = target.removingPercentEncoding {
+                    if let onLinkClick {
+                        onLinkClick(MarkdownRenderedLinkClick(target: decoded, isWikilink: false, openInNewTab: isCommandClick))
+                    } else {
+                        onWikiLink?(decoded)
+                    }
+                }
+            case "previewpp-image-click":
+                let rawPath = String(url.absoluteString.dropFirst("previewpp-image-click:".count))
+                if let decoded = rawPath.removingPercentEncoding {
+                    InlineImageQuickLookController.shared.preview(URL(fileURLWithPath: decoded))
+                }
+            case "previewpp-missing-image":
+                let rawSyntax = String(url.absoluteString.dropFirst("previewpp-missing-image:".count))
+                if let decoded = rawSyntax.removingPercentEncoding {
+                    onSelectMissingImageSyntax?(decoded)
+                }
+            default:
+                break
+            }
+        }
+    }
+}

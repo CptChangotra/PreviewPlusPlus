@@ -1,0 +1,340 @@
+import AppKit
+import PreviewCore
+import PreviewMarkdown
+import SwiftUI
+import UniformTypeIdentifiers
+
+public struct MarkdownOutlineEntry: Identifiable, Hashable, Sendable {
+    public let id: String
+    public let level: Int
+    public let title: String
+    public let isTask: Bool
+    public let isCompleted: Bool
+
+    public init(id: String, level: Int, title: String, isTask: Bool = false, isCompleted: Bool = false) {
+        self.id = id
+        self.level = level
+        self.title = title
+        self.isTask = isTask
+        self.isCompleted = isCompleted
+    }
+}
+
+extension WorkspaceSessionController {
+    public var activeMarkdownController: MarkdownEditorController? {
+        guard let tab = activeTab, tab.kind == .markdown else { return nil }
+        return markdownController(for: tab.id)
+    }
+
+    public func markdownController(for tabID: UUID) -> MarkdownEditorController {
+        if let controller = markdownControllers[tabID] { return controller }
+        let controller = MarkdownEditorController()
+        controller.onEditingEnded = { [weak self] in
+            guard let self, self.isDocumentDirty(tabID) else { return }
+            self.saveDocument(tabID)
+        }
+        controller.onUndoStateChanged = { [weak self] in
+            self?.notifyUndoStateChanged()
+        }
+        markdownControllers[tabID] = controller
+        return controller
+    }
+
+    public func handleInlineImageContextAction(_ action: InlineImageContextAction, for tabID: UUID) {
+        switch action {
+        case .openInNewTab(let url):
+            openFile(url, inNewTab: true, allowOutsideWorkspacePrompt: false)
+        case .copyPath(let url):
+            let pb = NSPasteboard.general
+            pb.clearContents()
+            pb.setString(url.path, forType: .string)
+            showStatus("Copied image path")
+        case .revealInFinder(let url):
+            NSWorkspace.shared.activateFileViewerSelecting([url])
+        case .selectSourceRange(let range):
+            guard let tv = markdownController(for: tabID).textView else { return }
+            tv.window?.makeFirstResponder(tv)
+            let maxLen = (tv.string as NSString).length
+            let loc = min(max(0, range.location), maxLen)
+            let len = min(max(0, range.length), maxLen - loc)
+            let safe = NSRange(location: loc, length: len)
+            tv.setSelectedRange(safe)
+            tv.scrollRangeToVisible(safe)
+        }
+    }
+
+    public func updateMarkdownText(_ newValue: String, for tabID: UUID) {
+        guard let oldValue = markdownTexts[tabID], !oldValue.utf8.elementsEqual(newValue.utf8) else { return }
+        markdownTexts[tabID] = newValue
+        markdownDirtyTabs.insert(tabID)
+        scheduleAutosave(tabID)
+    }
+
+    func insertMarkdownAttachments(urls: [URL], imageData: Data?, into tabID: UUID) -> String? {
+        guard let tab = tabs.first(where: { $0.id == tabID }),
+              tab.kind == .markdown else { return nil }
+        guard isTabInsideWorkspace(tab), let rootURL = workspace.rootURL else {
+            presentIndependentFileNotice(for: tab.fileURL)
+            return nil
+        }
+
+        let settings = coordinator.appSettings
+        let folder = coordinator.fileSystem.markdownAttachmentFolderURL(
+            for: tab.fileURL,
+            workspaceRootURL: rootURL,
+            mode: settings.attachmentFolderMode,
+            customFolderName: settings.customAttachmentFolderName
+        )
+
+        var linkedURLs: [URL] = []
+        var failure: Error?
+        let imageURLs = urls.filter {
+            WorkspaceLinkParser.isImageExtension($0.pathExtension)
+                || UTType(filenameExtension: $0.pathExtension)?.conforms(to: .image) == true
+        }
+        for source in imageURLs {
+            if WorkspaceScopeGate.isInsideWorkspace(fileURL: source, workspaceRootURL: rootURL) {
+                linkedURLs.append(WorkspaceScopeGate.resolveCanonicalURL(source))
+                continue
+            }
+            do {
+                linkedURLs.append(try coordinator.fileSystem.copyAttachmentAtomically(from: source, to: folder))
+            } catch {
+                failure = error
+            }
+        }
+        if let imageData {
+            do {
+                linkedURLs.append(try coordinator.fileSystem.writeAttachmentAtomically(data: imageData, extension: "png", to: folder))
+            } catch {
+                failure = error
+            }
+        }
+        if let failure {
+            showStatus("Could not save an attachment. \(failure.localizedDescription)", duration: 6)
+        }
+        guard !linkedURLs.isEmpty else { return nil }
+        refreshFileTree()
+        activeLinkIndex?.scheduleRebuild()
+        markdownAssetRevision += 1
+        return linkedURLs.map {
+            coordinator.fileSystem.formatAttachmentLink(to: $0, from: tab.fileURL, format: settings.markdownLinkFormat)
+        }.joined(separator: "\n")
+    }
+
+    public func handleAsyncMarkdownImageInsert(
+        urls: [URL],
+        imageData: Data?,
+        insertionRange: NSRange,
+        in textView: NSTextView,
+        for tabID: UUID
+    ) {
+        guard let tab = tabs.first(where: { $0.id == tabID }), tab.kind == .markdown else { return }
+        guard isTabInsideWorkspace(tab), let rootURL = workspace.rootURL else {
+            presentIndependentFileNotice(for: tab.fileURL)
+            return
+        }
+
+        let imageURLs = urls.filter {
+            WorkspaceLinkParser.isImageExtension($0.pathExtension)
+                || UTType(filenameExtension: $0.pathExtension)?.conforms(to: .image) == true
+        }
+        guard !imageURLs.isEmpty || imageData != nil else { return }
+
+        let largeThresholdBytes: Int64 = 5 * 1024 * 1024
+        let isLargeTransfer = (imageData.map { Int64($0.count) > largeThresholdBytes } ?? false)
+            || imageURLs.contains { source in
+                guard !WorkspaceScopeGate.isInsideWorkspace(fileURL: source, workspaceRootURL: rootURL) else { return false }
+                let size = (try? source.resourceValues(forKeys: [.fileSizeKey]).fileSize).map(Int64.init) ?? 0
+                return size > largeThresholdBytes
+            }
+
+        let settings = coordinator.appSettings
+        let mode = settings.attachmentFolderMode
+        let customFolder = settings.customAttachmentFolderName
+        let linkFormat = settings.markdownLinkFormat
+        let noteURL = tab.fileURL
+
+        if !isLargeTransfer {
+            if let linkText = insertMarkdownAttachments(urls: imageURLs, imageData: imageData, into: tabID) {
+                textView.insertText(linkText, replacementRange: insertionRange)
+                updateMarkdownText(textView.string, for: tabID)
+                activeLinkIndex?.updateFile(at: noteURL, overrideMarkdownText: textView.string)
+            }
+            return
+        }
+
+        let token = UUID()
+        let placeholder = "<!-- Uploading image… (\(token.uuidString.prefix(8))) -->"
+        pendingUploadTokens[placeholder] = token
+        textView.insertText(placeholder, replacementRange: insertionRange)
+        updateMarkdownText(textView.string, for: tabID)
+
+        let fileSystem = coordinator.fileSystem
+        Task.detached(priority: .userInitiated) {
+            let folder = fileSystem.markdownAttachmentFolderURL(
+                for: noteURL,
+                workspaceRootURL: rootURL,
+                mode: mode,
+                customFolderName: customFolder
+            )
+            var linkedURLs: [URL] = []
+            var firstError: Error?
+            for source in imageURLs {
+                if WorkspaceScopeGate.isInsideWorkspace(fileURL: source, workspaceRootURL: rootURL) {
+                    linkedURLs.append(WorkspaceScopeGate.resolveCanonicalURL(source))
+                    continue
+                }
+                do {
+                    linkedURLs.append(try fileSystem.copyAttachmentAtomically(from: source, to: folder))
+                } catch {
+                    if firstError == nil { firstError = error }
+                }
+            }
+            if let imageData {
+                do {
+                    linkedURLs.append(try fileSystem.writeAttachmentAtomically(data: imageData, extension: "png", to: folder))
+                } catch {
+                    if firstError == nil { firstError = error }
+                }
+            }
+            let links = linkedURLs.map {
+                fileSystem.formatAttachmentLink(to: $0, from: noteURL, format: linkFormat)
+            }.joined(separator: "\n")
+
+            await MainActor.run { [weak self, weak textView] in
+                guard let self else { return }
+                let stillActive = self.pendingUploadTokens.removeValue(forKey: placeholder) == token
+                guard stillActive else { return }
+                if let firstError {
+                    self.showStatus("Could not save an attachment. \(firstError.localizedDescription)", duration: 6)
+                }
+                guard !links.isEmpty else { return }
+                if let tv = textView ?? self.markdownController(for: tabID).textView {
+                    let nsText = tv.string as NSString
+                    let foundRange = nsText.range(of: placeholder)
+                    // If the user undid the placeholder (`⌘Z`), cancel completing the link insertion.
+                    if foundRange.location == NSNotFound { return }
+                    tv.insertText(links, replacementRange: foundRange)
+                    self.updateMarkdownText(tv.string, for: tabID)
+                    self.activeLinkIndex?.updateFile(at: noteURL, overrideMarkdownText: tv.string)
+                } else if let current = self.markdownTexts[tabID], current.contains(placeholder) {
+                    let updated = current.replacingOccurrences(of: placeholder, with: links)
+                    self.updateMarkdownText(updated, for: tabID)
+                    self.activeLinkIndex?.updateFile(at: noteURL, overrideMarkdownText: updated)
+                }
+                self.refreshFileTree()
+                self.activeLinkIndex?.scheduleRebuild()
+                self.markdownAssetRevision += 1
+            }
+        }
+    }
+
+    public func handleRenderedMarkdownImageDrop(urls: [URL], imageData: Data?, for tabID: UUID) {
+        guard let linkText = insertMarkdownAttachments(urls: urls, imageData: imageData, into: tabID) else { return }
+        if let tv = markdownController(for: tabID).textView {
+            let current = tv.string
+            let prefix = current.isEmpty || current.hasSuffix("\n") ? "" : "\n\n"
+            let endRange = NSRange(location: (current as NSString).length, length: 0)
+            tv.insertText(prefix + linkText, replacementRange: endRange)
+            updateMarkdownText(tv.string, for: tabID)
+        } else {
+            let current = markdownTexts[tabID] ?? ""
+            let prefix = current.isEmpty || current.hasSuffix("\n") ? "" : "\n\n"
+            updateMarkdownText(current + prefix + linkText, for: tabID)
+        }
+        if let tab = tabs.first(where: { $0.id == tabID }) {
+            activeLinkIndex?.updateFile(at: tab.fileURL, overrideMarkdownText: markdownTexts[tabID])
+        }
+    }
+
+    public func markdownViewMode(for tabID: UUID) -> MarkdownViewMode {
+        tabs.first(where: { $0.id == tabID })?.markdownLayout ?? defaultMarkdownViewMode
+    }
+
+    public func setMarkdownViewMode(_ mode: MarkdownViewMode, for tabID: UUID) {
+        guard let index = tabs.firstIndex(where: { $0.id == tabID }) else { return }
+        tabs[index].markdownLayout = mode
+        persistTabsAndUI()
+    }
+
+    func updateDefaultMarkdownViewMode(_ mode: MarkdownViewMode) {
+        guard defaultMarkdownViewMode != mode else { return }
+        for index in tabs.indices where tabs[index].kind == .markdown && tabs[index].markdownLayout == nil {
+            tabs[index].markdownLayout = defaultMarkdownViewMode
+        }
+        persistTabsAndUI()
+        defaultMarkdownViewMode = mode
+    }
+
+    func forgetMarkdownView(for tabID: UUID) {
+        markdownControllers.removeValue(forKey: tabID)
+    }
+
+    public func cycleMarkdownViewMode() {
+        guard let tab = activeTab, tab.kind == .markdown else { return }
+        let next: MarkdownViewMode = switch markdownViewMode(for: tab.id) {
+        case .edit: .split
+        case .split: .preview
+        case .preview: .edit
+        }
+        setMarkdownViewMode(next, for: tab.id)
+    }
+
+    public func triggerMarkdownFormat(_ format: MarkdownArmedFormat) {
+        guard let markdownController = activeMarkdownController else { return }
+        if markdownController.hasSelection {
+            markdownController.applyArmedFormat(format)
+            armedMarkdownFormat = nil
+            showStatus("Applied \(format.displayName)")
+        } else if armedMarkdownFormat == format {
+            armedMarkdownFormat = nil
+            showStatus("\(format.displayName) disarmed")
+        } else {
+            armedMarkdownFormat = format
+            showStatus("\(format.displayName) armed — select any text to apply")
+        }
+    }
+
+    public func autoFormatActiveMarkdown() {
+        guard let tab = activeTab, tab.kind == .markdown else { return }
+        let current = markdownTexts[tab.id] ?? ""
+        let binding = Binding<String>(
+            get: { [weak self] in self?.markdownTexts[tab.id] ?? current },
+            set: { [weak self] in self?.updateMarkdownText($0, for: tab.id) }
+        )
+        markdownController(for: tab.id).formatDocument(updating: binding)
+        showStatus("Formatted Markdown")
+    }
+
+    public func activeMarkdownOutline() -> [MarkdownOutlineEntry] {
+        guard let tab = activeTab, tab.kind == .markdown,
+              let text = markdownTexts[tab.id] else { return [] }
+        var entries: [MarkdownOutlineEntry] = []
+        for (idx, line) in text.components(separatedBy: "\n").enumerated() {
+            let trimmed = line.trimmingCharacters(in: .whitespaces)
+            if trimmed.hasPrefix("#") {
+                let hashes = trimmed.prefix { $0 == "#" }
+                let rest = trimmed.dropFirst(hashes.count).trimmingCharacters(in: .whitespaces)
+                if !rest.isEmpty && (1...6).contains(hashes.count) {
+                    entries.append(MarkdownOutlineEntry(id: "h-\(idx)", level: hashes.count, title: rest))
+                }
+            } else if trimmed.hasPrefix("- [ ] ") || trimmed.hasPrefix("* [ ] ") {
+                entries.append(MarkdownOutlineEntry(id: "t-\(idx)", level: 0, title: String(trimmed.dropFirst(6)), isTask: true, isCompleted: false))
+            } else if trimmed.hasPrefix("- [x] ") || trimmed.hasPrefix("- [X] ") || trimmed.hasPrefix("* [x] ") {
+                entries.append(MarkdownOutlineEntry(id: "t-\(idx)", level: 0, title: String(trimmed.dropFirst(6)), isTask: true, isCompleted: true))
+            }
+        }
+        return entries
+    }
+
+    public func markdownExcerpt(for tab: TabState) -> String {
+        if let cached = markdownTexts[tab.id], !cached.isEmpty {
+            return String(cached.prefix(2400))
+        }
+        if let disk = try? String(contentsOf: tab.fileURL, encoding: .utf8) {
+            return String(disk.prefix(2400))
+        }
+        return ""
+    }
+}

@@ -7,7 +7,8 @@ enum AppGlassLayout {
     static let islandGap: CGFloat = 8
     static let headerHeight: CGFloat = 42
     static let islandCornerRadius: CGFloat = 14
-    static let trafficLightOriginOffsetX: CGFloat = 14
+    static let workspaceIslandShape = RoundedRectangle(cornerRadius: 10, style: .circular)
+    static let trafficLightInset = CGPoint(x: 14, y: headerHeight / 2)
 }
 
 enum AppSurfaceColors {

@@ -1,5 +1,5 @@
 import Foundation
-import PreviewCore
+import os
 
 public enum AIServiceError: Error, LocalizedError, Sendable, Equatable {
     case aiDisabledByUser
@@ -56,49 +56,52 @@ public protocol LLMAssistanceProvider: Sendable {
 }
 
 /// Central gatekeeper enforcing the user's global AI kill-switch across all future AI modules.
-public final class AIGatekeeper: @unchecked Sendable {
-    private let lock = NSLock()
-    private var _isAIEnabled: Bool
-    private var markitdownProvider: MarkitdownConversionProvider?
-    private var llmProvider: LLMAssistanceProvider?
+public final class AIGatekeeper: Sendable {
+    private struct State: Sendable {
+        var isEnabled: Bool
+        var markitdownProvider: MarkitdownConversionProvider?
+        var llmProvider: LLMAssistanceProvider?
+    }
+
+    private let state: OSAllocatedUnfairLock<State>
 
     public init(
         isAIEnabled: Bool = false,
         markitdownProvider: MarkitdownConversionProvider? = nil,
         llmProvider: LLMAssistanceProvider? = nil
     ) {
-        self._isAIEnabled = isAIEnabled
-        self.markitdownProvider = markitdownProvider
-        self.llmProvider = llmProvider
+        state = OSAllocatedUnfairLock(initialState: State(
+            isEnabled: isAIEnabled,
+            markitdownProvider: markitdownProvider,
+            llmProvider: llmProvider
+        ))
     }
 
     public var isAIEnabled: Bool {
-        lock.withLock { _isAIEnabled }
+        state.withLock { $0.isEnabled }
     }
 
     public func setAIEnabled(_ enabled: Bool) {
-        lock.withLock {
-            _isAIEnabled = enabled
-        }
+        state.withLock { $0.isEnabled = enabled }
     }
 
     public func registerMarkitdownProvider(_ provider: MarkitdownConversionProvider?) {
-        lock.withLock { self.markitdownProvider = provider }
+        state.withLock { $0.markitdownProvider = provider }
     }
 
     public func registerLLMProvider(_ provider: LLMAssistanceProvider?) {
-        lock.withLock { self.llmProvider = provider }
+        state.withLock { $0.llmProvider = provider }
     }
 
     public func convertToMarkdown(at url: URL) async throws -> String {
-        let (enabled, provider) = lock.withLock { (_isAIEnabled, markitdownProvider) }
+        let (enabled, provider) = state.withLock { ($0.isEnabled, $0.markitdownProvider) }
         guard enabled else { throw AIServiceError.aiDisabledByUser }
         guard let provider else { throw AIServiceError.notConfiguredYet(phase: "Phase 2 Markitdown MCP") }
         return try await provider.convertDocumentToMarkdown(at: url)
     }
 
     public func runLLMAssist(prompt: String, contextMarkdown: String) async throws -> String {
-        let (enabled, provider) = lock.withLock { (_isAIEnabled, llmProvider) }
+        let (enabled, provider) = state.withLock { ($0.isEnabled, $0.llmProvider) }
         guard enabled else { throw AIServiceError.aiDisabledByUser }
         guard let provider else { throw AIServiceError.notConfiguredYet(phase: "Phase 3 LLM") }
         return try await provider.assist(prompt: prompt, contextMarkdown: contextMarkdown)
