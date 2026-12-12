@@ -46,9 +46,6 @@ struct RightInspectorView: View {
                         .foregroundStyle(AppSurfaceColors.sidebarLabel)
                         .padding(.top, 8)
                 }
-
-                Divider().opacity(0.45)
-                aiControlSection
             }
             .padding(12)
             .persistVerticalScrollOffset(
@@ -57,6 +54,7 @@ struct RightInspectorView: View {
                 onScrollOffsetChanged: { session.updateRightInspectorScrollOffset($0) }
             )
         }
+        .scrollContentBackground(.hidden)
         .foregroundStyle(AppSurfaceColors.sidebarLabel)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
@@ -163,21 +161,27 @@ struct RightInspectorView: View {
             HStack {
                 sectionHeader("Annotate")
                 Spacer()
-                HStack(spacing: 4) {
-                    ForEach(PDFHighlightColor.allCases) { color in
-                        Button {
-                            session.pdfHighlightColor = color
-                        } label: {
-                            Circle()
-                                .fill(Color(nsColor: color.solidNSColor))
-                                .frame(width: 11, height: 11)
-                                .overlay(
-                                    Circle()
-                                        .strokeBorder(Color.primary.opacity(session.pdfHighlightColor == color ? 0.85 : 0), lineWidth: 1.5)
-                                )
+                if session.pdfInteractionMode.usesFixedBlackMarkup {
+                    Label("Black", systemImage: "circle.fill")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                } else {
+                    HStack(spacing: 4) {
+                        ForEach(PDFHighlightColor.allCases) { color in
+                            Button {
+                                session.pdfHighlightColor = color
+                            } label: {
+                                Circle()
+                                    .fill(Color(nsColor: color.solidNSColor))
+                                    .frame(width: 11, height: 11)
+                                    .overlay(
+                                        Circle()
+                                            .strokeBorder(Color.primary.opacity(session.pdfHighlightColor == color ? 0.85 : 0), lineWidth: 1.5)
+                                    )
+                            }
+                            .buttonStyle(.plain)
+                            .help("\(color.displayName) (⌥↑ / ⌥↓)")
                         }
-                        .buttonStyle(.plain)
-                        .help("\(color.displayName) (⌥↑ / ⌥↓)")
                     }
                 }
             }
@@ -539,37 +543,6 @@ struct RightInspectorView: View {
             compactActionRow(icon: "rotate.right", title: "Rotate Right", shortcut: "⌘R") {
                 session.rotateActiveDocument(by: 90)
             }
-        }
-    }
-
-    // MARK: - AI Features Notice
-
-    private var aiControlSection: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            sectionHeader("AI Features")
-            HStack(spacing: 8) {
-                Image(systemName: "sparkles")
-                    .font(.system(size: 12))
-                    .foregroundStyle(AppSurfaceColors.sidebarLabel)
-                    .frame(width: 16)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("AI Features")
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(AppSurfaceColors.sidebarLabel)
-                    Text("coming soon! let vaasu know you want it!")
-                        .font(.system(size: 10.5))
-                        .foregroundStyle(AppSurfaceColors.sidebarMetadata)
-                }
-                Spacer()
-            }
-            .padding(.horizontal, 8)
-            .padding(.vertical, 6)
-            .background(
-                RoundedRectangle(cornerRadius: 7, style: .continuous)
-                    .fill(AppSurfaceColors.sidebarButtonFill)
-            )
-            .opacity(0.6)
-            .allowsHitTesting(false)
         }
     }
 

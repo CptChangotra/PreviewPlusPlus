@@ -66,6 +66,8 @@ brew trust --cask cptchangotra/tap/previewplusplus
 brew install --cask cptchangotra/tap/previewplusplus
 ```
 
+Homebrew installs check for updates automatically at launch and install available cask updates when you quit, ready for the next launch. Configure this in **Settings → Updates**.
+
 Or build from source (`PreviewPlusPlus.xcodeproj` or CLI):
 
 ```zsh

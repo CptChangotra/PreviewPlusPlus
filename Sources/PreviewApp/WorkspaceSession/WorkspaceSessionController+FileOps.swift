@@ -2,9 +2,169 @@ import AppKit
 import PDFKit
 import PreviewCore
 import PreviewMarkdown
-import SwiftUI
 
 extension WorkspaceSessionController {
+    // MARK: - Workspace File Changes
+
+    func receiveDroppedFile(_ url: URL, into folder: URL? = nil, openInTab: Bool = false) {
+        let file = url.standardizedFileURL
+        let kind = DocumentKind.detect(for: file)
+        guard file.isFileURL, kind != .unsupported, kind != .graph else {
+            showStatus("This file type cannot be added to the workspace.")
+            return
+        }
+        if activeGroup?.isIndependent != true, let root = workspace.rootURL {
+            if openInTab, isURLInsideWorkspaceFolder(file, rootURL: root) {
+                openFile(file, inNewTab: true, allowOutsideWorkspacePrompt: false)
+                return
+            }
+            let target = folder ?? root
+            do {
+                let destination = try coordinator.moveWorkspaceFile(file, into: target, root: root, importingInto: workspace.id)
+                if openInTab {
+                    openFile(destination, inNewTab: true, allowOutsideWorkspacePrompt: false)
+                } else if activeGroup != nil {
+                    addFileToActiveGroup(destination)
+                } else {
+                    expandAncestors(of: destination)
+                }
+                refreshFileTree()
+                if destination.path != file.path {
+                    showStatus("Moved \(file.lastPathComponent) to \(target.lastPathComponent)")
+                }
+            } catch {
+                showStatus("Could not move \(file.lastPathComponent). \(error.localizedDescription)", duration: 6)
+            }
+            return
+        }
+        if openInTab {
+            openFile(file, inNewTab: true, allowOutsideWorkspacePrompt: false)
+            return
+        }
+        if activeGroup != nil {
+            addFileToActiveGroup(file)
+        } else if coordinator.isPersistedWorkspace(workspace.id) {
+            if !externalFilePaths.contains(file.path) {
+                do {
+                    try coordinator.store.addExternalFilePath(file.path, to: workspace.id)
+                    externalFilePaths.append(file.path)
+                    coordinator.rememberWorkspaceFile(file)
+                } catch {
+                    showStatus("Could not add \(file.lastPathComponent). \(error.localizedDescription)")
+                    return
+                }
+            }
+        } else {
+            openFile(file, inNewTab: true, allowOutsideWorkspacePrompt: false)
+            return
+        }
+        refreshFileTree()
+        showStatus("Added \(file.lastPathComponent) to \(activeGroup?.name ?? workspace.name)")
+    }
+
+    func didMoveWorkspaceFile(
+        from source: URL, to destination: URL, sourceVersion: DocumentFileVersion?,
+        importedIntoCurrentWorkspace: Bool = false
+    ) {
+        for index in tabs.indices where tabs[index].filePath == source.path {
+            let id = tabs[index].id
+            tabs[index].filePath = destination.path
+            tabs[index].title = destination.lastPathComponent
+            if let sourceVersion, documentVersions[id] == sourceVersion {
+                documentVersions[id] = try? DocumentFileVersion.read(at: destination)
+            }
+        }
+        if let group = activeGroup {
+            activeGroup = coordinator.groups.first(where: { $0.id == group.id }) ?? group
+        }
+        if let tag = tagsByPath.removeValue(forKey: source.path) { tagsByPath[destination.path] = tag }
+        if importedIntoCurrentWorkspace {
+            externalFilePaths.removeAll { $0 == source.path || $0 == destination.path }
+        } else if externalFilePaths.contains(source.path) {
+            externalFilePaths.removeAll { $0 == source.path }
+            if !externalFilePaths.contains(destination.path) { externalFilePaths.append(destination.path) }
+        }
+        if selectedSidebarPaths.remove(source.path) != nil {
+            selectedSidebarPaths.insert(destination.path)
+        }
+        if lastSelectedSidebarPath == source.path {
+            lastSelectedSidebarPath = destination.path
+        }
+        persistTabsAndUI()
+        refreshFileTree()
+    }
+
+    func didRenameWorkspaceFolder(from oldFolder: URL, to newFolder: URL) {
+        let oldPath = oldFolder.standardizedFileURL.path
+        let newPath = newFolder.standardizedFileURL.path
+        let oldPrefix = oldPath.hasSuffix("/") ? oldPath : oldPath + "/"
+        let newPrefix = newPath.hasSuffix("/") ? newPath : newPath + "/"
+
+        for index in tabs.indices where tabs[index].filePath.hasPrefix(oldPrefix) {
+            let suffix = String(tabs[index].filePath.dropFirst(oldPrefix.count))
+            tabs[index].filePath = newPrefix + suffix
+            tabs[index].title = URL(fileURLWithPath: tabs[index].filePath).lastPathComponent
+        }
+
+        if let group = activeGroup {
+            activeGroup = coordinator.groups.first(where: { $0.id == group.id }) ?? group
+        }
+
+        var updatedTags: [String: DocumentTag] = [:]
+        for (path, tag) in tagsByPath {
+            if path.hasPrefix(oldPrefix) {
+                updatedTags[newPrefix + String(path.dropFirst(oldPrefix.count))] = tag
+            } else {
+                updatedTags[path] = tag
+            }
+        }
+        tagsByPath = updatedTags
+
+        expandedFolderPaths = Set(expandedFolderPaths.map { path in
+            if path == oldPath { return newPath }
+            if path.hasPrefix(oldPrefix) { return newPrefix + String(path.dropFirst(oldPrefix.count)) }
+            return path
+        })
+
+        externalFilePaths = externalFilePaths.map { path in
+            if path.hasPrefix(oldPrefix) { return newPrefix + String(path.dropFirst(oldPrefix.count)) }
+            return path
+        }
+
+        selectedSidebarPaths = Set(selectedSidebarPaths.map { path in
+            if path == oldPath { return newPath }
+            if path.hasPrefix(oldPrefix) { return newPrefix + String(path.dropFirst(oldPrefix.count)) }
+            return path
+        })
+        if let last = lastSelectedSidebarPath {
+            if last == oldPath { lastSelectedSidebarPath = newPath }
+            else if last.hasPrefix(oldPrefix) { lastSelectedSidebarPath = newPrefix + String(last.dropFirst(oldPrefix.count)) }
+        }
+
+        persistTabsAndUI()
+        refreshFileTree()
+    }
+
+    public func removeExternalFile(_ url: URL) {
+        let stdPath = url.standardizedFileURL.path
+        externalFilePaths.removeAll { $0 == stdPath }
+        try? coordinator.store.removeExternalFilePath(stdPath, from: workspace.id)
+        refreshFileTree()
+    }
+
+    func createWorkspaceFolder(named name: String) throws -> URL {
+        guard activeGroup == nil, let root = workspace.rootURL else {
+            throw CocoaError(.fileNoSuchFile, userInfo: [NSLocalizedDescriptionKey: "Open a workspace folder first."])
+        }
+        let folder = try coordinator.fileSystem.createFolder(named: name, in: root)
+        if uiState.activeTagFilter != nil {
+            setTagFilter(nil)
+        } else {
+            refreshFileTree()
+        }
+        return folder
+    }
+
     // MARK: - Live File Watcher
 
     func setupFileWatcher() {
@@ -349,243 +509,6 @@ extension WorkspaceSessionController {
         }
         showStatus("Restored from Trash")
         return true
-    }
-
-    // MARK: - Tree Expand / Collapse / Reveal / Selection
-
-    func selectSidebarPaths(_ paths: [String]) {
-        selectedSidebarPaths = Set(paths)
-        lastSelectedSidebarPath = paths.last
-    }
-
-    func visibleSidebarNodePaths() -> [String] {
-        var result: [String] = []
-        func walk(_ nodes: [FileTreeNode]) {
-            for node in nodes where node.isDirectory {
-                result.append(node.url.standardizedFileURL.path)
-                if isFolderExpanded(node.url) {
-                    walk(node.children)
-                }
-            }
-            for node in nodes where !node.isDirectory {
-                result.append(node.url.standardizedFileURL.path)
-            }
-        }
-        walk(fileTree)
-        return result
-    }
-
-    func handleSidebarSelectionClick(for node: FileTreeNode, modifiers: NSEvent.ModifierFlags) {
-        let path = node.url.standardizedFileURL.path
-        if modifiers.contains(.shift), let anchor = lastSelectedSidebarPath {
-            let visible = visibleSidebarNodePaths()
-            if let startIdx = visible.firstIndex(of: anchor),
-               let endIdx = visible.firstIndex(of: path) {
-                let low = min(startIdx, endIdx)
-                let high = max(startIdx, endIdx)
-                selectedSidebarPaths = Set(visible[low...high])
-                return
-            }
-        }
-        if modifiers.contains(.option) {
-            if selectedSidebarPaths.contains(path) {
-                selectedSidebarPaths.remove(path)
-            } else {
-                selectedSidebarPaths.insert(path)
-                lastSelectedSidebarPath = path
-            }
-            return
-        }
-        selectedSidebarPaths = [path]
-        lastSelectedSidebarPath = path
-    }
-
-    func selectedSidebarURLs(fallbackURL: URL) -> [URL] {
-        let fallbackPath = fallbackURL.standardizedFileURL.path
-        if selectedSidebarPaths.contains(fallbackPath), selectedSidebarPaths.count > 1 {
-            let ordered = visibleSidebarNodePaths().filter { selectedSidebarPaths.contains($0) }
-            if !ordered.isEmpty {
-                return ordered.map { URL(fileURLWithPath: $0) }
-            }
-        }
-        return [fallbackURL.standardizedFileURL]
-    }
-
-    func expandAllChildren(of folderURL: URL) {
-        let stdTarget = folderURL.standardizedFileURL.path
-        func findAndExpand(_ nodes: [FileTreeNode]) -> Bool {
-            for node in nodes where node.isDirectory {
-                if node.url.standardizedFileURL.path == stdTarget {
-                    expandSubtree(node)
-                    return true
-                }
-                if findAndExpand(node.children) { return true }
-            }
-            return false
-        }
-        _ = findAndExpand(fileTree)
-    }
-
-    func collapseAllChildren(of folderURL: URL) {
-        let stdTarget = folderURL.standardizedFileURL.path
-        func findAndCollapse(_ nodes: [FileTreeNode]) -> Bool {
-            for node in nodes where node.isDirectory {
-                if node.url.standardizedFileURL.path == stdTarget {
-                    collapseSubtree(node)
-                    return true
-                }
-                if findAndCollapse(node.children) { return true }
-            }
-            return false
-        }
-        _ = findAndCollapse(fileTree)
-    }
-
-    func collapseAllFolders() {
-        for path in Array(expandedFolderPaths) {
-            expandedFolderPaths.remove(path)
-            try? coordinator.store.setFolderExpanded(false, folderPath: path, in: workspace.id)
-        }
-    }
-
-    private func expandSubtree(_ node: FileTreeNode) {
-        guard node.isDirectory else { return }
-        setFolderExpanded(true, at: node.url)
-        for child in node.children where child.isDirectory {
-            expandSubtree(child)
-        }
-    }
-
-    private func collapseSubtree(_ node: FileTreeNode) {
-        guard node.isDirectory else { return }
-        setFolderExpanded(false, at: node.url)
-        for child in node.children where child.isDirectory {
-            collapseSubtree(child)
-        }
-    }
-
-    private func setFolderExpanded(_ expanded: Bool, at url: URL) {
-        let path = url.standardizedFileURL.path
-        if expanded {
-            expandedFolderPaths.insert(path)
-        } else {
-            expandedFolderPaths.remove(path)
-        }
-        try? coordinator.store.setFolderExpanded(expanded, folderPath: path, in: workspace.id)
-    }
-
-    func expandAncestors(of url: URL) {
-        guard let root = workspace.rootURL?.standardizedFileURL else { return }
-        var current = url.standardizedFileURL.deletingLastPathComponent()
-        while current.path.count > root.path.count && current.path.hasPrefix(root.path + "/") {
-            setFolderExpanded(true, at: current)
-            current = current.deletingLastPathComponent()
-        }
-    }
-
-    func revealInSidebar(_ url: URL) {
-        let std = url.standardizedFileURL
-        if uiState.activeTagFilter != nil,
-           tagsByPath[std.path] != uiState.activeTagFilter {
-            setTagFilter(nil)
-        }
-        selectSidebarSpace(.directory)
-        expandAncestors(of: std)
-        selectSidebarPaths([std.path])
-        revealScrollTargetPath = std.path
-    }
-
-    func closeWorkspaceInWindow() {
-        guard flushAutosaves() else { return }
-        becomeIndependentWindow()
-    }
-
-    // MARK: - Tab Pinning, Multi-Tab Close & Split Helpers
-
-    func togglePinTab(_ tabID: UUID) {
-        guard let idx = tabs.firstIndex(where: { $0.id == tabID }) else { return }
-        let nextPinned = !tabs[idx].isPinned
-        if nextPinned, let groupID = tabs[idx].splitGroupID {
-            clearSplitMembership(at: idx)
-            clearSingleMemberSplitIfNeeded(groupID)
-        }
-        tabs[idx].isPinned = nextPinned
-
-        // Partition pinned tabs first, unpinned tabs second, preserving relative order within each group.
-        let pinned = tabs.filter(\.isPinned)
-        let unpinned = tabs.filter { !$0.isPinned }
-        tabs = pinned + unpinned
-        updateTabOrder()
-        persistTabsAndUI()
-    }
-
-    func canCloseOtherTabs(keeping tabID: UUID) -> Bool {
-        tabs.contains { $0.id != tabID && !$0.isPinned }
-    }
-
-    func canCloseTabsToRight(of tabID: UUID) -> Bool {
-        guard let idx = tabs.firstIndex(where: { $0.id == tabID }) else { return false }
-        return tabs.dropFirst(idx + 1).contains { !$0.isPinned }
-    }
-
-    func closeOtherTabs(keeping tabID: UUID) {
-        let targets = tabs.filter { $0.id != tabID && !$0.isPinned }.map(\.id)
-        closeTabs(targets)
-    }
-
-    func closeTabsToRight(of tabID: UUID) {
-        guard let idx = tabs.firstIndex(where: { $0.id == tabID }) else { return }
-        let targets = tabs.dropFirst(idx + 1).filter { !$0.isPinned }.map(\.id)
-        closeTabs(targets)
-    }
-
-    func closeAllTabs() {
-        let targets = tabs.map(\.id)
-        closeTabs(targets)
-    }
-
-    func closeAllTabsInSplitGroup(_ groupID: UUID) {
-        let targets = splitTabs(in: groupID).map(\.id)
-        closeTabs(targets)
-    }
-
-    func equalizeSplitPaneSizes(in groupID: UUID) {
-        var changed = false
-        for index in tabs.indices where tabs[index].splitGroupID == groupID {
-            if tabs[index].splitWeight != 1.0 {
-                tabs[index].splitWeight = 1.0
-                changed = true
-            }
-        }
-        if changed {
-            persistTabsAndUI()
-        }
-    }
-
-    func closeTabs(_ targetIDs: [UUID]) {
-        guard !targetIDs.isEmpty else { return }
-        let targetSet = Set(targetIDs)
-        let targetTabs = tabs.filter { targetSet.contains($0.id) }
-        let dirty = targetTabs.filter { pdfDirtyTabs.contains($0.id) || markdownDirtyTabs.contains($0.id) }
-        if dirty.count == 1, targetTabs.count == 1, let single = dirty.first {
-            requestCloseTab(single.id)
-            return
-        }
-        if !dirty.isEmpty && !dirty.allSatisfy({ saveDocument($0.id) }) {
-            return
-        }
-        for id in targetIDs {
-            pdfDirtyTabs.remove(id)
-            markdownDirtyTabs.remove(id)
-            closeTab(id)
-        }
-    }
-
-    private func clearSingleMemberSplitIfNeeded(_ groupID: UUID) {
-        let members = tabs.indices.filter { tabs[$0].splitGroupID == groupID }
-        if members.count == 1 {
-            clearSplitMembership(at: members[0])
-        }
     }
 
     private func deduplicatedURLs(_ urls: [URL]) -> [URL] {

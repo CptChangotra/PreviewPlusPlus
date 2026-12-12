@@ -1,0 +1,196 @@
+import AppKit
+import PDFKit
+import PreviewCore
+
+extension PDFCanvasView {
+    @MainActor
+    public final class Coordinator: NSObject, PDFViewDelegate, @preconcurrency PDFPageOverlayViewProvider, NSTextViewDelegate {
+        var parent: PDFCanvasView
+        private var clickMonitor: DocumentClickMonitor?
+        private var lastRevision: Int = -1
+        private var lastAnnotationRevision: Int = -1
+        var lastZoomRevision: Int = 0
+        var lastFitRevision: Int = 0
+        var lastFitWidthRevision: Int = 0
+        var lastFitHeightRevision: Int = 0
+        var lastReportedMetrics: PDFZoomFitMetrics?
+        var lastObservedZoomMode: TabZoomMode?
+        var lastFittedViewportSize: CGSize = .zero
+        var lastFittedPageSize: CGSize = .zero
+        var lastProgrammaticScale: Double?
+        var programmaticScaleAt: Date?
+        var lastSearchQuery: String = ""
+        var lastSearchOptions = DocumentFindOptions()
+        var lastSearchDocumentID: ObjectIdentifier?
+        var lastSearchMatchIndex: Int = 0
+        enum SearchMatch {
+            case native(PDFSelection)
+            case recognized(PDFPage, CGRect)
+        }
+        var lastRecognizedPages: [Int: [RecognizedTextLine]] = [:]
+        var cachedSearchMatches: [SearchMatch] = []
+        var isApplyingAutoFit = false
+        var needsOpenZoom = false
+        var crispSettleTask: Task<Void, Never>?
+
+        init(parent: PDFCanvasView) {
+            self.parent = parent
+        }
+
+        func makePDFView() -> InteractivePDFView {
+            let pdfView = InteractivePDFView()
+            let parent = self.parent
+            clickMonitor = DocumentClickMonitor(view: pdfView, onClick: parent.onDocumentClick)
+            pdfView.autoScales = false
+            pdfView.displaysPageBreaks = true
+            pdfView.backgroundColor = parent.canvasBackgroundColor ?? NSColor(name: nil) { appearance in
+                if appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua {
+                    return NSColor(calibratedRed: 0.094, green: 0.094, blue: 0.096, alpha: 1.0)
+                }
+                return NSColor(calibratedRed: 0.880, green: 0.880, blue: 0.886, alpha: 1.0)
+            }
+            pdfView.delegate = self
+            pdfView.pageOverlayViewProvider = self
+            pdfView.coordinator = self
+
+            NotificationCenter.default.addObserver(
+                self,
+                selector: #selector(handlePageChange(_:)),
+                name: .PDFViewPageChanged,
+                object: pdfView
+            )
+            NotificationCenter.default.addObserver(
+                self,
+                selector: #selector(handleSelectionChange(_:)),
+                name: .PDFViewSelectionChanged,
+                object: pdfView
+            )
+            NotificationCenter.default.addObserver(
+                self,
+                selector: #selector(handleScaleChange(_:)),
+                name: .PDFViewScaleChanged,
+                object: pdfView
+            )
+            pdfView.postsFrameChangedNotifications = true
+            NotificationCenter.default.addObserver(
+                self,
+                selector: #selector(handleFrameChange(_:)),
+                name: NSView.frameDidChangeNotification,
+                object: pdfView
+            )
+
+            return pdfView
+        }
+
+        func update(_ pdfView: InteractivePDFView, from configuration: PDFCanvasView) {
+            parent = configuration
+            clickMonitor?.onClick = configuration.onDocumentClick
+            updatePageOverlays()
+            pdfView.interactionMode = configuration.interactionMode
+            pdfView.inkColor = configuration.inkColor
+            pdfView.brushSize = configuration.brushSize
+            pdfView.cursorColor = configuration.cursorColor
+            pdfView.pendingPlacementImage = configuration.pendingPlacementImage
+            pdfView.updateCursorBadgeVisibility()
+            pdfView.documentView?.unregisterDraggedTypes()
+            if let backgroundColor = configuration.canvasBackgroundColor, pdfView.backgroundColor != backgroundColor {
+                pdfView.backgroundColor = backgroundColor
+            }
+
+            let layoutChanged = updateReadingLayout(for: configuration.zoomMode, in: pdfView)
+            if layoutChanged && configuration.zoomMode == .custom {
+                // PDFKit can adjust its scale during a layout change.
+                isApplyingAutoFit = true
+                pdfView.autoScales = false
+                pdfView.scaleFactor = CGFloat(AutoFitCalculator.clampScale(configuration.zoomScale))
+                isApplyingAutoFit = false
+            }
+
+            updateDocument(in: pdfView)
+            updateZoom(in: pdfView, layoutChanged: layoutChanged)
+            updateSearch(in: pdfView)
+            pdfView.isActivePane = configuration.isFocused && configuration.document?.isLocked == false
+            pdfView.syncTextBoxEditor(configuration.textBoxEditing)
+            pdfView.positionTextBoxGrips()
+        }
+
+        private func updateDocument(in pdfView: PDFView) {
+            let changedDocument = pdfView.document !== parent.document
+            if changedDocument || lastRevision != parent.documentRevision {
+                lastRevision = parent.documentRevision
+                let savedPageIndex = parent.currentPageIndex
+                isApplyingAutoFit = true
+                pdfView.document = parent.document
+                if let doc = parent.document, savedPageIndex >= 0, savedPageIndex < doc.pageCount,
+                   let targetPage = doc.page(at: savedPageIndex) {
+                    pdfView.go(to: targetPage)
+                }
+                isApplyingAutoFit = false
+                lastFittedViewportSize = .zero
+                if changedDocument {
+                    needsOpenZoom = parent.document != nil
+                    lastFittedPageSize = .zero
+                    lastProgrammaticScale = nil
+                }
+            } else if let doc = parent.document,
+                      let currentPage = pdfView.currentPage,
+                      doc.index(for: currentPage) != parent.currentPageIndex,
+                      parent.currentPageIndex >= 0,
+                      parent.currentPageIndex < doc.pageCount,
+                      let targetPage = doc.page(at: parent.currentPageIndex) {
+                pdfView.go(to: targetPage)
+            }
+
+            if lastAnnotationRevision != parent.annotationRevision {
+                lastAnnotationRevision = parent.annotationRevision
+                pdfView.setNeedsDisplay(pdfView.bounds)
+                pdfView.documentView?.setNeedsDisplay(pdfView.documentView?.bounds ?? .zero)
+            }
+        }
+
+        private let pageOverlays = NSMapTable<PDFPage, PDFPageOverlayView>.weakToWeakObjects()
+
+        public func pdfView(_ view: PDFView, overlayViewFor page: PDFPage) -> NSView? {
+            let overlay = PDFPageOverlayView(pdfView: view, page: page, coordinator: self)
+            pageOverlays.setObject(overlay, forKey: page)
+            return overlay
+        }
+
+        func overlay(for page: PDFPage) -> PDFPageOverlayView? {
+            pageOverlays.object(forKey: page)
+        }
+
+        private var pageOverlayViews: [PDFPageOverlayView] {
+            pageOverlays.objectEnumerator()?.allObjects as? [PDFPageOverlayView] ?? []
+        }
+
+        func updatePageOverlays() {
+            for overlay in pageOverlayViews {
+                overlay.updateTextInteraction()
+                overlay.needsDisplay = true
+            }
+        }
+
+        func hideTextBoxResizeGrips(except page: PDFPage? = nil) {
+            for overlay in pageOverlayViews where overlay.page !== page {
+                overlay.hideTextBoxResizeGrips()
+            }
+        }
+
+        public func textDidChange(_ notification: Notification) {
+            guard let textView = notification.object as? NSTextView else { return }
+            parent.onFreeTextTextChanged?(textView.string)
+        }
+
+        public func textView(_ textView: NSTextView, doCommandBy commandSelector: Selector) -> Bool {
+            guard commandSelector == #selector(NSResponder.cancelOperation(_:)) else { return false }
+            parent.onEscapePressed?()
+            return true
+        }
+
+        @objc func handleSelectionChange(_ notification: Notification) {
+            guard let pdfView = notification.object as? PDFView else { return }
+            parent.onSelectionChanged?(pdfView.currentSelection)
+        }
+    }
+}

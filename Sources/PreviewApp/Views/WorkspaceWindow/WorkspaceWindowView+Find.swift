@@ -1,0 +1,129 @@
+import AppKit
+import Combine
+import PDFKit
+import PreviewCore
+import PreviewEPUB
+import PreviewImage
+import PreviewMarkdown
+import PreviewPDF
+import SwiftUI
+import UniformTypeIdentifiers
+
+extension WorkspaceWindowView {
+    func showMarkdownFindMatch(_ matches: [NSRange], in tabID: UUID) {
+        guard !matches.isEmpty else { return }
+        let index = min(session.findMatchIndex, matches.count - 1)
+        session.markdownController(for: tabID).revealTextMatch(matches[index])
+    }
+
+    var documentFindBar: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "magnifyingglass")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            TextField("Find in Document…", text: $session.findQuery)
+                .focused($isFindFieldFocused)
+                .onChange(of: session.findFocusRequest, initial: true) { _, _ in
+                    isFindFieldFocused = true
+                }
+                .textFieldStyle(.plain)
+                .font(.callout)
+                .frame(width: 180)
+                .onSubmit {
+                    session.findNext()
+                }
+            FindOptionsControls(options: $session.findOptions)
+            if session.findExpressionInvalid {
+                Image(systemName: "exclamationmark.triangle").help("Invalid regular expression")
+            } else if !session.findQuery.isEmpty {
+                Text(
+                    session.findMatchCount == 0
+                        ? "0 matches"
+                        : "\(session.findMatchIndex + 1) / \(session.findMatchCount)"
+                )
+                .font(.caption.monospacedDigit())
+                .foregroundStyle(.secondary)
+            }
+            Button {
+                session.findPrevious()
+            } label: {
+                Image(systemName: "chevron.up")
+                    .font(.caption)
+            }
+            .buttonStyle(.borderless)
+            .disabled(session.findMatchCount == 0)
+
+            Button {
+                session.findNext()
+            } label: {
+                Image(systemName: "chevron.down")
+                    .font(.caption)
+            }
+            .buttonStyle(.borderless)
+            .disabled(session.findMatchCount == 0)
+
+            Button {
+                session.isFindPresented = false
+                if let view = session.activeMarkdownController?.textView {
+                    view.window?.makeFirstResponder(view)
+                }
+            } label: {
+                Image(systemName: "xmark.circle.fill")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 6)
+        .glassEffect(.regular, in: Capsule())
+        .overlay(Capsule().strokeBorder(AppSurfaceColors.islandBorderStroke, lineWidth: 1))
+        .shadow(color: .black.opacity(0.08), radius: 8, y: 2)
+    }
+
+    func pdfPagePill(currentPage: Int, totalPages: Int, zoomScale: Double) -> some View {
+        HStack(spacing: 8) {
+            Button {
+                session.stepPDFPage(by: -1)
+            } label: {
+                Image(systemName: "chevron.left")
+                    .font(.caption2.weight(.semibold))
+            }
+            .buttonStyle(.plain)
+            .disabled(currentPage <= 0)
+
+            Text("Page \(currentPage + 1) of \(max(1, totalPages))")
+                .font(.caption.monospacedDigit())
+                .foregroundStyle(.secondary)
+
+            Button {
+                session.stepPDFPage(by: 1)
+            } label: {
+                Image(systemName: "chevron.right")
+                    .font(.caption2.weight(.semibold))
+            }
+            .buttonStyle(.plain)
+            .disabled(currentPage + 1 >= totalPages)
+
+            Text("• \(Int((zoomScale * 100).rounded()))%")
+                .font(.caption2.monospacedDigit())
+                .foregroundStyle(.tertiary)
+
+            if session.pdfInteractionMode != .browse {
+                Circle()
+                    .fill(Color(nsColor: session.activeAnnotationCursorColor))
+                    .frame(width: 8, height: 8)
+                    .overlay(Circle().strokeBorder(Color.white.opacity(0.65), lineWidth: 0.75))
+                Text("• \(session.pdfInteractionMode.displayLabel)")
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(Color.accentColor)
+                Text("• Esc exit • ⌥↑/↓ color")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 5)
+        .glassEffect(.regular, in: Capsule())
+    }
+}

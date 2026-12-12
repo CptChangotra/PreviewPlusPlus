@@ -1,33 +1,6 @@
 import AppKit
 import PreviewCore
 import SwiftUI
-import VisionKit
-
-public struct ImageMetadata: Sendable, Equatable {
-    public let pixelWidth: Int
-    public let pixelHeight: Int
-    public let fileSizeBytes: Int64
-
-    public init(pixelWidth: Int, pixelHeight: Int, fileSizeBytes: Int64) {
-        self.pixelWidth = pixelWidth
-        self.pixelHeight = pixelHeight
-        self.fileSizeBytes = fileSizeBytes
-    }
-}
-
-public struct ImageDocumentLoader: Sendable {
-    public init() {}
-
-    public func loadImage(at url: URL) -> (NSImage, ImageMetadata)? {
-        guard let image = NSImage(contentsOf: url) else { return nil }
-        let rep = image.representations.first
-        let width = rep?.pixelsWide ?? Int(image.size.width)
-        let height = rep?.pixelsHigh ?? Int(image.size.height)
-        let attrs = try? FileManager.default.attributesOfItem(atPath: url.path)
-        let bytes = (attrs?[.size] as? NSNumber)?.int64Value ?? 0
-        return (image, ImageMetadata(pixelWidth: width, pixelHeight: height, fileSizeBytes: bytes))
-    }
-}
 
 /// Native image viewer supporting live auto-fit on resize (`fitWidth` / `fitPage`), pinch/manual custom zoom, and 90-degree rotation.
 public struct ImageViewerView: View {
@@ -84,7 +57,8 @@ public struct ImageViewerView: View {
     }
 
     public var body: some View {
-        ZStack(alignment: .bottomTrailing) {
+        let matches = searchMatches
+        return ZStack(alignment: .bottomTrailing) {
             Color.clear
                 .ignoresSafeArea()
 
@@ -101,7 +75,8 @@ public struct ImageViewerView: View {
                             .overlay {
                                 GeometryReader { imageGeometry in
                                     let size = imageGeometry.size
-                                    ForEach(Array(searchMatches.enumerated()), id: \.offset) { index, rect in
+                                    ForEach(matches.indices, id: \.self) { index in
+                                        let rect = matches[index]
                                         Rectangle()
                                             .fill((index == selectedMatch ? Color.orange : Color.yellow).opacity(0.35))
                                             .frame(width: rect.width * size.width, height: rect.height * size.height)
@@ -156,8 +131,9 @@ public struct ImageViewerView: View {
                     .padding(14)
             }
         }
-        .onChange(of: searchMatches, initial: true) { _, matches in onSearchMatchCount?(matches.count) }
+        .onChange(of: matches, initial: true) { _, matches in onSearchMatchCount?(matches.count) }
         .task(id: url) {
+            recognizedLines = []
             if let result = loader.loadImage(at: url) {
                 loadedImage = result.0
                 metadata = result.1
@@ -194,44 +170,5 @@ public struct ImageViewerView: View {
         DispatchQueue.main.async {
             zoomScale = target
         }
-    }
-}
-
-
-private struct SelectableImageView: NSViewRepresentable {
-    let image: NSImage
-
-    func makeNSView(context: Context) -> NSImageView {
-        let view = NSImageView()
-        view.imageScaling = .scaleAxesIndependently
-        return view
-    }
-
-    func updateNSView(_ view: NSImageView, context: Context) {
-        guard view.image !== image else { return }
-        view.image = image
-        context.coordinator.task?.cancel()
-        view.subviews.forEach { $0.removeFromSuperview() }
-        let overlay = ImageAnalysisOverlayView(frame: view.bounds)
-        overlay.autoresizingMask = [.width, .height]
-        overlay.trackingImageView = view
-        view.addSubview(overlay)
-        context.coordinator.task = Task { [weak overlay] in
-            let analysis = try? await ImageAnalyzer().analyze(image, orientation: .up, configuration: .init([.text]))
-            guard !Task.isCancelled, let overlay else { return }
-            overlay.analysis = analysis
-            overlay.preferredInteractionTypes = .textSelection
-        }
-    }
-
-    func makeCoordinator() -> Coordinator { Coordinator() }
-
-    final class Coordinator {
-        var task: Task<Void, Never>?
-        deinit { task?.cancel() }
-    }
-
-    static func dismantleNSView(_ nsView: NSImageView, coordinator: Coordinator) {
-        coordinator.task?.cancel()
     }
 }

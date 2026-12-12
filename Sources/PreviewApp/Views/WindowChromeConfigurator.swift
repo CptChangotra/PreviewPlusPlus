@@ -1,12 +1,12 @@
 import AppKit
+import PreviewPDF
 import SwiftUI
 
-/// Configures the macOS window chrome so the traffic lights sit vertically centered
-/// inside the custom-height title bar and tracks key-window changes for reliable shortcuts.
+/// Tracks workspace window events and coordinates custom title bar interactions.
 struct WindowChromeConfigurator: NSViewRepresentable {
     let titleBarHeight: CGFloat
     let titleBarTopInset: CGFloat
-    let trafficLightInsetX: CGFloat
+    let titleBarOrigin: CGPoint
     var onBecomeKey: () -> Void
     var onFullScreenChanged: (Bool, CGFloat) -> Void
     var shouldMaximizeOnDoubleClick: (CGPoint) -> Bool
@@ -25,7 +25,7 @@ struct WindowChromeConfigurator: NSViewRepresentable {
     init(
         titleBarHeight: CGFloat = 42,
         titleBarTopInset: CGFloat = 8,
-        trafficLightInsetX: CGFloat = 22,
+        titleBarOrigin: CGPoint = .zero,
         onBecomeKey: @escaping () -> Void = {},
         onFullScreenChanged: @escaping (Bool, CGFloat) -> Void = { _, _ in },
         shouldMaximizeOnDoubleClick: @escaping (CGPoint) -> Bool = { _ in true },
@@ -43,7 +43,7 @@ struct WindowChromeConfigurator: NSViewRepresentable {
     ) {
         self.titleBarHeight = titleBarHeight
         self.titleBarTopInset = titleBarTopInset
-        self.trafficLightInsetX = trafficLightInsetX
+        self.titleBarOrigin = titleBarOrigin
         self.onBecomeKey = onBecomeKey
         self.onFullScreenChanged = onFullScreenChanged
         self.shouldMaximizeOnDoubleClick = shouldMaximizeOnDoubleClick
@@ -64,7 +64,7 @@ struct WindowChromeConfigurator: NSViewRepresentable {
         Coordinator(
             titleBarHeight: titleBarHeight,
             titleBarTopInset: titleBarTopInset,
-            trafficLightInsetX: trafficLightInsetX,
+            titleBarOrigin: titleBarOrigin,
             onBecomeKey: onBecomeKey,
             onFullScreenChanged: onFullScreenChanged,
             shouldMaximizeOnDoubleClick: shouldMaximizeOnDoubleClick,
@@ -91,7 +91,7 @@ struct WindowChromeConfigurator: NSViewRepresentable {
     func updateNSView(_ nsView: ChromeObserverNSView, context: Context) {
         context.coordinator.titleBarHeight = titleBarHeight
         context.coordinator.titleBarTopInset = titleBarTopInset
-        context.coordinator.trafficLightInsetX = trafficLightInsetX
+        context.coordinator.titleBarOrigin = titleBarOrigin
         context.coordinator.onBecomeKey = onBecomeKey
         context.coordinator.onFullScreenChanged = onFullScreenChanged
         context.coordinator.shouldMaximizeOnDoubleClick = shouldMaximizeOnDoubleClick
@@ -108,6 +108,8 @@ struct WindowChromeConfigurator: NSViewRepresentable {
         context.coordinator.onWindowClosed = onWindowClosed
         if let window = nsView.window {
             context.coordinator.attach(to: window)
+            context.coordinator.alignTrafficLights(in: window)
+            context.coordinator.scheduleTrafficLightAlignment(in: window)
         }
     }
 
@@ -115,7 +117,7 @@ struct WindowChromeConfigurator: NSViewRepresentable {
     final class Coordinator: NSObject {
         var titleBarHeight: CGFloat
         var titleBarTopInset: CGFloat
-        var trafficLightInsetX: CGFloat
+        var titleBarOrigin: CGPoint
         var onBecomeKey: () -> Void
         var onFullScreenChanged: (Bool, CGFloat) -> Void
         var shouldMaximizeOnDoubleClick: (CGPoint) -> Bool
@@ -136,6 +138,7 @@ struct WindowChromeConfigurator: NSViewRepresentable {
         nonisolated(unsafe) private var mouseDownMonitor: Any?
         nonisolated(unsafe) private var keyDownMonitor: Any?
         nonisolated(unsafe) private var flagsChangedMonitor: Any?
+        private var trafficLightAlignmentScheduled = false
 
         private static func arrowDirection(for keyCode: UInt16) -> MoveCommandDirection? {
             switch keyCode {
@@ -150,7 +153,7 @@ struct WindowChromeConfigurator: NSViewRepresentable {
         init(
             titleBarHeight: CGFloat,
             titleBarTopInset: CGFloat,
-            trafficLightInsetX: CGFloat,
+            titleBarOrigin: CGPoint,
             onBecomeKey: @escaping () -> Void,
             onFullScreenChanged: @escaping (Bool, CGFloat) -> Void,
             shouldMaximizeOnDoubleClick: @escaping (CGPoint) -> Bool,
@@ -168,7 +171,7 @@ struct WindowChromeConfigurator: NSViewRepresentable {
         ) {
             self.titleBarHeight = titleBarHeight
             self.titleBarTopInset = titleBarTopInset
-            self.trafficLightInsetX = trafficLightInsetX
+            self.titleBarOrigin = titleBarOrigin
             self.onBecomeKey = onBecomeKey
             self.onFullScreenChanged = onFullScreenChanged
             self.shouldMaximizeOnDoubleClick = shouldMaximizeOnDoubleClick
@@ -215,20 +218,12 @@ struct WindowChromeConfigurator: NSViewRepresentable {
                         guard let self, let window, self.observedWindow === window else { return }
                         self.fullScreenTransitionTarget = nil
                         self.notifyFullScreenState(for: window)
-                        self.alignTrafficLights(in: window)
                     }
                 }
-
-                window.backgroundColor = AppSurfaceColors.windowCanvasBackground
-                window.titleVisibility = .hidden
-                window.titlebarAppearsTransparent = true
-                window.isRestorable = false
-                window.styleMask.insert(.fullSizeContentView)
 
                 let center = NotificationCenter.default
                 let names: [Notification.Name] = [
                     NSWindow.didResizeNotification,
-                    NSWindow.didEndLiveResizeNotification,
                     NSWindow.didChangeScreenNotification,
                     NSWindow.willEnterFullScreenNotification,
                     NSWindow.willExitFullScreenNotification,
@@ -248,6 +243,7 @@ struct WindowChromeConfigurator: NSViewRepresentable {
                             switch name {
                             case NSWindow.didBecomeKeyNotification:
                                 self.onBecomeKey()
+                                self.scheduleTrafficLightAlignment(in: window)
                             case NSWindow.willCloseNotification:
                                 self.onWindowClosed()
                                 return
@@ -259,10 +255,11 @@ struct WindowChromeConfigurator: NSViewRepresentable {
                                 self.notifyFullScreenState(for: window)
                             case NSWindow.didChangeScreenNotification, NSWindow.didResizeNotification:
                                 self.notifyFullScreenState(for: window)
+                                self.alignTrafficLights(in: window)
+                                self.scheduleTrafficLightAlignment(in: window)
                             default:
                                 break
                             }
-                            self.alignTrafficLights(in: window)
                         }
                     }
                     observers.append(token)
@@ -304,11 +301,11 @@ struct WindowChromeConfigurator: NSViewRepresentable {
                               yFromTop >= 0, yFromTop <= (self.titleBarTopInset + self.titleBarHeight) else {
                             return event
                         }
-                        let hitView = win.contentView?.hitTest(event.locationInWindow)
-                        if hitView is NSControl {
+                        if (win as? WorkspaceWindow)?.isPointInTrafficLights(event.locationInWindow) == true {
                             return event
                         }
-                        if event.locationInWindow.x < (self.trafficLightInsetX + 58) {
+                        let hitView = win.contentView?.hitTest(event.locationInWindow)
+                        if hitView is NSControl {
                             return event
                         }
                         if self.shouldMaximizeOnDoubleClick(CGPoint(x: event.locationInWindow.x, y: yFromTop)) {
@@ -383,6 +380,7 @@ struct WindowChromeConfigurator: NSViewRepresentable {
                         if modifiers.isEmpty, let direction = Self.arrowDirection(for: event.keyCode),
                            win.attachedSheet == nil,
                            !(win.firstResponder is NSTextView), !(win.firstResponder is NSControl),
+                           (win.firstResponder as? InteractivePDFView)?.handlesTextBoxKeyboardEvents != true,
                            self.onPDFArrowPressed(direction) {
                             return nil
                         }
@@ -422,21 +420,6 @@ struct WindowChromeConfigurator: NSViewRepresentable {
                         return event
                     }
                 }
-            }
-
-            scheduleTrafficLightAlignment(in: window)
-        }
-
-        private var trafficLightAlignmentScheduled = false
-
-        private func scheduleTrafficLightAlignment(in window: NSWindow) {
-            guard !trafficLightAlignmentScheduled else { return }
-            trafficLightAlignmentScheduled = true
-            DispatchQueue.main.async { [weak self, weak window] in
-                guard let self else { return }
-                self.trafficLightAlignmentScheduled = false
-                guard let window, self.observedWindow === window else { return }
-                self.alignTrafficLights(in: window)
             }
         }
 
@@ -479,54 +462,49 @@ struct WindowChromeConfigurator: NSViewRepresentable {
 
         private var fullScreenTransitionTarget: Bool?
 
+        func scheduleTrafficLightAlignment(in window: NSWindow) {
+            guard !trafficLightAlignmentScheduled else { return }
+            trafficLightAlignmentScheduled = true
+            DispatchQueue.main.async { [weak self, weak window] in
+                guard let self else { return }
+                self.trafficLightAlignmentScheduled = false
+                guard let window, self.observedWindow === window else { return }
+                window.contentView?.layoutSubtreeIfNeeded()
+                self.alignTrafficLights(in: window)
+            }
+        }
+
+        func alignTrafficLights(in window: NSWindow) {
+            guard !window.styleMask.contains(.fullScreen) else { return }
+
+            let buttonTypes: [NSWindow.ButtonType] = [.closeButton, .miniaturizeButton, .zoomButton]
+            for (index, type) in buttonTypes.enumerated() {
+                guard let button = window.standardWindowButton(type),
+                      let superview = button.superview,
+                      button.window === window,
+                      !button.isHiddenOrHasHiddenAncestor else {
+                    continue
+                }
+
+                let targetInWindow = NSPoint(
+                    x: titleBarOrigin.x + AppGlassLayout.trafficLightInset.x + CGFloat(index) * 20,
+                    y: window.frame.height - titleBarOrigin.y - AppGlassLayout.trafficLightInset.y
+                )
+                let targetInSuperview = superview.convert(targetInWindow, from: nil)
+                var buttonOrigin = button.frame.origin
+                buttonOrigin.x = round(targetInSuperview.x)
+                buttonOrigin.y = round(targetInSuperview.y - button.frame.height / 2)
+                if button.frame.origin != buttonOrigin {
+                    button.setFrameOrigin(buttonOrigin)
+                }
+            }
+        }
+
         private func notifyFullScreenState(for window: NSWindow) {
             let isFS = fullScreenTransitionTarget ?? window.styleMask.contains(.fullScreen)
             let screenTop = window.screen?.safeAreaInsets.top ?? 0
             let inset: CGFloat = isFS ? max(24, screenTop) : 0
             onFullScreenChanged(isFS, inset)
-        }
-
-        func alignTrafficLights(in window: NSWindow) {
-            guard !window.styleMask.contains(.fullScreen) else { return }
-            let buttonTypes: [NSWindow.ButtonType] = [.closeButton, .miniaturizeButton, .zoomButton]
-            let requiredHeight = titleBarTopInset + titleBarHeight
-            let targetCenterInWindowY = window.frame.height - (titleBarTopInset + titleBarHeight / 2.0)
-
-            for (index, type) in buttonTypes.enumerated() {
-                guard let button = window.standardWindowButton(type),
-                      let superview = button.superview else { continue }
-
-                let targetWindowX = trafficLightInsetX + CGFloat(index) * 20.0
-                let convertedPoint = superview.convert(NSPoint(x: targetWindowX, y: targetCenterInWindowY), from: nil)
-                var origin = button.frame.origin
-                origin.x = round(convertedPoint.x)
-                origin.y = round(convertedPoint.y - (button.frame.height / 2.0))
-
-                // Only expand superview/container if the centered button would otherwise clip.
-                let needsTopExpand = origin.y < 0
-                let needsBottomExpand = (origin.y + button.frame.height) > superview.bounds.height
-                if needsTopExpand || needsBottomExpand {
-                    if let container = superview.superview, container.frame.height < requiredHeight {
-                        let delta = requiredHeight - container.frame.height
-                        var cf = container.frame
-                        cf.origin.y -= delta
-                        cf.size.height = requiredHeight
-                        container.frame = cf
-                    }
-                    if superview.frame.height < requiredHeight {
-                        var sf = superview.frame
-                        if !superview.isFlipped {
-                            sf.origin.y = (superview.superview?.bounds.height ?? requiredHeight) - requiredHeight
-                        }
-                        sf.size.height = requiredHeight
-                        superview.frame = sf
-                    }
-                    let refreshedPoint = superview.convert(NSPoint(x: targetWindowX, y: targetCenterInWindowY), from: nil)
-                    origin.x = round(refreshedPoint.x)
-                    origin.y = round(refreshedPoint.y - (button.frame.height / 2.0))
-                }
-                if button.frame.origin != origin { button.setFrameOrigin(origin) }
-            }
         }
     }
 }

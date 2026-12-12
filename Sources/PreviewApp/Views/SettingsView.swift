@@ -29,11 +29,17 @@ struct PreferencesSettingsView: View {
                     Label("Search", systemImage: "magnifyingglass")
                 }
 
+            HomebrewUpdatesSettingsTab()
+                .tabItem {
+                    Label("Updates", systemImage: "arrow.down.circle")
+                }
+
             AboutPreviewSectionView()
                 .tabItem {
                     Label("About", systemImage: "info.circle")
                 }
         }
+        .frame(minWidth: 760, minHeight: 520)
         .sheet(isPresented: $showsTextBoxSettings) {
             VStack {
                 TextBoxSettingsView()
@@ -43,14 +49,6 @@ struct PreferencesSettingsView: View {
             }
             .frame(width: 520, height: 400)
         }
-        .onChange(of: coordinator.textBoxSettingsRequest, initial: true) { _, request in
-            if request != nil {
-                showsTextBoxSettings = true
-                coordinator.textBoxSettingsRequest = nil
-            }
-        }
-        .frame(width: 620, height: 460)
-        .background(Color(nsColor: AppSurfaceColors.sidePanelBackground))
     }
 }
 
@@ -300,7 +298,7 @@ private struct WorkspacesSettingsTab: View {
                 .padding(.vertical, 6)
             }
             .padding(6)
-            .frame(width: 220)
+            .frame(width: 200)
             .overlay {
                 RoundedRectangle(cornerRadius: AppGlassLayout.islandCornerRadius, style: .continuous)
                     .strokeBorder(AppSurfaceColors.islandBorderStroke, lineWidth: 1)
@@ -327,6 +325,7 @@ private struct WorkspacesSettingsTab: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
+        .padding(14)
         .onAppear {
             selectedWorkspaceID = coordinator.appSettings.lastActiveWorkspaceID ?? coordinator.workspaces.first?.id
             draftName = selectedWorkspace?.name ?? ""
@@ -468,7 +467,7 @@ private struct PanelsAndViewsSettingsTab: View {
     var body: some View {
         Form {
             Section("Annotations") {
-                Button("Text Box Defaults and Presets…", action: onShowTextBoxSettings)
+                Button("Text Box Defaults…", action: onShowTextBoxSettings)
             }
             SidebarContentFilterSettings()
 
@@ -590,6 +589,34 @@ private struct PanelsAndViewsSettingsTab: View {
                 Label(space.title, systemImage: space.symbolName).tag(space)
             }
         }
+    }
+}
+
+private struct HomebrewUpdatesSettingsTab: View {
+    @AppStorage(HomebrewUpdateService.automaticUpdatesEnabledKey) private var automaticUpdatesEnabled = true
+    @AppStorage(HomebrewUpdateService.pendingUpdateKey) private var hasPendingUpdate = false
+
+    var body: some View {
+        Form {
+            Section("Automatic Updates") {
+                Toggle("Automatically check for and install updates via Homebrew", isOn: $automaticUpdatesEnabled)
+                    .onChange(of: automaticUpdatesEnabled) { _, enabled in
+                        if enabled {
+                            HomebrewUpdateService.checkForUpdates(force: true)
+                        }
+                    }
+                Text("Checks at launch. Available updates install when you quit and are ready for the next launch. This applies to Homebrew cask installs only.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                if automaticUpdatesEnabled && hasPendingUpdate {
+                    Label("Update found; it will install when you quit.", systemImage: "arrow.down.circle")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+        }
+        .formStyle(.grouped)
+        .scrollContentBackground(.hidden)
     }
 }
 

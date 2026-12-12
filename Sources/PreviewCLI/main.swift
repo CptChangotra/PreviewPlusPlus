@@ -1,57 +1,8 @@
-import AppKit
 import Foundation
 import PreviewCore
 
 private func printStderr(_ message: String) {
     FileHandle.standardError.write(Data((message + "\n").utf8))
-}
-
-private func findPreviewAppURL() -> URL? {
-    let fm = FileManager.default
-    var candidates: [URL] = []
-
-    if let execURL = Bundle.main.executableURL?.resolvingSymlinksInPath() {
-        // When bundled inside Preview++.app/Contents/MacOS/ppp
-        let macosDir = execURL.deletingLastPathComponent()
-        let appFromBundle = macosDir.deletingLastPathComponent().deletingLastPathComponent()
-        if appFromBundle.pathExtension == "app" {
-            candidates.append(appFromBundle)
-        }
-    }
-
-    candidates.append(URL(fileURLWithPath: "/Applications/Preview++.app"))
-    candidates.append(
-        fm.homeDirectoryForCurrentUser
-            .appendingPathComponent("Applications", isDirectory: true)
-            .appendingPathComponent("Preview++.app")
-    )
-
-    for candidate in candidates where fm.fileExists(atPath: candidate.path) {
-        return candidate
-    }
-    return NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.previewplusplus.app")
-}
-
-private func launchOrActivatePreviewApp() throws {
-    if let running = NSRunningApplication.runningApplications(withBundleIdentifier: "com.previewplusplus.app").first {
-        running.activate()
-        return
-    }
-
-    if let appURL = findPreviewAppURL() {
-        let proc = Process()
-        proc.executableURL = URL(fileURLWithPath: "/usr/bin/open")
-        proc.arguments = [appURL.path]
-        try proc.run()
-        proc.waitUntilExit()
-        return
-    }
-
-    let fallback = Process()
-    fallback.executableURL = URL(fileURLWithPath: "/usr/bin/open")
-    fallback.arguments = ["-a", "Preview++"]
-    try fallback.run()
-    fallback.waitUntilExit()
 }
 
 private func validateExistingFiles(_ paths: [String]) -> Bool {
@@ -98,7 +49,7 @@ do {
         exit(0)
 
     case .openApp:
-        let isAlreadyRunning = !NSRunningApplication.runningApplications(withBundleIdentifier: "com.previewplusplus.app").isEmpty
+        let isAlreadyRunning = PreviewApplication.runningInstance != nil
         commandToEnqueue = isAlreadyRunning ? .openApp : nil
 
     case .openFiles(let paths):
@@ -166,7 +117,7 @@ do {
         )
     }
 
-    try launchOrActivatePreviewApp()
+    try PreviewApplication.launchOrActivate()
 } catch {
     printStderr("Error: \(error.localizedDescription)")
     exit(1)

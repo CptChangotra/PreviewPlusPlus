@@ -164,7 +164,13 @@ final class WorkspaceLinkingAndGraphTests: XCTestCase {
             XCTFail("Expected renamed note to be indexed")
         }
 
+        let olderResolver = index.resolverSnapshot()
         index.removeFile(at: subBeta)
+        if case .resolved(let url, _, _, _) = olderResolver.resolveLink(rawTarget: "Beta", isWikilink: true, from: renamedAlpha) {
+            XCTAssertEqual(url.path, WorkspaceScopeGate.resolveCanonicalURL(subBeta).path)
+        } else {
+            XCTFail("An existing snapshot must retain its lookup entries")
+        }
         if case .unresolved = index.resolveLink(rawTarget: "Beta", isWikilink: true, from: renamedAlpha) {
         } else {
             XCTFail("Expected removed file to become unresolved")

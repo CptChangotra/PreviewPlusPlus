@@ -1,0 +1,416 @@
+import AppKit
+import Combine
+import PDFKit
+import PreviewCore
+import PreviewEPUB
+import PreviewImage
+import PreviewMarkdown
+import PreviewPDF
+import SwiftUI
+import UniformTypeIdentifiers
+
+extension WorkspaceWindowView {
+    @ViewBuilder
+    func paneContentView(for pane: SplitPaneState) -> some View {
+        if let tabID = pane.tabID,
+           let tabIndex = session.tabs.firstIndex(where: { $0.id == tabID }) {
+            let tab = session.tabs[tabIndex]
+            let isFocusedPane = session.uiState.focusedPaneID == pane.id
+
+            VStack(spacing: 0) {
+                if isFocusedPane && session.isFindPresented && [.pdf, .markdown, .image].contains(tab.kind) {
+                    documentFindBar.padding(8)
+                }
+                let marks = session.pdfRedactions[tab.id] ?? []
+                if tab.kind == .pdf, !marks.isEmpty || (isFocusedPane && session.pdfInteractionMode == .redact) {
+                    HStack {
+                        if marks.isEmpty {
+                            Label("Drag over the content to redact", systemImage: "selection.pin.in.out")
+                        } else {
+                            Text("Marked areas: \(marks.count)")
+                            Button("Undo Mark") { session.removeLastPDFRedaction(for: tab.id) }
+                            Button("Clear Marks") { session.clearPDFRedactions(for: tab.id) }
+                        }
+                        Spacer()
+                        Button("Export Redacted Copy…") { session.exportRedactedPDF(for: tab.id) }
+                            .disabled(marks.isEmpty || session.isExportingRedactedCopy)
+                    }
+                    .font(.callout)
+                    .padding(10)
+                    Divider()
+                }
+                if let error = session.documentSaveErrors[tab.id] {
+                    HStack {
+                        Label(error, systemImage: "exclamationmark.triangle")
+                        Spacer()
+                        if session.documentConflicts.contains(tab.id) {
+                            Button("Reload") { session.reloadDocument(tab.id) }
+                            Button("Overwrite") { _ = session.forceSaveDocument(tab.id) }
+                        }
+                        Button("Recover to New File…") { session.saveDocumentAs(tabID: tab.id) }
+                    }
+                    .font(.callout)
+                    .padding(10)
+                    Divider()
+                }
+                if let error = session.documentLoadErrors[tab.id] {
+                    ContentUnavailableView {
+                        Label("Could Not Open \(tab.title)", systemImage: "exclamationmark.document")
+                    } description: {
+                        Text(error)
+                    } actions: {
+                        Button("Try Again") { session.reloadDocument(tab.id) }
+                    }
+                } else {
+                    documentPane(tab, index: tabIndex, pane: pane, isFocusedPane: isFocusedPane)
+                }
+            }
+        } else {
+            emptyWelcomeCanvas
+        }
+    }
+
+    @ViewBuilder
+    private func documentPane(_ tab: TabState, index tabIndex: Int, pane: SplitPaneState, isFocusedPane: Bool) -> some View {
+        switch tab.kind {
+        case .pdf:
+            let revision = session.pdfRevisions[tab.id, default: 0]
+            if let document = session.pdfDocuments[tab.id], document.isLocked {
+                LockedPDFView(document: document) { session.pdfRevisions[tab.id, default: 0] += 1 }
+            } else {
+                pdfPane(tab, pane: pane, isFocusedPane: isFocusedPane, revision: revision)
+                    .task(id: "\(tab.filePath):\(session.pdfOCRRevisions[tab.id, default: 0])") { await session.recognizePDFText(for: tab) }
+            }
+
+        case .markdown:
+            let markdownBinding = Binding<String>(
+                get: { session.markdownTexts[tab.id] ?? "" },
+                set: { session.updateMarkdownText($0, for: tab.id) }
+            )
+            let isInsideWS = session.isTabInsideWorkspace(tab)
+            let settings = coordinator.appSettings
+            MarkdownWorkspaceView(
+                text: markdownBinding,
+                title: tab.title,
+                baseDirectoryURL: tab.fileURL.deletingLastPathComponent(),
+                workspaceRootURL: isInsideWS ? session.workspace.rootURL : nil,
+                workspaceFileNames: session.workspaceFileNames,
+                viewMode: Binding(
+                    get: { session.markdownViewMode(for: tab.id) },
+                    set: { session.setMarkdownViewMode($0, for: tab.id) }
+                ),
+                controller: session.markdownController(for: tab.id),
+                armedFormat: isFocusedPane ? $session.armedMarkdownFormat : .constant(nil),
+                isInsideWorkspace: isInsideWS,
+                livePreviewImages: settings.livePreviewImagesInEditMode,
+                loadRemoteImages: settings.loadRemoteMarkdownImages,
+                assetRevision: session.markdownAssetRevision + (session.activeLinkIndex?.indexRevision ?? 0),
+                resolveImageURL: session.makeMarkdownImageResolver(for: tab.id),
+                resolveLinkMeta: session.makeMarkdownLinkMetaResolver(for: tab.id),
+                onWikiLink: { session.openWikiLink($0, from: tab) },
+                onLinkClick: { session.openMarkdownLink($0, from: tab) },
+                onImageAction: { session.handleInlineImageContextAction($0, for: tab.id) },
+                onImageDrop: { urls, data in
+                    session.insertMarkdownAttachments(urls: urls, imageData: data, into: tab.id)
+                },
+                onAsyncImageInsert: { urls, data, range, textView in
+                    session.handleAsyncMarkdownImageInsert(urls: urls, imageData: data, insertionRange: range, in: textView, for: tab.id)
+                },
+                onRenderedImageDrop: { urls, data in
+                    session.handleRenderedMarkdownImageDrop(urls: urls, imageData: data, for: tab.id)
+                },
+                onBlockedImageDropOrPaste: {
+                    session.presentIndependentFileNotice(for: tab.fileURL)
+                },
+                onDocumentClick: { focusClickedPane(pane.id) }
+            )
+            .onChange(of: isFocusedPane ? session.markdownFindMatches(in: markdownBinding.wrappedValue) : [], initial: true) { _, matches in
+                guard isFocusedPane else { return }
+                session.findMatchCount = matches.count
+                showMarkdownFindMatch(matches, in: tab.id)
+            }
+            .onChange(of: session.findMatchIndex) { _, _ in
+                if isFocusedPane {
+                    showMarkdownFindMatch(session.markdownFindMatches(in: markdownBinding.wrappedValue), in: tab.id)
+                }
+            }
+            .id(tab.id)
+
+        case .image:
+            let zoomBinding = Binding<Double>(
+                get: { session.tabs.indices.contains(tabIndex) ? session.tabs[tabIndex].zoomScale : 1.0 },
+                set: { newZoom in
+                    if session.tabs.indices.contains(tabIndex) {
+                        session.tabs[tabIndex].zoomScale = newZoom
+                    }
+                }
+            )
+            let zoomModeBinding = Binding<TabZoomMode>(
+                get: { session.tabs.indices.contains(tabIndex) ? session.tabs[tabIndex].zoomMode : .fitPage },
+                set: { newMode in
+                    session.updateTabZoomMode(newMode, for: tab.id)
+                }
+            )
+            let rotationBinding = Binding<Double>(
+                get: { session.imageRotations[tab.id, default: 0] },
+                set: { session.imageRotations[tab.id] = $0 }
+            )
+            ImageViewerView(
+                url: tab.fileURL,
+                zoomScale: zoomBinding,
+                zoomMode: zoomModeBinding,
+                rotationDegrees: rotationBinding,
+                searchQuery: isFocusedPane && session.isFindPresented ? session.findQuery : "",
+                searchOptions: session.findOptions,
+                selectedMatch: session.findMatchIndex,
+                onSearchMatchCount: { count in
+                    if isFocusedPane { session.findMatchCount = count }
+                }
+            )
+
+        case .epub:
+            if let epub = session.epubDocuments[tab.id] {
+                let chapterBinding = Binding<Int>(
+                    get: { session.epubChapterIndices[tab.id, default: 0] },
+                    set: { session.setEPUBChapter($0, for: tab.id) }
+                )
+                EPUBReaderView(
+                    document: epub, chapterIndex: chapterBinding, isFocused: isFocusedPane,
+                    onDocumentClick: { focusClickedPane(pane.id) },
+                    revealRequest: session.epubSearchReveals[tab.id]
+                )
+            } else {
+                ProgressView("Opening EPUB…")
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .onAppear { session.loadDocumentIfNeeded(for: tab.id) }
+            }
+
+        case .graph:
+            WorkspaceGraphView(session: session)
+
+        case .unsupported:
+            ContentUnavailableView("Unsupported File", systemImage: "doc", description: Text(tab.title))
+        }
+    }
+
+    private func pdfPane(
+        _ tab: TabState, pane: SplitPaneState, isFocusedPane: Bool, revision: Int
+    ) -> some View {
+        let pageBinding = Binding<Int>(
+            get: { session.tabs.first(where: { $0.id == tab.id })?.pdfPageIndex ?? 0 },
+            set: { newPage in
+                let currentZoom = session.tabs.first(where: { $0.id == tab.id })?.zoomScale ?? 1.0
+                session.updateTabPDFPosition(tabID: tab.id, pageIndex: newPage, zoomScale: currentZoom)
+            }
+        )
+        let zoomBinding = Binding<Double>(
+            get: { session.tabs.first(where: { $0.id == tab.id })?.zoomScale ?? 1.0 },
+            set: { newZoom in
+                let currentPage = session.tabs.first(where: { $0.id == tab.id })?.pdfPageIndex ?? 0
+                session.updateTabPDFPosition(tabID: tab.id, pageIndex: currentPage, zoomScale: newZoom)
+            }
+        )
+        let zoomModeBinding = Binding<TabZoomMode>(
+            get: { session.tabs.first(where: { $0.id == tab.id })?.zoomMode ?? .fitWidth },
+            set: { newMode in
+                session.updateTabZoomMode(newMode, for: tab.id)
+            }
+        )
+
+        return HStack(spacing: 0) {
+            if isFocusedPane && session.isPDFThumbnailsVisible,
+               let doc = session.pdfDocuments[tab.id] {
+                pdfThumbnailRail(doc: doc, currentPage: pageBinding)
+                Divider().opacity(0.45)
+            }
+
+            ZStack(alignment: .bottomLeading) {
+                PDFCanvasView(
+                    document: session.pdfDocuments[tab.id],
+                    currentPageIndex: pageBinding,
+                    zoomScale: zoomBinding,
+                    zoomMode: zoomModeBinding,
+                    displayMode: session.pdfDisplayMode(for: tab),
+                    interactionMode: isFocusedPane && session.pdfDocuments[tab.id]?.isEncrypted == false
+                        ? session.pdfInteractionMode : .browse,
+                    inkColor: session.pdfHighlightColor.solidNSColor,
+                    cursorColor: isFocusedPane ? session.activeAnnotationCursorColor : .clear,
+                    brushSize: session.pdfBrushSize,
+                    canvasBackgroundColor: AppSurfaceColors.contentIslandBackground,
+                    searchQuery: isFocusedPane && session.isFindPresented ? session.findQuery : "",
+                    searchOptions: session.findOptions,
+                    recognizedPages: session.pdfRecognizedPages[tab.id] ?? [:],
+                    activeSearchMatchIndex: isFocusedPane ? session.findMatchIndex : 0,
+                    documentRevision: revision,
+                    annotationRevision: session.pdfAnnotationRevisions[tab.id, default: 0],
+                    zoomRevision: session.pdfZoomRevisions[tab.id, default: 0],
+                    fitRevision: session.pdfFitRevisions[tab.id, default: 0],
+                    fitWidthRevision: session.pdfFitWidthRevisions[tab.id, default: 0],
+                    fitHeightRevision: session.pdfFitHeightRevisions[tab.id, default: 0],
+                    openZoom: session.newPDFTabIDs.contains(tab.id)
+                        ? (coordinator.appSettings.portraitPDFOpenZoom, coordinator.appSettings.landscapePDFOpenZoom) : nil,
+                    onOpenZoomApplied: { session.finishPDFOpenZoom(for: tab.id) },
+                    onFitPage: { zoom in
+                        session.focusPane(pane.id)
+                        if zoom == .fitWidth { session.zoomToFitWidth() }
+                        else { session.zoomToFitHeight() }
+                    },
+                    textBoxEditing: session.activeFreeTextSession?.tabID == tab.id ? session.activeFreeTextSession : nil,
+                    selectedTextBoxes: session.selectedTextBoxes(in: tab.id),
+                    pendingPlacementImage: isFocusedPane
+                        ? (session.pendingImageForPlacement ?? session.pendingSignatureForPlacement.flatMap { NSImage(data: $0.pngData) })
+                        : nil,
+                    onSelectionChanged: { selection in
+                        if session.uiState.focusedPaneID == pane.id {
+                            session.activePDFSelection = selection
+                        }
+                    },
+                    onMarkupSelectionCompleted: { selection, subtype in
+                        session.focusPane(pane.id)
+                        session.applyArmedPDFMarkup(selection, subtype: subtype)
+                    },
+                    onInkStrokeCompleted: { points, pageIndex in
+                        session.focusPane(pane.id)
+                        session.addInkStroke(points, onPageAt: pageIndex)
+                    },
+                    onShapeCompleted: { shape, start, end, pageIndex in
+                        session.focusPane(pane.id)
+                        session.addPDFShape(shape, from: start, to: end, onPageAt: pageIndex)
+                    },
+                    onEraseInk: { point, pageIndex in
+                        session.focusPane(pane.id)
+                        session.erasePDFAnnotation(at: point, onPageAt: pageIndex)
+                    },
+                    redactions: session.pdfRedactions[tab.id] ?? [],
+                    onMarkRedaction: { mark in
+                        session.focusPane(pane.id)
+                        session.markPDFRedaction(mark)
+                    },
+                    onStickyNoteRequested: { point, pageIndex, text in
+                        session.focusPane(pane.id)
+                        session.addStickyNote(text: text, at: point, onPageAt: pageIndex)
+                    },
+                    onStickyNoteEdited: { annotation, text in
+                        session.focusPane(pane.id)
+                        session.editStickyNote(annotation, text: text)
+                    },
+                    onFreeTextRequested: { bounds, pageIndex, displayBox in
+                        session.focusPane(pane.id)
+                        session.startFreeTextBox(in: bounds, onPageAt: pageIndex, displayBox: displayBox)
+                    },
+                    onFreeTextAnnotationTapped: { annotation, pageIndex, displayBox in
+                        session.focusPane(pane.id)
+                        session.editExistingFreeText(annotation, onPageAt: pageIndex, displayBox: displayBox)
+                    },
+                    onFreeTextTextChanged: { newText in
+                        session.updateActiveFreeText(text: newText)
+                    },
+                    onFreeTextEditingEnded: {
+                        session.dismissTextBoxSelection()
+                    },
+                    onSignaturePlacementRequested: { point, pageIndex in
+                        session.focusPane(pane.id)
+                        if let sig = session.pendingSignatureForPlacement {
+                            session.placeSignature(sig, at: point, onPageAt: pageIndex)
+                        }
+                    },
+                    onImagePlacementRequested: { point, pageIndex in
+                        session.focusPane(pane.id)
+                        session.placePendingImage(at: point, onPageAt: pageIndex)
+                    },
+                    onImageDropped: { image, pageIndex, rect in
+                        session.focusPane(pane.id)
+                        session.embedImage(image, onPageAt: pageIndex, rect: rect)
+                    },
+                    onSearchMatchCountChanged: { count in
+                        if isFocusedPane {
+                            session.findMatchCount = count
+                        }
+                    },
+                    onEscapePressed: {
+                        session.disarmAllTools()
+                    },
+                    onFitMetricsChanged: { metrics in
+                        session.updatePDFFitMetrics(metrics, for: tab.id)
+                    },
+                    onTextBoxChanged: { annotation, bounds, page, displayBox in
+                        session.changePDFTextBox(annotation, bounds: bounds, on: page, displayBox: displayBox, tabID: tab.id)
+                    },
+                    onTextBoxDraftResized: { bounds in
+                        session.resizeActiveFreeText(to: bounds)
+                    },
+                    onTextBoxSelectionChanged: { annotation, extending in
+                        if annotation != nil { session.focusPane(pane.id) }
+                        session.textBoxController.select(annotation, in: tab.id, extending: extending)
+                    },
+                    onAnnotationMoved: { annotation, sourcePageIndex, originalBounds, targetPageIndex, finalBounds in
+                        session.focusPane(pane.id)
+                        session.movePDFAnnotation(
+                            annotation,
+                            fromPageIndex: sourcePageIndex,
+                            originalBounds: originalBounds,
+                            toPageIndex: targetPageIndex,
+                            finalBounds: finalBounds,
+                            tabID: tab.id
+                        )
+                    },
+                    isFocused: isFocusedPane && !isFindFieldFocused && !session.isQuickOpenPresented
+                        && !session.isWorkspaceSwitcherPresented && !session.isTabSwitcherPresented
+                        && !session.isWorkspaceAutoOpenActive,
+                    onDocumentClick: {
+                        // The window finishes an active edit before a PDF click changes pane focus.
+                        if session.activeFreeTextSession == nil { focusClickedPane(pane.id) }
+                    }
+                )
+
+                if let doc = session.pdfDocuments[tab.id] {
+                    pdfPagePill(
+                        currentPage: pageBinding.wrappedValue,
+                        totalPages: doc.pageCount,
+                        zoomScale: zoomBinding.wrappedValue
+                    )
+                    .padding(14)
+                }
+            }
+        }
+    }
+
+    private func pdfThumbnailRail(doc: PDFDocument, currentPage: Binding<Int>) -> some View {
+        ScrollView {
+            LazyVStack(spacing: 8) {
+                ForEach(0..<doc.pageCount, id: \.self) { index in
+                    let isSelected = currentPage.wrappedValue == index
+                    let thumb = coordinator.pdfEngine.thumbnail(for: doc, pageIndex: index, size: CGSize(width: 96, height: 126))
+                    Button {
+                        currentPage.wrappedValue = index
+                    } label: {
+                        VStack(spacing: 4) {
+                            if let thumb {
+                                Image(nsImage: thumb)
+                                    .resizable()
+                                    .aspectRatio(contentMode: .fit)
+                                    .frame(width: 82)
+                                    .clipShape(RoundedRectangle(cornerRadius: 4))
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius: 4)
+                                            .strokeBorder(
+                                                isSelected ? session.workspace.color.swiftUIColor : Color.primary.opacity(0.12),
+                                                lineWidth: isSelected ? 2 : 1
+                                            )
+                                    )
+                            }
+                            Text("\(index + 1)")
+                                .font(.caption2.monospacedDigit())
+                                .foregroundStyle(AppSurfaceColors.sidebarLabel)
+                        }
+                        .padding(4)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(8)
+        }
+        .frame(width: 112)
+        .background(Color(nsColor: .controlBackgroundColor).opacity(0.5))
+    }
+}

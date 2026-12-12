@@ -1,0 +1,307 @@
+import AppKit
+import Observation
+import PreviewAI
+import PreviewCore
+import PreviewEPUB
+import PreviewPDF
+import SwiftUI
+
+extension AppCoordinator {
+    /// Window ID used when launching Preview++ without an explicit Finder document.
+    public func startupDefaultWindowID() -> UUID {
+        let pendingLinks = PreviewAppDelegate.consumePendingDeepLinkURLs()
+        if let firstLink = pendingLinks.first,
+           let linkSessionID = createSessionForDeepLink(firstLink) {
+            return linkSessionID
+        }
+
+        let pendingURLs = PreviewAppDelegate.consumePendingFinderOpenURLs()
+        if !pendingURLs.isEmpty {
+            let id = createTemporaryWindowID()
+            let independentSession = session(for: id)
+            for (idx, rawURL) in pendingURLs.enumerated() {
+                independentSession.openFile(rawURL.standardizedFileURL, inNewTab: idx > 0, allowOutsideWorkspacePrompt: false)
+            }
+            focusedSession = independentSession
+            pendingFrontWindowID = id
+            return id
+        }
+
+        if let initialLaunchWindowID,
+           openWindowsBySessionID[initialLaunchWindowID]?.window != nil,
+           let existing = sessions[initialLaunchWindowID],
+           existing.tabs.isEmpty {
+            return initialLaunchWindowID
+        }
+        let id = createStartupWindowID()
+        initialLaunchWindowID = id
+        pendingFrontWindowID = id
+        return id
+    }
+
+    public func registerWindow(_ window: NSWindow, for sessionID: UUID) {
+        openWindowsBySessionID[sessionID] = WeakWindowBox(window)
+        if pendingFrontWindowID == sessionID {
+            pendingFrontWindowID = nil
+            window.makeKeyAndOrderFront(nil)
+            window.orderFrontRegardless()
+            NSRunningApplication.current.activate(options: [])
+            DispatchQueue.main.async { [weak window] in
+                guard let window else { return }
+                window.makeKeyAndOrderFront(nil)
+                window.orderFrontRegardless()
+                NSRunningApplication.current.activate(options: [])
+            }
+        }
+    }
+
+    public func registerWindow(_ window: NSWindow, forSession targetSession: WorkspaceSessionController) {
+        registerWindow(window, for: windowKey(for: targetSession))
+        window.title = targetSession.dockWindowTitle
+    }
+
+    public func unregisterWindow(for sessionID: UUID) {
+        if let closingSession = sessions[sessionID],
+           let snapshot = makeClosedSessionSnapshot(for: closingSession, sessionID: sessionID) {
+            pushClosedRestoreEntry(.session(snapshot))
+        }
+        openWindowsBySessionID.removeValue(forKey: sessionID)
+        sessions.removeValue(forKey: sessionID)
+        if initialLaunchWindowID == sessionID {
+            initialLaunchWindowID = nil
+        }
+        if pendingFrontWindowID == sessionID {
+            pendingFrontWindowID = nil
+        }
+    }
+
+    public func unregisterWindow(forSession targetSession: WorkspaceSessionController) {
+        unregisterWindow(for: windowKey(for: targetSession))
+    }
+
+    func window(forSession session: WorkspaceSessionController) -> NSWindow? {
+        openWindowsBySessionID[windowKey(for: session)]?.window
+    }
+
+    func updateWindowTitle(for session: WorkspaceSessionController) {
+        window(forSession: session)?.title = session.dockWindowTitle
+    }
+
+    /// Closes the NSWindow backing `session`, or cleans up immediately when headless.
+    public func closeWindow(for session: WorkspaceSessionController) {
+        let key = windowKey(for: session)
+        guard let window = openWindowsBySessionID[key]?.window else {
+            unregisterWindow(for: key)
+            return
+        }
+        DispatchQueue.main.async { [weak self, weak window] in
+            guard let self, let window,
+                  self.openWindowsBySessionID[key]?.window === window else { return }
+            window.performClose(nil)
+        }
+    }
+
+    public func bringWindowToFront(_ sessionID: UUID) {
+        pendingFrontWindowID = sessionID
+        if let existingWindow = openWindowsBySessionID[sessionID]?.window {
+            pendingFrontWindowID = nil
+            existingWindow.makeKeyAndOrderFront(nil)
+            existingWindow.orderFrontRegardless()
+            NSRunningApplication.current.activate(options: [])
+        }
+    }
+
+    public func presentWindow(for sessionID: UUID) {
+        if let existing = openWindowsBySessionID[sessionID]?.window {
+            existing.makeKeyAndOrderFront(nil)
+            existing.orderFrontRegardless()
+            NSRunningApplication.current.activate(options: [])
+            return
+        }
+
+        let minimumSize = WindowPlacementCalculator.defaultMinimumSize
+        let preferredSize = WindowPlacementCalculator.defaultPreferredSize
+        let winSession = session(for: sessionID)
+        let rootView = WorkspaceWindowView(session: winSession)
+            .environment(self)
+            .frame(minWidth: minimumSize.width, minHeight: minimumSize.height)
+        let hosting = NSHostingController(rootView: rootView)
+
+        let window = WorkspaceWindow(
+            contentRect: NSRect(origin: .zero, size: preferredSize),
+            styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
+            backing: .buffered,
+            defer: false
+        )
+        window.session = winSession
+        window.delegate = window
+        window.collectionBehavior.insert(.fullScreenPrimary)
+        window.minSize = NSSize(width: minimumSize.width, height: minimumSize.height)
+        window.isReleasedWhenClosed = false
+        window.isRestorable = false
+        window.isMovable = false
+        window.isMovableByWindowBackground = false
+        window.backgroundColor = AppSurfaceColors.windowCanvasBackground
+        window.title = winSession.dockWindowTitle
+        window.titleVisibility = .hidden
+        window.titlebarAppearsTransparent = true
+        window.titlebarSeparatorStyle = .none
+        window.contentViewController = hosting
+
+        let activeWindowSet = Set(
+            openWindowsBySessionID.values.compactMap(\.window)
+                .filter { $0.isVisible && !$0.isMiniaturized }
+                .map(ObjectIdentifier.init)
+        )
+        let orderedActiveWindows = NSApp.orderedWindows.filter { activeWindowSet.contains(ObjectIdentifier($0)) }
+        let anchorWindow = NSApp.keyWindow.flatMap { activeWindowSet.contains(ObjectIdentifier($0)) ? $0 : nil }
+            ?? orderedActiveWindows.first
+        let activeScreen = anchorWindow?.screen ?? NSApp.keyWindow?.screen ?? NSScreen.main
+        var orderedScreens: [NSScreen] = []
+        if let activeScreen {
+            orderedScreens.append(activeScreen)
+        }
+        for screen in NSScreen.screens where !orderedScreens.contains(screen) {
+            orderedScreens.append(screen)
+        }
+
+        let nextFrame = WindowPlacementCalculator.nextFrame(
+            existingFrames: orderedActiveWindows.map(\.frame),
+            anchorFrame: anchorWindow?.frame,
+            visibleScreens: orderedScreens.map(\.visibleFrame),
+            preferredSize: preferredSize
+        )
+        window.setFrame(nextFrame, display: false)
+
+        openWindowsBySessionID[sessionID] = WeakWindowBox(window)
+        pendingFrontWindowID = nil
+        focusedSession = winSession
+        window.makeKeyAndOrderFront(nil)
+        window.orderFrontRegardless()
+        NSRunningApplication.current.activate(options: [])
+    }
+
+    public func showAboutWindow() {
+        if let existing = aboutWindow {
+            existing.makeKeyAndOrderFront(nil)
+            NSRunningApplication.current.activate(options: [])
+            return
+        }
+        let aboutView = AboutPreviewSectionView()
+            .frame(width: 400, height: 320)
+            .background(Color(nsColor: AppSurfaceColors.sidePanelBackground))
+        let hosting = NSHostingController(rootView: aboutView)
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 400, height: 320),
+            styleMask: [.titled, .closable, .fullSizeContentView],
+            backing: .buffered,
+            defer: false
+        )
+        window.title = "About Preview++"
+        window.contentViewController = hosting
+        window.isReleasedWhenClosed = false
+        window.isRestorable = false
+        window.backgroundColor = AppSurfaceColors.windowCanvasBackground
+        window.titlebarAppearsTransparent = true
+        window.center()
+        aboutWindow = window
+        window.makeKeyAndOrderFront(nil)
+        NSRunningApplication.current.activate(options: [])
+    }
+
+    /// Opens a fresh independent window that counts down 5 seconds before defaulting to the previous workspace.
+    public func createEmptyWindowID(startWorkspaceCountdown: Bool = true) -> UUID {
+        createStartupWindowID(startWorkspaceCountdown: startWorkspaceCountdown)
+    }
+
+    public func createStartupWindowID(startWorkspaceCountdown: Bool = true) -> UUID {
+        let id = UUID()
+        let ws = Workspace(id: id, name: "Independent", rootPath: nil, color: .slate, sortOrder: workspaces.count)
+        let session = WorkspaceSessionController(
+            workspace: ws,
+            coordinator: self,
+            isTemporaryWindow: false,
+            startWorkspaceCountdown: startWorkspaceCountdown && (!workspaces.isEmpty || !independentGroups.isEmpty)
+        )
+        sessions[id] = session
+        focusedSession = session
+        return id
+    }
+
+    public func session(for workspaceID: UUID) -> WorkspaceSessionController {
+        if let existing = sessions[workspaceID] {
+            return existing
+        }
+        let workspace = workspaces.first(where: { $0.id == workspaceID })
+            ?? workspaces.first
+            ?? Workspace(id: workspaceID, name: "Study Space")
+        let session = WorkspaceSessionController(workspace: workspace, coordinator: self)
+        sessions[workspaceID] = session
+        return session
+    }
+
+    public func createTemporaryWindowID() -> UUID {
+        let id = UUID()
+        let ws = Workspace(id: id, name: "Independent", rootPath: nil, color: .amber, sortOrder: workspaces.count)
+        let session = WorkspaceSessionController(workspace: ws, coordinator: self, isTemporaryWindow: true)
+        sessions[id] = session
+        return id
+    }
+
+    public func requestOpenWindow(_ id: UUID) {
+        if let onRequestOpenWindow {
+            onRequestOpenWindow(id)
+        } else {
+            presentWindow(for: id)
+        }
+    }
+
+    public func registerWindowOpener(_ opener: @escaping (UUID) -> Void) {
+        onRequestOpenWindow = opener
+        let queued = pendingWindowIDsToOpen
+        pendingWindowIDsToOpen.removeAll()
+        for id in queued {
+            opener(id)
+        }
+    }
+
+    func cycleWindows(backward: Bool, from session: WorkspaceSessionController) -> Bool {
+        let open = openWindowsBySessionID.keys.filter { openWindowsBySessionID[$0]?.window != nil }
+        guard open.count > 1 else { return false }
+        if windowCycleOrder.isEmpty {
+            let current = windowKey(for: session)
+            windowCycleOrder = [current] + recentWindowIDs.filter { $0 != current && open.contains($0) }
+            windowCycleOrder += open.filter { !windowCycleOrder.contains($0) }
+            windowCycleIndex = 0
+        }
+        let count = windowCycleOrder.count
+        for _ in 0..<count {
+            windowCycleIndex = (windowCycleIndex + (backward ? -1 : 1) + count) % count
+            let id = windowCycleOrder[windowCycleIndex]
+            if let window = openWindowsBySessionID[id]?.window {
+                if window.isMiniaturized { window.deminiaturize(nil) }
+                bringWindowToFront(id)
+                return true
+            }
+        }
+        return false
+    }
+
+    func finishWindowCycle() {
+        windowCycleOrder = []
+    }
+
+    public func markSessionFocused(_ session: WorkspaceSessionController) {
+        let key = windowKey(for: session)
+        recentWindowIDs.removeAll { $0 == key || openWindowsBySessionID[$0]?.window == nil }
+        recentWindowIDs.insert(key, at: 0)
+        focusedSession = session
+        if !session.isTemporaryWindow && isPersistedWorkspace(session.workspace.id) {
+            markWorkspaceActive(session.workspace.id)
+        }
+    }
+
+    func windowKey(for targetSession: WorkspaceSessionController) -> UUID {
+        sessions.first(where: { $0.value === targetSession })?.key ?? targetSession.workspace.id
+    }
+}

@@ -1,0 +1,287 @@
+import AppKit
+import Observation
+import PDFKit
+import PreviewCore
+import PreviewEPUB
+import PreviewMarkdown
+import PreviewPDF
+
+/// Per-window session controller managing tabs, folder tree, tags, and active document state.
+@MainActor
+@Observable
+public final class WorkspaceSessionController {
+    public unowned let coordinator: AppCoordinator
+    public var workspace: Workspace
+    public var activeGroup: WorkspaceGroup?
+
+    // MARK: - Tabs and Split Panes
+
+    public var tabs: [TabState] = []
+    let tabDragSessionID = UUID()
+    let tabDragController = TabStripDragController()
+    var lastActiveSplitGroupID: UUID?
+    var preferredLeadingPaneID: UUID?
+    public var availableCanvasWidth: CGFloat = 960
+    public let minimumPaneWidth: CGFloat = SplitPaneLayoutCalculator.defaultMinimumPaneWidth
+    public let layoutCalculator = SplitPaneLayoutCalculator()
+    public var recentTabIDs: [UUID] = []
+    public var isTabSwitcherPresented = false
+    public var tabSwitcherSelectedID: UUID? = nil
+
+    // MARK: - Workspace and Window State
+
+    public var uiState: WorkspaceUIState
+    public var fileTree: [FileTreeNode] = []
+    public var tagsByPath: [String: DocumentTag] = [:]
+    public var expandedFolderPaths: Set<String> = []
+    public var externalFilePaths: [String] = []
+
+    public var sidebarSpace: SidebarSpace = .directory
+
+    public let createdAt = Date()
+    public var isWorkspaceAutoOpenActive: Bool = false
+    public var workspaceAutoOpenSecondsRemaining: Int = 5
+    public var workspaceAutoOpenStartedAt: Date?
+    public var workspaceAutoOpenDuration: TimeInterval = 5.0
+    var workspaceOpenCandidates: [Workspace]?
+    var workspaceChoiceFiles: [URL] = []
+    @ObservationIgnored var workspaceAutoOpenTask: Task<Void, Never>?
+    @ObservationIgnored var scrollSaveTask: Task<Void, Never>?
+
+    public var isTemporaryWindow: Bool
+    public var isFullScreen = false {
+        didSet {
+            guard isFullScreen != oldValue else { return }
+            leftSidebarOverlay = .hidden
+            rightInspectorOverlay = .hidden
+        }
+    }
+    public var fullScreenTopInset: CGFloat = 0
+    var leftSidebarOverlay: SideIslandOverlay = .hidden
+    var rightInspectorOverlay: SideIslandOverlay = .hidden
+    public var permissionDeniedFolderURL: URL?
+    @ObservationIgnored var titleBarHitRegions: [TitleBarHitRegion] = []
+
+    public var isNewGroupSheetPresented = false
+    public var isQuickOpenPresented = false
+    public var isWorkspaceSwitcherPresented = false
+    public var workspacePillFrame: CGRect = .zero
+
+    public var statusMessage: String?
+
+    public var selectedSidebarPaths: Set<String> = []
+    public var lastSelectedSidebarPath: String?
+    public var renamingSidebarPath: String?
+    public var pendingSidebarDraft: SidebarDraftRequest?
+    public var revealScrollTargetPath: String?
+    public var renamingTab: TabState?
+    public var isSidebarInteractionActive = false
+
+    let fileOps = FileOperationsService()
+    @ObservationIgnored var fileWatcher: WorkspaceFileWatcher?
+    @ObservationIgnored private var statusTask: Task<Void, Never>?
+    @ObservationIgnored var trashedUndoStack: [(records: [TrashedFileRecord], closedTabs: [ClosedTabSnapshot])] = []
+
+    // MARK: - Open Documents
+
+    public var pdfDocuments: [UUID: PDFDocument] = [:]
+    public var epubDocuments: [UUID: EPUBDocument] = [:]
+    public var epubChapterIndices: [UUID: Int] = [:]
+    public var pdfRevisions: [UUID: Int] = [:]
+    public internal(set) var pdfRedactions: [UUID: [PDFRedaction]] = [:]
+    public internal(set) var isExportingRedactedCopy = false
+    public var pdfAnnotationRevisions: [UUID: Int] = [:]
+    public internal(set) var newPDFTabIDs: Set<UUID> = []
+    public var pdfZoomRevisions: [UUID: Int] = [:]
+    public var pdfFitRevisions: [UUID: Int] = [:]
+    public var pdfFitWidthRevisions: [UUID: Int] = [:]
+    public var pdfFitHeightRevisions: [UUID: Int] = [:]
+    public var pdfFitMetricsByTab: [UUID: PDFZoomFitMetrics] = [:]
+    public var pdfDirtyTabs: Set<UUID> = []
+    var defaultPDFDisplayMode: DefaultPDFDisplayMode
+
+    public var isPDFThumbnailsVisible = false
+
+    public internal(set) var tabHistories: [UUID: NavigationHistoryStack] = [:]
+    @ObservationIgnored var isNavigatingHistory = false
+
+    var pdfUndoManagers: [UUID: UndoManager] = [:]
+    public var undoStateVersion = 0
+
+    public var markdownTexts: [UUID: String] = [:]
+    public var markdownDirtyTabs: Set<UUID> = []
+    @ObservationIgnored var autosaveTasks: [UUID: Task<Void, Never>] = [:]
+    var documentVersions: [UUID: DocumentFileVersion] = [:]
+    public internal(set) var documentLoadErrors: [UUID: String] = [:]
+    public internal(set) var documentSaveErrors: [UUID: String] = [:]
+    public internal(set) var documentConflicts: Set<UUID> = []
+    var defaultMarkdownViewMode: MarkdownViewMode
+    @ObservationIgnored var markdownControllers: [UUID: MarkdownEditorController] = [:]
+
+    public struct IndependentFileNotice: Identifiable, Equatable {
+        public let id = UUID()
+        public let noteURL: URL
+
+        public init(noteURL: URL) {
+            self.noteURL = noteURL
+        }
+    }
+
+    public var armedMarkdownFormat: MarkdownArmedFormat?
+    public var markdownAssetRevision = 0
+    public var independentFileNotice: IndependentFileNotice?
+    var shownWikilinkNoticePaths: Set<String> = []
+    @ObservationIgnored var pendingUploadTokens: [String: UUID] = [:]
+
+    public var imageRotations: [UUID: Double] = [:]
+
+    public var isNewDocumentSheetPresented = false
+    public var preferredNewDocumentType: CLINewDocumentType = .markdown
+    public var pendingNewDocumentDirectory: URL?
+    public var pendingNewDocumentName: String = ""
+
+    // MARK: - PDF Tools
+
+    public var activePDFSelection: PDFSelection?
+    public var pdfInteractionMode: PDFInteractionMode = .browse
+    public var pdfHighlightColor: PDFHighlightColor = .yellow
+    public var pdfBrushSize: Double = 2.5
+    public var pendingSignatureForPlacement: SavedSignature?
+    public var pendingImageForPlacement: NSImage?
+    let textBoxController = TextBoxController()
+    @ObservationIgnored var textBoxInspectorFrame: CGRect = .zero
+    var pdfRecognizedPages: [UUID: [Int: [RecognizedTextLine]]] = [:]
+    var pdfOCRRevisions: [UUID: Int] = [:]
+
+    public var isSlideInSheetPresented = false
+    public var isSignaturePadPresented = false
+
+    // MARK: - Search
+
+    public var scopedSearchFolderURL: URL?
+
+    public var findQuery = "" {
+        didSet { findMatchIndex = 0 }
+    }
+    public var findOptions = DocumentFindOptions() {
+        didSet { findMatchIndex = 0 }
+    }
+    public var isFindPresented = false
+    public internal(set) var findFocusRequest = 0
+    public var findMatchCount = 0
+    public var findMatchIndex = 0
+
+    var epubSearchReveals: [UUID: EPUBTextRevealRequest] = [:]
+    var isWorkspaceContentSearchPresented = false
+
+    public init(
+        workspace: Workspace,
+        coordinator: AppCoordinator,
+        isTemporaryWindow: Bool = false,
+        startWorkspaceCountdown: Bool = false
+    ) {
+        self.workspace = workspace
+        self.coordinator = coordinator
+        self.isTemporaryWindow = isTemporaryWindow
+        let settings = coordinator.appSettings
+        self.defaultMarkdownViewMode = settings.defaultMarkdownViewMode
+        self.defaultPDFDisplayMode = settings.defaultPDFDisplayMode
+        self.isPDFThumbnailsVisible = settings.defaultShowPDFThumbnails
+
+        let isPersistedWS = coordinator.isPersistedWorkspace(workspace.id)
+        if !isTemporaryWindow,
+           isPersistedWS,
+           let lastGroupID = settings.lastActiveGroupID,
+           let restoredGroup = coordinator.groups.first(where: {
+               $0.id == lastGroupID && ($0.workspaceID == workspace.id || $0.isIndependent)
+           }) {
+            self.activeGroup = restoredGroup
+            self.uiState = (try? coordinator.store.fetchGroupUIState(
+                for: restoredGroup.id,
+                defaultLeftSidebarVisible: settings.defaultShowLeftSidebar,
+                defaultRightInspectorVisible: settings.defaultShowRightInspector
+            )) ?? WorkspaceUIState(
+                workspaceID: restoredGroup.id,
+                isLeftSidebarVisible: settings.defaultShowLeftSidebar,
+                isRightInspectorVisible: settings.defaultShowRightInspector
+            )
+            self.tabs = (try? coordinator.store.fetchGroupTabs(for: restoredGroup.id)) ?? []
+            self.tagsByPath = (try? coordinator.store.fetchGroupTags(for: restoredGroup.id)) ?? [:]
+        } else if !isTemporaryWindow, isPersistedWS {
+            self.activeGroup = nil
+            self.uiState = (try? coordinator.store.fetchUIState(
+                for: workspace.id,
+                defaultLeftSidebarVisible: settings.defaultShowLeftSidebar,
+                defaultRightInspectorVisible: settings.defaultShowRightInspector
+            )) ?? WorkspaceUIState(
+                workspaceID: workspace.id,
+                isLeftSidebarVisible: settings.defaultShowLeftSidebar,
+                isRightInspectorVisible: settings.defaultShowRightInspector
+            )
+            self.tabs = (try? coordinator.store.fetchTabs(for: workspace.id)) ?? []
+            self.tagsByPath = (try? coordinator.store.fetchTags(for: workspace.id)) ?? [:]
+        } else {
+            self.activeGroup = nil
+            self.uiState = WorkspaceUIState(
+                workspaceID: workspace.id,
+                isLeftSidebarVisible: settings.defaultShowLeftSidebar,
+                isRightInspectorVisible: settings.defaultShowRightInspector
+            )
+            self.tabs = []
+            self.tagsByPath = [:]
+        }
+        self.expandedFolderPaths = (!isTemporaryWindow && isPersistedWS)
+            ? ((try? coordinator.store.fetchExpandedFolders(for: workspace.id)) ?? [])
+            : []
+        self.externalFilePaths = (!isTemporaryWindow && isPersistedWS)
+            ? ((try? coordinator.store.fetchExternalFilePaths(for: workspace.id)) ?? [])
+            : []
+        self.sidebarSpace = (isTemporaryWindow || !isPersistedWS)
+            ? settings.defaultIndependentSidebarSpace
+            : settings.defaultWorkspaceSidebarSpace
+
+        restoreTabSelection()
+        refreshFileTree()
+        loadDocumentsForPanes()
+        setupFileWatcher()
+
+        if startWorkspaceCountdown {
+            startWorkspaceAutoOpenCountdown()
+        }
+    }
+
+    deinit {
+        workspaceAutoOpenTask?.cancel()
+        scrollSaveTask?.cancel()
+        statusTask?.cancel()
+    }
+
+    public func applySettingsDefaults(_ settings: AppSettings) {
+        defaultMarkdownViewMode = settings.defaultMarkdownViewMode
+        defaultPDFDisplayMode = settings.defaultPDFDisplayMode
+        for index in tabs.indices {
+            tabs[index].pdfLayout = nil
+            tabs[index].markdownLayout = nil
+        }
+        persistTabsAndUI()
+        isPDFThumbnailsVisible = settings.defaultShowPDFThumbnails
+        uiState.isLeftSidebarVisible = settings.defaultShowLeftSidebar
+        uiState.isRightInspectorVisible = settings.defaultShowRightInspector
+        sidebarSpace = isTemporaryWindow
+            ? settings.defaultIndependentSidebarSpace
+            : settings.defaultWorkspaceSidebarSpace
+        saveUIState()
+    }
+
+    public func showStatus(_ message: String, duration: TimeInterval = 2.8) {
+        statusMessage = message
+        statusTask?.cancel()
+        statusTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(duration))
+            guard !Task.isCancelled, let self else { return }
+            if self.statusMessage == message {
+                self.statusMessage = nil
+            }
+        }
+    }
+}

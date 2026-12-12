@@ -1,0 +1,160 @@
+import Foundation
+
+// MARK: - Markdown View Mode
+
+public enum MarkdownViewMode: String, CaseIterable, Codable, Sendable, Identifiable {
+    case edit
+    case split
+    case preview
+
+    public var id: String { rawValue }
+
+    public var displayName: String {
+        switch self {
+        case .edit: "Edit"
+        case .split: "Split"
+        case .preview: "Preview"
+        }
+    }
+}
+
+// MARK: - Default PDF Display Mode
+
+public enum DefaultPDFDisplayMode: String, CaseIterable, Codable, Sendable, Identifiable {
+    case singlePage
+    case singlePageContinuous
+    case twoUp
+    case twoUpContinuous
+
+    public var id: String { rawValue }
+
+    public var displayName: String {
+        switch self {
+        case .singlePage: "Single Page"
+        case .singlePageContinuous: "Continuous Scroll"
+        case .twoUp: "Two Pages"
+        case .twoUpContinuous: "Two Pages Continuous"
+        }
+    }
+}
+
+// MARK: - App Settings
+
+public enum PDFOpenZoom: String, CaseIterable, Identifiable, Codable, Sendable {
+    case fitHeight, fitWidth, oneHundredPercent, originalSize
+
+    public var id: String { rawValue }
+
+    public var title: String {
+        switch self {
+        case .fitHeight: "Fit Height"
+        case .fitWidth: "Fit Width"
+        case .oneHundredPercent: "100%"
+        case .originalSize: "Original Size"
+        }
+    }
+}
+
+public enum AttachmentFolderMode: String, CaseIterable, Identifiable, Codable, Sendable {
+    case rootAttachments
+    case customFolder
+    case sameAsNote
+
+    public var id: String { rawValue }
+
+    public var title: String {
+        switch self {
+        case .rootAttachments: "Workspace root (attachments/)"
+        case .customFolder: "Custom folder in workspace"
+        case .sameAsNote: "Same folder as note"
+        }
+    }
+}
+
+public enum MarkdownAttachmentLinkFormat: String, CaseIterable, Identifiable, Codable, Sendable {
+    case wikilink
+    case markdown
+
+    public var id: String { rawValue }
+
+    public var title: String {
+        switch self {
+        case .wikilink: "Wikilink (![[file.png]])"
+        case .markdown: "Markdown (![](path))"
+        }
+    }
+}
+
+/// Global application preferences persisted in SQLite.
+public struct AppSettings: Codable, Hashable, Sendable {
+    /// Global kill-switch to disable all AI features (Phase 2 Markitdown MCP & Phase 3 LLM).
+    public var isAIEnabled: Bool
+    public var defaultMarkdownViewMode: MarkdownViewMode
+    public var defaultWorkspaceSidebarSpace: SidebarSpace
+    public var defaultIndependentSidebarSpace: SidebarSpace
+    public var hiddenSidebarSpaces: Set<SidebarSpace>
+    public var defaultShowLeftSidebar: Bool
+    public var defaultShowRightInspector: Bool
+    public var defaultPDFDisplayMode: DefaultPDFDisplayMode
+    public var portraitPDFOpenZoom: PDFOpenZoom
+    public var landscapePDFOpenZoom: PDFOpenZoom
+    public var defaultShowPDFThumbnails: Bool
+    public var searchKinds: Set<DocumentKind>
+    public var lastActiveWorkspaceID: UUID?
+    public var lastActiveGroupID: UUID?
+    public var attachmentFolderMode: AttachmentFolderMode
+    public var customAttachmentFolderName: String
+    public var markdownLinkFormat: MarkdownAttachmentLinkFormat
+    public var loadRemoteMarkdownImages: Bool
+    public var livePreviewImagesInEditMode: Bool
+
+    public init(
+        isAIEnabled: Bool = false,
+        defaultMarkdownViewMode: MarkdownViewMode = .split,
+        defaultWorkspaceSidebarSpace: SidebarSpace = .directory,
+        defaultIndependentSidebarSpace: SidebarSpace = .outline,
+        hiddenSidebarSpaces: Set<SidebarSpace> = [],
+        defaultShowLeftSidebar: Bool = true,
+        defaultShowRightInspector: Bool = false,
+        defaultPDFDisplayMode: DefaultPDFDisplayMode = .singlePageContinuous,
+        portraitPDFOpenZoom: PDFOpenZoom = .fitHeight,
+        landscapePDFOpenZoom: PDFOpenZoom = .fitHeight,
+        defaultShowPDFThumbnails: Bool = false,
+        searchKinds: Set<DocumentKind> = DocumentKind.defaultSearchKinds,
+        lastActiveWorkspaceID: UUID? = nil,
+        lastActiveGroupID: UUID? = nil,
+        attachmentFolderMode: AttachmentFolderMode = .rootAttachments,
+        customAttachmentFolderName: String = "attachments",
+        markdownLinkFormat: MarkdownAttachmentLinkFormat = .wikilink,
+        loadRemoteMarkdownImages: Bool = false,
+        livePreviewImagesInEditMode: Bool = true
+    ) {
+        self.isAIEnabled = isAIEnabled
+        self.defaultMarkdownViewMode = defaultMarkdownViewMode
+        self.defaultWorkspaceSidebarSpace = defaultWorkspaceSidebarSpace
+        self.defaultIndependentSidebarSpace = defaultIndependentSidebarSpace
+        self.hiddenSidebarSpaces = hiddenSidebarSpaces
+        self.defaultShowLeftSidebar = defaultShowLeftSidebar
+        self.defaultShowRightInspector = defaultShowRightInspector
+        self.defaultPDFDisplayMode = defaultPDFDisplayMode
+        self.portraitPDFOpenZoom = portraitPDFOpenZoom
+        self.landscapePDFOpenZoom = landscapePDFOpenZoom
+        self.defaultShowPDFThumbnails = defaultShowPDFThumbnails
+        self.searchKinds = searchKinds
+        self.lastActiveWorkspaceID = lastActiveWorkspaceID
+        self.lastActiveGroupID = lastActiveGroupID
+        self.attachmentFolderMode = attachmentFolderMode
+        self.customAttachmentFolderName = customAttachmentFolderName
+        self.markdownLinkFormat = markdownLinkFormat
+        self.loadRemoteMarkdownImages = loadRemoteMarkdownImages
+        self.livePreviewImagesInEditMode = livePreviewImagesInEditMode
+    }
+
+    public var visibleSidebarSpaces: [SidebarSpace] {
+        SidebarSpace.allCases.filter { !hiddenSidebarSpaces.contains($0) }
+    }
+
+    public func visibleSidebarSpace(preferred: SidebarSpace) -> SidebarSpace? {
+        hiddenSidebarSpaces.contains(preferred) ? visibleSidebarSpaces.first : preferred
+    }
+}

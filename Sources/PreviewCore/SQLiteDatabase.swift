@@ -32,10 +32,13 @@ public final class SQLiteDatabase: @unchecked Sendable {
     private var db: OpaquePointer?
     private let queue = DispatchQueue(label: "com.previewplusplus.sqlite", qos: .userInitiated)
 
+    private let queueKey = DispatchSpecificKey<Bool>()
+
     public let path: String
 
     public init(path: String, readOnly: Bool = false) throws {
         self.path = path
+        queue.setSpecific(key: queueKey, value: true)
         if !readOnly && path != ":memory:" {
             let dir = URL(fileURLWithPath: path).deletingLastPathComponent()
             try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
@@ -65,13 +68,30 @@ public final class SQLiteDatabase: @unchecked Sendable {
     }
 
     public func execute(_ sql: String, bindings: [SQLiteValue] = []) throws {
-        try queue.sync {
+        try withConnection {
             let stmt = try prepare(sql)
             defer { sqlite3_finalize(stmt) }
             try bind(bindings, to: stmt)
-            let result = sqlite3_step(stmt)
-            if result != SQLITE_DONE && result != SQLITE_ROW {
-                throw SQLiteError.stepFailed(lastErrorMessage())
+            try step(stmt)
+        }
+    }
+
+    /// Reuses one prepared statement for a sequence of binding sets.
+    func executeBatch<Rows: Sequence>(_ sql: String, bindings rows: Rows) throws where Rows.Element == [SQLiteValue] {
+        try withConnection {
+            var iterator = rows.makeIterator()
+            guard let first = iterator.next() else { return }
+            let stmt = try prepare(sql)
+            defer { sqlite3_finalize(stmt) }
+
+            try bind(first, to: stmt)
+            try step(stmt)
+            while let row = iterator.next() {
+                guard sqlite3_reset(stmt) == SQLITE_OK, sqlite3_clear_bindings(stmt) == SQLITE_OK else {
+                    throw SQLiteError.bindFailed(lastErrorMessage())
+                }
+                try bind(row, to: stmt)
+                try step(stmt)
             }
         }
     }
@@ -81,7 +101,7 @@ public final class SQLiteDatabase: @unchecked Sendable {
         bindings: [SQLiteValue] = [],
         mapRow: (SQLiteRow) throws -> T
     ) throws -> [T] {
-        try queue.sync {
+        try withConnection {
             let stmt = try prepare(sql)
             defer { sqlite3_finalize(stmt) }
             try bind(bindings, to: stmt)
@@ -103,17 +123,32 @@ public final class SQLiteDatabase: @unchecked Sendable {
     }
 
     public func inTransaction(_ body: () throws -> Void) throws {
-        try execute("BEGIN IMMEDIATE TRANSACTION;")
-        do {
-            try body()
-            try execute("COMMIT TRANSACTION;")
-        } catch {
-            try? execute("ROLLBACK TRANSACTION;")
-            throw error
+        // Keep the connection reserved from BEGIN through COMMIT or ROLLBACK.
+        try withConnection {
+            try execute("BEGIN IMMEDIATE TRANSACTION;")
+            do {
+                try body()
+                try execute("COMMIT TRANSACTION;")
+            } catch {
+                try? execute("ROLLBACK TRANSACTION;")
+                throw error
+            }
         }
     }
 
-    // MARK: - Private Helpers
+    private func withConnection<T>(_ body: () throws -> T) rethrows -> T {
+        if DispatchQueue.getSpecific(key: queueKey) == true {
+            return try body()
+        }
+        return try queue.sync(execute: body)
+    }
+
+    private func step(_ statement: OpaquePointer) throws {
+        let result = sqlite3_step(statement)
+        guard result == SQLITE_DONE || result == SQLITE_ROW else {
+            throw SQLiteError.stepFailed(lastErrorMessage())
+        }
+    }
 
     private func prepare(_ sql: String) throws -> OpaquePointer {
         guard let db else {

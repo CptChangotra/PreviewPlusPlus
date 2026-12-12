@@ -1,0 +1,138 @@
+import Foundation
+
+extension WorkspaceStore {
+    // MARK: - Signatures
+
+    public func fetchSignatures() throws -> [SavedSignature] {
+        try db.query("""
+            SELECT id, name, png_data, created_at
+            FROM signatures
+            ORDER BY created_at DESC;
+            """) { row in
+            SavedSignature(
+                id: UUID(uuidString: row.string(at: 0) ?? "") ?? UUID(),
+                name: row.string(at: 1) ?? "Signature",
+                pngData: row.data(at: 2) ?? Data(),
+                createdAt: Date(timeIntervalSince1970: row.double(at: 3))
+            )
+        }
+    }
+
+    public func saveSignature(_ signature: SavedSignature) throws {
+        try db.execute("""
+            INSERT INTO signatures (id, name, png_data, created_at)
+            VALUES (?, ?, ?, ?)
+            ON CONFLICT(id) DO UPDATE SET
+                name = excluded.name,
+                png_data = excluded.png_data;
+            """, bindings: [
+                .text(signature.id.uuidString),
+                .text(signature.name),
+                .blob(signature.pngData),
+                .real(signature.createdAt.timeIntervalSince1970)
+            ])
+    }
+
+    public func deleteSignature(id: UUID) throws {
+        try db.execute("DELETE FROM signatures WHERE id = ?;", bindings: [.text(id.uuidString)])
+    }
+
+    // MARK: - App Settings
+
+    public func fetchSettings() throws -> AppSettings {
+        let rows = try db.query("SELECT key, value FROM app_settings;") { row in
+            (row.string(at: 0) ?? "", row.string(at: 1) ?? "")
+        }
+        let dict = Dictionary(uniqueKeysWithValues: rows)
+        return AppSettings(
+            isAIEnabled: dict["ai_enabled"] == "1",
+            defaultMarkdownViewMode: dict["md_view_mode"].flatMap(MarkdownViewMode.init(rawValue:)) ?? .split,
+            defaultWorkspaceSidebarSpace: dict["default_ws_sidebar_space"].flatMap(SidebarSpace.init(rawValue:)) ?? .directory,
+            defaultIndependentSidebarSpace: dict["default_ind_sidebar_space"].flatMap(SidebarSpace.init(rawValue:)) ?? .outline,
+            hiddenSidebarSpaces: Set((dict["hidden_sidebar_spaces"] ?? "").split(separator: ",")
+                .compactMap { SidebarSpace(rawValue: String($0)) }),
+            defaultShowLeftSidebar: dict["default_left_sidebar_visible"].map { $0 == "1" } ?? true,
+            defaultShowRightInspector: dict["default_right_inspector_visible"] == "1",
+            defaultPDFDisplayMode: dict["default_pdf_display_mode"].flatMap(DefaultPDFDisplayMode.init(rawValue:)) ?? .singlePageContinuous,
+            portraitPDFOpenZoom: dict["pdf_open_zoom_portrait"].flatMap(PDFOpenZoom.init(rawValue:)) ?? .fitHeight,
+            landscapePDFOpenZoom: dict["pdf_open_zoom_landscape"].flatMap(PDFOpenZoom.init(rawValue:)) ?? .fitHeight,
+            defaultShowPDFThumbnails: dict["default_pdf_thumbnails"] == "1",
+            searchKinds: dict["search_kinds"].map { value in
+                Set(value.split(separator: ",").compactMap { DocumentKind(rawValue: String($0)) })
+                    .intersection(DocumentKind.searchableKinds)
+            } ?? DocumentKind.defaultSearchKinds,
+            lastActiveWorkspaceID: dict["last_workspace_id"].flatMap(UUID.init(uuidString:)),
+            lastActiveGroupID: dict["last_group_id"].flatMap(UUID.init(uuidString:)),
+            attachmentFolderMode: dict["attachment_folder_mode"].flatMap(AttachmentFolderMode.init(rawValue:)) ?? .rootAttachments,
+            customAttachmentFolderName: dict["custom_attachment_folder_name"] ?? "attachments",
+            markdownLinkFormat: dict["md_link_format"].flatMap(MarkdownAttachmentLinkFormat.init(rawValue:)) ?? .wikilink,
+            loadRemoteMarkdownImages: dict["load_remote_md_images"] == "1",
+            livePreviewImagesInEditMode: dict["live_preview_images_in_edit"].map { $0 == "1" } ?? true
+        )
+    }
+
+    public func saveSettings(_ settings: AppSettings) throws {
+        let sidebarSpaces = SidebarSpace.allCases.filter(settings.hiddenSidebarSpaces.contains)
+        let searchKinds = DocumentKind.searchableKinds.filter(settings.searchKinds.contains)
+        var values: [(String, String)] = [
+            ("ai_enabled", settings.isAIEnabled ? "1" : "0"),
+            ("md_view_mode", settings.defaultMarkdownViewMode.rawValue),
+            ("default_ws_sidebar_space", settings.defaultWorkspaceSidebarSpace.rawValue),
+            ("default_ind_sidebar_space", settings.defaultIndependentSidebarSpace.rawValue),
+            ("hidden_sidebar_spaces", sidebarSpaces.map(\.rawValue).joined(separator: ",")),
+            ("default_left_sidebar_visible", settings.defaultShowLeftSidebar ? "1" : "0"),
+            ("default_right_inspector_visible", settings.defaultShowRightInspector ? "1" : "0"),
+            ("default_pdf_display_mode", settings.defaultPDFDisplayMode.rawValue),
+            ("pdf_open_zoom_portrait", settings.portraitPDFOpenZoom.rawValue),
+            ("pdf_open_zoom_landscape", settings.landscapePDFOpenZoom.rawValue),
+            ("default_pdf_thumbnails", settings.defaultShowPDFThumbnails ? "1" : "0"),
+            ("search_kinds", searchKinds.map(\.rawValue).joined(separator: ",")),
+            ("attachment_folder_mode", settings.attachmentFolderMode.rawValue),
+            ("custom_attachment_folder_name", settings.customAttachmentFolderName),
+            ("md_link_format", settings.markdownLinkFormat.rawValue),
+            ("load_remote_md_images", settings.loadRemoteMarkdownImages ? "1" : "0"),
+            ("live_preview_images_in_edit", settings.livePreviewImagesInEditMode ? "1" : "0")
+        ]
+        let activeIDs = [("last_workspace_id", settings.lastActiveWorkspaceID), ("last_group_id", settings.lastActiveGroupID)]
+        try db.inTransaction {
+            for (key, id) in activeIDs {
+                if let id {
+                    values.append((key, id.uuidString))
+                } else {
+                    try db.execute("DELETE FROM app_settings WHERE key = ?;", bindings: [.text(key)])
+                }
+            }
+            try db.executeBatch(Self.upsertSettingSQL, bindings: values.lazy.map { [.text($0.0), .text($0.1)] })
+        }
+    }
+
+    public func fetchClosedRestoreHistory() throws -> [ClosedRestoreEntry] {
+        let rows = try db.query("SELECT value FROM app_settings WHERE key = 'closed_restore_history';") { row in
+            row.string(at: 0) ?? ""
+        }
+        guard let raw = rows.first, let data = raw.data(using: .utf8), !data.isEmpty else {
+            return []
+        }
+        return (try? JSONDecoder().decode([ClosedRestoreEntry].self, from: data)) ?? []
+    }
+
+    public func saveClosedRestoreHistory(_ entries: [ClosedRestoreEntry]) throws {
+        if entries.isEmpty {
+            try db.execute("DELETE FROM app_settings WHERE key = 'closed_restore_history';")
+            return
+        }
+        let capped = Array(entries.suffix(40))
+        let data = try JSONEncoder().encode(capped)
+        guard let json = String(data: data, encoding: .utf8) else { return }
+        try upsertSetting(key: "closed_restore_history", value: json)
+    }
+
+    private static let upsertSettingSQL = """
+        INSERT INTO app_settings (key, value) VALUES (?, ?)
+        ON CONFLICT(key) DO UPDATE SET value = excluded.value;
+        """
+
+    private func upsertSetting(key: String, value: String) throws {
+        try db.execute(Self.upsertSettingSQL, bindings: [.text(key), .text(value)])
+    }
+}

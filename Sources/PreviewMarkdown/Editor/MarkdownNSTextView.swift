@@ -1,0 +1,214 @@
+import AppKit
+import PreviewCore
+import SwiftUI
+import UniformTypeIdentifiers
+import WebKit
+
+final class MarkdownNSTextView: NSTextView {
+    var onMouseUpWithSelection: (() -> Void)?
+    var onEscapePressed: (() -> Void)?
+    var onImageDrop: (([URL], Data?) -> String?)?
+    var onAsyncImageInsert: (([URL], Data?, NSRange, NSTextView) -> Void)?
+    var onBlockedImageDropOrPaste: (() -> Void)?
+    var onLinkClick: ((MarkdownRenderedLinkClick) -> Void)?
+    var onClearImageSelection: (() -> Void)?
+    var onQuickLookSelectedImage: (() -> Bool)?
+    var isInsideWorkspace = true
+    let isolatedUndoManager = UndoManager()
+
+    var onPDFLinkHover: ((CGPoint, Bool) -> Void)?
+    private var pdfTrackingArea: NSTrackingArea?
+    private var pdfModifierMonitor: Any?
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let pdfTrackingArea { removeTrackingArea(pdfTrackingArea) }
+        let area = NSTrackingArea(
+            rect: .zero, options: [.inVisibleRect, .mouseMoved, .mouseEnteredAndExited, .activeInKeyWindow],
+            owner: self
+        )
+        addTrackingArea(area)
+        pdfTrackingArea = area
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if let pdfModifierMonitor { NSEvent.removeMonitor(pdfModifierMonitor) }
+        pdfModifierMonitor = nil
+        guard window != nil else { return }
+        pdfModifierMonitor = NSEvent.addLocalMonitorForEvents(matching: .flagsChanged) { [weak self] event in
+            if let self, let window, event.window === window {
+                let point = convert(window.mouseLocationOutsideOfEventStream, from: nil)
+                onPDFLinkHover?(point, visibleRect.contains(point) && event.modifierFlags.contains(.command))
+            }
+            return event
+        }
+    }
+
+    override func mouseMoved(with event: NSEvent) {
+        onPDFLinkHover?(convert(event.locationInWindow, from: nil), event.modifierFlags.contains(.command))
+        super.mouseMoved(with: event)
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        onPDFLinkHover?(.zero, false)
+        super.mouseExited(with: event)
+    }
+
+    override func setFrameSize(_ newSize: NSSize) {
+        super.setFrameSize(newSize)
+        let maxLineWidth: CGFloat = 680
+        let targetInsetX = max(28, floor((newSize.width - maxLineWidth) / 2))
+        if abs(textContainerInset.width - targetInsetX) > 1 {
+            textContainerInset = NSSize(width: targetInsetX, height: 24)
+        }
+    }
+
+    override func drawBackground(in rect: NSRect) {
+        super.drawBackground(in: rect)
+        guard let storage = textStorage, storage.length > 0,
+              let layout = layoutManager, let container = textContainer else { return }
+
+        let origin = textContainerOrigin
+        let radius: CGFloat = 8
+        // Include neighboring lines so a partial repaint doesn't create corners mid-block.
+        let rows = CGRect(x: 0, y: rect.minY - origin.y, width: container.size.width, height: rect.height)
+            .insetBy(dx: 0, dy: -(radius + 2))
+        let glyphs = layout.glyphRange(forBoundingRect: rows, in: container)
+        guard glyphs.length > 0 else { return }
+        let characters = layout.characterRange(forGlyphRange: glyphs, actualGlyphRange: nil)
+        let isDark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+
+        NSGraphicsContext.saveGraphicsState()
+        defer { NSGraphicsContext.restoreGraphicsState() }
+        NSBezierPath(rect: rect).addClip()
+        CodeSyntaxHighlighter.codeBlockBackgroundNSColor(isDarkAppearance: isDark).setFill()
+        storage.enumerateAttribute(.markdownCodeBlock, in: characters) { value, range, _ in
+            guard value != nil else { return }
+            let blockGlyphs = layout.glyphRange(forCharacterRange: range, actualCharacterRange: nil)
+            guard blockGlyphs.length > 0 else { return }
+            let first = layout.lineFragmentRect(forGlyphAt: blockGlyphs.location, effectiveRange: nil)
+            let last = layout.lineFragmentRect(forGlyphAt: blockGlyphs.upperBound - 1, effectiveRange: nil)
+            let block = CGRect(x: origin.x, y: origin.y + first.minY,
+                               width: container.size.width, height: last.maxY - first.minY)
+                .insetBy(dx: -3, dy: 1)
+            NSBezierPath(roundedRect: block, xRadius: radius, yRadius: radius).fill()
+        }
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        if event.modifierFlags.contains(.command), let onLinkClick {
+            let point = convert(event.locationInWindow, from: nil)
+            let charIdx = characterIndexForInsertion(at: point)
+            let parsed = WorkspaceLinkParser.parse(markdown: string)
+            if let hit = parsed.links.first(where: {
+                charIdx >= $0.rangeLocation && charIdx < ($0.rangeLocation + $0.rangeLength)
+            }) {
+                onLinkClick(MarkdownRenderedLinkClick(
+                    target: hit.rawTarget,
+                    isWikilink: hit.isWikilink,
+                    openInNewTab: true
+                ))
+                return
+            }
+        }
+        onClearImageSelection?()
+        super.mouseDown(with: event)
+    }
+
+    override func keyDown(with event: NSEvent) {
+        if event.keyCode == 49, onQuickLookSelectedImage?() == true {
+            return
+        }
+        super.keyDown(with: event)
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        super.mouseUp(with: event)
+        if selectedRange().length > 0 {
+            onMouseUpWithSelection?()
+        }
+    }
+
+    override func cancelOperation(_ sender: Any?) {
+        onEscapePressed?()
+    }
+
+    override func paste(_ sender: Any?) {
+        let board = NSPasteboard.general
+        let files = imageFiles(on: board)
+        if !files.isEmpty {
+            handleImagePayload(files: files, imageData: nil, insertAt: selectedRange())
+            return
+        }
+        if board.availableType(from: [.string]) == nil,
+           let rawData = pastedImageData(from: board) {
+            handleImagePayload(files: [], imageData: rawData, insertAt: selectedRange())
+            return
+        }
+        super.paste(sender)
+    }
+
+    override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
+        acceptsImageDrop(sender.draggingPasteboard) ? .copy : super.draggingEntered(sender)
+    }
+
+    override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation {
+        acceptsImageDrop(sender.draggingPasteboard) ? .copy : super.draggingUpdated(sender)
+    }
+
+    override func prepareForDragOperation(_ sender: NSDraggingInfo) -> Bool {
+        acceptsImageDrop(sender.draggingPasteboard) || super.prepareForDragOperation(sender)
+    }
+
+    override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
+        let board = sender.draggingPasteboard
+        guard acceptsImageDrop(board) else { return super.performDragOperation(sender) }
+        let files = imageFiles(on: board)
+        let imageData = files.isEmpty ? pastedImageData(from: board) : nil
+        let point = convert(sender.draggingLocation, from: nil)
+        let index = min(characterIndexForInsertion(at: point), (string as NSString).length)
+        return handleImagePayload(files: files, imageData: imageData, insertAt: NSRange(location: index, length: 0))
+    }
+
+    @discardableResult
+    private func handleImagePayload(files: [URL], imageData: Data?, insertAt range: NSRange) -> Bool {
+        guard isInsideWorkspace else {
+            onBlockedImageDropOrPaste?()
+            return false
+        }
+        if let onAsyncImageInsert {
+            onAsyncImageInsert(files, imageData, range, self)
+            return true
+        }
+        guard let onImageDrop, let markdown = onImageDrop(files, imageData) else { return false }
+        breakUndoCoalescing()
+        insertText(markdown, replacementRange: range)
+        return true
+    }
+
+    private func acceptsImageDrop(_ board: NSPasteboard) -> Bool {
+        (onAsyncImageInsert != nil || onImageDrop != nil || !isInsideWorkspace) && (
+            !imageFiles(on: board).isEmpty ||
+            (board.availableType(from: [.fileURL]) == nil && board.availableType(from: [.png, .tiff, .init("public.jpeg")]) != nil)
+        )
+    }
+
+    private func pastedImageData(from board: NSPasteboard) -> Data? {
+        if let png = board.data(forType: .png) { return png }
+        if let tiff = board.data(forType: .tiff) ?? NSImage(pasteboard: board)?.tiffRepresentation,
+           let rep = NSBitmapImageRep(data: tiff) {
+            return rep.representation(using: .png, properties: [:])
+        }
+        return nil
+    }
+
+    private func imageFiles(on board: NSPasteboard) -> [URL] {
+        let files = board.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []
+        return files.filter {
+            let ext = $0.pathExtension.lowercased()
+            return WorkspaceLinkParser.isImageExtension(ext)
+                || (UTType(filenameExtension: ext)?.conforms(to: .image) == true)
+        }
+    }
+}

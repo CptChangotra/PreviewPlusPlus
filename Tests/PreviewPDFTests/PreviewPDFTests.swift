@@ -1,4 +1,5 @@
 import AppKit
+import CoreText
 import PDFKit
 import PreviewCore
 @testable import PreviewPDF
@@ -25,6 +26,21 @@ final class PreviewPDFTests: XCTestCase {
         NSRect(origin: .zero, size: size).fill()
         img.unlockFocus()
         return img
+    }
+
+    func testThumbnailsUseDocumentIdentityForInMemoryPDFs() throws {
+        let first = PDFDocument()
+        let second = PDFDocument()
+        try engine.addPage(style: .blank, in: first)
+        try engine.addPage(style: .grid, in: second)
+
+        let blank = try XCTUnwrap(engine.thumbnail(for: first, pageIndex: 0))
+        let graph = try XCTUnwrap(engine.thumbnail(for: second, pageIndex: 0))
+        XCTAssertFalse(blank === graph)
+        XCTAssertTrue(blank === engine.thumbnail(for: first, pageIndex: 0))
+
+        engine.clearThumbnailCache()
+        XCTAssertFalse(blank === engine.thumbnail(for: first, pageIndex: 0))
     }
 
     func testAddStyledPagesRotateDeleteAndSave() throws {
@@ -100,6 +116,46 @@ final class PreviewPDFTests: XCTestCase {
         XCTAssertTrue(reloadedTypes.contains("FreeText"))
         XCTAssertTrue(reloadedTypes.contains("Ink"))
         XCTAssertNotNil(engine.thumbnail(for: reloaded, pageIndex: 0))
+    }
+
+    func testUnderlineAndStrikethroughUseBlackRegardlessOfHighlightColor() throws {
+        let data = NSMutableData()
+        let consumer = try XCTUnwrap(CGDataConsumer(data: data))
+        var bounds = CGRect(x: 0, y: 0, width: 300, height: 200)
+        let context = try XCTUnwrap(CGContext(consumer: consumer, mediaBox: &bounds, nil))
+        context.beginPDFPage(nil)
+        context.textPosition = CGPoint(x: 40, y: 90)
+        CTLineDraw(CTLineCreateWithAttributedString(NSAttributedString(string: "Select this text")), context)
+        context.endPDFPage()
+        context.closePDF()
+
+        let document = try XCTUnwrap(PDFDocument(data: data as Data))
+        let selection = try XCTUnwrap(document.selectionForEntireDocument)
+        let black = NSColor.black.usingColorSpace(.deviceRGB)
+        for subtype: PDFAnnotationSubtype in [.underline, .strikeOut] {
+            let annotations = engine.addMarkup(subtype: subtype, for: selection, color: .pink, in: document)
+            XCTAssertFalse(annotations.isEmpty)
+            for annotation in annotations {
+                XCTAssertEqual(annotation.color.usingColorSpace(.deviceRGB), black)
+                if subtype == .strikeOut {
+                    let points = try XCTUnwrap(annotation.quadrilateralPoints).map(\.pointValue)
+                    let strikeoutDrop = min(2, annotation.bounds.height * 0.12)
+                    let quadTop = annotation.bounds.height - strikeoutDrop * 2
+                    XCTAssertEqual(points, [
+                        CGPoint(x: 0, y: quadTop),
+                        CGPoint(x: annotation.bounds.width, y: quadTop),
+                        .zero,
+                        CGPoint(x: annotation.bounds.width, y: 0)
+                    ])
+                }
+            }
+        }
+
+        let highlights = engine.addMarkup(subtype: .highlight, for: selection, color: .pink, in: document)
+        XCTAssertFalse(highlights.isEmpty)
+        for annotation in highlights {
+            XCTAssertEqual(annotation.color.usingColorSpace(.deviceRGB), PDFHighlightColor.pink.nsColor.usingColorSpace(.deviceRGB))
+        }
     }
 
     func testArmedMarkupInteractionModeMappings() {
@@ -194,26 +250,20 @@ final class PreviewPDFTests: XCTestCase {
         let doc = PDFDocument()
         try engine.addPage(style: .blank, in: doc)
 
+        var style = TextBoxStyle()
+        style.font = .monospacedSystemFont(ofSize: 20, weight: .bold)
+        style.alignment = .center
+        style.textColor = .blue
+        style.fill = .yellow
         let freeText = try engine.addFreeText(
-            "Initial",
+            "Line 1\nLine 2\nLine 3",
             bounds: CGRect(x: 80, y: 500, width: 200, height: 30),
-            onPageAt: 0,
-            in: doc
+            onPageAt: 0, in: doc, style: style
         )
-        let style = PDFFreeTextStyle(
-            fontFamily: .mono,
-            fontSize: 20,
-            isBold: true,
-            isItalic: true,
-            alignment: .center,
-            textColor: .blue,
-            hasBackgroundFill: true
-        )
-        style.apply(to: freeText, text: "Line 1\nLine 2\nLine 3")
         XCTAssertEqual(freeText.contents, "Line 1\nLine 2\nLine 3")
         XCTAssertEqual(freeText.alignment, .center)
         XCTAssertEqual(freeText.font?.pointSize, 20)
-        XCTAssertGreaterThan(freeText.color.alphaComponent, 0.5)
+        XCTAssertNotNil(freeText.interiorColor)
         XCTAssertGreaterThan(freeText.bounds.height, 40)
 
         try engine.addStickyNote(text: "Remember proof", at: CGPoint(x: 150, y: 400), onPageAt: 0, in: doc)

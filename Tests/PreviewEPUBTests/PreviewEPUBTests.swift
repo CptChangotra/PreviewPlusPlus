@@ -4,7 +4,8 @@ import PreviewEPUB
 import XCTest
 
 final class PreviewEPUBTests: XCTestCase {
-    func testOpenEPUBParsesMetadataAndOrderedSpine() throws {
+    @MainActor
+    func testConcurrentOpenEPUBParsesMetadataAndOrderedSpine() async throws {
         let fm = FileManager.default
         let tempRoot = fm.temporaryDirectory.appendingPathComponent("PreviewEPUBTests-\(UUID().uuidString)", isDirectory: true)
         let epubSrc = tempRoot.appendingPathComponent("book_src", isDirectory: true)
@@ -80,14 +81,22 @@ final class PreviewEPUBTests: XCTestCase {
         XCTAssertEqual(zip.terminationStatus, 0)
 
         let engine = EPUBDocumentEngine()
-        let doc = try engine.openEPUB(at: epubURL)
-        XCTAssertEqual(doc.title, "Linear Algebra Notes")
-        XCTAssertEqual(doc.author, "Student Author")
-        XCTAssertEqual(doc.chapters.count, 2)
-        XCTAssertEqual(doc.chapters[0].id, "ch1")
-        XCTAssertEqual(doc.chapters[0].title, "Chapter 1: Vector Spaces")
-        XCTAssertEqual(doc.chapters[1].id, "ch2")
-        XCTAssertEqual(doc.chapters[1].title, "Chapter 2: Eigenvalues")
+        let documents = try await withThrowingTaskGroup(of: EPUBDocument.self) { readers in
+            for _ in 0..<4 {
+                readers.addTask { try engine.openEPUB(at: epubURL) }
+            }
+            var result: [EPUBDocument] = []
+            for try await document in readers { result.append(document) }
+            return result
+        }
+        XCTAssertEqual(documents.count, 4)
+        XCTAssertEqual(Set(documents.map(\.rootDirectoryURL)).count, 1)
+        for doc in documents {
+            XCTAssertEqual(doc.title, "Linear Algebra Notes")
+            XCTAssertEqual(doc.author, "Student Author")
+            XCTAssertEqual(doc.chapters.map(\.id), ["ch1", "ch2"])
+            XCTAssertEqual(doc.chapters.map(\.title), ["Chapter 1: Vector Spaces", "Chapter 2: Eigenvalues"])
+        }
         XCTAssertEqual(DocumentKind.detect(for: epubURL), .epub)
     }
 }
