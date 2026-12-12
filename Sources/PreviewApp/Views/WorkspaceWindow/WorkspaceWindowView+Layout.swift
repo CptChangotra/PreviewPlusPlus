@@ -21,13 +21,6 @@ extension WorkspaceWindowView {
         .frame(width: width)
         .frame(maxHeight: .infinity)
         .modifier(SidePanelSurface(shape: shape))
-        .onGeometryChange(for: CGPoint.self) { geometry in
-            geometry.frame(in: .named("workspaceWindow")).origin
-        } action: { origin in
-            if !session.isFullScreen && session.uiState.isLeftSidebarVisible {
-                leadingIslandOrigin = origin
-            }
-        }
     }
 
     private var leftIslandHeader: some View {
@@ -98,13 +91,6 @@ extension WorkspaceWindowView {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color(nsColor: AppSurfaceColors.contentIslandBackground))
         .clipShape(session.isFullScreen ? AnyShape(Rectangle()) : AnyShape(shape))
-        .onGeometryChange(for: CGPoint.self) { geometry in
-            geometry.frame(in: .named("workspaceWindow")).origin
-        } action: { origin in
-            if session.isFullScreen || !session.uiState.isLeftSidebarVisible {
-                leadingIslandOrigin = origin
-            }
-        }
         .overlay {
             if !session.isFullScreen {
                 shape.strokeBorder(AppSurfaceColors.islandBorderStroke, lineWidth: 1)

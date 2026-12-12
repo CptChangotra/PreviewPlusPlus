@@ -18,22 +18,22 @@ enum AppSurfaceColors {
     // - contentIslandBackground / focusedTabFill: seamless join between focused tab & content
     // - unfocusedTabFill: muted, midway between focusedTabFill and sidebarButtonFill
     // - sidebarButtonFill: most muted (used inside glass sidebars & inspector)
-    private static let lightWindowCanvasRGB: (r: CGFloat, g: CGFloat, b: CGFloat) = (0.910, 0.914, 0.924)
+    private static let lightWindowCanvasRGB: (r: CGFloat, g: CGFloat, b: CGFloat) = (0.918, 0.916, 0.906)
     private static let darkWindowCanvasRGB:  (r: CGFloat, g: CGFloat, b: CGFloat) = (0.072, 0.074, 0.080)
 
-    static let lightMiddleCanvasRGB: (r: CGFloat, g: CGFloat, b: CGFloat) = (0.980, 0.982, 0.986)
+    static let lightMiddleCanvasRGB: (r: CGFloat, g: CGFloat, b: CGFloat) = (0.992, 0.985, 0.968)
     static let darkMiddleCanvasRGB:  (r: CGFloat, g: CGFloat, b: CGFloat) = (0.132, 0.134, 0.140)
 
-    private static let lightTabTrackRGB: (r: CGFloat, g: CGFloat, b: CGFloat) = (0.912, 0.916, 0.926)
+    private static let lightTabTrackRGB: (r: CGFloat, g: CGFloat, b: CGFloat) = (0.886, 0.888, 0.878)
     private static let darkTabTrackRGB:  (r: CGFloat, g: CGFloat, b: CGFloat) = (0.088, 0.090, 0.096)
 
-    private static let lightUnfocusedTabRGB: (r: CGFloat, g: CGFloat, b: CGFloat) = (0.946, 0.949, 0.956)
+    private static let lightUnfocusedTabRGB: (r: CGFloat, g: CGFloat, b: CGFloat) = (0.951, 0.948, 0.931)
     private static let darkUnfocusedTabRGB:  (r: CGFloat, g: CGFloat, b: CGFloat) = (0.110, 0.112, 0.118)
 
-    private static let lightUnfocusedTabHoverRGB: (r: CGFloat, g: CGFloat, b: CGFloat) = (0.963, 0.965, 0.971)
+    private static let lightUnfocusedTabHoverRGB: (r: CGFloat, g: CGFloat, b: CGFloat) = (0.969, 0.967, 0.951)
     private static let darkUnfocusedTabHoverRGB:  (r: CGFloat, g: CGFloat, b: CGFloat) = (0.121, 0.123, 0.130)
 
-    static let lightSidePanelRGB:    (r: CGFloat, g: CGFloat, b: CGFloat) = (0.942, 0.946, 0.954)
+    static let lightSidePanelRGB:    (r: CGFloat, g: CGFloat, b: CGFloat) = (0.963, 0.956, 0.938)
     static let darkSidePanelRGB:     (r: CGFloat, g: CGFloat, b: CGFloat) = (0.112, 0.114, 0.120)
 
     static let sidebarLabel = Color.primary.opacity(0.68)

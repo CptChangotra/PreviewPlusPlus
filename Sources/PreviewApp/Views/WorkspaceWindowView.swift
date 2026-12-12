@@ -25,7 +25,6 @@ struct WorkspaceWindowView: View {
     @State var closeFullScreenTabsTask: Task<Void, Never>?
     @State private var leftSidebarWidth: CGFloat = 244
     @State private var rightInspectorWidth: CGFloat = 252
-    @State var leadingIslandOrigin = CGPoint(x: AppGlassLayout.windowPadding, y: AppGlassLayout.windowPadding)
     @State private var dragStartLeftWidth: CGFloat?
     @State private var dragStartRightWidth: CGFloat?
 
@@ -313,7 +312,7 @@ struct WorkspaceWindowView: View {
         .background(
             WindowChromeConfigurator(
                 titleBarHeight: AppGlassLayout.headerHeight,
-                titleBarOrigin: leadingIslandOrigin,
+                titleBarOrigin: CGPoint(x: AppGlassLayout.windowPadding, y: AppGlassLayout.windowPadding),
                 onBecomeKey: {
                     coordinator.markSessionFocused(session)
                     if let tab = session.activeTab { session.checkForExternalDocumentChange(tab.id) }
