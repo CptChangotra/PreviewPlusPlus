@@ -79,6 +79,8 @@ struct LockedPDFView: View {
 }
 
 struct SidePanelSurface<PanelShape: Shape>: ViewModifier {
+    @Environment(\.colorScheme) private var colorScheme
+
     let shape: PanelShape
 
     private var border: some View {
@@ -87,10 +89,13 @@ struct SidePanelSurface<PanelShape: Shape>: ViewModifier {
     }
 
     func body(content: Content) -> some View {
-        content
-            .overlay { border }
-            .clipShape(shape)
-            .glassEffect(.regular, in: shape)
+        Group {
+            content
+                .overlay { border }
+                .clipShape(shape)
+                .glassEffect(.regular, in: shape)
+        }
+        .environment(\.colorScheme, colorScheme)
     }
 }
 
