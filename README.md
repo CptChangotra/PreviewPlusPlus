@@ -10,6 +10,14 @@ One window handles all your Assignment and Coursework flow! So you focus on what
 ![macOS 26+](https://img.shields.io/badge/macOS-26%2B-lightgrey)
 ![Swift 6](https://img.shields.io/badge/Swift-6.2-orange)
 
+## Quick Install
+Paste this in terminal and hit enter.
+```zsh
+brew trust --cask cptchangotra/tap/previewplusplus
+brew install --cask cptchangotra/tap/previewplusplus
+```
+Detailed instructions could be found [here](#install).
+
 ## Why
 
 Apple Preview lacks Markdown notes and workspaces.  
