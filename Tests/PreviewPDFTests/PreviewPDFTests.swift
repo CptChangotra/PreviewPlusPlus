@@ -141,12 +141,17 @@ final class PreviewPDFTests: XCTestCase {
                     let points = try XCTUnwrap(annotation.quadrilateralPoints).map(\.pointValue)
                     let strikeoutDrop = min(2, annotation.bounds.height * 0.12)
                     let quadTop = annotation.bounds.height - strikeoutDrop * 2
-                    XCTAssertEqual(points, [
+                    let expectedPoints = [
                         CGPoint(x: 0, y: quadTop),
                         CGPoint(x: annotation.bounds.width, y: quadTop),
                         .zero,
                         CGPoint(x: annotation.bounds.width, y: 0)
-                    ])
+                    ]
+                    XCTAssertEqual(points.count, expectedPoints.count)
+                    for (point, expectedPoint) in zip(points, expectedPoints) {
+                        XCTAssertEqual(point.x, expectedPoint.x, accuracy: 1e-9)
+                        XCTAssertEqual(point.y, expectedPoint.y, accuracy: 1e-9)
+                    }
                 }
             }
         }
