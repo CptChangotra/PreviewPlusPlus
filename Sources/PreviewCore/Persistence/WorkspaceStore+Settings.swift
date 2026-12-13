@@ -65,6 +65,7 @@ extension WorkspaceStore {
             lastActiveGroupID: dict["last_group_id"].flatMap(UUID.init(uuidString:)),
             attachmentFolderMode: dict["attachment_folder_mode"].flatMap(AttachmentFolderMode.init(rawValue:)) ?? .rootAttachments,
             customAttachmentFolderName: dict["custom_attachment_folder_name"] ?? "attachments",
+            imagePasteFolderMode: dict["image_paste_folder_mode"].flatMap(AttachmentFolderMode.init(rawValue:)) ?? .documentAssets,
             markdownLinkFormat: dict["md_link_format"].flatMap(MarkdownAttachmentLinkFormat.init(rawValue:)) ?? .wikilink,
             loadRemoteMarkdownImages: dict["load_remote_md_images"] == "1",
             livePreviewImagesInEditMode: dict["live_preview_images_in_edit"].map { $0 == "1" } ?? true
@@ -89,6 +90,7 @@ extension WorkspaceStore {
             ("search_kinds", searchKinds.map(\.rawValue).joined(separator: ",")),
             ("attachment_folder_mode", settings.attachmentFolderMode.rawValue),
             ("custom_attachment_folder_name", settings.customAttachmentFolderName),
+            ("image_paste_folder_mode", settings.imagePasteFolderMode.rawValue),
             ("md_link_format", settings.markdownLinkFormat.rawValue),
             ("load_remote_md_images", settings.loadRemoteMarkdownImages ? "1" : "0"),
             ("live_preview_images_in_edit", settings.livePreviewImagesInEditMode ? "1" : "0")

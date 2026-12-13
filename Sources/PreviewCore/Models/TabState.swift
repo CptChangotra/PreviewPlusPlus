@@ -60,6 +60,10 @@ public struct TabState: Identifiable, Codable, Hashable, Sendable {
         self.splitWeight = splitWeight
     }
 
+    public var isUntitled: Bool {
+        filePath.hasPrefix("previewpp://untitled/")
+    }
+
     public var fileURL: URL {
         if kind == .graph || filePath.hasPrefix("previewpp://"), let url = URL(string: filePath) {
             return url
