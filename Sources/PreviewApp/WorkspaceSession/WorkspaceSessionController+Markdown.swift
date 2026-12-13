@@ -248,6 +248,152 @@ extension WorkspaceSessionController {
         }
     }
 
+    public func pasteMarkdownImages(
+        _ payloads: [ImagePastePayload],
+        insertionRange: NSRange,
+        in textView: NSTextView?,
+        for tabID: UUID,
+        date: Date = Date()
+    ) {
+        guard !payloads.isEmpty,
+              let tab = tabs.first(where: { $0.id == tabID }),
+              tab.kind == .markdown else { return }
+
+        let settings = coordinator.appSettings
+        let fileSystem = coordinator.fileSystem
+        let stem = fileSystem.pastedImageTimestampStem(date: date)
+        let isUntitled = tab.isUntitled
+        let noteURL = tab.fileURL
+        let rootURL = workspace.rootURL
+
+        let destFolder: URL
+        if isUntitled {
+            if let existing = untitledAssetFolders[tabID] {
+                destFolder = existing
+            } else {
+                let temp = FileManager.default.temporaryDirectory
+                    .appendingPathComponent("previewpp-untitled-\(tabID.uuidString)", isDirectory: true)
+                untitledAssetFolders[tabID] = temp
+                destFolder = temp
+            }
+        } else {
+            destFolder = fileSystem.markdownImagePasteFolderURL(
+                for: noteURL,
+                mode: settings.imagePasteFolderMode,
+                customFolderName: settings.customAttachmentFolderName,
+                workspaceRootURL: rootURL
+            )
+        }
+
+        let totalBytes = payloads.reduce(0) { $0 + $1.data.count }
+        let totalPixels = payloads.reduce(0) { $0 + ($1.pixelWidth * $1.pixelHeight) }
+        let isLarge = totalBytes >= 5 * 1024 * 1024 || totalPixels >= 12_000_000
+
+        let applyLinks: @MainActor ([(url: URL, linkTarget: String, markdown: String)]) -> Void = { [weak self, weak textView] written in
+            guard let self else { return }
+            if isUntitled {
+                var list = self.untitledPastedImages[tabID] ?? []
+                for item in written {
+                    list.append((tempURL: item.url, linkTarget: item.linkTarget))
+                }
+                self.untitledPastedImages[tabID] = list
+            }
+            let joined = written.map(\.markdown).joined(separator: "\n\n")
+            if let tv = textView ?? self.markdownController(for: tabID).textView {
+                let nsLen = (tv.string as NSString).length
+                let safeLoc = min(max(0, insertionRange.location), nsLen)
+                let safeLen = min(max(0, insertionRange.length), nsLen - safeLoc)
+                let safeRange = NSRange(location: safeLoc, length: safeLen)
+                tv.breakUndoCoalescing()
+                tv.insertText(joined, replacementRange: safeRange)
+                self.updateMarkdownText(tv.string, for: tabID)
+            } else {
+                let current = self.markdownTexts[tabID] ?? ""
+                let ns = current as NSString
+                let safeLoc = min(max(0, insertionRange.location), ns.length)
+                let safeLen = min(max(0, insertionRange.length), ns.length - safeLoc)
+                let updated = ns.replacingCharacters(in: NSRange(location: safeLoc, length: safeLen), with: joined)
+                self.updateMarkdownText(updated, for: tabID)
+            }
+            if !isUntitled && self.isTabInsideWorkspace(tab) {
+                self.activeLinkIndex?.updateFile(at: noteURL, overrideMarkdownText: self.markdownTexts[tabID])
+                self.activeLinkIndex?.scheduleRebuild()
+            }
+            self.refreshFileTree()
+            self.markdownAssetRevision += 1
+        }
+
+        let writeWork: @Sendable () throws -> [(url: URL, linkTarget: String, markdown: String)] = {
+            var results: [(url: URL, linkTarget: String, markdown: String)] = []
+            do {
+                for payload in payloads {
+                    let savedURL = try fileSystem.writeImagePasteAtomically(
+                        data: payload.data,
+                        stem: stem,
+                        extension: payload.preferredExtension,
+                        to: destFolder
+                    )
+                    let markdown: String
+                    let linkTarget: String
+                    if isUntitled {
+                        let virtualNoteDir = URL(fileURLWithPath: "/untitled-root", isDirectory: true)
+                        let virtualNote = virtualNoteDir.appendingPathComponent("Untitled.md")
+                        let virtualSubfolder: URL = switch settings.imagePasteFolderMode {
+                        case .sameAsNote:
+                            virtualNoteDir
+                        case .assetsSubfolder:
+                            virtualNoteDir.appendingPathComponent("assets", isDirectory: true)
+                        case .documentAssets, .rootAttachments, .customFolder:
+                            virtualNoteDir.appendingPathComponent("Untitled.assets", isDirectory: true)
+                        }
+                        let virtualImg = virtualSubfolder.appendingPathComponent(savedURL.lastPathComponent)
+                        markdown = fileSystem.formatStandardMarkdownImageLink(to: virtualImg, from: virtualNote)
+                        if let openParen = markdown.firstIndex(of: "("), markdown.hasSuffix(")") {
+                            linkTarget = String(markdown[markdown.index(after: openParen)..<markdown.index(before: markdown.endIndex)])
+                        } else {
+                            linkTarget = savedURL.lastPathComponent
+                        }
+                    } else {
+                        markdown = fileSystem.formatStandardMarkdownImageLink(to: savedURL, from: noteURL)
+                        linkTarget = ""
+                    }
+                    results.append((url: savedURL, linkTarget: linkTarget, markdown: markdown))
+                }
+                return results
+            } catch {
+                for item in results {
+                    try? FileManager.default.removeItem(at: item.url)
+                }
+                throw error
+            }
+        }
+
+        if !isLarge {
+            do {
+                let written = try writeWork()
+                applyLinks(written)
+            } catch {
+                showStatus("Could not save pasted image: \(error.localizedDescription)", duration: 6)
+            }
+            return
+        }
+
+        Task.detached(priority: .userInitiated) {
+            do {
+                let written = try writeWork()
+                await MainActor.run {
+                    applyLinks(written)
+                    self.largeImagePasteCompletion?()
+                }
+            } catch {
+                await MainActor.run {
+                    self.showStatus("Could not save pasted image: \(error.localizedDescription)", duration: 6)
+                    self.largeImagePasteCompletion?()
+                }
+            }
+        }
+    }
+
     public func markdownViewMode(for tabID: UUID) -> MarkdownViewMode {
         tabs.first(where: { $0.id == tabID })?.markdownLayout ?? defaultMarkdownViewMode
     }

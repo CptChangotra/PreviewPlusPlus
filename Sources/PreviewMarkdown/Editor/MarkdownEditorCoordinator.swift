@@ -165,7 +165,10 @@ extension MarkdownEditorView {
             var nextEntries: [LiveImageEntry] = []
             var spacingByParagraph: [Int: (range: NSRange, height: CGFloat)] = [:]
 
-            for img in (parent.isInsideWorkspace && parent.livePreviewImages ? parsed.images : []) {
+            let activeImages = parent.livePreviewImages ? parsed.images.filter {
+                parent.isInsideWorkspace || (!$0.isWikilink && parent.onResolveImage != nil)
+            } : []
+            for img in activeImages {
                 guard img.rangeLocation < ns.length else { continue }
                 let paraRange = ns.paragraphRange(for: NSRange(location: img.rangeLocation, length: 0))
                 let resolvedURL: URL?

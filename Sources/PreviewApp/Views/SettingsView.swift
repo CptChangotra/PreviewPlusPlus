@@ -57,7 +57,23 @@ private struct MarkdownSettingsTab: View {
 
     var body: some View {
         Form {
-            Section("Attachments") {
+            Section("Pasted Images") {
+                Picker(
+                    "Image paste folder",
+                    selection: Binding(
+                        get: { coordinator.appSettings.imagePasteFolderMode },
+                        set: { mode in
+                            coordinator.updateAppSettings { $0.imagePasteFolderMode = mode }
+                        }
+                    )
+                ) {
+                    ForEach(AttachmentFolderMode.imagePasteCases) { mode in
+                        Text(mode.title).tag(mode)
+                    }
+                }
+            }
+
+            Section("Workspace Attachments") {
                 Picker(
                     "Attachment folder",
                     selection: Binding(
@@ -67,7 +83,7 @@ private struct MarkdownSettingsTab: View {
                         }
                     )
                 ) {
-                    ForEach(AttachmentFolderMode.allCases) { mode in
+                    ForEach([AttachmentFolderMode.rootAttachments, .customFolder, .sameAsNote]) { mode in
                         Text(mode.title).tag(mode)
                     }
                 }

@@ -193,9 +193,15 @@ public final class MarkdownImageCache {
             swap(&pw, &ph)
         }
         guard pw > 0, ph > 0 else { return nil }
+        let rawDpiX = (props[kCGImagePropertyDPIWidth] as? CGFloat) ?? 72
+        let rawDpiY = (props[kCGImagePropertyDPIHeight] as? CGFloat) ?? rawDpiX
+        let dpiX = rawDpiX > 72 ? rawDpiX : 72
+        let dpiY = rawDpiY > 72 ? rawDpiY : 72
+        let pointW = pw * 72.0 / dpiX
+        let pointH = ph * 72.0 / dpiY
         let isAnimatedGIF = fileURL.pathExtension.lowercased() == "gif" && CGImageSourceGetCount(source) > 1
         return MarkdownImageMetadata(
-            naturalSizePt: CGSize(width: pw, height: ph),
+            naturalSizePt: CGSize(width: pointW, height: pointH),
             mtime: mtime,
             fileSize: fileSize,
             isAnimatedGIF: isAnimatedGIF
