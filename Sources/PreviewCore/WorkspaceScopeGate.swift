@@ -60,12 +60,46 @@ public extension FileSystemService {
         return cleaned.isEmpty ? "Image" : cleaned
     }
 
+    /// Generates a timestamp stem (`Pasted image YYYYMMDD-HHMMSS`).
+    func pastedImageTimestampStem(date: Date = Date()) -> String {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "yyyyMMdd-HHmmss"
+        return "Pasted image \(formatter.string(from: date))"
+    }
+
     /// Generates an Obsidian-style timestamp stem (`Pasted image YYYYMMDDHHMMSS`).
     func pastedImageStem(date: Date = Date()) -> String {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.dateFormat = "yyyyMMddHHmmss"
         return "Pasted image \(formatter.string(from: date))"
+    }
+
+    /// Resolves the attachment folder for Markdown Cmd+V image paste next to `noteURL`.
+    func markdownImagePasteFolderURL(
+        for noteURL: URL,
+        mode: AttachmentFolderMode,
+        customFolderName: String = "attachments",
+        workspaceRootURL: URL? = nil
+    ) -> URL {
+        let noteDir = noteURL.standardizedFileURL.deletingLastPathComponent()
+        switch mode {
+        case .sameAsNote:
+            return noteDir
+        case .assetsSubfolder:
+            return noteDir.appendingPathComponent("assets", isDirectory: true)
+        case .documentAssets:
+            let docStem = sanitizeAttachmentStem(noteURL.deletingPathExtension().lastPathComponent)
+            return noteDir.appendingPathComponent("\(docStem).assets", isDirectory: true)
+        case .rootAttachments:
+            return (workspaceRootURL?.standardizedFileURL ?? noteDir).appendingPathComponent("attachments", isDirectory: true)
+        case .customFolder:
+            let sanitized = sanitizeAttachmentStem(customFolderName)
+                .trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+            let folderName = sanitized.isEmpty ? "attachments" : sanitized
+            return (workspaceRootURL?.standardizedFileURL ?? noteDir).appendingPathComponent(folderName, isDirectory: true)
+        }
     }
 
     /// Resolves the workspace attachment destination directory according to user preferences.
@@ -83,9 +117,81 @@ public extension FileSystemService {
                 .trimmingCharacters(in: CharacterSet(charactersIn: "/"))
             let folderName = sanitized.isEmpty ? "attachments" : sanitized
             return workspaceRootURL.standardizedFileURL.appendingPathComponent(folderName, isDirectory: true)
-        case .sameAsNote:
-            return noteURL.standardizedFileURL.deletingLastPathComponent()
+        case .sameAsNote, .assetsSubfolder, .documentAssets:
+            return markdownImagePasteFolderURL(
+                for: noteURL,
+                mode: mode,
+                customFolderName: customFolderName,
+                workspaceRootURL: workspaceRootURL
+            )
         }
+    }
+
+    /// Picks a collision-free URL inside `directory`, appending ` 2`, ` 3`, ... (never overwriting).
+    func uniqueImagePasteURL(
+        stem rawStem: String,
+        extension ext: String,
+        in directory: URL
+    ) -> URL {
+        let stem = sanitizeAttachmentStem(rawStem)
+        let cleanExt = ext.trimmingCharacters(in: CharacterSet(charactersIn: "."))
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let existingLower = existingNormalizedNames(in: directory)
+
+        func candidateURL(suffix: Int?) -> URL {
+            let fileStem = suffix.map { "\(stem) \($0)" } ?? stem
+            let fileName = cleanExt.isEmpty ? fileStem : "\(fileStem).\(cleanExt)"
+            return directory.standardizedFileURL.appendingPathComponent(fileName)
+        }
+
+        let first = candidateURL(suffix: nil)
+        let firstKey = first.lastPathComponent.precomposedStringWithCanonicalMapping.lowercased()
+        if !existingLower.contains(firstKey) && !FileManager.default.fileExists(atPath: first.path) {
+            return first
+        }
+
+        var index = 2
+        while true {
+            let candidate = candidateURL(suffix: index)
+            let key = candidate.lastPathComponent.precomposedStringWithCanonicalMapping.lowercased()
+            if !existingLower.contains(key) && !FileManager.default.fileExists(atPath: candidate.path) {
+                return candidate
+            }
+            index += 1
+        }
+    }
+
+    /// Writes pasted image bytes atomically via a temp file + rename, never overwriting existing files.
+    func writeImagePasteAtomically(
+        data: Data,
+        stem: String,
+        extension ext: String,
+        to folder: URL
+    ) throws -> URL {
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let tempURL = folder.appendingPathComponent(".\(UUID().uuidString).tmp")
+        do {
+            try data.write(to: tempURL, options: .atomic)
+            let destination = uniqueImagePasteURL(stem: stem, extension: ext, in: folder)
+            try FileManager.default.moveItem(at: tempURL, to: destination)
+            return destination
+        } catch {
+            try? FileManager.default.removeItem(at: tempURL)
+            throw error
+        }
+    }
+
+    /// Formats a standard Markdown image link `![image](<percent-encoded-relative-path>)`.
+    func formatStandardMarkdownImageLink(to imageURL: URL, from noteURL: URL) -> String {
+        let base = noteURL.standardizedFileURL.deletingLastPathComponent().pathComponents
+        let target = imageURL.standardizedFileURL.pathComponents
+        let shared = zip(base, target).prefix { $0 == $1 }.count
+        let relativeComponents = Array(repeating: "..", count: max(0, base.count - shared)) + target.dropFirst(shared)
+        let allowed = CharacterSet.urlPathAllowed.subtracting(CharacterSet(charactersIn: "%#?()<>[]\\ "))
+        let encodedPath = relativeComponents.compactMap {
+            $0.addingPercentEncoding(withAllowedCharacters: allowed)
+        }.joined(separator: "/")
+        return "![image](\(encodedPath))"
     }
 
     /// Picks a collision-free URL inside `directory`, appending ` 1`, ` 2`, ... using case-insensitive NFC matching.

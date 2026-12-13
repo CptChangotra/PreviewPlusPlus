@@ -59,6 +59,8 @@ public enum AttachmentFolderMode: String, CaseIterable, Identifiable, Codable, S
     case rootAttachments
     case customFolder
     case sameAsNote
+    case assetsSubfolder
+    case documentAssets
 
     public var id: String { rawValue }
 
@@ -66,9 +68,17 @@ public enum AttachmentFolderMode: String, CaseIterable, Identifiable, Codable, S
         switch self {
         case .rootAttachments: "Workspace root (attachments/)"
         case .customFolder: "Custom folder in workspace"
-        case .sameAsNote: "Same folder as note"
+        case .sameAsNote: "Same folder as document"
+        case .assetsSubfolder: "assets/ subfolder"
+        case .documentAssets: "<document name>.assets/ subfolder"
         }
     }
+
+    public static let imagePasteCases: [AttachmentFolderMode] = [
+        .sameAsNote,
+        .assetsSubfolder,
+        .documentAssets
+    ]
 }
 
 public enum MarkdownAttachmentLinkFormat: String, CaseIterable, Identifiable, Codable, Sendable {
@@ -104,6 +114,7 @@ public struct AppSettings: Codable, Hashable, Sendable {
     public var lastActiveGroupID: UUID?
     public var attachmentFolderMode: AttachmentFolderMode
     public var customAttachmentFolderName: String
+    public var imagePasteFolderMode: AttachmentFolderMode
     public var markdownLinkFormat: MarkdownAttachmentLinkFormat
     public var loadRemoteMarkdownImages: Bool
     public var livePreviewImagesInEditMode: Bool
@@ -125,6 +136,7 @@ public struct AppSettings: Codable, Hashable, Sendable {
         lastActiveGroupID: UUID? = nil,
         attachmentFolderMode: AttachmentFolderMode = .rootAttachments,
         customAttachmentFolderName: String = "attachments",
+        imagePasteFolderMode: AttachmentFolderMode = .documentAssets,
         markdownLinkFormat: MarkdownAttachmentLinkFormat = .wikilink,
         loadRemoteMarkdownImages: Bool = false,
         livePreviewImagesInEditMode: Bool = true
@@ -145,6 +157,7 @@ public struct AppSettings: Codable, Hashable, Sendable {
         self.lastActiveGroupID = lastActiveGroupID
         self.attachmentFolderMode = attachmentFolderMode
         self.customAttachmentFolderName = customAttachmentFolderName
+        self.imagePasteFolderMode = imagePasteFolderMode
         self.markdownLinkFormat = markdownLinkFormat
         self.loadRemoteMarkdownImages = loadRemoteMarkdownImages
         self.livePreviewImagesInEditMode = livePreviewImagesInEditMode
