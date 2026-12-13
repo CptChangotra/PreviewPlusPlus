@@ -154,11 +154,38 @@ extension WorkspaceSessionController {
         documentSaveErrors.removeValue(forKey: tabID)
         documentConflicts.remove(tabID)
         imageRotations.removeValue(forKey: tabID)
+        if let tempFolder = untitledAssetFolders.removeValue(forKey: tabID) {
+            try? FileManager.default.removeItem(at: tempFolder)
+        }
+        untitledPastedImages.removeValue(forKey: tabID)
+    }
+
+    @discardableResult
+    public func openUntitledMarkdownTab(title: String = "Untitled.md", initialText: String = "") -> TabState {
+        if isWorkspaceAutoOpenActive { becomeIndependentWindow() }
+        let tabID = UUID()
+        let tab = TabState(
+            id: tabID,
+            workspaceID: workspace.id,
+            filePath: "previewpp://untitled/\(tabID.uuidString).md",
+            title: title,
+            kind: .markdown,
+            orderIndex: tabs.count
+        )
+        markdownTexts[tabID] = initialText
+        tabs.append(tab)
+        activateTab(tabID)
+        persistTabsAndUI()
+        return tab
     }
 
     public func loadDocumentIfNeeded(for tabID: UUID) {
         guard let tab = tabs.first(where: { $0.id == tabID }),
               documentLoadErrors[tabID] == nil else { return }
+        if tab.isUntitled {
+            if markdownTexts[tabID] == nil { markdownTexts[tabID] = "" }
+            return
+        }
         do {
             switch tab.kind {
             case .pdf:

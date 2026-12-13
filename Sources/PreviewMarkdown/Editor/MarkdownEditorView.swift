@@ -22,6 +22,8 @@ public struct MarkdownEditorView: NSViewRepresentable {
     public var onEscapePressed: (() -> Void)?
     public var onImageDrop: (([URL], Data?) -> String?)?
     public var onAsyncImageInsert: (([URL], Data?, NSRange, NSTextView) -> Void)?
+    public var onPasteImages: (([ImagePastePayload], NSRange, NSTextView) -> Void)?
+    public var onImagePasteError: ((String) -> Void)?
     public var onBlockedImageDropOrPaste: (() -> Void)?
     public var onDocumentClick: (() -> Void)?
 
@@ -43,6 +45,8 @@ public struct MarkdownEditorView: NSViewRepresentable {
         onEscapePressed: (() -> Void)? = nil,
         onImageDrop: (([URL], Data?) -> String?)? = nil,
         onAsyncImageInsert: (([URL], Data?, NSRange, NSTextView) -> Void)? = nil,
+        onPasteImages: (([ImagePastePayload], NSRange, NSTextView) -> Void)? = nil,
+        onImagePasteError: ((String) -> Void)? = nil,
         onBlockedImageDropOrPaste: (() -> Void)? = nil,
         onDocumentClick: (() -> Void)? = nil
     ) {
@@ -63,6 +67,8 @@ public struct MarkdownEditorView: NSViewRepresentable {
         self.onEscapePressed = onEscapePressed
         self.onImageDrop = onImageDrop
         self.onAsyncImageInsert = onAsyncImageInsert
+        self.onPasteImages = onPasteImages
+        self.onImagePasteError = onImagePasteError
         self.onBlockedImageDropOrPaste = onBlockedImageDropOrPaste
         self.onDocumentClick = onDocumentClick
     }
@@ -93,6 +99,8 @@ public struct MarkdownEditorView: NSViewRepresentable {
         textView.registerForDraggedTypes(textView.registeredDraggedTypes + [.fileURL, .png, .tiff, .init("public.jpeg")])
         textView.onImageDrop = onImageDrop
         textView.onAsyncImageInsert = onAsyncImageInsert
+        textView.onPasteImages = onPasteImages
+        textView.onImagePasteError = onImagePasteError
         textView.onBlockedImageDropOrPaste = onBlockedImageDropOrPaste
         textView.onLinkClick = onLinkClick
         textView.isInsideWorkspace = isInsideWorkspace
@@ -147,6 +155,8 @@ public struct MarkdownEditorView: NSViewRepresentable {
         if let mdTextView = textView as? MarkdownNSTextView {
             mdTextView.onImageDrop = onImageDrop
             mdTextView.onAsyncImageInsert = onAsyncImageInsert
+            mdTextView.onPasteImages = onPasteImages
+            mdTextView.onImagePasteError = onImagePasteError
             mdTextView.onBlockedImageDropOrPaste = onBlockedImageDropOrPaste
             mdTextView.onLinkClick = onLinkClick
             mdTextView.isInsideWorkspace = isInsideWorkspace

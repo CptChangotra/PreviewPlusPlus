@@ -38,15 +38,82 @@ extension WorkspaceSessionController {
     }
 
     public func makeMarkdownImageResolver(for tabID: UUID) -> (@Sendable (String, Bool) -> URL?)? {
-        guard let tab = tabs.first(where: { $0.id == tabID }),
-              isTabInsideWorkspace(tab),
-              let snapshot = activeLinkIndex?.resolverSnapshot() else {
+        guard let tab = tabs.first(where: { $0.id == tabID }) else {
             return nil
         }
-        let noteURL = tab.fileURL
-        return { destination, isWikilink in
-            snapshot.resolveImageURL(destination: destination, isWikilink: isWikilink, from: noteURL)
+        if tab.isUntitled {
+            guard let tempFolder = untitledAssetFolders[tabID] else { return nil }
+            let resolvedFolder = WorkspaceScopeGate.resolveCanonicalURL(tempFolder)
+            return { destination, isWikilink in
+                guard !isWikilink else { return nil }
+                let decoded = (destination.removingPercentEncoding ?? destination)
+                let filename = URL(fileURLWithPath: decoded).lastPathComponent
+                let candidate = resolvedFolder.appendingPathComponent(filename)
+                guard WorkspaceScopeGate.isInsideWorkspace(fileURL: candidate, workspaceRootURL: resolvedFolder),
+                      FileManager.default.fileExists(atPath: candidate.path) else {
+                    return nil
+                }
+                return candidate
+            }
         }
+        let noteURL = tab.fileURL
+        let noteDir = noteURL.deletingLastPathComponent()
+        let pasteFolder = WorkspaceScopeGate.resolveCanonicalURL(
+            coordinator.fileSystem.markdownImagePasteFolderURL(
+                for: noteURL,
+                mode: coordinator.appSettings.imagePasteFolderMode,
+                customFolderName: coordinator.appSettings.customAttachmentFolderName,
+                workspaceRootURL: workspace.rootURL
+            )
+        )
+        if isTabInsideWorkspace(tab), let snapshot = activeLinkIndex?.resolverSnapshot() {
+            let rootURL = workspace.rootURL
+            return { destination, isWikilink in
+                if let indexed = snapshot.resolveImageURL(destination: destination, isWikilink: isWikilink, from: noteURL) {
+                    return indexed
+                }
+                guard !isWikilink else { return nil }
+                let decoded = destination.removingPercentEncoding ?? destination
+                let candidate = WorkspaceScopeGate.resolveCanonicalURL(
+                    URL(fileURLWithPath: decoded, relativeTo: noteDir)
+                )
+                let insideRoot = rootURL.map { WorkspaceScopeGate.isInsideWorkspace(fileURL: candidate, workspaceRootURL: $0) } ?? false
+                let insidePasteFolder = WorkspaceScopeGate.isInsideWorkspace(fileURL: candidate, workspaceRootURL: pasteFolder)
+                guard (insideRoot || insidePasteFolder), FileManager.default.fileExists(atPath: candidate.path) else {
+                    return nil
+                }
+                return candidate
+            }
+        }
+        return { destination, isWikilink in
+            guard !isWikilink else { return nil }
+            let decoded = destination.removingPercentEncoding ?? destination
+            let candidate = WorkspaceScopeGate.resolveCanonicalURL(
+                URL(fileURLWithPath: decoded, relativeTo: noteDir)
+            )
+            guard WorkspaceScopeGate.isInsideWorkspace(fileURL: candidate, workspaceRootURL: pasteFolder),
+                  FileManager.default.fileExists(atPath: candidate.path) else {
+                return nil
+            }
+            return candidate
+        }
+    }
+
+    public func allowedMarkdownImageRoots(for tabID: UUID) -> [URL]? {
+        guard let tab = tabs.first(where: { $0.id == tabID }) else { return nil }
+        if tab.isUntitled {
+            return untitledAssetFolders[tabID].map { [$0] } ?? []
+        }
+        let pasteFolder = coordinator.fileSystem.markdownImagePasteFolderURL(
+            for: tab.fileURL,
+            mode: coordinator.appSettings.imagePasteFolderMode,
+            customFolderName: coordinator.appSettings.customAttachmentFolderName,
+            workspaceRootURL: workspace.rootURL
+        )
+        if isTabInsideWorkspace(tab), let rootURL = workspace.rootURL {
+            return [rootURL, pasteFolder]
+        }
+        return [pasteFolder]
     }
 
     public func makeMarkdownLinkMetaResolver(for tabID: UUID) -> (@Sendable (String, Bool) -> MarkdownResolvedLinkMeta)? {

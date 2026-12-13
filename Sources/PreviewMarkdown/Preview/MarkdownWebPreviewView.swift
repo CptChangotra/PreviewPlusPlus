@@ -8,8 +8,9 @@ import WebKit
 public struct MarkdownWebPreviewView: NSViewRepresentable {
     public let markdown: String
     public let title: String
-    public let baseDirectoryURL: URL?
+    public var baseDirectoryURL: URL?
     public var workspaceRootURL: URL?
+    public var allowedImageRoots: [URL]?
     public var isInsideWorkspace: Bool
     public var loadRemoteImages: Bool
     public var assetRevision: Int
@@ -29,6 +30,7 @@ public struct MarkdownWebPreviewView: NSViewRepresentable {
         title: String,
         baseDirectoryURL: URL? = nil,
         workspaceRootURL: URL? = nil,
+        allowedImageRoots: [URL]? = nil,
         isInsideWorkspace: Bool = true,
         loadRemoteImages: Bool = false,
         assetRevision: Int = 0,
@@ -44,6 +46,7 @@ public struct MarkdownWebPreviewView: NSViewRepresentable {
         self.title = title
         self.baseDirectoryURL = baseDirectoryURL
         self.workspaceRootURL = workspaceRootURL
+        self.allowedImageRoots = allowedImageRoots
         self.isInsideWorkspace = isInsideWorkspace
         self.loadRemoteImages = loadRemoteImages
         self.assetRevision = assetRevision
@@ -83,7 +86,10 @@ public struct MarkdownWebPreviewView: NSViewRepresentable {
         let config = WKWebViewConfiguration()
         config.websiteDataStore = .nonPersistent()
         config.defaultWebpagePreferences.allowsContentJavaScript = false
-        config.setURLSchemeHandler(MarkdownLocalImages(), forURLScheme: MarkdownLocalImages.scheme)
+        let imageHandler = MarkdownLocalImages()
+        imageHandler.setAllowedRoots(effectiveAllowedRoots)
+        context.coordinator.imageHandler = imageHandler
+        config.setURLSchemeHandler(imageHandler, forURLScheme: MarkdownLocalImages.scheme)
         MarkdownCodeCopy().install(in: config.userContentController)
         let webView = WKWebView(frame: .zero, configuration: config)
         context.coordinator.clickMonitor = DocumentClickMonitor(view: webView, onClick: onDocumentClick)
@@ -92,13 +98,20 @@ public struct MarkdownWebPreviewView: NSViewRepresentable {
         controller?.webView = webView
         context.coordinator.pdfEmbeds.attach(to: webView)
         configurePDFEmbeds(context.coordinator)
-        loadHTML(into: webView, coordinator: context.coordinator)
+        loadHTML(into: webView, coordinator: context.coordinator, immediate: true)
         return webView
+    }
+
+    private var effectiveAllowedRoots: [URL]? {
+        if let allowedImageRoots { return allowedImageRoots }
+        if let workspaceRootURL { return [workspaceRootURL] }
+        return nil
     }
 
     public func updateNSView(_ webView: WKWebView, context: Context) {
         context.coordinator.clickMonitor?.onClick = onDocumentClick
         controller?.webView = webView
+        context.coordinator.imageHandler?.setAllowedRoots(effectiveAllowedRoots)
         context.coordinator.onWikiLink = onWikiLink
         context.coordinator.onLinkClick = onLinkClick
         context.coordinator.onSelectMissingImageSyntax = onSelectMissingImageSyntax
@@ -111,7 +124,8 @@ public struct MarkdownWebPreviewView: NSViewRepresentable {
         }
 
         let coordinator = context.coordinator
-        if coordinator.lastMarkdown != markdown || coordinator.lastAssetRevision != assetRevision {
+        let assetChanged = coordinator.lastAssetRevision != assetRevision
+        if coordinator.lastMarkdown != markdown || assetChanged {
             configurePDFEmbeds(coordinator)
         } else {
             coordinator.pdfEmbeds.onOpen = onOpenPDFEmbed
@@ -134,13 +148,19 @@ public struct MarkdownWebPreviewView: NSViewRepresentable {
                 || context.coordinator.lastBaseURL != baseDirectoryURL
                 || context.coordinator.lastIsInsideWorkspace != isInsideWorkspace
                 || context.coordinator.lastLoadRemoteImages != loadRemoteImages
-                || context.coordinator.lastAssetRevision != assetRevision else {
+                || assetChanged else {
             return
         }
-        loadHTML(into: webView, coordinator: context.coordinator)
+        loadHTML(into: webView, coordinator: context.coordinator, immediate: assetChanged)
     }
 
-    private func loadHTML(into webView: WKWebView, coordinator: Coordinator) {
+    private func loadHTML(into webView: WKWebView, coordinator: Coordinator, immediate: Bool = false) {
+        let canPatchIncremental = coordinator.hasFinishedInitialLoad
+            && coordinator.lastTitle == title
+            && coordinator.lastBaseURL == baseDirectoryURL
+            && coordinator.lastIsInsideWorkspace == isInsideWorkspace
+            && coordinator.lastLoadRemoteImages == loadRemoteImages
+
         coordinator.lastMarkdown = markdown
         coordinator.lastTitle = title
         coordinator.lastBaseURL = baseDirectoryURL
@@ -163,8 +183,52 @@ public struct MarkdownWebPreviewView: NSViewRepresentable {
         )
         let (source, documentTitle, baseURL) = (markdown, title, baseDirectoryURL)
         coordinator.renderTask = Task { @MainActor [weak webView] in
-            do { try await Task.sleep(for: .milliseconds(120)) }
-            catch { return }
+            if !immediate {
+                do { try await Task.sleep(for: .milliseconds(80)) }
+                catch { return }
+            }
+            if canPatchIncremental, let webView {
+                let worker = Task.detached(priority: .userInitiated) {
+                    MarkdownHTMLRenderer(context: context).renderBodyHTML(source)
+                }
+                let bodyHTML = await withTaskCancellationHandler {
+                    await worker.value
+                } onCancel: {
+                    worker.cancel()
+                }
+                guard !Task.isCancelled else { return }
+                if let encoded = try? JSONEncoder().encode(bodyHTML),
+                   let jsonString = String(data: encoded, encoding: .utf8) {
+                    let patchScript = """
+                    (() => {
+                      const main = document.querySelector('main');
+                      if (!main) return false;
+                      const sx = window.scrollX;
+                      const sy = window.scrollY;
+                      main.innerHTML = \(jsonString);
+                      window.scrollTo(sx, sy);
+                      return true;
+                    })();
+                    """
+                    let patched = (try? await webView.evaluateJavaScript(patchScript) as? Bool) ?? false
+                    if patched {
+                        coordinator.pdfEmbeds.clear()
+                        coordinator.pdfEmbeds.install()
+                        if MathJaxPreview.hasMath(bodyHTML) {
+                            try? await MathJaxPreview.render(in: webView)
+                        }
+                        if MermaidPreview.hasDiagrams(bodyHTML), !Task.isCancelled {
+                            do {
+                                try await MermaidPreview.render(in: webView)
+                            } catch where !Task.isCancelled {
+                                await MermaidPreview.showUnavailable(in: webView)
+                            } catch {}
+                        }
+                        return
+                    }
+                }
+            }
+
             let worker = Task.detached(priority: .userInitiated) {
                 MarkdownHTMLRenderer(context: context).renderDocument(source, title: documentTitle)
             }
@@ -174,6 +238,7 @@ public struct MarkdownWebPreviewView: NSViewRepresentable {
                 worker.cancel()
             }
             guard !Task.isCancelled else { return }
+            coordinator.hasFinishedInitialLoad = false
             coordinator.pdfEmbeds.clear()
             coordinator.diagramNavigation = nil
             let navigation = webView?.loadHTMLString(html, baseURL: baseURL)
@@ -197,6 +262,8 @@ public struct MarkdownWebPreviewView: NSViewRepresentable {
     @MainActor
     public final class Coordinator: NSObject, WKNavigationDelegate {
         let pdfEmbeds = EmbeddedPDFWebBridge()
+        var imageHandler: MarkdownLocalImages?
+        var hasFinishedInitialLoad = false
         var lastMarkdown: String = ""
         var lastTitle: String = ""
         var lastBaseURL: URL?
@@ -234,6 +301,7 @@ public struct MarkdownWebPreviewView: NSViewRepresentable {
         }
 
         public func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+            hasFinishedInitialLoad = true
             pdfEmbeds.install()
             if let slug = pendingHeadingSlug, !slug.isEmpty {
                 pendingHeadingSlug = nil

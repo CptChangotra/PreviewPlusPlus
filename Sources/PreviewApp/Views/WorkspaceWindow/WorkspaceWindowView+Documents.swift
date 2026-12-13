@@ -92,8 +92,9 @@ extension WorkspaceWindowView {
             MarkdownWorkspaceView(
                 text: markdownBinding,
                 title: tab.title,
-                baseDirectoryURL: tab.fileURL.deletingLastPathComponent(),
+                baseDirectoryURL: tab.isUntitled ? nil : tab.fileURL.deletingLastPathComponent(),
                 workspaceRootURL: isInsideWS ? session.workspace.rootURL : nil,
+                allowedImageRoots: session.allowedMarkdownImageRoots(for: tab.id),
                 workspaceFileNames: session.workspaceFileNames,
                 viewMode: Binding(
                     get: { session.markdownViewMode(for: tab.id) },
@@ -115,6 +116,12 @@ extension WorkspaceWindowView {
                 },
                 onAsyncImageInsert: { urls, data, range, textView in
                     session.handleAsyncMarkdownImageInsert(urls: urls, imageData: data, insertionRange: range, in: textView, for: tab.id)
+                },
+                onPasteImages: { payloads, range, textView in
+                    session.pasteMarkdownImages(payloads, insertionRange: range, in: textView, for: tab.id)
+                },
+                onImagePasteError: { message in
+                    session.showStatus(message, duration: 6)
                 },
                 onRenderedImageDrop: { urls, data in
                     session.handleRenderedMarkdownImageDrop(urls: urls, imageData: data, for: tab.id)

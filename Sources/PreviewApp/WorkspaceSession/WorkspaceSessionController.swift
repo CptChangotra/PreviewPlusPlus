@@ -132,6 +132,9 @@ public final class WorkspaceSessionController {
     public var independentFileNotice: IndependentFileNotice?
     var shownWikilinkNoticePaths: Set<String> = []
     @ObservationIgnored var pendingUploadTokens: [String: UUID] = [:]
+    @ObservationIgnored var untitledAssetFolders: [UUID: URL] = [:]
+    @ObservationIgnored var untitledPastedImages: [UUID: [(tempURL: URL, linkTarget: String)]] = [:]
+    @ObservationIgnored public var largeImagePasteCompletion: (() -> Void)?
 
     public var imageRotations: [UUID: Double] = [:]
 

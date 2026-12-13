@@ -22,6 +22,7 @@ extension WorkspaceSessionController {
     }
 
     func scheduleAutosave(_ tabID: UUID) {
+        if tabs.first(where: { $0.id == tabID })?.isUntitled == true { return }
         autosaveTasks[tabID]?.cancel()
         autosaveTasks[tabID] = Task { [weak self] in
             do { try await Task.sleep(for: .seconds(1)) }
@@ -35,6 +36,7 @@ extension WorkspaceSessionController {
     func checkForExternalDocumentChange(_ tabID: UUID) {
         guard let tab = tabs.first(where: { $0.id == tabID }),
               tab.kind != .graph,
+              !tab.isUntitled,
               let version = documentVersions[tabID] else { return }
         do {
             let current = try DocumentFileVersion.read(at: tab.fileURL)
@@ -94,6 +96,9 @@ extension WorkspaceSessionController {
     @discardableResult
     func saveDocument(_ tabID: UUID) -> Bool {
         guard let tab = tabs.first(where: { $0.id == tabID }) else { return false }
+        if tab.isUntitled {
+            return saveDocumentAs(tab)
+        }
         guard let version = documentVersions[tabID] else { return false }
 
         do {
@@ -178,7 +183,9 @@ extension WorkspaceSessionController {
     private func saveDocumentAs(_ tab: TabState) -> Bool {
         if activeFreeTextSession?.tabID == tab.id { finishFreeTextEditing() }
         let panel = NSSavePanel()
-        panel.directoryURL = tab.fileURL.deletingLastPathComponent()
+        if !tab.isUntitled {
+            panel.directoryURL = tab.fileURL.deletingLastPathComponent()
+        }
         switch tab.kind {
         case .pdf:
             guard pdfDocuments[tab.id]?.isLocked == false else { return false }
@@ -191,24 +198,39 @@ extension WorkspaceSessionController {
         }
         panel.nameFieldStringValue = tab.title
         guard panel.runModal() == .OK, let destination = panel.url?.resolvingSymlinksInPath() else { return false }
+        return saveDocumentAs(tab, to: destination)
+    }
+
+    @discardableResult
+    public func saveUntitledMarkdownTab(_ tabID: UUID, to destination: URL) -> Bool {
+        guard let tab = tabs.first(where: { $0.id == tabID }) else { return false }
+        return saveDocumentAs(tab, to: destination.resolvingSymlinksInPath())
+    }
+
+    private func saveDocumentAs(_ tab: TabState, to destination: URL) -> Bool {
         let source = tab.fileURL.resolvingSymlinksInPath()
-        if destination.path == source.path {
+        if !tab.isUntitled && destination.path == source.path {
             return saveDocument(tab.id)
         }
         guard !tabs.contains(where: {
-            $0.id != tab.id && $0.fileURL.resolvingSymlinksInPath().path == destination.path
+            $0.id != tab.id && !$0.isUntitled && $0.fileURL.resolvingSymlinksInPath().path == destination.path
         }) else {
             showStatus("That file is already open in another tab.", duration: 6)
             return false
         }
 
         do {
-            try writeDocument(tab, to: destination)
+            if tab.kind == .markdown, tab.isUntitled {
+                try migrateUntitledAttachmentsAndWriteMarkdown(tabID: tab.id, to: destination)
+            } else {
+                try writeDocument(tab, to: destination)
+            }
             guard let version = try DocumentFileVersion.read(at: destination),
                   let index = tabs.firstIndex(where: { $0.id == tab.id }) else { return false }
             tabs[index].filePath = destination.path
             tabs[index].title = destination.lastPathComponent
             finishSave(tab.id, version: version)
+            markdownAssetRevision += 1
             refreshFileTree()
             persistTabsAndUI()
             showStatus("Saved as \(destination.lastPathComponent)")
@@ -218,6 +240,53 @@ extension WorkspaceSessionController {
             documentSaveErrors[tab.id] = message
             showStatus(message, duration: 6)
             return false
+        }
+    }
+
+    private func migrateUntitledAttachmentsAndWriteMarkdown(tabID: UUID, to destination: URL) throws {
+        var content = markdownTexts[tabID] ?? ""
+        let pending = untitledPastedImages[tabID] ?? []
+        if !pending.isEmpty {
+            let settings = coordinator.appSettings
+            let destFolder = coordinator.fileSystem.markdownImagePasteFolderURL(
+                for: destination,
+                mode: settings.imagePasteFolderMode,
+                customFolderName: settings.customAttachmentFolderName,
+                workspaceRootURL: workspace.rootURL
+            )
+            try FileManager.default.createDirectory(at: destFolder, withIntermediateDirectories: true)
+
+            var movedPairs: [(from: URL, to: URL)] = []
+            do {
+                for item in pending {
+                    guard FileManager.default.fileExists(atPath: item.tempURL.path) else { continue }
+                    let stem = item.tempURL.deletingPathExtension().lastPathComponent
+                    let ext = item.tempURL.pathExtension
+                    let target = coordinator.fileSystem.uniqueImagePasteURL(stem: stem, extension: ext, in: destFolder)
+                    try FileManager.default.moveItem(at: item.tempURL, to: target)
+                    movedPairs.append((from: item.tempURL, to: target))
+
+                    let newLink = coordinator.fileSystem.formatStandardMarkdownImageLink(to: target, from: destination)
+                    let oldLink = "![image](\(item.linkTarget))"
+                    content = content.replacingOccurrences(of: oldLink, with: newLink)
+                }
+            } catch {
+                for pair in movedPairs.reversed() {
+                    try? FileManager.default.moveItem(at: pair.to, to: pair.from)
+                }
+                throw error
+            }
+        }
+
+        // Write Markdown file atomically in the same save flow.
+        try content.write(to: destination, atomically: true, encoding: .utf8)
+        markdownTexts[tabID] = content
+        if let tv = markdownController(for: tabID).textView, !tv.string.utf16.elementsEqual(content.utf16) {
+            tv.string = content
+        }
+        untitledPastedImages.removeValue(forKey: tabID)
+        if let tempFolder = untitledAssetFolders.removeValue(forKey: tabID) {
+            try? FileManager.default.removeItem(at: tempFolder)
         }
     }
 }

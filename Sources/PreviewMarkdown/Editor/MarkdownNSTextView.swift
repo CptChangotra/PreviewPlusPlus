@@ -9,6 +9,8 @@ final class MarkdownNSTextView: NSTextView {
     var onEscapePressed: (() -> Void)?
     var onImageDrop: (([URL], Data?) -> String?)?
     var onAsyncImageInsert: (([URL], Data?, NSRange, NSTextView) -> Void)?
+    var onPasteImages: (([ImagePastePayload], NSRange, NSTextView) -> Void)?
+    var onImagePasteError: ((String) -> Void)?
     var onBlockedImageDropOrPaste: (() -> Void)?
     var onLinkClick: ((MarkdownRenderedLinkClick) -> Void)?
     var onClearImageSelection: (() -> Void)?
@@ -134,15 +136,41 @@ final class MarkdownNSTextView: NSTextView {
         onEscapePressed?()
     }
 
+    override func validateUserInterfaceItem(_ item: any NSValidatedUserInterfaceItem) -> Bool {
+        if item.action == #selector(NSText.paste(_:)) {
+            if ImagePasteboardReader.route(for: .general, focus: .markdownEditor) == .markdownImagePaste {
+                return isEditable
+            }
+        }
+        return super.validateUserInterfaceItem(item)
+    }
+
     override func paste(_ sender: Any?) {
         let board = NSPasteboard.general
+        let route = ImagePasteboardReader.route(for: board, focus: .markdownEditor)
+        guard route == .markdownImagePaste else {
+            super.paste(sender)
+            return
+        }
+        if let onPasteImages {
+            switch ImagePasteboardReader.read(from: board) {
+            case .images(let payloads):
+                onPasteImages(payloads, selectedRange(), self)
+                return
+            case .error(let error):
+                onImagePasteError?(error.localizedDescription)
+                return
+            case .fallthroughToDefault:
+                super.paste(sender)
+                return
+            }
+        }
         let files = imageFiles(on: board)
         if !files.isEmpty {
             handleImagePayload(files: files, imageData: nil, insertAt: selectedRange())
             return
         }
-        if board.availableType(from: [.string]) == nil,
-           let rawData = pastedImageData(from: board) {
+        if let rawData = pastedImageData(from: board) {
             handleImagePayload(files: [], imageData: rawData, insertAt: selectedRange())
             return
         }

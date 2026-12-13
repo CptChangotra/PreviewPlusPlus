@@ -71,7 +71,7 @@ extension MarkdownHTMLRenderer {
                 return isImage ? groups[2] : groups[2]
             }
             if isImage {
-                guard context.isInsideWorkspace else {
+                guard context.isInsideWorkspace || context.resolveImageURL != nil else {
                     return protect(groups[0])
                 }
                 let rawAlt = replacingRegex("\u{0007}[0-9]+\u{0007}", in: groups[2]) { _ in "" }

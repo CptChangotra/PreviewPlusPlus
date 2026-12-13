@@ -10,6 +10,7 @@ public struct MarkdownWorkspaceView: View {
     public let title: String
     public let baseDirectoryURL: URL?
     public var workspaceRootURL: URL?
+    public var allowedImageRoots: [URL]?
     public let workspaceFileNames: [String]
     @Binding public var viewMode: MarkdownViewMode
     @ObservedObject public var controller: MarkdownEditorController
@@ -25,6 +26,8 @@ public struct MarkdownWorkspaceView: View {
     public var onImageAction: ((InlineImageContextAction) -> Void)?
     public var onImageDrop: (([URL], Data?) -> String?)?
     public var onAsyncImageInsert: (([URL], Data?, NSRange, NSTextView) -> Void)?
+    public var onPasteImages: (([ImagePastePayload], NSRange, NSTextView) -> Void)?
+    public var onImagePasteError: ((String) -> Void)?
     public var onRenderedImageDrop: (([URL], Data?) -> Void)?
     public var onBlockedImageDropOrPaste: (() -> Void)?
     public var onDocumentClick: (() -> Void)?
@@ -36,6 +39,7 @@ public struct MarkdownWorkspaceView: View {
         title: String,
         baseDirectoryURL: URL? = nil,
         workspaceRootURL: URL? = nil,
+        allowedImageRoots: [URL]? = nil,
         workspaceFileNames: [String] = [],
         viewMode: Binding<MarkdownViewMode>,
         controller: MarkdownEditorController,
@@ -51,6 +55,8 @@ public struct MarkdownWorkspaceView: View {
         onImageAction: ((InlineImageContextAction) -> Void)? = nil,
         onImageDrop: (([URL], Data?) -> String?)? = nil,
         onAsyncImageInsert: (([URL], Data?, NSRange, NSTextView) -> Void)? = nil,
+        onPasteImages: (([ImagePastePayload], NSRange, NSTextView) -> Void)? = nil,
+        onImagePasteError: ((String) -> Void)? = nil,
         onRenderedImageDrop: (([URL], Data?) -> Void)? = nil,
         onBlockedImageDropOrPaste: (() -> Void)? = nil,
         onDocumentClick: (() -> Void)? = nil
@@ -59,6 +65,7 @@ public struct MarkdownWorkspaceView: View {
         self.title = title
         self.baseDirectoryURL = baseDirectoryURL
         self.workspaceRootURL = workspaceRootURL
+        self.allowedImageRoots = allowedImageRoots
         self.workspaceFileNames = workspaceFileNames
         self._viewMode = viewMode
         self.controller = controller
@@ -74,6 +81,8 @@ public struct MarkdownWorkspaceView: View {
         self.onImageAction = onImageAction
         self.onImageDrop = onImageDrop
         self.onAsyncImageInsert = onAsyncImageInsert
+        self.onPasteImages = onPasteImages
+        self.onImagePasteError = onImagePasteError
         self.onRenderedImageDrop = onRenderedImageDrop
         self.onBlockedImageDropOrPaste = onBlockedImageDropOrPaste
         self.onDocumentClick = onDocumentClick
@@ -106,6 +115,8 @@ public struct MarkdownWorkspaceView: View {
                             },
                             onImageDrop: onImageDrop,
                             onAsyncImageInsert: onAsyncImageInsert,
+                            onPasteImages: onPasteImages,
+                            onImagePasteError: onImagePasteError,
                             onBlockedImageDropOrPaste: onBlockedImageDropOrPaste,
                             onDocumentClick: onDocumentClick
                         )
@@ -141,6 +152,7 @@ public struct MarkdownWorkspaceView: View {
                         title: title,
                         baseDirectoryURL: baseDirectoryURL,
                         workspaceRootURL: workspaceRootURL,
+                        allowedImageRoots: allowedImageRoots,
                         isInsideWorkspace: isInsideWorkspace,
                         loadRemoteImages: loadRemoteImages,
                         assetRevision: assetRevision,
