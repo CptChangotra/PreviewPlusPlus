@@ -2,6 +2,24 @@
 
 All notable changes to **Preview++** are documented in this file.
 
+## [Unreleased] - 2026-12-14
+
+### Paste images straight into notes and PDFs
+- **Markdown notes**: Copy a screenshot, photo, or image file and press Command-V in your note to save it cleanly beside your document and insert a standard `![image](...)` link. Unsaved notes hold pasted images temporarily and move them into place with updated links the moment you save. Live preview updates smoothly without jumping your scroll position.
+- **PDFs**: Press Command-V on any PDF page to place an image right in view. Drag to move, nudge with the arrow keys, resize from any edge or corner (hold Shift to stretch freely or Option to resize from the center), and rotate freely (or turn 90 degrees at a time with Command-Option-L / Command-Option-R).
+- **Non-destructive PDF cropping**: Double-click a pasted image or press Return to crop it. The trimmed-away edges stay tucked inside the saved file so you can readjust or reset the crop even after closing and reopening the PDF. Transparency, wide-color (Display P3) images, large JPEGs, and rotated pages all save and look identical when reopened.
+
+### Faster, smarter PDF Text Box panel
+- **Always ready when you need it**: The Text Box panel opens whenever the Text tool is active or one or more text boxes are selected, updating changes across multiple boxes at once and showing mixed indicators when boxes differ.
+- **Fonts, sizes, and presets**: Pick from any font installed on your Mac in a searchable dropdown where each font appears in its own typeface, with recent fonts at the top and a shortcut to the Mac Font Panel (`More Fonts…`). Adjust size with `-` / `+` buttons (hold to repeat; Option for half-point steps, Shift for jumps of 10), and save favorite styles with **Set as new default** (`Custom 1`, `Custom 2`, and so on).
+- **Readable colors & alignment**: Choose text and fill colors from vertical swatch lists (plus **None** for transparent boxes) with support for transparency and the Mac Color Panel. Preview++ automatically prevents your text color and fill color from matching or blending together, adjusting the contrasting color for you in a single Undo step with a small note explaining why. Alignment offers Left, Center, and Right buttons while leaving any existing justified boxes as they are until changed.
+- **Borders & dashes**: Toggle box borders on or off, step border thickness smoothly (remembering your last width when toggled back on), and switch between solid and crisp dashed borders that render consistently across Preview++ and other PDF viewers.
+
+### Changed & Fixed
+- **Gallery delete & page tools now always act on the right pages**: Deleting, rotating, duplicating, extracting, or reordering pages in the PDF thumbnail grid now targets the exact pages you clicked or multi-selected—never a neighboring or wrong page—and selects the next page afterward with full Undo/Redo support.
+- **Slide in, merge, and gallery drops always copy**: Combining PDFs via **Slide PDF In**, **Merge PDF**, or dropping PDFs into the page gallery now copies pages cleanly without ever moving, modifying, or deleting your original files, and skips or asks for a password on locked files.
+- **Drag-and-drop PDFs anywhere else without cluttering folders**: Dropping a PDF on the tab bar, sidebar, or window opens it in a new tab inside that workspace or group without copying the file into your workspace folder. If you close a dropped external PDF, delete the original file on your Mac, and press Command-Shift-T to reopen it, Preview++ still brings it back from a hidden temporary session backup and prompts you to choose a new save location. Non-PDF files continue to behave just as before.
+
 ## [1.2.0] - 2026-12-10
 
 ### Find what you need
