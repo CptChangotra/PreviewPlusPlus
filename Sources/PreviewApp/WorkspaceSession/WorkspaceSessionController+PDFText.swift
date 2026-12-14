@@ -272,9 +272,6 @@ extension WorkspaceSessionController {
         if let tabID = activeTab?.id, let last = selectedTextBoxes(in: tabID).last {
             return TextBoxStyle(annotation: last)
         }
-        if pdfInteractionMode == .freeText {
-            return toolTextBoxStyle ?? TextBoxPreferences.load()
-        }
         return nil
     }
 

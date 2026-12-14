@@ -7,10 +7,10 @@ struct TextBoxInspector: View {
     @Environment(\.colorSchemeContrast) private var colorSchemeContrast
 
     var body: some View {
-        if session.isTextBoxPanelVisible, let currentStyle = session.inspectorTextBoxStyle {
+        if session.isTextBoxPanelVisible {
             let inspection = session.textBoxInspectionState
             let style = Binding(
-                get: { session.inspectorTextBoxStyle ?? currentStyle },
+                get: { session.inspectorTextBoxStyle ?? session.toolTextBoxStyle ?? TextBoxPreferences.load() },
                 set: { session.updateInspectorTextBoxStyle($0) }
             )
             VStack(alignment: .leading, spacing: 8) {
