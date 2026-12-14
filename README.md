@@ -11,7 +11,7 @@ One window handles all your Assignment and Coursework flow! So you focus on what
 ![Swift 6](https://img.shields.io/badge/Swift-6.2-orange)
 
 ## Quick Install
-Paste this in terminal and hit enter.
+Paste this in terminal and hit enter. [Homebrew](https://brew.sh/) Required
 ```zsh
 brew trust --cask cptchangotra/tap/previewplusplus
 brew install --cask cptchangotra/tap/previewplusplus
