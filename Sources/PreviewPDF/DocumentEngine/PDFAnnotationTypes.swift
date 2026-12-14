@@ -5,6 +5,7 @@ import PreviewCore
 
 public enum PDFEngineError: Error, LocalizedError, Sendable {
     case unreadableDocument(URL)
+    case lockedDocument(URL)
     case invalidPageIndex(Int)
     case failedToRenderPage
     case failedToWriteDocument(URL)
@@ -13,6 +14,7 @@ public enum PDFEngineError: Error, LocalizedError, Sendable {
     public var errorDescription: String? {
         switch self {
         case .unreadableDocument(let url): "Could not open PDF at \(url.lastPathComponent)."
+        case .lockedDocument(let url): "Could not open \(url.lastPathComponent) because it is password-protected."
         case .invalidPageIndex(let index): "Invalid PDF page index: \(index)."
         case .failedToRenderPage: "Failed to render PDF page."
         case .failedToWriteDocument(let url): "Failed to save PDF to \(url.lastPathComponent)."

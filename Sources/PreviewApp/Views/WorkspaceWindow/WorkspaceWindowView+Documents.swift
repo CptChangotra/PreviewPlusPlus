@@ -436,30 +436,32 @@ extension WorkspaceWindowView {
     }
 
     private func pdfThumbnailRail(doc: PDFDocument, currentPage: Binding<Int>) -> some View {
-        ScrollView {
+        let pages: [(offset: Int, page: PDFPage)] = (0..<doc.pageCount).compactMap { idx in
+            doc.page(at: idx).map { (offset: idx, page: $0) }
+        }
+        return ScrollView {
             LazyVStack(spacing: 8) {
-                ForEach(0..<doc.pageCount, id: \.self) { index in
+                ForEach(pages, id: \.page) { entry in
+                    let index = entry.offset
                     let isSelected = currentPage.wrappedValue == index
-                    let thumb = coordinator.pdfEngine.thumbnail(for: doc, pageIndex: index, size: CGSize(width: 96, height: 126))
+                    let thumb = coordinator.pdfEngine.thumbnail(for: entry.page, in: doc, size: CGSize(width: 96, height: 126))
                     Button {
                         currentPage.wrappedValue = index
                     } label: {
                         VStack(spacing: 4) {
-                            if let thumb {
-                                Image(nsImage: thumb)
-                                    .resizable()
-                                    .aspectRatio(contentMode: .fit)
-                                    .frame(width: 82)
-                                    .clipShape(RoundedRectangle(cornerRadius: 4))
-                                    .overlay(
-                                        RoundedRectangle(cornerRadius: 4)
-                                            .strokeBorder(
-                                                isSelected ? session.workspace.color.swiftUIColor : Color.primary.opacity(0.12),
-                                                lineWidth: isSelected ? 2 : 1
-                                            )
-                                    )
-                            }
-                            Text("\(index + 1)")
+                            Image(nsImage: thumb)
+                                .resizable()
+                                .aspectRatio(contentMode: .fit)
+                                .frame(width: 82)
+                                .clipShape(RoundedRectangle(cornerRadius: 4))
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 4)
+                                        .strokeBorder(
+                                            isSelected ? session.workspace.color.swiftUIColor : Color.primary.opacity(0.12),
+                                            lineWidth: isSelected ? 2 : 1
+                                        )
+                                )
+                            Text(entry.page.label ?? "\(index + 1)")
                                 .font(.caption2.monospacedDigit())
                                 .foregroundStyle(AppSurfaceColors.sidebarLabel)
                         }

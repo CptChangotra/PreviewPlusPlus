@@ -385,21 +385,25 @@ extension WorkspaceSessionController {
         cleanPDFSnapshots[tabID] = PDFDocumentContentSnapshot(document: doc)
     }
 
-    func refreshPDFDirtyBySnapshot(_ tabID: UUID) {
+    func refreshPDFDirtyBySnapshot(_ tabID: UUID, reloadView: Bool = false) {
         if let baseline = cleanPDFSnapshots[tabID],
            let doc = pdfDocuments[tabID],
            PDFDocumentContentSnapshot(document: doc) == baseline {
             pdfDirtyTabs.remove(tabID)
             autosaveTasks.removeValue(forKey: tabID)?.cancel()
             pdfAnnotationRevisions[tabID, default: 0] += 1
+            if reloadView {
+                pdfRevisions[tabID, default: 0] += 1
+            }
             return
         }
-        markPDFDirty(tabID)
+        markPDFDirty(tabID, reloadView: reloadView)
     }
 }
 
 public struct PDFDocumentContentSnapshot: Equatable {
     struct PageSnapshot: Equatable {
+        let pageIdentity: ObjectIdentifier
         let rotation: Int
         let bounds: CGRect
         let annotations: [AnnotationSnapshot]
@@ -445,6 +449,7 @@ public struct PDFDocumentContentSnapshot: Equatable {
         for idx in 0..<document.pageCount {
             guard let page = document.page(at: idx) else { continue }
             list.append(PageSnapshot(
+                pageIdentity: ObjectIdentifier(page),
                 rotation: page.rotation,
                 bounds: page.bounds(for: .cropBox),
                 annotations: page.annotations.map(AnnotationSnapshot.init)

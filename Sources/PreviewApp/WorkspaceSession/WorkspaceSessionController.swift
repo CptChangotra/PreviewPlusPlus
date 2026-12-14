@@ -154,6 +154,8 @@ public final class WorkspaceSessionController {
     public let textBoxController = TextBoxController()
     public let imageObjectController = ImageObjectController()
     @ObservationIgnored var cleanPDFSnapshots: [UUID: PDFDocumentContentSnapshot] = [:]
+    public var selectedGalleryPageIDs: [UUID: Set<ObjectIdentifier>] = [:]
+    @ObservationIgnored var lastGalleryAnchorPageID: [UUID: ObjectIdentifier] = [:]
     @ObservationIgnored var textBoxInspectorFrame: CGRect = .zero
     var pdfRecognizedPages: [UUID: [Int: [RecognizedTextLine]]] = [:]
     var pdfOCRRevisions: [UUID: Int] = [:]

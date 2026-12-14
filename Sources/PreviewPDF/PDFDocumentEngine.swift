@@ -16,6 +16,21 @@ public final class PDFDocumentEngine: @unchecked Sendable {
         return document
     }
 
+    public func openUnlockedDocument(at url: URL, passwordProvider: ((URL) -> String?)? = nil) throws -> PDFDocument {
+        let document = try openDocument(at: url)
+        if document.isLocked {
+            if let password = passwordProvider?(url), document.unlock(withPassword: password), !document.isLocked {
+                guard document.pageCount > 0 else { throw PDFEngineError.unreadableDocument(url) }
+                return document
+            }
+            throw PDFEngineError.lockedDocument(url)
+        }
+        guard document.pageCount > 0 else {
+            throw PDFEngineError.unreadableDocument(url)
+        }
+        return document
+    }
+
     public func save(
         _ document: PDFDocument, to url: URL, flattenAnnotations: Bool = false, beforeCommit: () throws -> Void = {}
     ) throws {
