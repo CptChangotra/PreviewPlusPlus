@@ -143,8 +143,38 @@ extension PDFCanvasView {
 
             if lastAnnotationRevision != parent.annotationRevision {
                 lastAnnotationRevision = parent.annotationRevision
-                pdfView.setNeedsDisplay(pdfView.bounds)
-                pdfView.documentView?.setNeedsDisplay(pdfView.documentView?.bounds ?? .zero)
+                invalidateAnnotationsDisplay(in: pdfView)
+            }
+        }
+
+        func invalidateAnnotationsDisplay(in pdfView: PDFView) {
+            if let doc = pdfView.document {
+                let pagesToInvalidate: [PDFPage] = doc.pageCount <= 200
+                    ? (0..<doc.pageCount).compactMap { doc.page(at: $0) }
+                    : Array(Set(pdfView.visiblePages + (pdfView.currentPage.map { [$0] } ?? [])))
+                for page in pagesToInvalidate {
+                    pdfView.annotationsChanged(on: page)
+                }
+            }
+            invalidateViewTree(pdfView)
+            updatePageOverlays()
+        }
+
+        private func invalidateViewTree(_ view: NSView) {
+            view.setNeedsDisplay(view.bounds)
+            invalidateLayerTree(view.layer)
+            for subview in view.subviews {
+                invalidateViewTree(subview)
+            }
+        }
+
+        private func invalidateLayerTree(_ layer: CALayer?) {
+            guard let layer else { return }
+            layer.setNeedsDisplay()
+            if let sublayers = layer.sublayers {
+                for sub in sublayers {
+                    invalidateLayerTree(sub)
+                }
             }
         }
 

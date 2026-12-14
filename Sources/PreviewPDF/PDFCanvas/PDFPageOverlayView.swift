@@ -13,6 +13,8 @@ final class PDFPageOverlayView: NSView {
         self.page = page
         self.coordinator = coordinator
         super.init(frame: .zero)
+        wantsLayer = true
+        layerContentsRedrawPolicy = .onSetNeedsDisplay
     }
 
     required init?(coder: NSCoder) { nil }
@@ -196,7 +198,7 @@ final class PDFPageOverlayView: NSView {
         // 1. When transforming or cropping, paint underlying PDF page content over the original annotation rect
         // so the committed annotation stays hidden without mutating the PDFAnnotation.
         if isTransforming, let underlyingBounds {
-            let hideRect = convert(pdfView.convert(underlyingBounds, from: page), from: pdfView).insetBy(dx: -2, dy: -2)
+            let hideRect = convert(pdfView.convert(underlyingBounds, from: page), from: pdfView).insetBy(dx: -8, dy: -8)
             cg.saveGState()
             cg.clip(to: hideRect)
             NSColor.white.setFill()
