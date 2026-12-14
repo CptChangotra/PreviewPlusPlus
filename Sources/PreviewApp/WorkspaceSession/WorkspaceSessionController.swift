@@ -154,6 +154,7 @@ public final class WorkspaceSessionController {
     public let textBoxController = TextBoxController()
     public let imageObjectController = ImageObjectController()
     @ObservationIgnored var cleanPDFSnapshots: [UUID: PDFDocumentContentSnapshot] = [:]
+    @ObservationIgnored public var onRequestSaveAsURL: ((TabState) -> URL?)?
     public var selectedGalleryPageIDs: [UUID: Set<ObjectIdentifier>] = [:]
     @ObservationIgnored var lastGalleryAnchorPageID: [UUID: ObjectIdentifier] = [:]
     @ObservationIgnored var textBoxInspectorFrame: CGRect = .zero

@@ -83,6 +83,9 @@ struct VerticalTabsSpaceView: View {
             }
         }
         .fixedSize(horizontal: false, vertical: !session.tabs.isEmpty)
+        .onDrop(of: [.fileURL], isTargeted: nil) { providers in
+            WorkspaceFileDrop.accept(providers, in: session, openInTab: true)
+        }
         .onChange(of: pageCount) { _, count in
             currentPage = min(currentPage, count - 1)
         }

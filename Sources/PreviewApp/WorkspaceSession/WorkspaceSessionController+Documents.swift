@@ -114,6 +114,57 @@ extension WorkspaceSessionController {
         persistTabsAndUI()
     }
 
+    public func receiveDroppedPDF(_ url: URL) {
+        if isWorkspaceAutoOpenActive {
+            becomeIndependentWindow()
+        }
+        let file = url.standardizedFileURL
+        guard file.isFileURL, DocumentKind.detect(for: file) == .pdf else { return }
+
+        if activeGroup?.isIndependent != true,
+           let root = workspace.rootURL,
+           isURLInsideWorkspaceFolder(file, rootURL: root) {
+            openFile(file, inNewTab: true, allowOutsideWorkspacePrompt: false)
+            return
+        }
+
+        if activeGroup != nil {
+            addFileToActiveGroup(file)
+        }
+
+        if let existing = tabs.first(where: { $0.filePath == file.path }) {
+            selectTab(existing.id)
+            return
+        }
+
+        let sessionID = coordinator.windowKey(for: self)
+        let cacheResult = coordinator.foreignFileCache.cacheFile(file, forSession: sessionID)
+        var cacheEntry: ForeignFileCacheEntry?
+        switch cacheResult {
+        case .cached(let entry):
+            cacheEntry = entry
+        case .capExceeded:
+            showStatus("Foreign file cache limit reached (500 MB); opened “\(file.lastPathComponent)” without restore snapshot.")
+        case .failed:
+            break
+        }
+
+        let tab = TabState(
+            workspaceID: workspace.id,
+            filePath: file.path,
+            title: file.lastPathComponent,
+            kind: .pdf,
+            orderIndex: tabs.count,
+            isForeignFile: true,
+            isOpenedFromMissingOriginalCache: false,
+            foreignCacheEntry: cacheEntry
+        )
+        tabs.append(tab)
+        newPDFTabIDs.insert(tab.id)
+        activateTab(tab.id)
+        persistTabsAndUI()
+    }
+
     func isURLInsideWorkspaceFolder(_ fileURL: URL, rootURL: URL) -> Bool {
         WorkspaceScopeGate.isInsideWorkspace(fileURL: fileURL, workspaceRootURL: rootURL)
     }
@@ -192,13 +243,25 @@ extension WorkspaceSessionController {
             switch tab.kind {
             case .pdf:
                 guard pdfDocuments[tabID] == nil else { return }
-                let (document, version) = try DocumentFileVersion.checkedRead(at: tab.fileURL) {
-                    try coordinator.pdfEngine.openDocument(at: tab.fileURL)
+                if tab.isOpenedFromMissingOriginalCache {
+                    guard let cacheURL = coordinator.foreignFileCache.cacheFileURL(for: tab.foreignCacheEntry) else {
+                        throw DocumentFileError.missing
+                    }
+                    let document = try coordinator.pdfEngine.openDocument(at: cacheURL)
+                    pdfDocuments[tabID] = document
+                    pdfRevisions[tabID] = 0
+                    documentVersions.removeValue(forKey: tabID)
+                    captureCleanPDFSnapshot(for: tabID)
+                    showStatus("Opened “\(tab.title)” — original file not found, opened from session cache")
+                } else {
+                    let (document, version) = try DocumentFileVersion.checkedRead(at: tab.fileURL) {
+                        try coordinator.pdfEngine.openDocument(at: tab.fileURL)
+                    }
+                    pdfDocuments[tabID] = document
+                    pdfRevisions[tabID] = 0
+                    documentVersions[tabID] = version
+                    captureCleanPDFSnapshot(for: tabID)
                 }
-                pdfDocuments[tabID] = document
-                pdfRevisions[tabID] = 0
-                documentVersions[tabID] = version
-                captureCleanPDFSnapshot(for: tabID)
             case .markdown:
                 guard markdownTexts[tabID] == nil else { return }
                 let (content, version) = try DocumentFileVersion.checkedRead(at: tab.fileURL) {
