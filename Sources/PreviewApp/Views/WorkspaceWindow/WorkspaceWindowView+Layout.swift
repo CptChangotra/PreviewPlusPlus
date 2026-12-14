@@ -74,7 +74,7 @@ extension WorkspaceWindowView {
                     }
             }
             .overlay(alignment: .topTrailing) {
-                if session.inspectorTextBoxStyle != nil {
+                if session.isTextBoxPanelVisible {
                     TextBoxInspector(session: session)
                         .onGeometryChange(for: CGRect.self) { proxy in
                             proxy.frame(in: .named("workspaceWindow"))

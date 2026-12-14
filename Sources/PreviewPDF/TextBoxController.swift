@@ -8,19 +8,48 @@ public struct TextBoxStyle: Equatable {
     public var fill: NSColor?
     public var borderWidth: CGFloat = 0
     public var borderDash: [NSNumber] = []
+    public var borderColor: NSColor?
     public var alignment: NSTextAlignment = .left
+
+    public static func scaledDashPattern(forLineWidth width: CGFloat) -> [NSNumber] {
+        let clampedWidth = max(0.5, Double(width))
+        let dash = max(2.0, (clampedWidth * 3.0 * 100.0).rounded() / 100.0)
+        let gap = max((2.0 * 2.0 / 3.0 * 100.0).rounded() / 100.0, (dash * 2.0 / 3.0 * 100.0).rounded() / 100.0)
+        return [NSNumber(value: dash), NSNumber(value: gap)]
+    }
 
     public init() {}
 
     public init(annotation: PDFAnnotation) {
-        font = annotation.font ?? font
+        if let custom = annotation as? PDFFreeTextBoxAnnotation,
+           let pair = custom.preservedFont,
+           annotation.font == pair.observed {
+            font = pair.exact
+        } else {
+            font = annotation.font ?? font
+        }
         textColor = annotation.fontColor ?? textColor
         fill = annotation.interiorColor
         if let border = annotation.border {
             borderWidth = border.lineWidth
             borderDash = border.dashPattern?.compactMap { $0 as? NSNumber } ?? []
+            if borderWidth > 0 {
+                if let custom = annotation as? PDFFreeTextBoxAnnotation, let c = custom.strokeBorderColor {
+                    borderColor = c
+                } else if annotation.color != .clear, annotation.color != annotation.interiorColor {
+                    borderColor = annotation.color
+                }
+            }
         }
-        alignment = annotation.alignment
+        let quaddingKey = PDFAnnotationKey(rawValue: "/Q")
+        if let pair = (annotation as? PDFFreeTextBoxAnnotation)?.preservedAlignment,
+           annotation.alignment == pair.observed {
+            alignment = pair.exact
+        } else if let q = annotation.value(forAnnotationKey: quaddingKey) as? Int, q == 3 {
+            alignment = .justified
+        } else {
+            alignment = annotation.alignment
+        }
     }
 
     func applyingChanges(from original: Self, to target: Self) -> Self {
@@ -36,12 +65,16 @@ public struct TextBoxStyle: Equatable {
         if original.fill != fill { result.fill = fill }
         if original.borderWidth != borderWidth { result.borderWidth = borderWidth }
         if original.borderDash != borderDash { result.borderDash = borderDash }
+        if original.borderColor != borderColor { result.borderColor = borderColor }
         if original.alignment != alignment { result.alignment = alignment }
         return result
     }
 
     func applyChanges(from old: Self?, to annotation: PDFAnnotation) {
-        if old?.font != font { annotation.font = font }
+        if old?.font != font {
+            annotation.font = font
+            (annotation as? PDFFreeTextBoxAnnotation)?.preservedFont = (observed: annotation.font, exact: font)
+        }
         if old?.textColor != textColor { annotation.fontColor = textColor }
         if old == nil || old?.fill != fill {
             // PDFKit writes /IC but paints the FreeText background using /C.
@@ -52,14 +85,22 @@ public struct TextBoxStyle: Equatable {
                 annotation.removeValue(forAnnotationKey: .interiorColor)
             }
         }
-        if old?.borderWidth != borderWidth || old?.borderDash != borderDash {
+        if old?.borderWidth != borderWidth || old?.borderDash != borderDash || old?.borderColor != borderColor {
             let border = annotation.border ?? PDFBorder()
             border.lineWidth = borderWidth
             border.style = borderDash.isEmpty ? .solid : .dashed
             border.dashPattern = borderDash
             annotation.border = border
+            (annotation as? PDFFreeTextBoxAnnotation)?.strokeBorderColor = borderColor
         }
-        if old?.alignment != alignment { annotation.alignment = alignment }
+        if old?.alignment != alignment {
+            annotation.alignment = alignment
+            if alignment == .justified {
+                (annotation as? PDFFreeTextBoxAnnotation)?.preservedAlignment = (observed: annotation.alignment, exact: .justified)
+            } else {
+                (annotation as? PDFFreeTextBoxAnnotation)?.preservedAlignment = nil
+            }
+        }
     }
 }
 
@@ -140,8 +181,66 @@ public final class TextBoxController {
 
     public private(set) var phase: Phase = .idle
     public private(set) var editing: EditingSession?
+    private var holdSnapshots: [(annotation: PDFAnnotation, page: PDFPage, initial: TextBoxDraft)] = []
 
     public init() {}
+
+    public func beginCoalescedFormatHold(in document: PDFDocument) {
+        guard holdSnapshots.isEmpty, let selection else { return }
+        holdSnapshots = selection.annotations.compactMap { ann in
+            guard let page = ann.page, page.document === document else { return nil }
+            return (ann, page, TextBoxDraft(annotation: ann))
+        }
+    }
+
+    public func stepCoalescedFormatHold(
+        in document: PDFDocument,
+        displayBox: PDFDisplayBox,
+        apply: (inout TextBoxStyle) -> Void,
+        onPreviewChange: () -> Void
+    ) {
+        if holdSnapshots.isEmpty {
+            beginCoalescedFormatHold(in: document)
+        }
+        guard !holdSnapshots.isEmpty, !document.isLocked, !document.isEncrypted, document.allowsCommenting else { return }
+        for item in holdSnapshots {
+            var draft = TextBoxDraft(annotation: item.annotation)
+            let prev = draft
+            apply(&draft.style)
+            guard draft != prev else { continue }
+            if draft.style.font != prev.style.font {
+                draft.bounds = draft.fitted(to: item.page.bounds(for: displayBox))
+            }
+            draft.applyChanges(from: prev, to: item.annotation)
+        }
+        onPreviewChange()
+    }
+
+    public func endCoalescedFormatHold(
+        in document: PDFDocument,
+        undoManager: UndoManager,
+        actionName: String = "Format Text Boxes",
+        onChange: @escaping () -> Void
+    ) {
+        guard !holdSnapshots.isEmpty else { return }
+        let items = holdSnapshots
+        holdSnapshots = []
+        undoManager.beginUndoGrouping()
+        defer { undoManager.endUndoGrouping() }
+        for item in items {
+            let current = TextBoxDraft(annotation: item.annotation)
+            guard current != item.initial else { continue }
+            perform(
+                item.annotation,
+                from: Snapshot(page: item.page, draft: item.initial),
+                to: Snapshot(page: item.page, draft: current),
+                in: document,
+                undoManager: undoManager,
+                action: actionName,
+                onChange: onChange
+            )
+        }
+    }
 
     public func clearSelection() {
         if selection != nil { selection = nil }
@@ -267,7 +366,7 @@ public final class TextBoxController {
             } else {
                 draft.bounds = draft.fitted(to: session.page.bounds(for: session.displayBox))
             }
-            annotation = session.annotation ?? PDFAnnotation(bounds: draft.bounds, forType: .freeText, withProperties: nil)
+            annotation = session.annotation ?? PDFFreeTextBoxAnnotation(bounds: draft.bounds, forType: .freeText, withProperties: nil)
             after = Snapshot(page: session.page, draft: draft)
             action = session.annotation == nil ? "Add Text Box" : "Edit Text Box"
         }

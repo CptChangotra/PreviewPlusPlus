@@ -152,6 +152,8 @@ public final class WorkspaceSessionController {
     public var pendingSignatureForPlacement: SavedSignature?
     public var pendingImageForPlacement: NSImage?
     public let textBoxController = TextBoxController()
+    public var toolTextBoxStyle: TextBoxStyle?
+    public var textBoxConflictNotice: String?
     public let imageObjectController = ImageObjectController()
     @ObservationIgnored var cleanPDFSnapshots: [UUID: PDFDocumentContentSnapshot] = [:]
     @ObservationIgnored public var onRequestSaveAsURL: ((TabState) -> URL?)?
