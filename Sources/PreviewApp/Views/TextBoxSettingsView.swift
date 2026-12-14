@@ -448,41 +448,25 @@ struct TextBoxFormatControls: View {
                 .help("Restore factory text colors")
             }
 
-            VStack(alignment: .leading, spacing: 4) {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 22, maximum: 24), spacing: 6)], alignment: .leading, spacing: 6) {
                 ForEach(Array(textPalette.enumerated()), id: \.offset) { index, color in
                     let isSelected = !isTextColorMixed && TextBoxColorMath.colorsEqual(style.textColor, color)
-                    HStack(spacing: 6) {
-                        Button {
-                            applyTextColorChoice(color)
-                        } label: {
-                            ColorSwatchRow(
-                                color: color,
-                                label: colorAccessibilityName(color),
-                                isSelected: isSelected,
-                                highContrast: colorSchemeContrast == .increased
-                            )
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("Text Color \(index + 1): \(colorAccessibilityName(color))")
-                        .accessibilityAddTraits(isSelected ? .isSelected : [])
-                        .contextMenu {
-                            Button("Edit Color…") { editTextPaletteColor(at: index) }
-                            if textPalette.count > 1 {
-                                Button("Remove Color", role: .destructive) { removeTextPaletteColor(at: index) }
-                            }
-                        }
-
-                        if isSelected {
-                            Button {
-                                editTextPaletteColor(at: index)
-                            } label: {
-                                Image(systemName: "pencil")
-                                    .font(.caption2)
-                                    .foregroundStyle(.secondary)
-                            }
-                            .buttonStyle(.borderless)
-                            .accessibilityLabel("Edit Selected Text Color")
-                            .help("Edit this color in Color Panel")
+                    Button {
+                        applyTextColorChoice(color)
+                    } label: {
+                        ColorSwatchDot(
+                            color: color,
+                            isSelected: isSelected,
+                            highContrast: colorSchemeContrast == .increased
+                        )
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Text Color \(index + 1): \(colorAccessibilityName(color))")
+                    .accessibilityAddTraits(isSelected ? .isSelected : [])
+                    .contextMenu {
+                        Button("Edit Color…") { editTextPaletteColor(at: index) }
+                        if textPalette.count > 1 {
+                            Button("Remove Color", role: .destructive) { removeTextPaletteColor(at: index) }
                         }
                     }
                 }
@@ -572,78 +556,53 @@ struct TextBoxFormatControls: View {
                 .help("Restore factory fill colors")
             }
 
-            VStack(alignment: .leading, spacing: 4) {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 22, maximum: 24), spacing: 6)], alignment: .leading, spacing: 6) {
                 let isNoneSelected = !isFillMixed && style.fill == nil
                 Button {
                     applyFillColorChoice(nil)
                 } label: {
-                    HStack(spacing: 6) {
-                        ZStack {
-                            Circle()
-                                .fill(Color.clear)
-                                .frame(width: 16, height: 16)
-                                .overlay {
-                                    Circle().strokeBorder(.secondary.opacity(0.6), lineWidth: 1)
-                                }
-                            Image(systemName: "line.diagonal")
-                                .font(.system(size: 10, weight: .semibold))
-                                .foregroundStyle(.secondary)
-                            if isNoneSelected {
-                                Circle().strokeBorder(Color.accentColor, lineWidth: 2)
-                                    .frame(width: 20, height: 20)
+                    ZStack {
+                        Circle()
+                            .fill(Color.clear)
+                            .frame(width: 18, height: 18)
+                            .overlay {
+                                Circle().strokeBorder(.secondary.opacity(0.6), lineWidth: 1)
                             }
-                        }
-                        Text("None")
-                            .font(.caption2)
-                        Spacer(minLength: 0)
+                        Image(systemName: "line.diagonal")
+                            .font(.system(size: 10, weight: .semibold))
+                            .foregroundStyle(.secondary)
                         if isNoneSelected {
-                            Image(systemName: "checkmark")
-                                .font(.caption2.weight(.bold))
-                                .foregroundStyle(Color.accentColor)
+                            Circle()
+                                .strokeBorder(Color.accentColor, lineWidth: 2)
+                                .frame(width: 23, height: 23)
                         }
                     }
-                    .padding(.vertical, 1)
-                    .contentShape(Rectangle())
+                    .frame(width: 23, height: 23)
+                    .contentShape(Circle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("No Fill")
                 .accessibilityAddTraits(isNoneSelected ? .isSelected : [])
-                .help("Transparent fill (no background color)")
+                .help("Transparent fill (None)")
 
                 ForEach(Array(fillPalette.enumerated()), id: \.offset) { index, color in
                     let isSelected = !isFillMixed && style.fill.map { TextBoxColorMath.colorsEqual($0, color) } == true
-                    HStack(spacing: 6) {
-                        Button {
-                            applyFillColorChoice(color)
-                        } label: {
-                            ColorSwatchRow(
-                                color: color,
-                                label: colorAccessibilityName(color),
-                                isSelected: isSelected,
-                                highContrast: colorSchemeContrast == .increased
-                            )
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("Fill Color \(index + 1): \(colorAccessibilityName(color))")
-                        .accessibilityAddTraits(isSelected ? .isSelected : [])
-                        .contextMenu {
-                            Button("Edit Color…") { editFillPaletteColor(at: index) }
-                            if fillPalette.count > 1 {
-                                Button("Remove Color", role: .destructive) { removeFillPaletteColor(at: index) }
-                            }
-                        }
-
-                        if isSelected {
-                            Button {
-                                editFillPaletteColor(at: index)
-                            } label: {
-                                Image(systemName: "pencil")
-                                    .font(.caption2)
-                                    .foregroundStyle(.secondary)
-                            }
-                            .buttonStyle(.borderless)
-                            .accessibilityLabel("Edit Selected Fill Color")
-                            .help("Edit this fill color in Color Panel")
+                    Button {
+                        applyFillColorChoice(color)
+                    } label: {
+                        ColorSwatchDot(
+                            color: color,
+                            isSelected: isSelected,
+                            highContrast: colorSchemeContrast == .increased
+                        )
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Fill Color \(index + 1): \(colorAccessibilityName(color))")
+                    .accessibilityAddTraits(isSelected ? .isSelected : [])
+                    .contextMenu {
+                        Button("Edit Color…") { editFillPaletteColor(at: index) }
+                        if fillPalette.count > 1 {
+                            Button("Remove Color", role: .destructive) { removeFillPaletteColor(at: index) }
                         }
                     }
                 }
@@ -1010,40 +969,32 @@ struct TextBoxFormatControls: View {
 
 // MARK: - Subcomponents
 
-private struct ColorSwatchRow: View {
+private struct ColorSwatchDot: View {
     let color: NSColor
-    let label: String
     let isSelected: Bool
     let highContrast: Bool
 
     var body: some View {
         let lum = TextBoxColorMath.relativeLuminance(color)
         let checkmarkColor: Color = lum > 0.55 ? .black : .white
-        HStack(spacing: 6) {
-            ZStack {
-                Circle()
-                    .fill(Color(nsColor: color))
-                    .frame(width: 18, height: 18)
-                    .overlay {
-                        Circle().strokeBorder(Color.primary.opacity(highContrast ? 0.55 : 0.25), lineWidth: highContrast ? 1.2 : 0.6)
-                    }
-                if isSelected {
-                    Image(systemName: "checkmark")
-                        .font(.system(size: 9, weight: .bold))
-                        .foregroundStyle(checkmarkColor)
-                    Circle()
-                        .strokeBorder(Color.accentColor, lineWidth: 2)
-                        .frame(width: 23, height: 23)
+        ZStack {
+            Circle()
+                .fill(Color(nsColor: color))
+                .frame(width: 18, height: 18)
+                .overlay {
+                    Circle().strokeBorder(Color.primary.opacity(highContrast ? 0.55 : 0.25), lineWidth: highContrast ? 1.2 : 0.6)
                 }
+            if isSelected {
+                Image(systemName: "checkmark")
+                    .font(.system(size: 9, weight: .bold))
+                    .foregroundStyle(checkmarkColor)
+                Circle()
+                    .strokeBorder(Color.accentColor, lineWidth: 2)
+                    .frame(width: 23, height: 23)
             }
-            Text(label)
-                .font(.caption2.monospacedDigit())
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-            Spacer(minLength: 0)
         }
-        .padding(.vertical, 1)
-        .contentShape(Rectangle())
+        .frame(width: 23, height: 23)
+        .contentShape(Circle())
     }
 }
 
