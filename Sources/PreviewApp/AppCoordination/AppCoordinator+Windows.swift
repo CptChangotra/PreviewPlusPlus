@@ -67,6 +67,7 @@ extension AppCoordinator {
         }
         openWindowsBySessionID.removeValue(forKey: sessionID)
         sessions.removeValue(forKey: sessionID)
+        foreignFileCache.purgeSession(sessionID)
         if initialLaunchWindowID == sessionID {
             initialLaunchWindowID = nil
         }

@@ -21,6 +21,9 @@ public struct TabState: Identifiable, Codable, Hashable, Sendable {
     public var splitGroupID: UUID?
     /// Relative width within the split group. Tab order determines the order of its panes.
     public var splitWeight: Double?
+    public var isForeignFile: Bool = false
+    public var isOpenedFromMissingOriginalCache: Bool = false
+    public var foreignCacheEntry: ForeignFileCacheEntry? = nil
 
     public init(
         id: UUID = UUID(),
@@ -38,7 +41,10 @@ public struct TabState: Identifiable, Codable, Hashable, Sendable {
         orderIndex: Int = 0,
         lastAccessedAt: Date = Date(),
         splitGroupID: UUID? = nil,
-        splitWeight: Double? = nil
+        splitWeight: Double? = nil,
+        isForeignFile: Bool = false,
+        isOpenedFromMissingOriginalCache: Bool = false,
+        foreignCacheEntry: ForeignFileCacheEntry? = nil
     ) {
         let url = URL(fileURLWithPath: filePath)
         self.id = id
@@ -58,6 +64,9 @@ public struct TabState: Identifiable, Codable, Hashable, Sendable {
         self.lastAccessedAt = lastAccessedAt
         self.splitGroupID = splitGroupID
         self.splitWeight = splitWeight
+        self.isForeignFile = isForeignFile
+        self.isOpenedFromMissingOriginalCache = isOpenedFromMissingOriginalCache
+        self.foreignCacheEntry = foreignCacheEntry
     }
 
     public var isUntitled: Bool {

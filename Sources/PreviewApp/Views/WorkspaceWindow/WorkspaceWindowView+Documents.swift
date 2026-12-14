@@ -431,6 +431,27 @@ extension WorkspaceWindowView {
                     )
                     .padding(14)
                 }
+                if tab.isOpenedFromMissingOriginalCache {
+                    VStack {
+                        HStack(spacing: 8) {
+                            Image(systemName: "exclamationmark.triangle.fill")
+                                .foregroundStyle(.orange)
+                            Text("Original file not found, opened from session cache")
+                                .font(.caption.weight(.medium))
+                            Button("Save As…") {
+                                session.saveDocumentAs(tabID: tab.id)
+                            }
+                            .buttonStyle(.bordered)
+                            .controlSize(.small)
+                        }
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 6)
+                        .background(.ultraThinMaterial, in: Capsule())
+                        .padding(.top, 10)
+                        Spacer()
+                    }
+                    .frame(maxWidth: .infinity)
+                }
             }
         }
     }

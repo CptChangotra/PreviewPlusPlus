@@ -38,7 +38,9 @@ extension AppCoordinator {
             pdfLayout: tab.pdfLayout,
             markdownLayout: tab.markdownLayout,
             epubChapterIndex: epubChapterIndex,
-            orderIndex: index
+            orderIndex: index,
+            isForeignFile: tab.isForeignFile,
+            foreignCacheEntry: tab.foreignCacheEntry
         )
         pushClosedRestoreEntry(
             .tab(
@@ -77,8 +79,21 @@ extension AppCoordinator {
         while let entry = popClosedRestoreEntry() {
             switch entry {
             case .tab(let sessionID, let workspaceID, let isTemporaryWindow, let group, let tabSnapshot):
-                guard FileManager.default.fileExists(atPath: tabSnapshot.fileURL.path) else {
-                    continue
+                var resolvedURL = tabSnapshot.fileURL
+                var openedFromCacheURL: URL? = nil
+                if tabSnapshot.isForeignFile {
+                    switch foreignFileCache.resolveForRestore(entry: tabSnapshot.foreignCacheEntry, fallbackPath: tabSnapshot.filePath) {
+                    case .original(let url):
+                        resolvedURL = url
+                    case .cache(let cacheURL, _):
+                        openedFromCacheURL = cacheURL
+                    case .unavailable:
+                        continue
+                    }
+                } else {
+                    guard FileManager.default.fileExists(atPath: tabSnapshot.fileURL.path) else {
+                        continue
+                    }
                 }
                 let targetSession: WorkspaceSessionController
                 let targetKey: UUID
@@ -105,7 +120,12 @@ extension AppCoordinator {
                     requestOpenWindow(tempID)
                 }
 
-                targetSession.restoreClosedTab(tabSnapshot, groupSnapshot: group)
+                targetSession.restoreClosedTab(
+                    tabSnapshot,
+                    groupSnapshot: group,
+                    resolvedOriginalURL: openedFromCacheURL == nil ? resolvedURL : nil,
+                    openedFromCacheURL: openedFromCacheURL
+                )
                 focusedSession = targetSession
                 bringWindowToFront(targetKey)
                 return true

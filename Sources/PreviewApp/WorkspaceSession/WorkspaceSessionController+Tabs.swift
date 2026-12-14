@@ -197,16 +197,30 @@ extension WorkspaceSessionController {
         }
     }
 
-    public func restoreClosedTab(_ snapshot: ClosedTabSnapshot, groupSnapshot: WorkspaceGroup? = nil) {
+    public func restoreClosedTab(
+        _ snapshot: ClosedTabSnapshot,
+        groupSnapshot: WorkspaceGroup? = nil,
+        resolvedOriginalURL: URL? = nil,
+        openedFromCacheURL: URL? = nil
+    ) {
         if isWorkspaceAutoOpenActive {
             becomeIndependentWindow()
         }
 
-        let standardized = snapshot.fileURL.standardizedFileURL
-        guard FileManager.default.fileExists(atPath: standardized.path) else {
-            showStatus("“\(snapshot.title)” no longer exists on disk")
-            return
+        let targetOriginalURL = (resolvedOriginalURL ?? snapshot.fileURL).standardizedFileURL
+        let fromCache = openedFromCacheURL != nil
+        if fromCache {
+            guard let openedFromCacheURL, FileManager.default.fileExists(atPath: openedFromCacheURL.path) else {
+                showStatus("“\(snapshot.title)” no longer exists on disk")
+                return
+            }
+        } else {
+            guard FileManager.default.fileExists(atPath: targetOriginalURL.path) else {
+                showStatus("“\(snapshot.title)” no longer exists on disk")
+                return
+            }
         }
+        let standardized = targetOriginalURL
 
         if let groupSnapshot, activeGroup == nil {
             if let existingGroup = coordinator.groups.first(where: { $0.id == groupSnapshot.id }) {
@@ -249,7 +263,10 @@ extension WorkspaceSessionController {
             zoomMode: snapshot.zoomMode ?? .fitWidth,
             pdfLayout: snapshot.pdfLayout,
             markdownLayout: snapshot.markdownLayout,
-            orderIndex: insertAt
+            orderIndex: insertAt,
+            isForeignFile: snapshot.isForeignFile,
+            isOpenedFromMissingOriginalCache: fromCache,
+            foreignCacheEntry: snapshot.foreignCacheEntry
         )
         tabs.insert(restored, at: insertAt)
         updateTabOrder()
@@ -258,7 +275,11 @@ extension WorkspaceSessionController {
         }
         activateTab(restored.id)
         persistTabsAndUI()
-        showStatus("Reopened “\(restored.title)”")
+        if fromCache {
+            showStatus("Reopened “\(restored.title)” — original file not found, opened from session cache")
+        } else {
+            showStatus("Reopened “\(restored.title)”")
+        }
     }
 
     public func restoreMissingClosedTabs(_ snapshots: [ClosedTabSnapshot], activeIndex: Int?) {

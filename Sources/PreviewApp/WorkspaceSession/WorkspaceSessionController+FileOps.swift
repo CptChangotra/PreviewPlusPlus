@@ -13,6 +13,10 @@ extension WorkspaceSessionController {
             showStatus("This file type cannot be added to the workspace.")
             return
         }
+        if kind == .pdf {
+            receiveDroppedPDF(file)
+            return
+        }
         if activeGroup?.isIndependent != true, let root = workspace.rootURL {
             if openInTab, isURLInsideWorkspaceFolder(file, rootURL: root) {
                 openFile(file, inNewTab: true, allowOutsideWorkspacePrompt: false)

@@ -16,6 +16,8 @@ public struct ClosedTabSnapshot: Codable, Equatable, Sendable {
     public var orderIndex: Int
     public var splitGroupID: UUID?
     public var splitWeight: Double?
+    public var isForeignFile: Bool = false
+    public var foreignCacheEntry: ForeignFileCacheEntry? = nil
 
     public init(
         filePath: String,
@@ -30,7 +32,9 @@ public struct ClosedTabSnapshot: Codable, Equatable, Sendable {
         epubChapterIndex: Int? = nil,
         orderIndex: Int = 0,
         splitGroupID: UUID? = nil,
-        splitWeight: Double? = nil
+        splitWeight: Double? = nil,
+        isForeignFile: Bool = false,
+        foreignCacheEntry: ForeignFileCacheEntry? = nil
     ) {
         self.filePath = filePath
         self.title = title
@@ -45,6 +49,27 @@ public struct ClosedTabSnapshot: Codable, Equatable, Sendable {
         self.orderIndex = orderIndex
         self.splitGroupID = splitGroupID
         self.splitWeight = splitWeight
+        self.isForeignFile = isForeignFile
+        self.foreignCacheEntry = foreignCacheEntry
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        filePath = try c.decode(String.self, forKey: .filePath)
+        title = try c.decode(String.self, forKey: .title)
+        kind = try c.decode(DocumentKind.self, forKey: .kind)
+        pdfPageIndex = try c.decodeIfPresent(Int.self, forKey: .pdfPageIndex) ?? 0
+        scrollOffsetY = try c.decodeIfPresent(Double.self, forKey: .scrollOffsetY) ?? 0
+        zoomScale = try c.decodeIfPresent(Double.self, forKey: .zoomScale) ?? 1.0
+        zoomMode = try c.decodeIfPresent(TabZoomMode.self, forKey: .zoomMode)
+        pdfLayout = try c.decodeIfPresent(DefaultPDFDisplayMode.self, forKey: .pdfLayout)
+        markdownLayout = try c.decodeIfPresent(MarkdownViewMode.self, forKey: .markdownLayout)
+        epubChapterIndex = try c.decodeIfPresent(Int.self, forKey: .epubChapterIndex)
+        orderIndex = try c.decodeIfPresent(Int.self, forKey: .orderIndex) ?? 0
+        splitGroupID = try c.decodeIfPresent(UUID.self, forKey: .splitGroupID)
+        splitWeight = try c.decodeIfPresent(Double.self, forKey: .splitWeight)
+        isForeignFile = try c.decodeIfPresent(Bool.self, forKey: .isForeignFile) ?? false
+        foreignCacheEntry = try c.decodeIfPresent(ForeignFileCacheEntry.self, forKey: .foreignCacheEntry)
     }
 
     public var fileURL: URL {

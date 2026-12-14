@@ -266,6 +266,9 @@ struct TopTabBarView: View {
             .frame(height: Self.barHeight)
         }
         .frame(height: Self.barHeight)
+        .onDrop(of: [.fileURL], isTargeted: nil) { providers in
+            WorkspaceFileDrop.accept(providers, in: session, openInTab: true)
+        }
     }
 
     private var trailingControls: some View {

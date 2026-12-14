@@ -35,7 +35,8 @@ public final class AppCoordinator {
     var initialLaunchWindowID: UUID?
     var pendingWindowIDsToOpen: [UUID] = []
     var recentFinderOpenTimestamps: [String: Date] = [:]
-    let cliQueue = CLICommandQueue()
+    public let cliQueue = CLICommandQueue()
+    public let foreignFileCache: ForeignFileCacheService
     @ObservationIgnored nonisolated(unsafe) private var cliObserver: NSObjectProtocol?
 
     public var hasOpenWorkspaceWindows: Bool {
@@ -62,8 +63,9 @@ public final class AppCoordinator {
         }
     }
 
-    public init(store: WorkspaceStore? = nil) {
+    public init(store: WorkspaceStore? = nil, foreignFileCache: ForeignFileCacheService? = nil) {
         usesPersistentAppServices = store == nil
+        self.foreignFileCache = foreignFileCache ?? ForeignFileCacheService()
         do {
             let loadedStore = try store ?? WorkspaceStore()
             let settings = (try? loadedStore.fetchSettings()) ?? AppSettings()
@@ -101,7 +103,11 @@ public final class AppCoordinator {
             self.defaultWorkspaceID = fallbackWS.id
         }
 
-        guard usesPersistentAppServices else { return }
+        guard usesPersistentAppServices else {
+            self.foreignFileCache.sweepOrphans(retaining: Set(sessions.keys))
+            return
+        }
+        self.foreignFileCache.sweepOrphans(retaining: Set(sessions.keys))
         LocationPermissionPrompter.shared.restoreSavedBookmarks()
 
         self.cliObserver = DistributedNotificationCenter.default().addObserver(

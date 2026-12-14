@@ -95,10 +95,15 @@ extension WorkspaceSessionController {
         _ = saveDocument(tabID)
     }
 
+    public func requiresSaveAs(for tabID: UUID) -> Bool {
+        guard let tab = tabs.first(where: { $0.id == tabID }) else { return false }
+        return tab.isUntitled || tab.isOpenedFromMissingOriginalCache
+    }
+
     @discardableResult
     func saveDocument(_ tabID: UUID) -> Bool {
         guard let tab = tabs.first(where: { $0.id == tabID }) else { return false }
-        if tab.isUntitled {
+        if tab.isUntitled || tab.isOpenedFromMissingOriginalCache {
             return saveDocumentAs(tab)
         }
         guard let version = documentVersions[tabID] else { return false }
@@ -185,6 +190,10 @@ extension WorkspaceSessionController {
 
     private func saveDocumentAs(_ tab: TabState) -> Bool {
         if activeFreeTextSession?.tabID == tab.id { finishFreeTextEditing() }
+        if let onRequestSaveAsURL {
+            guard let destination = onRequestSaveAsURL(tab)?.resolvingSymlinksInPath() else { return false }
+            return saveDocumentAs(tab, to: destination)
+        }
         let panel = NSSavePanel()
         if !tab.isUntitled {
             panel.directoryURL = tab.fileURL.deletingLastPathComponent()
@@ -212,7 +221,7 @@ extension WorkspaceSessionController {
 
     private func saveDocumentAs(_ tab: TabState, to destination: URL) -> Bool {
         let source = tab.fileURL.resolvingSymlinksInPath()
-        if !tab.isUntitled && destination.path == source.path {
+        if !tab.isUntitled && !tab.isOpenedFromMissingOriginalCache && destination.path == source.path {
             return saveDocument(tab.id)
         }
         guard !tabs.contains(where: {
@@ -232,6 +241,7 @@ extension WorkspaceSessionController {
                   let index = tabs.firstIndex(where: { $0.id == tab.id }) else { return false }
             tabs[index].filePath = destination.path
             tabs[index].title = destination.lastPathComponent
+            tabs[index].isOpenedFromMissingOriginalCache = false
             finishSave(tab.id, version: version)
             markdownAssetRevision += 1
             refreshFileTree()
