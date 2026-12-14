@@ -21,6 +21,12 @@ extension WorkspaceWindowView {
         .frame(width: width)
         .frame(maxHeight: .infinity)
         .modifier(SidePanelSurface(shape: shape))
+        .onGeometryChange(for: CGRect.self) { proxy in
+            proxy.frame(in: .named("workspaceWindow"))
+        } action: { frame in
+            leftSidebarFrame = frame
+        }
+        .onDisappear { leftSidebarFrame = .zero }
     }
 
     private var leftIslandHeader: some View {

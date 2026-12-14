@@ -161,4 +161,146 @@ final class PDFPagesDragDropTests: XCTestCase {
         XCTAssertEqual(env.session.tabs.count, 2)
         XCTAssertEqual(markers(in: doc), ["B-1", "OUT-1"])
     }
+
+    func testNativePasteboardExtractionHandlesFileURLsAndDeduplicates() throws {
+        let env = try makeSession()
+        defer { try? FileManager.default.removeItem(at: env.cleanupURL) }
+
+        let pdf1 = env.outside.appendingPathComponent("One.pdf")
+        let pdf2 = env.outside.appendingPathComponent("Two.pdf")
+        try makePDF(at: pdf1, marker: "ONE", pageCount: 1)
+        try makePDF(at: pdf2, marker: "TWO", pageCount: 1)
+
+        let ref1 = try XCTUnwrap((pdf1 as NSURL).fileReferenceURL())
+        let item1 = NSPasteboardItem()
+        item1.setString(ref1.absoluteString, forType: .fileURL)
+        let item2 = NSPasteboardItem()
+        item2.setData(Data(pdf2.absoluteString.utf8), forType: .fileURL)
+
+        let extracted = PDFPageDropSupport.extractFileURLs(
+            items: [item1, item2],
+            directURLs: [pdf1],
+            filenamePaths: [pdf2.path]
+        )
+        XCTAssertEqual(extracted.map(\.path), [pdf1.standardizedFileURL.path, pdf2.standardizedFileURL.path])
+    }
+
+    func testInsertionIndexCalculationMatchesCardHalvesAndAppendZone() {
+        let frames: [Int: CGRect] = [
+            0: CGRect(x: 10, y: 10, width: 90, height: 120),
+            1: CGRect(x: 110, y: 10, width: 90, height: 120),
+            2: CGRect(x: 10, y: 140, width: 90, height: 120),
+        ]
+
+        // Left half & right half of card 0
+        XCTAssertEqual(PDFPageDropSupport.insertionIndex(for: CGPoint(x: 25, y: 60), cardFrames: frames, pageCount: 3), 0)
+        XCTAssertEqual(PDFPageDropSupport.insertionIndex(for: CGPoint(x: 80, y: 60), cardFrames: frames, pageCount: 3), 1)
+        // Right half of card 1 inserts after card 1 (index 2)
+        XCTAssertEqual(PDFPageDropSupport.insertionIndex(for: CGPoint(x: 175, y: 60), cardFrames: frames, pageCount: 3), 2)
+        // Gap right of row 1 card 2
+        XCTAssertEqual(PDFPageDropSupport.insertionIndex(for: CGPoint(x: 150, y: 180), cardFrames: frames, pageCount: 3), 3)
+        // Below grid in append drop zone
+        XCTAssertEqual(PDFPageDropSupport.insertionIndex(for: CGPoint(x: 60, y: 310), cardFrames: frames, pageCount: 3), 3)
+        // Above grid
+        XCTAssertEqual(PDFPageDropSupport.insertionIndex(for: CGPoint(x: 60, y: 0), cardFrames: frames, pageCount: 3), 0)
+    }
+
+    func testWindowDropDelegateRoutesLeftSidebarPDFPagesToMergeAndElsewhereToNewTab() throws {
+        let env = try makeSession()
+        defer { try? FileManager.default.removeItem(at: env.cleanupURL) }
+
+        let targetURL = env.root.appendingPathComponent("Base.pdf")
+        try makePDF(at: targetURL, marker: "B", pageCount: 2)
+        env.session.openFile(targetURL)
+        let tabID = try XCTUnwrap(env.session.activeTab?.id)
+        let leftFrame = CGRect(x: 10, y: 10, width: 244, height: 700)
+
+        env.session.selectSidebarSpace(.pdfPages)
+        let insideHit = WorkspaceWindowFileDropDelegate.shouldMergeInLeftSidebar(
+            location: CGPoint(x: 120, y: 300),
+            leftSidebarFrame: leftFrame,
+            session: env.session
+        )
+        XCTAssertEqual(insideHit?.tabID, tabID)
+        XCTAssertEqual(insideHit?.pageCount, 2)
+
+        // Outside left sidebar -> opens new tab instead of merging
+        XCTAssertNil(
+            WorkspaceWindowFileDropDelegate.shouldMergeInLeftSidebar(
+                location: CGPoint(x: 420, y: 300),
+                leftSidebarFrame: leftFrame,
+                session: env.session
+            )
+        )
+
+        // Different left sidebar space (.directory) -> opens new tab instead of merging
+        env.session.selectSidebarSpace(.directory)
+        XCTAssertNil(
+            WorkspaceWindowFileDropDelegate.shouldMergeInLeftSidebar(
+                location: CGPoint(x: 120, y: 300),
+                leftSidebarFrame: leftFrame,
+                session: env.session
+            )
+        )
+    }
+
+    func testDirectGestureReorderMovesPagesAndSupportsUndoRedo() throws {
+        let env = try makeSession()
+        defer { try? FileManager.default.removeItem(at: env.cleanupURL) }
+
+        let targetURL = env.root.appendingPathComponent("ReorderGesture.pdf")
+        try makePDF(at: targetURL, marker: "P", pageCount: 4)
+        env.session.openFile(targetURL)
+        let tabID = try XCTUnwrap(env.session.activeTab?.id)
+        let doc = try XCTUnwrap(env.session.pdfDocuments[tabID])
+
+        let dropState = PDFPagesDropState()
+        dropState.cardFrames = [
+            0: CGRect(x: 10, y: 10, width: 90, height: 120),
+            1: CGRect(x: 110, y: 10, width: 90, height: 120),
+            2: CGRect(x: 10, y: 140, width: 90, height: 120),
+            3: CGRect(x: 110, y: 140, width: 90, height: 120),
+        ]
+
+        // Drag card 0 over right half of card 2 (gap 3 -> move to index 2)
+        let dropPoint = CGPoint(x: 80, y: 200)
+        dropState.updateReorderDrag(
+            sourceIndex: 0,
+            tabID: tabID,
+            location: dropPoint,
+            translation: CGSize(width: 40, height: 130),
+            pageCount: 4
+        )
+        XCTAssertEqual(dropState.reorderingSourceIndex, 0)
+        XCTAssertEqual(dropState.dropGapIndex, 3)
+
+        let moved = dropState.commitReorderDrag(at: dropPoint, pageCount: 4, tabID: tabID, session: env.session)
+        XCTAssertTrue(moved)
+        XCTAssertNil(dropState.reorderingSourceIndex)
+        XCTAssertNil(dropState.dropGapIndex)
+        XCTAssertEqual(dropState.dragTranslation, .zero)
+        XCTAssertEqual(markers(in: doc), ["P-2", "P-3", "P-1", "P-4"])
+
+        // Undo & Redo
+        env.session.undoActiveDocument()
+        XCTAssertEqual(markers(in: doc), ["P-1", "P-2", "P-3", "P-4"])
+        env.session.redoActiveDocument()
+        XCTAssertEqual(markers(in: doc), ["P-2", "P-3", "P-1", "P-4"])
+
+        // Dropping back onto own slot is a no-op and clears drag state cleanly
+        let selfDropPoint = CGPoint(x: 30, y: 60)
+        dropState.updateReorderDrag(
+            sourceIndex: 0,
+            tabID: tabID,
+            location: selfDropPoint,
+            translation: CGSize(width: 8, height: 8),
+            pageCount: 4
+        )
+        let noOpMoved = dropState.commitReorderDrag(at: selfDropPoint, pageCount: 4, tabID: tabID, session: env.session)
+        XCTAssertFalse(noOpMoved)
+        XCTAssertNil(dropState.reorderingSourceIndex)
+        XCTAssertNil(dropState.dropGapIndex)
+        XCTAssertEqual(dropState.dragTranslation, .zero)
+        XCTAssertEqual(markers(in: doc), ["P-2", "P-3", "P-1", "P-4"])
+    }
 }
