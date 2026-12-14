@@ -147,8 +147,19 @@ public final class WorkspaceSessionController {
 
     public var activePDFSelection: PDFSelection?
     public var pdfInteractionMode: PDFInteractionMode = .browse
+    public var previousPDFInteractionMode: PDFInteractionMode = .browse
     public var pdfHighlightColor: PDFHighlightColor = .yellow
     public var pdfBrushSize: Double = 2.5
+    public var pdfEraserMode: PDFEraserMode = .stroke
+    public var pdfEraserSize: Double = PDFEraserPreferences.loadSize() {
+        didSet {
+            let clamped = PDFEraserPreferences.clampedSize(pdfEraserSize)
+            if pdfEraserSize != clamped {
+                pdfEraserSize = clamped
+            }
+            PDFEraserPreferences.saveSize(clamped)
+        }
+    }
     public var pendingSignatureForPlacement: SavedSignature?
     public var pendingImageForPlacement: NSImage?
     public let textBoxController = TextBoxController()

@@ -626,7 +626,8 @@ public final class ImageObjectController {
     public struct ActiveSession {
         public let id = UUID()
         public let tabID: UUID
-        public let page: PDFPage
+        public let sourcePage: PDFPage
+        public var page: PDFPage
         public let annotation: PDFAnnotation?
         public var draft: ImageObjectDraft
         public let initial: ImageObjectDraft?
@@ -756,6 +757,7 @@ public final class ImageObjectController {
         select(annotation, in: tabID)
         activeSession = ActiveSession(
             tabID: tabID,
+            sourcePage: page,
             page: page,
             annotation: annotation,
             draft: draft,
@@ -786,6 +788,7 @@ public final class ImageObjectController {
         select(annotation, in: tabID)
         activeSession = ActiveSession(
             tabID: tabID,
+            sourcePage: page,
             page: page,
             annotation: annotation,
             draft: draft,
@@ -796,8 +799,11 @@ public final class ImageObjectController {
         return true
     }
 
-    public func updateDraft(_ mutate: (inout ImageObjectDraft) -> Void) {
+    public func updateDraft(on targetPage: PDFPage? = nil, _ mutate: (inout ImageObjectDraft) -> Void) {
         guard var session = activeSession else { return }
+        if let targetPage {
+            session.page = targetPage
+        }
         mutate(&session.draft)
         session.draft.clamp(to: session.page.bounds(for: session.displayBox))
         activeSession = session
@@ -821,13 +827,13 @@ public final class ImageObjectController {
         activeSession = nil
         defer { phase = selection == nil ? .idle : .placed }
 
-        guard session.page.document === document else { return nil }
-        if let existing = session.annotation, existing.page !== session.page { return nil }
+        guard session.page.document === document, session.sourcePage.document === document else { return nil }
+        if let existing = session.annotation, existing.page !== session.sourcePage { return nil }
 
         var finalDraft = session.draft
         finalDraft.clamp(to: session.page.bounds(for: session.displayBox))
 
-        if finalDraft == session.initial {
+        if finalDraft == session.initial && session.page === session.sourcePage {
             return session.annotation
         }
 
@@ -844,6 +850,7 @@ public final class ImageObjectController {
         let compiled = PDFImageStampStore.compileAnnotation(for: finalDraft, matching: session.page)
         perform(
             current: session.annotation,
+            from: session.sourcePage,
             next: compiled,
             on: session.page,
             in: document,
@@ -939,6 +946,7 @@ public final class ImageObjectController {
 
     private func perform(
         current: PDFAnnotation?,
+        from sourcePage: PDFPage? = nil,
         next: PDFAnnotation?,
         on page: PDFPage,
         in document: PDFDocument,
@@ -947,11 +955,12 @@ public final class ImageObjectController {
         tabID: UUID,
         onChange: @escaping () -> Void
     ) {
-        guard page.document === document else { return }
-        if let current, current.page !== page { return }
+        let removePage = sourcePage ?? page
+        guard page.document === document, removePage.document === document else { return }
+        if let current, current.page !== removePage { return }
 
         if let current {
-            page.removeAnnotation(current)
+            removePage.removeAnnotation(current)
         }
         if let next {
             page.addAnnotation(next)
@@ -973,8 +982,9 @@ public final class ImageObjectController {
             MainActor.assumeIsolated {
                 controller.perform(
                     current: next,
+                    from: page,
                     next: current,
-                    on: page,
+                    on: removePage,
                     in: document,
                     undoManager: undoManager,
                     action: action,

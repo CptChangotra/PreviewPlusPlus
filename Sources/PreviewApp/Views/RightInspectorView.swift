@@ -186,11 +186,16 @@ struct RightInspectorView: View {
                 }
             }
 
+            let readOnly = session.isActivePDFReadOnly
+            let readOnlyHelp = readOnly ? "This PDF is read-only or locked." : nil
+
             compactActionRow(
                 icon: "highlighter",
                 title: "Highlight",
                 shortcut: "⌘⇧H",
-                isActive: session.pdfInteractionMode == .highlight
+                isActive: session.pdfInteractionMode == .highlight,
+                isDisabled: readOnly,
+                helpText: readOnlyHelp
             ) {
                 session.triggerPDFMarkup(.highlight)
             }
@@ -198,7 +203,9 @@ struct RightInspectorView: View {
                 icon: "underline",
                 title: "Underline",
                 shortcut: "⌘⇧U",
-                isActive: session.pdfInteractionMode == .underline
+                isActive: session.pdfInteractionMode == .underline,
+                isDisabled: readOnly,
+                helpText: readOnlyHelp
             ) {
                 session.triggerPDFMarkup(.underline)
             }
@@ -206,7 +213,9 @@ struct RightInspectorView: View {
                 icon: "strikethrough",
                 title: "Strikethrough",
                 shortcut: "⌘⇧X",
-                isActive: session.pdfInteractionMode == .strikeOut
+                isActive: session.pdfInteractionMode == .strikeOut,
+                isDisabled: readOnly,
+                helpText: readOnlyHelp
             ) {
                 session.triggerPDFMarkup(.strikeOut)
             }
@@ -214,7 +223,9 @@ struct RightInspectorView: View {
                 icon: "note.text",
                 title: "Sticky Note",
                 shortcut: "⌘⇧M",
-                isActive: session.pdfInteractionMode == .stickyNote
+                isActive: session.pdfInteractionMode == .stickyNote,
+                isDisabled: readOnly,
+                helpText: readOnlyHelp
             ) {
                 session.togglePDFInteractionMode(.stickyNote)
             }
@@ -222,7 +233,9 @@ struct RightInspectorView: View {
                 icon: "textbox",
                 title: "Text Box",
                 shortcut: "⌘⌥T",
-                isActive: session.pdfInteractionMode == .freeText
+                isActive: session.pdfInteractionMode == .freeText,
+                isDisabled: readOnly,
+                helpText: readOnlyHelp
             ) {
                 session.togglePDFInteractionMode(.freeText)
             }
@@ -230,7 +243,9 @@ struct RightInspectorView: View {
                 icon: "pencil.tip",
                 title: "Freehand Draw",
                 shortcut: "⌘⇧D",
-                isActive: session.pdfInteractionMode == .ink
+                isActive: session.pdfInteractionMode == .ink,
+                isDisabled: readOnly,
+                helpText: readOnlyHelp
             ) {
                 session.togglePDFInteractionMode(.ink)
             }
@@ -241,6 +256,43 @@ struct RightInspectorView: View {
                     Slider(value: $session.pdfBrushSize, in: 1...20, step: 0.5)
                         .accessibilityLabel("Brush Size")
                 }
+            }
+            compactActionRow(
+                icon: "eraser",
+                title: "Eraser",
+                shortcut: "⌃E",
+                isActive: session.pdfInteractionMode == .eraseInk,
+                isDisabled: readOnly,
+                helpText: readOnlyHelp
+            ) {
+                session.togglePDFInteractionMode(.eraseInk)
+            }
+            if session.pdfInteractionMode == .eraseInk {
+                VStack(alignment: .leading, spacing: 6) {
+                    Picker("Eraser Mode", selection: $session.pdfEraserMode) {
+                        ForEach(PDFEraserMode.allCases) { mode in
+                            Text(mode.displayName).tag(mode)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    .accessibilityLabel("Eraser Mode")
+
+                    if session.pdfEraserMode == .partial {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("Eraser Size  \(Int(session.pdfEraserSize.rounded())) pt")
+                                .font(.caption.monospacedDigit())
+                            Slider(
+                                value: $session.pdfEraserSize,
+                                in: PDFEraserPreferences.minSize...PDFEraserPreferences.maxSize,
+                                step: 1
+                            )
+                            .accessibilityLabel("Eraser Size")
+                        }
+                    }
+                }
+                .padding(.horizontal, 4)
+                .padding(.vertical, 2)
             }
         }
     }
@@ -315,9 +367,11 @@ struct RightInspectorView: View {
                         icon: "signature",
                         title: isPlacing ? "Click Page to Sign" : "Place “\(signature.name)”",
                         shortcut: idx == 0 ? "⌘⌥G" : nil,
-                        isActive: isPlacing
+                        isActive: isPlacing,
+                        isDisabled: session.isActivePDFReadOnly,
+                        helpText: session.isActivePDFReadOnly ? "This PDF is read-only or locked." : nil
                     ) {
-                        session.armSignaturePlacement(signature)
+                        session.toggleSignaturePlacement(signature)
                     }
                     .contextMenu {
                         Button("Delete Signature", role: .destructive) {
@@ -341,8 +395,14 @@ struct RightInspectorView: View {
             compactActionRow(icon: "trash", title: "Delete Page", shortcut: "⌘⌥⌫") {
                 session.deleteCurrentPDFPage()
             }
-            compactActionRow(icon: "selection.pin.in.out", title: "Mark Redaction", isActive: session.pdfInteractionMode == .redact) {
-                session.armPDFInteractionMode(.redact)
+            compactActionRow(
+                icon: "selection.pin.in.out",
+                title: "Mark Redaction",
+                isActive: session.pdfInteractionMode == .redact,
+                isDisabled: session.isActivePDFReadOnly,
+                helpText: session.isActivePDFReadOnly ? "This PDF is read-only or locked." : nil
+            ) {
+                session.togglePDFInteractionMode(.redact)
             }
             compactActionRow(icon: "printer", title: "Print…", shortcut: "⌘P") {
                 session.printActiveDocument()
@@ -562,6 +622,8 @@ struct RightInspectorView: View {
         title: String,
         shortcut: String? = nil,
         isActive: Bool = false,
+        isDisabled: Bool = false,
+        helpText: String? = nil,
         action: @escaping () -> Void
     ) -> some View {
         Button(action: action) {
@@ -585,9 +647,12 @@ struct RightInspectorView: View {
                 RoundedRectangle(cornerRadius: 6, style: .continuous)
                     .fill(isActive ? Color.accentColor.opacity(0.14) : Color.clear)
             )
+            .opacity(isDisabled ? 0.45 : 1.0)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .disabled(isDisabled)
+        .help(helpText ?? "")
     }
 }
 

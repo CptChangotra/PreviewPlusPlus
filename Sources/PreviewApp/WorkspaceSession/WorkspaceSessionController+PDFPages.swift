@@ -132,14 +132,19 @@ extension WorkspaceSessionController {
     ) -> Int {
         let resolvedTabAndDoc: (TabState, PDFDocument)? = if let targetTabID,
             let tab = tabs.first(where: { $0.id == targetTabID }),
-            let doc = pdfDocuments[targetTabID], !doc.isLocked {
+            let doc = pdfDocuments[targetTabID] {
             (tab, doc)
         } else {
             editablePDFDocument()
         }
         guard let (tab, doc) = resolvedTabAndDoc else { return 0 }
+        guard !doc.isEncrypted && !doc.isLocked && doc.allowsCommenting else {
+            showStatus("This PDF is read-only or locked.")
+            return 0
+        }
 
-        let pdfURLs = sourceURLs.filter { DocumentKind.detect(for: $0) == .pdf }
+        let normalizedURLs = sourceURLs.map { (($0 as NSURL).filePathURL ?? $0).standardizedFileURL }
+        let pdfURLs = normalizedURLs.filter { DocumentKind.detect(for: $0) == .pdf }
         guard !pdfURLs.isEmpty else {
             showStatus("Drop a PDF file to slide in its pages")
             return 0

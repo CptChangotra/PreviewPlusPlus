@@ -26,6 +26,12 @@ public enum EPUBChapterText {
 
     public static func revealRequest(for range: NSRange, in text: String) -> EPUBTextRevealRequest {
         let source = text as NSString
+        guard range.location != NSNotFound,
+              range.location >= 0,
+              range.length >= 0,
+              range.upperBound <= source.length else {
+            return EPUBTextRevealRequest(text: "", occurrence: 0)
+        }
         let match = source.substring(with: range)
         let preceding = source.substring(to: range.location)
         return EPUBTextRevealRequest(text: match, occurrence: preceding.components(separatedBy: match).count - 1)

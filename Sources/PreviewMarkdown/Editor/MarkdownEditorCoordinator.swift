@@ -120,6 +120,26 @@ extension MarkdownEditorView {
             }
         }
 
+        func tearDown(scrollView: NSScrollView) {
+            clickMonitor = nil
+            pdfHoverPreview.dismiss()
+            for token in undoObservers {
+                NotificationCenter.default.removeObserver(token)
+            }
+            undoObservers.removeAll()
+            for token in layoutObservers {
+                NotificationCenter.default.removeObserver(token)
+            }
+            layoutObservers.removeAll()
+            for (_, block) in activePDFBlocks {
+                block.stopMonitoring()
+                block.removeFromSuperview()
+            }
+            activePDFBlocks.removeAll()
+            clearAllCardViews()
+            (scrollView.documentView as? NSTextView)?.delegate = nil
+        }
+
         public func undoManager(for view: NSTextView) -> UndoManager? {
             (view as? MarkdownNSTextView)?.isolatedUndoManager
         }
@@ -385,16 +405,25 @@ extension MarkdownEditorView {
                 block.onOpen = { [weak self] url in self?.parent.onImageAction?(.openInNewTab(url)) }
                 block.onEditSource = { [weak view] embed in
                     guard let view else { return }
+                    let length = (view.string as NSString).length
+                    guard embed.range.location != NSNotFound,
+                          embed.range.location >= 0,
+                          embed.range.upperBound <= length else { return }
                     view.window?.makeFirstResponder(view)
                     view.setSelectedRange(embed.range)
                     view.scrollRangeToVisible(embed.range)
                 }
                 block.onResize = { [weak view] embed, height in
-                    guard let view, embed.range.upperBound <= view.string.utf16.count,
+                    guard let view else { return }
+                    let currentLength = (view.string as NSString).length
+                    guard embed.range.location != NSNotFound,
+                          embed.range.location >= 0,
+                          embed.range.upperBound <= currentLength,
                           (view.string as NSString).substring(with: embed.range) == embed.source else { return }
                     view.insertText(embed.resizing(to: height), replacementRange: embed.range)
                     let text = view.string as NSString
-                    let line = text.lineRange(for: NSRange(location: embed.range.location, length: 0))
+                    let safeLoc = min(max(0, embed.range.location), text.length)
+                    let line = text.lineRange(for: NSRange(location: safeLoc, length: 0))
                     if line.upperBound < text.length {
                         view.setSelectedRange(NSRange(location: line.upperBound, length: 0))
                     } else if line.location > 0 {

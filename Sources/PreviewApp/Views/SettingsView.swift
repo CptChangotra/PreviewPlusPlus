@@ -640,7 +640,7 @@ struct AboutPreviewSectionView: View {
     @Environment(\.colorScheme) private var colorScheme
 
     private var appVersion: String {
-        (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "0.5.0"
+        (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "1.2.1"
     }
 
     private var buildNumber: String {
@@ -684,9 +684,16 @@ struct AboutPreviewSectionView: View {
                 .font(.system(size: 13, weight: .semibold))
                 .foregroundStyle(.primary)
 
-            if let repoURL = URL(string: "https://github.com/CptChangotra/PreviewPlusPlus") {
-                Link("github.com/CptChangotra/PreviewPlusPlus", destination: repoURL)
-                    .font(.caption)
+            VStack(spacing: 4) {
+                if let websiteURL = URL(string: "https://cptchangotra.github.io") {
+                    Link("cptchangotra.github.io", destination: websiteURL)
+                        .font(.caption)
+                }
+
+                if let repoURL = URL(string: "https://github.com/CptChangotra/PreviewPlusPlus") {
+                    Link("github.com/CptChangotra/PreviewPlusPlus", destination: repoURL)
+                        .font(.caption)
+                }
             }
 
             Spacer(minLength: 4)

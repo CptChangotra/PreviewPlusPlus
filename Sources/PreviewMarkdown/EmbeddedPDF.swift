@@ -145,18 +145,18 @@ final class EmbeddedPDFBlockView: NSView {
     private var lastFittedWidth: CGFloat = 0
     private var pendingMagnification: CGFloat = 1
     private var isTrackingMagnification = false
-    private var queuedZoomTask: Task<Void, Never>?
-    private var scaleObserver: NSObjectProtocol?
+    nonisolated(unsafe) private var queuedZoomTask: Task<Void, Never>?
+    nonisolated(unsafe) private var scaleObserver: NSObjectProtocol?
     private let placeholder = NSTextField(wrappingLabelWithString: "")
     private let grip = PDFEmbedResizeGrip(frame: .zero)
     private var pdfView: PDFView?
-    private var watcher: (any DispatchSourceFileSystemObject)?
+    nonisolated(unsafe) private var watcher: (any DispatchSourceFileSystemObject)?
     private var currentURL: URL?
     private var embed: MarkdownPDFEmbed?
     private var openedVersion: DocumentFileVersion?
     private var highlights: [PDFSelection] = []
-    private var pageObserver: NSObjectProtocol?
-    private var scrollMonitor: Any?
+    nonisolated(unsafe) private var pageObserver: NSObjectProtocol?
+    nonisolated(unsafe) private var scrollMonitor: Any?
     private var targetHeight: CGFloat?
     private var hasConfigured = false
     private var pointerTracking: NSTrackingArea?
@@ -225,6 +225,14 @@ final class EmbeddedPDFBlockView: NSView {
     }
 
     required init?(coder: NSCoder) { nil }
+
+    deinit {
+        queuedZoomTask?.cancel()
+        if let scrollMonitor { NSEvent.removeMonitor(scrollMonitor) }
+        if let pageObserver { NotificationCenter.default.removeObserver(pageObserver) }
+        if let scaleObserver { NotificationCenter.default.removeObserver(scaleObserver) }
+        watcher?.cancel()
+    }
 
     func configure(_ next: MarkdownPDFEmbed, url: URL?) {
         let oldPage = embed?.page
@@ -610,18 +618,18 @@ final class EmbeddedPDFBlockView: NSView {
 }
 
 @MainActor
-private final class EmbeddedPDFKitView: PDFView {
+final class EmbeddedPDFKitView: PDFView {
     weak var block: EmbeddedPDFBlockView?
 
     override func menu(for event: NSEvent) -> NSMenu? {
         let custom = block?.menu(for: event)
         if let standard = super.menu(for: event), let custom {
-            let menu = standard.copy() as? NSMenu ?? NSMenu()
-            menu.addItem(.separator())
+            if !standard.items.isEmpty { standard.addItem(.separator()) }
             for item in custom.items {
-                if let copy = item.copy() as? NSMenuItem { menu.addItem(copy) }
+                custom.removeItem(item)
+                standard.addItem(item)
             }
-            return menu
+            return standard
         }
         return custom
     }

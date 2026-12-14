@@ -30,11 +30,28 @@ extension PDFCanvasView {
         var lastRecognizedPages: [Int: [RecognizedTextLine]] = [:]
         var cachedSearchMatches: [SearchMatch] = []
         var isApplyingAutoFit = false
+        var skipNextAnnotationCacheRefresh = false
         var needsOpenZoom = false
-        var crispSettleTask: Task<Void, Never>?
+        nonisolated(unsafe) var crispSettleTask: Task<Void, Never>?
 
         init(parent: PDFCanvasView) {
             self.parent = parent
+        }
+
+        deinit {
+            crispSettleTask?.cancel()
+            NotificationCenter.default.removeObserver(self)
+        }
+
+        func tearDown(_ pdfView: InteractivePDFView) {
+            crispSettleTask?.cancel()
+            crispSettleTask = nil
+            clickMonitor = nil
+            pdfView.dismissStickyNotePopover(commit: false)
+            NotificationCenter.default.removeObserver(self)
+            pdfView.delegate = nil
+            pdfView.pageOverlayViewProvider = nil
+            pdfView.coordinator = nil
         }
 
         func makePDFView() -> InteractivePDFView {
@@ -86,9 +103,15 @@ extension PDFCanvasView {
             parent = configuration
             clickMonitor?.onClick = configuration.onDocumentClick
             updatePageOverlays()
+            let previousMode = pdfView.interactionMode
             pdfView.interactionMode = configuration.interactionMode
+            if previousMode != configuration.interactionMode {
+                pdfView.handleInteractionModeTransition(from: previousMode, to: configuration.interactionMode)
+            }
             pdfView.inkColor = configuration.inkColor
             pdfView.brushSize = configuration.brushSize
+            pdfView.eraserMode = configuration.eraserMode
+            pdfView.eraserSize = configuration.eraserSize
             pdfView.cursorColor = configuration.cursorColor
             pdfView.pendingPlacementImage = configuration.pendingPlacementImage
             pdfView.updateCursorBadgeVisibility()
@@ -110,6 +133,9 @@ extension PDFCanvasView {
             updateZoom(in: pdfView, layoutChanged: layoutChanged)
             updateSearch(in: pdfView)
             pdfView.isActivePane = configuration.isFocused && configuration.document?.isLocked == false
+            if configuration.imageObjectSession == nil && pdfView.activeImageInteraction == nil {
+                pdfView.endLiveImageTransformIfNeeded()
+            }
             pdfView.syncTextBoxEditor(configuration.textBoxEditing)
             pdfView.positionTextBoxGrips()
         }
@@ -148,34 +174,34 @@ extension PDFCanvasView {
         }
 
         func invalidateAnnotationsDisplay(in pdfView: PDFView) {
-            if let doc = pdfView.document {
-                let pagesToInvalidate: [PDFPage] = doc.pageCount <= 200
-                    ? (0..<doc.pageCount).compactMap { doc.page(at: $0) }
-                    : Array(Set(pdfView.visiblePages + (pdfView.currentPage.map { [$0] } ?? [])))
+            if skipNextAnnotationCacheRefresh {
+                skipNextAnnotationCacheRefresh = false
+                updatePageOverlays()
+                return
+            }
+            if let interactive = pdfView as? InteractivePDFView,
+               interactive.inlineTextEditor == nil,
+               interactive.activeImageInteraction == nil,
+               interactive.activeAnnotationDrag == nil,
+               interactive.activeInkPage == nil,
+               interactive.activeEraseSession == nil {
+                interactive.refreshPDFKitPageCachePreservingViewport()
+                return
+            }
+            if pdfView.document != nil {
+                let pagesToInvalidate = Array(Set(pdfView.visiblePages + (pdfView.currentPage.map { [$0] } ?? [])))
                 for page in pagesToInvalidate {
                     pdfView.annotationsChanged(on: page)
                 }
             }
-            invalidateViewTree(pdfView)
-            updatePageOverlays()
-        }
-
-        private func invalidateViewTree(_ view: NSView) {
-            view.setNeedsDisplay(view.bounds)
-            invalidateLayerTree(view.layer)
-            for subview in view.subviews {
-                invalidateViewTree(subview)
-            }
-        }
-
-        private func invalidateLayerTree(_ layer: CALayer?) {
-            guard let layer else { return }
-            layer.setNeedsDisplay()
-            if let sublayers = layer.sublayers {
-                for sub in sublayers {
-                    invalidateLayerTree(sub)
+            pdfView.setNeedsDisplay(pdfView.visibleRect)
+            if let docView = pdfView.documentView {
+                let visibleDocRect = docView.convert(pdfView.visibleRect, from: pdfView).intersection(docView.bounds)
+                if !visibleDocRect.isNull, !visibleDocRect.isEmpty {
+                    docView.setNeedsDisplay(visibleDocRect)
                 }
             }
+            updatePageOverlays()
         }
 
         private let pageOverlays = NSMapTable<PDFPage, PDFPageOverlayView>.weakToWeakObjects()

@@ -1,9 +1,9 @@
 # Preview++
 
 What if Apple Preview and Obsidian had a kid together? **Preview++**  
-A fast, native, beautiful PDF annotator, Markdown/LaTeX workspace, EPUB reader, and image viewer — all built natively in **Swift**.  
-Annotate lecture slides on the left, write `.md` / LaTeX / Mermaid notes on the right. Also has CLI commands for the Terminal Lovers!  
-One window handles all your Assignment and Coursework flow! So you focus on what matters, not on the logistics!  
+A fast, native PDF annotator, Markdown/LaTeX workspace, EPUB reader, and image viewer — built in **Swift 6** with **zero third-party dependencies**.  
+Annotate lecture slides on the left, write `.md` / LaTeX / Mermaid notes on the right, and inspect or open documents straight from the `ppp` CLI.  
+One window handles your reading, annotation, and note-taking workflow without Electron overhead or context switching. More focused study!
 
 [![CI](https://github.com/CptChangotra/PreviewPlusPlus/actions/workflows/ci.yml/badge.svg)](https://github.com/CptChangotra/PreviewPlusPlus/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
@@ -11,17 +11,20 @@ One window handles all your Assignment and Coursework flow! So you focus on what
 ![Swift 6](https://img.shields.io/badge/Swift-6.2-orange)
 
 ## Quick Install
-Paste this in terminal and hit enter.
+
+Paste this in Terminal (Requires [Homebrew](https://brew.sh/)) and hit Return:
+
 ```zsh
 brew trust --cask cptchangotra/tap/previewplusplus
 brew install --cask cptchangotra/tap/previewplusplus
 ```
-Detailed instructions could be found [here](#install).
+
+See [Install](#install) for requirements, signing details, and building from source.
 
 ## Why
 
-Apple Preview lacks Markdown notes and workspaces.  
-Obsidian lacks PDF annotation, ships ~525 MiB of Electron overhead, & requires vaults setup.  
+Apple Preview lacks Markdown notes and persistent workspaces.  
+Obsidian lacks PDF annotation, ships ~525 MiB of Electron overhead, and requires vault setup.
 
 **Preview++** combines both into one native app — **better, lighter, and faster**.
 
@@ -59,24 +62,26 @@ Obsidian lacks PDF annotation, ships ~525 MiB of Electron overhead, & requires v
 | Instant independent windows (zero vault) | ✅ | ✅ | ❌ |
 | Numbered workspaces, groups & split panes | ✅ | ❌ | ❌ |
 | Native Swift 6 macOS app (no Electron) | ✅ | ✅ | ❌ |
-| Official Raycast Integration | ✅ | ❌ |✅ |
+| Official Raycast integration | ✅ | ❌ | ✅ |
 | App bundle size (`du -sk`) | ~27 MiB univ. | ~7.6 MiB | ~525 MiB |
 | Cold open PDF to window (3-run median) | **~344 ms** | ~457 ms | vault required |
 | Resident memory (RSS) | ~227 MiB | ~190 MiB | ~513 MiB |
 
+<sub>*Bundle size (`du -sk`), cold-open median (3 runs from launch to window), and RSS are local macOS measurements that vary by machine and document size.*</sub>
+
 ## Install
 
-Requires **macOS 26.0 (Tahoe)** or newer (Universal Apple Silicon + Intel)  
-Ad-hoc signed with automatic quarantine clearing) -- I don't wanna pay Apple €100 atm (I might if project gains traction)
+Requires **macOS 26.0 (Tahoe)** or newer (Universal Apple Silicon + Intel).  
+Community builds are ad-hoc signed rather than Apple Developer notarized; the Homebrew cask automatically clears the macOS Gatekeeper quarantine attribute (`com.apple.quarantine`) during installation.
 
 ```zsh
 brew trust --cask cptchangotra/tap/previewplusplus
 brew install --cask cptchangotra/tap/previewplusplus
 ```
 
-Homebrew installs check for updates automatically at launch and install available cask updates when you quit, ready for the next launch. Configure this in **Settings → Updates**.
+Homebrew installs check for updates automatically at launch and stage available cask updates on quit for the next launch. Configure this in **Settings → Updates**.
 
-Or build from source (`PreviewPlusPlus.xcodeproj` or CLI):
+Or build and install from source (`PreviewPlusPlus.xcodeproj` or CLI):
 
 ```zsh
 ./scripts/install.sh
@@ -87,21 +92,22 @@ Also integrates with [Raycast & Tinycast](https://www.raycast.com/cptchangotra/p
 ## Features
 
 ### Native macOS 26 Liquid Glass Workspace
-- **Three Floating Islands**: Concentric Liquid Glass panels for Folders/Spaces (left), Tabs + Document Canvas (center), and Tools Inspector (right), with dynamic Light/Dark sync (including automatic Light/Dark app icon) plus High Contrast & Reduce Transparency support.
-- **Independent Windows First, Workspaces When You Need Them**: Double-click any file in Finder or open via `ppp` for an instant standalone window (auto-closes when the last tab closes). Or organize multi-folder study spaces with numbered workspaces (`1–9`), nested persistent groups, `⌘T` Quick Open (workspace, group, or Mac-wide Spotlight search), and `⌘⇧T` LIFO restore for closed tabs and whole windows across restarts.
-- **Persistent Split Panes & Live Tab Dragging**: Pair any documents side-by-side (`⌘\`)—e.g. a lecture PDF on the left and Markdown/LaTeX notes on the right—with subdivided split tabs, draggable dividers, narrow-window overflow parking, and smooth 60fps horizontal tab reordering.
+- **Three Floating Islands**: Concentric Liquid Glass panels for Folders/Spaces (left), Tabs + Document Canvas (center), and Tools Inspector (right), with dynamic Light/Dark sync (including automatic Light/Dark app icon) plus High Contrast and Reduce Transparency support.
+- **Independent Windows First, Workspaces When You Need Them**: Double-click any file in Finder or open via `ppp` for an instant standalone window (auto-closes when the last tab closes). Or organize multi-folder spaces with numbered workspaces (`1–9`), nested persistent groups, `⌘T` Quick Open (workspace, group, or Mac-wide Spotlight search), `⌘⇧F` full-workspace content search, Command-hover sidebar file previews, and `⌘⇧T` LIFO restore for closed tabs and whole windows across restarts.
+- **Persistent Split Panes & Live Tab Dragging**: Pair any documents side-by-side (`⌘\`)—such as a lecture PDF on the left and Markdown/LaTeX notes on the right—with subdivided split tabs, draggable dividers, narrow-window overflow parking, and smooth 60fps horizontal tab reordering.
 - **Native Sidebar File Operations**: Nested file/folder creation, inline rename, Finder-compatible Copy/Paste & Duplicate, **Get Info**, **Share…**, **Open in Terminal**, `FSEvents` live disk sync, and Trash with `⌘Z` undo.
 
 ### Full PDF Studio
-- **Continuous Armed Tools (`Esc` to Exit)**: Highlight, Underline, Strikethrough, Sticky Note, Text Box (with inline font/size/style/alignment/paper-fill mini-pane), Freehand Ink, and saved Trackpad Signatures. Cycle colors live with `⌥↑` / `⌥↓`.
-- **Drag-and-Drop Everything**: Reposition sticky notes, text boxes, stamps, ink strokes, and shapes within or across pages with live outlines and full `⌘Z` / `⌘⇧Z` Undo & Redo.
-- **True Redaction & Page Composition**: Mark regions and **Export Redacted Copy** (rasterizes marked pixels cleanly and strips selectable text, annotations, and metadata while leaving the original untouched). Insert **Blank / Ruled / Grid** study pages, **Slide In** pages from other PDFs, **Merge** PDFs, embed images, rotate/delete pages, search inline (`⌘F`), and save atomically.
-- **Glitch-Free Auto-Fit & History**: Per-tab Back/Forward history (`⌘←` / `⌘→`), Fit Width / Fit Height zoom modes that smoothly refit on window and split resize, and SHA-256 safe disk-conflict handling (**Overwrite** or seamless clean reload).
+- **Continuous Armed Tools (`Esc` to Exit)**: Highlight, Underline, Strikethrough, Sticky Note (with live popover preview), Text Box (resizable with font picker, swatch palettes, presets, and alignment controls), Freehand Ink + undoable Eraser, Shapes, and saved Trackpad Signatures. Cycle colors live with `⌥↑` / `⌥↓`.
+- **Drag, Paste & Non-Destructive Image Cropping**: Reposition sticky notes, text boxes, stamps, ink strokes, and shapes within or across pages with alignment snapping and `⌘Z` / `⌘⇧Z` Undo & Redo. Paste or insert images directly onto pages with move, resize, rotate, and non-destructive crop.
+- **True Redaction, Page Composition & On-Device OCR**: Mark regions and **Export Redacted Copy** (rasterizes marked pixels cleanly and strips selectable text, annotations, and metadata while leaving the original untouched). Insert **Blank / Ruled / Grid** study pages, **Slide In** pages from other PDFs, **Merge** PDFs, rotate/delete pages, search scanned PDFs and images via on-device **Vision OCR**, search inline (`⌘F`), and autosave safely.
+- **Glitch-Free Auto-Fit & Conflict Protection**: Per-tab Back/Forward history (`⌘←` / `⌘→`), Fit Width / Fit Height zoom modes that smoothly refit on window and split resize, and SHA-256 safe disk-conflict handling (**Overwrite** or seamless clean reload).
 
-### Live Markdown, LaTeX, Mermaid, EPUB & Images
-- **Distraction-Free `~80ch` Markdown + LaTeX Editor**: Syntax highlighting for headings, `==highlights==`, tags, callouts, footnotes, `$...$` / `$$...$$` math, wikilinks (`[[`), slash commands (`/h1`–`/hr`), smart list continuation, and LaTeX-aware spell check (ignores `\chevron`, math, code blocks, URLs, and wikilinks).
-- **Split WebKit Preview & Offline Diagrams**: Switch seamlessly between **Edit**, **Split**, and **Preview** (`⌘⇧P`), drop images directly into `Attachments/`, render [Mermaid](https://mermaid.js.org/) diagrams offline ([MIT](Sources/PreviewMarkdown/Resources/Mermaid-LICENSE.txt)), and export crisp PDFs (`⌘⇧E`).
-- **EPUB, Images & Privacy AI Toggle**: Built-in EPUB reader with ordered spine/chapter navigation, fast PNG/JPEG/HEIC/TIFF/GIF/WebP viewer with auto-fit & rotation, per-workspace `todo` / `doing` / `done` status tags, and a dedicated **AI Off / On** kill-switch.
+### Markdown, LaTeX, Knowledge Graph, EPUB & Images
+- **Distraction-Free `~80ch` Markdown + LaTeX Editor**: Custom **Ayu MiDas** syntax highlighting for headings, `==highlights==`, tags, callouts, footnotes, `$...$` / `$$...$$` math, fenced code blocks, `[[wikilinks]]`, slash commands (`/h1`–`/hr`), smart list continuation, and LaTeX/code-block-aware spell check.
+- **Split WebKit Preview, Offline Diagrams & Embedded PDFs**: Switch seamlessly between **Edit**, **Split**, and **Preview** (`⌘⇧P`), paste or drop images directly into `attachments/`, render [MathJax](https://www.mathjax.org/) ([Apache-2.0](Sources/PreviewMarkdown/Resources/MathJax-LICENSE.txt)) and [Mermaid](https://mermaid.js.org/) ([MIT](Sources/PreviewMarkdown/Resources/Mermaid-LICENSE.txt)) offline, embed interactive PDF blocks inline, and convert locally between Markdown and PDF (`⌘⇧E`).
+- **Wikilinks, Backlinks & Interactive Knowledge Graph (`⌘⌥⇧G`)**: Off-main-thread workspace indexing resolves `[[Note#Heading|Alias]]` links, populates **Linked Mentions** backlinks in the Right Inspector, and powers a native force-directed Knowledge Graph with global/local depth modes, search, filters, and persisted node positions.
+- **EPUB, Images & Privacy AI Toggle**: Built-in EPUB reader with ordered spine/chapter navigation, fast image viewer with auto-fit & rotation, per-workspace `todo` / `doing` / `done` status tags, and a dedicated **AI Off / On** kill-switch.
 
 ## `ppp` CLI
 
@@ -110,6 +116,10 @@ Also integrates with [Raycast & Tinycast](https://www.raycast.com/cptchangotra/p
 ```zsh
 ppp                                      # Launch Preview++
 ppp <file> [<file2> ...]                 # Open one or more files in one independent window
+ppp list [folder]                        # List supported files as JSON
+ppp read <file>                          # Read document text as JSON
+ppp ocr <file>                           # Recognize text in a PDF or image as JSON
+ppp annotations <file>                   # List PDF annotations as JSON
 ppp <file>... -g [-t] [-<workspace>]     # Open files as an (optionally temporary) group, standalone or in a workspace
 ppp [<dir>] -w [-t]                      # Open current or given directory as a persistent (-w) or temporary (-w -t) workspace
 ppp --workspace-id <uuid> [--new-window] # Open an existing saved workspace by ID
@@ -122,16 +132,21 @@ ppp -h | --help                          # Show CLI help
 
 ### Zsh completion
 
-The source installer adds completions automatically. Generate them for a cask or manual install.
+The source installer adds completions automatically. Generate them for a cask or manual install:
 
 ```zsh
 mkdir -p ~/.local/share/zsh/site-functions
 ppp --zsh-completion > ~/.local/share/zsh/site-functions/_ppp
 ```
 
-Add the completion directory to `fpath` in `~/.zshrc` before `compinit` or before sourcing zsh-autocomplete. With zsh-autosuggestions, set `ZSH_AUTOSUGGEST_STRATEGY=(history completion)`. [Autocomplete setup](https://github.com/marlonrichert/zsh-autocomplete#installation--setup) · [Autosuggestions setup](https://github.com/zsh-users/zsh-autosuggestions#suggestion-strategy)
+Add the completion directory to `fpath` in `~/.zshrc` before `compinit` or before sourcing `zsh-autocomplete`. With `zsh-autosuggestions`, set `ZSH_AUTOSUGGEST_STRATEGY=(history completion)`. [Autocomplete setup](https://github.com/marlonrichert/zsh-autocomplete#installation--setup) · [Autosuggestions setup](https://github.com/zsh-users/zsh-autosuggestions#suggestion-strategy)
 
 ## Keyboard Shortcuts
+
+Edits autosave automatically across documents.
+
+<details open>
+<summary><strong>Full shortcut reference</strong></summary>
 
 ### Windows, Tabs & Navigation
 | Shortcut | Action |
@@ -143,7 +158,6 @@ Add the completion directory to `fpath` in `~/.zshrc` before `compinit` or befor
 | `⌘T` | Quick Open in New Tab (`⌫` switches to Mac-wide search) |
 | `⌘W` | Close Active Tab *(closes independent window on last tab; closes window if empty)* |
 | `⌘⇧T` | Reopen Closed Tab or Closed Window |
-| `⌘S` / `⌘⇧S` | Save / Save As… |
 | `⌘P` / `⌘⇧E` | Print / Export Markdown or PDF as PDF… |
 | `⌘1`–`⌘9` | Switch to Tab 1–9 |
 | `⌃Tab` / `⌃⇧Tab` | Open Tab Switcher (Next / Previous Tab) |
@@ -151,9 +165,10 @@ Add the completion directory to `fpath` in `~/.zshrc` before `compinit` or befor
 | `⌘←` / `⌘→` *(also `⌘ö` / `⌘ä`)* | Navigate Back / Forward (per-tab page, chapter & section history) |
 | `⌘\` / `⌘⇧\` | Split Focused Pane / Close Focused Split Pane |
 | `⌃⌘G` | New Group from Current Context |
-| `⌃1` / `⌃2` / `⌃3` | Tag Active Document as `todo` / `doing` / `done` |
+| `⌘⇧1` / `⌘⇧2` / `⌘⇧3` | Tag Active Document as `todo` / `doing` / `done` |
 | `⌘B` / `⌘⌥B` | Toggle Left Island / Right Tools Inspector Island |
-| `⌥1`–`⌥5` | Switch Left Island Space (Directory, PDF Pages, Notes, Outline, Vertical Tabs) |
+| `⌥1`–`⌥5` | Switch Left Island Space (Files, Pages Grid, Highlights & Notes, Table of Sections, Vertical Tabs) |
+| `⌘⌥⇧G` | Open Workspace Knowledge Graph |
 
 ### Zoom, Find, Undo & Sidebar File Ops
 | Shortcut | Action |
@@ -163,6 +178,7 @@ Add the completion directory to `fpath` in `~/.zshrc` before `compinit` or befor
 | `⌘⌥0` / `⌘⌥H` | Fit Height |
 | `⌘L` / `⌘R` | Rotate Left / Rotate Right (PDF & Image) |
 | `⌘F` / `⌘G` / `⌘⇧G` | Find / Find Next / Find Previous |
+| `⌘⇧F` | Find in Workspace… |
 | `⌘Z` / `⌘⇧Z` | Undo / Redo (Markdown editor, PDF annotations/pages & Trash) |
 | `↩` | Open Selected File in Sidebar |
 | `⌃⌘N` / `⌘D` / `⌘⌫` | New Folder / Duplicate / Move Selected Sidebar Items to Trash |
@@ -178,8 +194,10 @@ Add the completion directory to `fpath` in `~/.zshrc` before `compinit` or befor
 | `⌘⌥←` / `⌘⌥→` | Cycle PDF Display Mode *(or Previous / Next EPUB Chapter)* |
 | `⌘⌥P` | Toggle PDF Page Thumbnails |
 | `⌘⇧H` / `⌘⇧U` / `⌘⇧X` | Highlight / Underline / Strikethrough |
-| `⌘⌥T` / `⌘⇧D` | Arm Text Box / Freehand Ink |
-| `⌘⌥G` / `⌘⇧I` | Stamp Signature / Insert Image onto Page |
+| `⌘⇧M` / `⌘⌥T` / `⌘⇧D` | Sticky Note / Text Box / Freehand Ink |
+| `⌃E` / `⌘⇧R` | Eraser / Mark Redaction |
+| `⌘⌥G` / `⌘⇧I` | Sign PDF / Insert Image onto Page |
+| `⌘⌥L` / `⌘⌥R` | Rotate Selected PDF Image Left / Right |
 | `⌥↑` / `⌥↓` | Cycle Active Annotation Color |
 | `⌘⌥2` / `⌘⌥3` | Insert Ruled / Grid Study Page |
 | `⌘⌥S` / `⌘⌥M` | Slide In Pages from PDF / Merge PDF… |
@@ -190,16 +208,58 @@ Add the completion directory to `fpath` in `~/.zshrc` before `compinit` or befor
 | Shortcut | Action |
 | --- | --- |
 | `⌘⇧P` | Cycle Edit / Split / WebKit Preview Mode |
-| `⌘⇧F` | Auto-Format Document |
+| `⌘⌥⇧F` | Auto-Format Document |
 | `⌘⇧B` / `⌘I` / `⌘⇧C` | Bold / Italic / Inline Code |
 | `⌘⇧L` / `⌘⇧K` | Insert Checklist (`- [ ] `) / Table |
 
+</details>
 
+## Architecture & Engineering
 
-## Build & Architecture
+Preview++ is structured as a modular Swift 6 package (`PreviewPlusPlusKit`) with **8 targets** and **7 test suites** (`PreviewCoreTests`, `PreviewPDFTests`, `PreviewMarkdownTests`, `PreviewEPUBTests`, `PreviewAITests`, `PreviewAppTests`, `PreviewIntegrationTests`):
 
-Modular Swift 6 targets (`PreviewCore`, `PreviewPDF`, `PreviewMarkdown`, `PreviewEPUB`, `PreviewImage`, `PreviewAI`, `PreviewApp`, `PreviewCLI`):
+```mermaid
+flowchart TD
+    App["PreviewApp (SwiftUI + AppKit Shell)"]
+    CLI["PreviewCLI (ppp)"]
+    PDF["PreviewPDF"]
+    MD["PreviewMarkdown"]
+    EPUB["PreviewEPUB"]
+    IMG["PreviewImage"]
+    AI["PreviewAI"]
+    Core["PreviewCore (SQLite, FSEvents, OCR, Graph, Links)"]
+
+    App --> Core
+    App --> PDF
+    App --> MD
+    App --> EPUB
+    App --> IMG
+    App --> AI
+
+    CLI --> Core
+    CLI --> PDF
+    CLI --> EPUB
+
+    PDF --> Core
+    MD --> Core
+    EPUB --> Core
+    IMG --> Core
+    AI --> Core
+```
+
+### Key Technical Decisions
+
+- **Zero third-party Swift dependencies**: Built directly on Apple system frameworks (`SwiftUI`, `AppKit`, `PDFKit`, `WebKit`, `Vision`, `CoreServices`, `Observation`) and `libsqlite3`. Only `mathjax-tex-svg.js` ([Apache-2.0](Sources/PreviewMarkdown/Resources/MathJax-LICENSE.txt)) and `mermaid.min.js` ([MIT](Sources/PreviewMarkdown/Resources/Mermaid-LICENSE.txt)) are bundled for offline WebKit rendering.
+- **Custom SQLite WAL persistence** ([`SQLiteDatabase.swift`](Sources/PreviewCore/SQLiteDatabase.swift)): Lightweight C `sqlite3` wrapper using WAL journaling and prepared-statement batching (`executeBatch`) for workspaces, groups, tabs, tags, and cross-restart restore history.
+- **Live disk sync & conflict safety** ([`WorkspaceFileWatcher.swift`](Sources/PreviewCore/WorkspaceFileWatcher.swift), [`DocumentFileVersion.swift`](Sources/PreviewCore/DocumentFileVersion.swift)): Native `FSEvents` directory watching with write-echo suppression and SHA-256 content digests to prevent false "changed on disk" prompts.
+- **True rasterized PDF redaction** ([`PDFRedaction.swift`](Sources/PreviewPDF/PDFRedaction.swift)): Renders marked pages through CoreGraphics with page-rotation transforms, bounded working memory (`autoreleasepool` and DPI cap), and atomic temp-file replacement so underlying text, annotations, and metadata are stripped.
+- **On-device Vision OCR & local scripting** ([`DocumentTextRecognition.swift`](Sources/PreviewCore/DocumentTextRecognition.swift), `PreviewCLI`): Runs text recognition locally via Apple Vision for searchable scanned PDFs/images and emits structured JSON from `ppp`.
+- **Modular test suite & CI** ([`ci.yml`](.github/workflows/ci.yml)): Headless `swift build -c release` and `swift test` verification on macOS 26 across unit, PDF round-trip, and multi-workspace integration tests.
+
+### Build & Test
 
 ```zsh
+swift build -c release
 DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer swift test
+./scripts/install.sh
 ```

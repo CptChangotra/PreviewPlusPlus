@@ -14,6 +14,8 @@ public struct PDFCanvasView: NSViewRepresentable {
     public var interactionMode: PDFInteractionMode
     public var inkColor: NSColor
     public var brushSize: CGFloat
+    public var eraserMode: PDFEraserMode
+    public var eraserSize: CGFloat
     public var cursorColor: NSColor
     public var canvasBackgroundColor: NSColor?
     public var recognizedPages: [Int: [RecognizedTextLine]]
@@ -44,9 +46,11 @@ public struct PDFCanvasView: NSViewRepresentable {
     public var onInkStrokeCompleted: (([CGPoint], Int) -> Void)?
     public var onShapeCompleted: ((PDFShape, CGPoint, CGPoint, Int) -> Void)?
     public var onEraseInk: ((CGPoint, Int) -> Void)?
+    public var onInkEraseSessionCompleted: ((Int, [PDFAnnotation], [PDFAnnotation]) -> Void)?
     public var redactions: [PDFRedaction]
     public var onMarkRedaction: ((PDFRedaction) -> Void)?
     public var onStickyNoteEdited: ((PDFAnnotation, String) -> Void)?
+    public var onStickyNoteDeleted: ((PDFAnnotation) -> Void)?
     public var onStickyNoteRequested: ((CGPoint, Int, String) -> Void)?
     public var onFreeTextRequested: ((CGRect, Int, PDFDisplayBox) -> Void)?
     public var onFreeTextAnnotationTapped: ((PDFAnnotation, Int, PDFDisplayBox) -> Void)?
@@ -63,7 +67,7 @@ public struct PDFCanvasView: NSViewRepresentable {
     public var onImageObjectResetCrop: ((PDFAnnotation) -> Void)?
     public var onImageObjectTransformBegin: ((ImageObjectController.TransformKind, PDFAnnotation) -> Void)?
     public var onImageObjectCropBegin: ((PDFAnnotation) -> Void)?
-    public var onImageObjectDraftUpdated: ((ImageObjectDraft) -> Void)?
+    public var onImageObjectDraftUpdated: ((ImageObjectDraft, PDFPage) -> Void)?
     public var onImageObjectCommit: (() -> Void)?
     public var onImageObjectCancel: (() -> Void)?
     public var onImageObjectNudge: ((PDFAnnotation, CGPoint) -> Void)?
@@ -85,6 +89,8 @@ public struct PDFCanvasView: NSViewRepresentable {
         inkColor: NSColor = .systemBlue,
         cursorColor: NSColor = .systemYellow,
         brushSize: CGFloat = 2.5,
+        eraserMode: PDFEraserMode = .stroke,
+        eraserSize: CGFloat = CGFloat(PDFEraserPreferences.defaultSize),
         canvasBackgroundColor: NSColor? = nil,
         searchQuery: String = "",
         searchOptions: DocumentFindOptions = DocumentFindOptions(),
@@ -110,10 +116,12 @@ public struct PDFCanvasView: NSViewRepresentable {
         onInkStrokeCompleted: (([CGPoint], Int) -> Void)? = nil,
         onShapeCompleted: ((PDFShape, CGPoint, CGPoint, Int) -> Void)? = nil,
         onEraseInk: ((CGPoint, Int) -> Void)? = nil,
+        onInkEraseSessionCompleted: ((Int, [PDFAnnotation], [PDFAnnotation]) -> Void)? = nil,
         redactions: [PDFRedaction] = [],
         onMarkRedaction: ((PDFRedaction) -> Void)? = nil,
         onStickyNoteRequested: ((CGPoint, Int, String) -> Void)? = nil,
         onStickyNoteEdited: ((PDFAnnotation, String) -> Void)? = nil,
+        onStickyNoteDeleted: ((PDFAnnotation) -> Void)? = nil,
         onFreeTextRequested: ((CGRect, Int, PDFDisplayBox) -> Void)? = nil,
         onFreeTextAnnotationTapped: ((PDFAnnotation, Int, PDFDisplayBox) -> Void)? = nil,
         onFreeTextTextChanged: ((String) -> Void)? = nil,
@@ -129,7 +137,7 @@ public struct PDFCanvasView: NSViewRepresentable {
         onImageObjectResetCrop: ((PDFAnnotation) -> Void)? = nil,
         onImageObjectTransformBegin: ((ImageObjectController.TransformKind, PDFAnnotation) -> Void)? = nil,
         onImageObjectCropBegin: ((PDFAnnotation) -> Void)? = nil,
-        onImageObjectDraftUpdated: ((ImageObjectDraft) -> Void)? = nil,
+        onImageObjectDraftUpdated: ((ImageObjectDraft, PDFPage) -> Void)? = nil,
         onImageObjectCommit: (() -> Void)? = nil,
         onImageObjectCancel: (() -> Void)? = nil,
         onImageObjectNudge: ((PDFAnnotation, CGPoint) -> Void)? = nil,
@@ -152,6 +160,8 @@ public struct PDFCanvasView: NSViewRepresentable {
         self.inkColor = inkColor
         self.cursorColor = cursorColor
         self.brushSize = brushSize
+        self.eraserMode = eraserMode
+        self.eraserSize = eraserSize
         self.canvasBackgroundColor = canvasBackgroundColor
         self.searchQuery = searchQuery
         self.searchOptions = searchOptions
@@ -177,10 +187,12 @@ public struct PDFCanvasView: NSViewRepresentable {
         self.onInkStrokeCompleted = onInkStrokeCompleted
         self.onShapeCompleted = onShapeCompleted
         self.onEraseInk = onEraseInk
+        self.onInkEraseSessionCompleted = onInkEraseSessionCompleted
         self.redactions = redactions
         self.onMarkRedaction = onMarkRedaction
         self.onStickyNoteRequested = onStickyNoteRequested
         self.onStickyNoteEdited = onStickyNoteEdited
+        self.onStickyNoteDeleted = onStickyNoteDeleted
         self.onFreeTextRequested = onFreeTextRequested
         self.onFreeTextAnnotationTapped = onFreeTextAnnotationTapped
         self.onFreeTextTextChanged = onFreeTextTextChanged
@@ -221,5 +233,9 @@ public struct PDFCanvasView: NSViewRepresentable {
 
     public func updateNSView(_ pdfView: InteractivePDFView, context: Context) {
         context.coordinator.update(pdfView, from: self)
+    }
+
+    public static func dismantleNSView(_ pdfView: InteractivePDFView, coordinator: Coordinator) {
+        coordinator.tearDown(pdfView)
     }
 }

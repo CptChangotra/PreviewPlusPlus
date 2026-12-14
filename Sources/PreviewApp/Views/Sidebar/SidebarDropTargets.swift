@@ -7,6 +7,21 @@ import UniformTypeIdentifiers
 
 @MainActor
 enum WorkspaceFileDrop {
+    nonisolated static func resolveDroppedFileURL(from item: NSSecureCoding?) -> URL? {
+        let rawURL: URL?
+        if let url = item as? URL {
+            rawURL = url
+        } else if let data = item as? Data {
+            rawURL = URL(dataRepresentation: data, relativeTo: nil)
+        } else if let string = item as? String {
+            rawURL = URL(string: string)
+        } else {
+            rawURL = nil
+        }
+        guard let rawURL else { return nil }
+        return ((rawURL as NSURL).filePathURL ?? rawURL).standardizedFileURL
+    }
+
     static func accept(
         _ providers: [NSItemProvider], in session: WorkspaceSessionController,
         folder: URL? = nil, openInTab: Bool = false
@@ -18,7 +33,7 @@ enum WorkspaceFileDrop {
         let fileProviders = providers.filter { $0.hasItemConformingToTypeIdentifier(type) }
         for provider in fileProviders {
             provider.loadItem(forTypeIdentifier: type, options: nil) { item, error in
-                let url = (item as? URL) ?? (item as? Data).flatMap { URL(dataRepresentation: $0, relativeTo: nil) }
+                let url = resolveDroppedFileURL(from: item)
                 let errorDescription = error?.localizedDescription
                 Task { @MainActor in
                     guard session.workspace.id == workspaceID,

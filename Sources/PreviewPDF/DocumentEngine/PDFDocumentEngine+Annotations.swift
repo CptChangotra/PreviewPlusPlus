@@ -107,13 +107,14 @@ extension PDFDocumentEngine {
                 let annotation = PDFAnnotation(bounds: bounds, forType: subtype, withProperties: nil)
                 annotation.color = markupColor
                 if subtype == .strikeOut {
-                    let strikeoutDrop = min(2, bounds.height * 0.12)
-                    let quadTop = bounds.height - strikeoutDrop * 2
+                    let strikeoutLift = min(3.0, bounds.height * 0.12)
+                    let quadBottom = strikeoutLift
+                    let quadTop = bounds.height
                     annotation.quadrilateralPoints = [
                         NSValue(point: NSPoint(x: 0, y: quadTop)),
                         NSValue(point: NSPoint(x: bounds.width, y: quadTop)),
-                        NSValue(point: .zero),
-                        NSValue(point: NSPoint(x: bounds.width, y: 0))
+                        NSValue(point: NSPoint(x: 0, y: quadBottom)),
+                        NSValue(point: NSPoint(x: bounds.width, y: quadBottom))
                     ]
                 }
                 page.addAnnotation(annotation)

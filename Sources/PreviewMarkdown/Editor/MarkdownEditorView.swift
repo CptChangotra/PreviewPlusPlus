@@ -86,14 +86,14 @@ public struct MarkdownEditorView: NSViewRepresentable {
         scrollView.backgroundColor = NSColor.textBackgroundColor
 
         let textView = MarkdownNSTextView()
-        textView.onMouseUpWithSelection = { [weak controller] in
-            if let format = context.coordinator.parent.armedFormat {
+        textView.onMouseUpWithSelection = { [weak controller, weak coord = context.coordinator] in
+            if let format = coord?.parent.armedFormat {
                 controller?.applyArmedFormat(format)
             }
         }
-        textView.onEscapePressed = {
-            context.coordinator.clearSelectedImage()
-            context.coordinator.parent.onEscapePressed?()
+        textView.onEscapePressed = { [weak coord = context.coordinator] in
+            coord?.clearSelectedImage()
+            coord?.parent.onEscapePressed?()
         }
         textView.isRichText = false
         textView.registerForDraggedTypes(textView.registeredDraggedTypes + [.fileURL, .png, .tiff, .init("public.jpeg")])
@@ -176,5 +176,9 @@ public struct MarkdownEditorView: NSViewRepresentable {
         } else {
             context.coordinator.layoutVisibleImageCards()
         }
+    }
+
+    public static func dismantleNSView(_ scrollView: NSScrollView, coordinator: Coordinator) {
+        coordinator.tearDown(scrollView: scrollView)
     }
 }

@@ -99,4 +99,9 @@ final class PreviewEPUBTests: XCTestCase {
         }
         XCTAssertEqual(DocumentKind.detect(for: epubURL), .epub)
     }
+
+    func testRevealRequestOutOfBoundsDoesNotCrash() {
+        let req = EPUBChapterText.revealRequest(for: NSRange(location: 999, length: 5), in: "hello")
+        XCTAssertEqual(req, EPUBTextRevealRequest(text: "", occurrence: 0))
+    }
 }

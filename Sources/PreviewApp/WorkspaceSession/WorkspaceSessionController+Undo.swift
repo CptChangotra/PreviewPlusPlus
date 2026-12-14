@@ -1,6 +1,7 @@
 import AppKit
 import PDFKit
 import PreviewCore
+import PreviewPDF
 
 extension WorkspaceSessionController {
     public func notifyUndoStateChanged() {
@@ -8,7 +9,8 @@ extension WorkspaceSessionController {
     }
 
     private var activeEditableTextViewUndoManager: UndoManager? {
-        guard let textView = NSApp.keyWindow?.firstResponder as? NSTextView,
+        guard let app = NSApp,
+              let textView = app.keyWindow?.firstResponder as? NSTextView,
               textView.isEditable else {
             return nil
         }
@@ -157,6 +159,28 @@ extension WorkspaceSessionController {
             manager.registerUndo(withTarget: self) { target in
                 page.addAnnotation(annotation)
                 target.registerAnnotationsUndo([annotation], actionName: actionName, tabID: tabID)
+            }
+        }
+    }
+
+    func registerInkEraseUndo(
+        on page: PDFPage,
+        before: [PDFAnnotation],
+        after: [PDFAnnotation],
+        actionName: String,
+        tabID: UUID
+    ) {
+        registerUndoStep(in: tabID, actionName: actionName) { manager in
+            manager.registerUndo(withTarget: self) { target in
+                PDFInkEraser.setAnnotationsPreservingZOrder(before, on: page)
+                target.registerInkEraseUndo(
+                    on: page,
+                    before: after,
+                    after: before,
+                    actionName: actionName,
+                    tabID: tabID
+                )
+                target.markPDFDirty(tabID)
             }
         }
     }

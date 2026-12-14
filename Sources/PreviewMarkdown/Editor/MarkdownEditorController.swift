@@ -209,7 +209,8 @@ public final class MarkdownEditorController: ObservableObject {
         guard let textView else { return }
         let ns = textView.string as NSString
         let sel = textView.selectedRange()
-        let lineRange = ns.lineRange(for: NSRange(location: sel.location, length: 0))
+        let safeLoc = min(max(0, sel.location), ns.length)
+        let lineRange = ns.lineRange(for: NSRange(location: safeLoc, length: 0))
         replaceTextUndoably(in: textView, range: NSRange(location: lineRange.location, length: 0), with: prefix)
     }
 
@@ -225,15 +226,18 @@ public final class MarkdownEditorController: ObservableObject {
             let previousLoc = min(textView.selectedRange().location, (formatted as NSString).length)
             let fullRange = NSRange(location: 0, length: (textView.string as NSString).length)
             replaceTextUndoably(in: textView, range: fullRange, with: formatted)
-            textView.setSelectedRange(NSRange(location: previousLoc, length: 0))
+            let clamped = NSRange(location: min(max(0, previousLoc), (textView.string as NSString).length), length: 0)
+            textView.setSelectedRange(clamped)
         }
         textBinding.wrappedValue = formatted
     }
 
     private func applyWrap(_ marker: String, collapseSelectionToEnd: Bool = false) {
         guard let textView else { return }
+        let nsText = textView.string as NSString
         let sel = textView.selectedRange()
-        let selected = (textView.string as NSString).substring(with: sel)
+        guard isValidRange(sel, in: nsText.length) else { return }
+        let selected = nsText.substring(with: sel)
         let replacement: String
         let targetRange: NSRange
 
@@ -251,14 +255,18 @@ public final class MarkdownEditorController: ObservableObject {
         }
 
         replaceTextUndoably(in: textView, range: sel, with: replacement)
+        let postLength = (textView.string as NSString).length
+        let clampedTarget = clampedRange(targetRange, in: postLength)
         if collapseSelectionToEnd {
-            textView.setSelectedRange(NSRange(location: targetRange.upperBound, length: 0))
+            textView.setSelectedRange(NSRange(location: clampedTarget.upperBound, length: 0))
         } else {
-            textView.setSelectedRange(targetRange)
+            textView.setSelectedRange(clampedTarget)
         }
     }
 
     private func replaceTextUndoably(in textView: NSTextView, range: NSRange, with replacement: String) {
+        let nsText = textView.string as NSString
+        guard isValidRange(range, in: nsText.length) else { return }
         if let nativeUndo = textView.undoManager, nativeUndo !== fallbackUndoManager {
             textView.breakUndoCoalescing()
             textView.insertText(replacement, replacementRange: range)
@@ -266,7 +274,6 @@ public final class MarkdownEditorController: ObservableObject {
                 highlighter.applyHighlighting(to: storage, roundedCodeBlocks: textView is MarkdownNSTextView)
             }
         } else {
-            let nsText = textView.string as NSString
             let previousSubstring = nsText.substring(with: range)
             let newRange = NSRange(location: range.location, length: (replacement as NSString).length)
             applyDirectReplacement(in: textView, range: range, with: replacement, restoreRange: newRange, undoPrevious: previousSubstring)
@@ -280,24 +287,39 @@ public final class MarkdownEditorController: ObservableObject {
         restoreRange: NSRange,
         undoPrevious: String
     ) {
+        let currentLength = (textView.string as NSString).length
+        guard isValidRange(range, in: currentLength) else { return }
         textView.textStorage?.replaceCharacters(in: range, with: replacement)
         if let storage = textView.textStorage {
             highlighter.applyHighlighting(to: storage, roundedCodeBlocks: textView is MarkdownNSTextView)
         }
-        textView.setSelectedRange(restoreRange)
+        let updatedLength = (textView.string as NSString).length
+        textView.setSelectedRange(clampedRange(restoreRange, in: updatedLength))
         textView.didChangeText()
 
         let inverseRange = NSRange(location: range.location, length: (replacement as NSString).length)
         fallbackUndoManager.registerUndo(withTarget: self) { target in
-            MainActor.assumeIsolated{
-            target.applyDirectReplacement(
-                in: textView,
-                range: inverseRange,
-                with: undoPrevious,
-                restoreRange: range,
-                undoPrevious: replacement
-            )
+            MainActor.assumeIsolated {
+                target.applyDirectReplacement(
+                    in: textView,
+                    range: inverseRange,
+                    with: undoPrevious,
+                    restoreRange: range,
+                    undoPrevious: replacement
+                )
             }
         }
+    }
+
+    private func isValidRange(_ range: NSRange, in length: Int) -> Bool {
+        range.location != NSNotFound && range.location >= 0 && range.length >= 0 && range.upperBound <= length
+    }
+
+    private func clampedRange(_ range: NSRange, in length: Int) -> NSRange {
+        guard length > 0 else { return NSRange(location: 0, length: 0) }
+        let start = range.location == NSNotFound ? 0 : min(max(0, range.location), length)
+        let maxLen = max(0, length - start)
+        let len = min(max(0, range.length), maxLen)
+        return NSRange(location: start, length: len)
     }
 }

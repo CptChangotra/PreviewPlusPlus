@@ -12,6 +12,8 @@ public final class InteractivePDFView: PDFView, NSMenuItemValidation {
     var inkColor: NSColor = .systemBlue
     var cursorColor: NSColor = .systemYellow
     var brushSize: CGFloat = 2.5
+    var eraserMode: PDFEraserMode = .stroke
+    var eraserSize: CGFloat = CGFloat(PDFEraserPreferences.defaultSize)
     var pendingPlacementImage: NSImage?
 
     var activeStrokePoints: [CGPoint] = []
@@ -27,9 +29,22 @@ public final class InteractivePDFView: PDFView, NSMenuItemValidation {
     var pendingTextBoxPlacement: (page: PDFPage, viewPoint: CGPoint)?
     var pendingTextCaret: (page: PDFPage, point: CGPoint)?
     var consumesTextBoxDismissal = false
+    var consumesStickyNoteDismissal = false
+    weak var selectedStickyNote: PDFAnnotation?
     var stickyNotePopover: NSPopover?
+    var stickyNotePopoverController: StickyNotePopoverController?
+    var lastStickyNotePopoverCloseEventNumber: Int?
+    var lastStickyNotePopoverCloseUptime: TimeInterval = 0
     var inlineTextEditor: TextBoxEditorView?
     var activeImageInteraction: ImageInteractionSession?
+    var liveImageTransformContainer: CALayer?
+    var liveImageContentLayer: CALayer?
+    var hiddenImageAnnotation: (annotation: PDFAnnotation, page: PDFPage)?
+    var eraserCursorLayer: CAShapeLayer?
+    var eraserHoverLayer: CAShapeLayer?
+    var activeEraseSession: InkEraseSession?
+    var isOptionHeldForEraser = false
+    var isPencilEraserActive = false
 
     public override func layout() {
         super.layout()
@@ -56,9 +71,15 @@ public final class InteractivePDFView: PDFView, NSMenuItemValidation {
     }
 
     public override func menu(for event: NSEvent) -> NSMenu? {
+        if document != nil {
+            let viewPoint = convert(event.locationInWindow, from: nil)
+            if let hit = hitStickyNote(atViewPoint: viewPoint) {
+                return makeStickyNoteContextMenu(for: hit.annotation, on: hit.page)
+            }
+        }
         let original = super.menu(for: event)
         guard document != nil else { return original }
-        let menu = original?.copy() as? NSMenu ?? NSMenu()
+        let menu = original ?? NSMenu()
         appendImageContextMenuItems(to: menu, at: event.locationInWindow)
         if coordinator?.parent.onFitPage != nil {
             if !menu.items.isEmpty { menu.addItem(.separator()) }
@@ -71,6 +92,9 @@ public final class InteractivePDFView: PDFView, NSMenuItemValidation {
     }
 
     public func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
+        if let decision = validateStickyNoteMenuItem(menuItem) {
+            return decision
+        }
         if let decision = validateImageMenuItem(menuItem) {
             return decision
         }
@@ -86,8 +110,8 @@ public final class InteractivePDFView: PDFView, NSMenuItemValidation {
         return super.performKeyEquivalent(with: event)
     }
 
-    @objc private func fitContextMenuWidth() { coordinator?.parent.onFitPage?(.fitWidth) }
-    @objc private func fitContextMenuHeight() { coordinator?.parent.onFitPage?(.fitHeight) }
+    @objc func fitContextMenuWidth() { coordinator?.parent.onFitPage?(.fitWidth) }
+    @objc func fitContextMenuHeight() { coordinator?.parent.onFitPage?(.fitHeight) }
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
@@ -117,6 +141,12 @@ public final class InteractivePDFView: PDFView, NSMenuItemValidation {
     public override func mouseMoved(with event: NSEvent) {
         let viewPoint = convert(event.locationInWindow, from: nil)
         updatePointerPreview(at: viewPoint)
+        if interactionMode == .eraseInk || isPencilEraserActive {
+            isOptionHeldForEraser = event.modifierFlags.contains(.option)
+            updateEraserVisuals(at: viewPoint)
+            return
+        }
+        hideEraserVisuals()
         super.mouseMoved(with: event)
         if interactionMode == .redact {
             NSCursor.crosshair.set()
@@ -138,16 +168,6 @@ public final class InteractivePDFView: PDFView, NSMenuItemValidation {
             grip.setResizeCursor()
             return
         }
-        if activeImageInteraction == nil,
-           let current = currentImageObjectDraft,
-           let handle = hitImageHandle(atViewPoint: viewPoint, draft: current.draft, on: current.page, isCropping: current.isCropping) {
-            (handle == .rotate ? NSCursor.crosshair : NSCursor.openHand).set()
-            return
-        }
-        if activeImageInteraction == nil, hitImageAnnotation(atViewPoint: viewPoint) != nil {
-            NSCursor.openHand.set()
-            return
-        }
         if activeAnnotationDrag == nil,
            interactionMode == .browse || interactionMode == .freeText || interactionMode == .stickyNote,
            let page = page(for: viewPoint, nearest: false),
@@ -159,31 +179,67 @@ public final class InteractivePDFView: PDFView, NSMenuItemValidation {
     public override func mouseEntered(with event: NSEvent) {
         let viewPoint = convert(event.locationInWindow, from: nil)
         updatePointerPreview(at: viewPoint)
+        if interactionMode == .eraseInk || isPencilEraserActive {
+            isOptionHeldForEraser = event.modifierFlags.contains(.option)
+            updateEraserVisuals(at: viewPoint)
+        }
         super.mouseEntered(with: event)
     }
 
     public override func mouseExited(with event: NSEvent) {
         cursorBadgeLayer?.isHidden = true
         hideLiveImagePreview()
+        hideEraserVisuals()
         super.mouseExited(with: event)
+    }
+
+    public override func flagsChanged(with event: NSEvent) {
+        super.flagsChanged(with: event)
+        let optionHeld = event.modifierFlags.contains(.option)
+        if optionHeld != isOptionHeldForEraser {
+            isOptionHeldForEraser = optionHeld
+            if isEraserActive, let window {
+                let viewPoint = convert(window.mouseLocationOutsideOfEventStream, from: nil)
+                if bounds.contains(viewPoint) {
+                    updateEraserVisuals(at: viewPoint)
+                }
+            }
+        }
+    }
+
+    public override func tabletProximity(with event: NSEvent) {
+        super.tabletProximity(with: event)
+        isPencilEraserActive = event.isEnteringProximity && event.pointingDeviceType == .eraser
+        if let window {
+            let viewPoint = convert(window.mouseLocationOutsideOfEventStream, from: nil)
+            if isPencilEraserActive, bounds.contains(viewPoint) {
+                updateEraserVisuals(at: viewPoint)
+            } else if interactionMode != .eraseInk {
+                hideEraserVisuals()
+            }
+        }
     }
 
     public override func keyDown(with event: NSEvent) {
         if handleImageKeyDown(event) { return }
+        if handleStickyNoteKeyDown(event) { return }
         if !handleTextBoxKeyDown(event) { super.keyDown(with: event) }
     }
 
     public override func mouseDown(with event: NSEvent) {
+        if handleEraserMouseDown(event) { return }
         if handleImageMouseDown(event) { return }
         if !handleAnnotationMouseDown(event) { super.mouseDown(with: event) }
     }
 
     public override func mouseDragged(with event: NSEvent) {
+        if handleEraserMouseDragged(event) { return }
         if handleImageMouseDragged(event) { return }
         if !handleAnnotationMouseDragged(event) { super.mouseDragged(with: event) }
     }
 
     public override func mouseUp(with event: NSEvent) {
+        if handleEraserMouseUp(event) { return }
         if handleImageMouseUp(event) { return }
         switch finishAnnotationGesture(event) {
         case .handled:
@@ -198,8 +254,17 @@ public final class InteractivePDFView: PDFView, NSMenuItemValidation {
     }
 
     public override func cancelOperation(_ sender: Any?) {
+        if stickyNotePopover?.isShown == true {
+            dismissStickyNotePopover(commit: false)
+            return
+        }
+        if selectedStickyNote != nil {
+            selectStickyNote(nil)
+            return
+        }
         if coordinator?.parent.imageObjectPhase == .cropping || activeImageInteraction != nil {
             activeImageInteraction = nil
+            endLiveImageTransformIfNeeded()
             coordinator?.parent.onImageObjectCancel?()
             return
         }

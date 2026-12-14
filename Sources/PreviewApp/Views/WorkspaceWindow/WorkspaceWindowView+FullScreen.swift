@@ -66,7 +66,7 @@ extension WorkspaceWindowView {
     }
 
     private func refreshFullScreenPointerTracking() {
-        guard session.isFullScreen, NSApp.isActive,
+        guard session.isFullScreen, NSApp != nil && NSApp.isActive,
               let window = coordinator.window(forSession: session),
               window.isKeyWindow, window.isOnActiveSpace, let screen = window.screen else {
             stopFullScreenPointerTracking()
@@ -86,7 +86,7 @@ extension WorkspaceWindowView {
             }
             // The native menu bar can receive pointer events outside the hosting window.
             let global = NSEvent.addGlobalMonitorForEvents(matching: movement) { _ in
-                MainActor.assumeIsolated { updateFullScreenTopEdge() }
+                Task { @MainActor in updateFullScreenTopEdge() }
             }
             removeFullScreenPointerMonitors = { [weak window] in
                 if let local { NSEvent.removeMonitor(local) }
