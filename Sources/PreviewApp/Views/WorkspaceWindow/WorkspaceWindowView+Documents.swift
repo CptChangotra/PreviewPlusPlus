@@ -264,6 +264,10 @@ extension WorkspaceWindowView {
                     },
                     textBoxEditing: session.activeFreeTextSession?.tabID == tab.id ? session.activeFreeTextSession : nil,
                     selectedTextBoxes: session.selectedTextBoxes(in: tab.id),
+                    selectedImageAnnotation: session.selectedPDFImageAnnotation(in: tab.id),
+                    imageObjectSession: session.imageObjectController.activeSession?.tabID == tab.id ? session.imageObjectController.activeSession : nil,
+                    imageObjectPhase: session.imageObjectController.activeSession?.tabID == tab.id || session.selectedPDFImageAnnotation(in: tab.id) != nil
+                        ? session.imageObjectController.phase : .idle,
                     pendingPlacementImage: isFocusedPane
                         ? (session.pendingImageForPlacement ?? session.pendingSignatureForPlacement.flatMap { NSImage(data: $0.pngData) })
                         : nil,
@@ -328,6 +332,55 @@ extension WorkspaceWindowView {
                     onImageDropped: { image, pageIndex, rect in
                         session.focusPane(pane.id)
                         session.embedImage(image, onPageAt: pageIndex, rect: rect)
+                    },
+                    onImagePasteRequested: { payloads, pageIndex, center in
+                        session.focusPane(pane.id)
+                        session.pastePDFImages(payloads, onPageAt: pageIndex, centerInPage: center, tabID: tab.id)
+                    },
+                    onImagePasteBlocked: { message in
+                        session.focusPane(pane.id)
+                        session.showStatus(message, duration: 5)
+                    },
+                    onImageObjectSelected: { annotation in
+                        if annotation != nil { session.focusPane(pane.id) }
+                        session.imageObjectController.select(annotation, in: tab.id)
+                    },
+                    onImageObjectDelete: { annotation in
+                        session.focusPane(pane.id)
+                        session.deletePDFImage(annotation, tabID: tab.id)
+                    },
+                    onImageObjectRotate90: { annotation, clockwise in
+                        session.focusPane(pane.id)
+                        session.rotatePDFImage(annotation, clockwise: clockwise, tabID: tab.id)
+                    },
+                    onImageObjectResetCrop: { annotation in
+                        session.focusPane(pane.id)
+                        session.resetCropPDFImage(annotation, tabID: tab.id)
+                    },
+                    onImageObjectTransformBegin: { kind, annotation in
+                        session.focusPane(pane.id)
+                        if let doc = session.pdfDocuments[tab.id] {
+                            _ = session.imageObjectController.beginTransform(kind, annotation: annotation, tabID: tab.id, document: doc)
+                        }
+                    },
+                    onImageObjectCropBegin: { annotation in
+                        session.focusPane(pane.id)
+                        if let doc = session.pdfDocuments[tab.id] {
+                            _ = session.imageObjectController.beginCrop(annotation: annotation, tabID: tab.id, document: doc)
+                        }
+                    },
+                    onImageObjectDraftUpdated: { draft in
+                        session.imageObjectController.updateDraft { $0 = draft }
+                    },
+                    onImageObjectCommit: {
+                        session.commitImageObjectEditing(for: tab.id)
+                    },
+                    onImageObjectCancel: {
+                        session.imageObjectController.cancel()
+                    },
+                    onImageObjectNudge: { annotation, delta in
+                        session.focusPane(pane.id)
+                        session.nudgePDFImage(annotation, pageDelta: delta, tabID: tab.id)
                     },
                     onSearchMatchCountChanged: { count in
                         if isFocusedPane {

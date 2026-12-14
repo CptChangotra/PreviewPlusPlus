@@ -53,8 +53,10 @@ extension WorkspaceSessionController {
                         try coordinator.pdfEngine.openDocument(at: tab.fileURL)
                     }
                     cancelFreeTextEditing(for: tabID)
+                    cancelImageObjectEditing(for: tabID)
                     pdfDocuments[tabID] = document
                     documentVersions[tabID] = verified
+                    captureCleanPDFSnapshot(for: tabID)
                     pdfRevisions[tabID, default: 0] += 1
                     documentConflicts.remove(tabID)
                     documentSaveErrors.removeValue(forKey: tabID)
@@ -159,6 +161,7 @@ extension WorkspaceSessionController {
         documentVersions[tabID] = version
         if pdfDirtyTabs.contains(tabID) { pdfOCRRevisions[tabID, default: 0] += 1 }
         pdfDirtyTabs.remove(tabID)
+        captureCleanPDFSnapshot(for: tabID)
         markdownDirtyTabs.remove(tabID)
         documentSaveErrors.removeValue(forKey: tabID)
         documentConflicts.remove(tabID)
