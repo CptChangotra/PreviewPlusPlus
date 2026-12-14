@@ -95,8 +95,16 @@ extension WorkspaceSessionController {
     func startFreeTextBox(in bounds: CGRect, onPageAt pageIndex: Int, displayBox: PDFDisplayBox) {
         finishFreeTextEditing()
         guard let (tab, document) = editablePDFDocument() else { return }
+        var rng = SystemRandomNumberGenerator()
+        let baseStyle = toolTextBoxStyle ?? TextBoxPreferences.load()
+        let (sanitized, notice) = TextBoxPreferences.sanitizeStyle(
+            baseStyle,
+            adjustingTextWhenConflicting: true,
+            using: &rng
+        )
+        textBoxConflictNotice = notice
         guard textBoxController.begin(tabID: tab.id, document: document, pageIndex: pageIndex,
-                                      displayBox: displayBox, bounds: bounds, style: TextBoxPreferences.load()) else {
+                                      displayBox: displayBox, bounds: bounds, style: sanitized) else {
             showStatus("The text box could not be added to this page.")
             return
         }
@@ -171,16 +179,103 @@ extension WorkspaceSessionController {
         finishFreeTextEditing()
     }
 
+    public struct TextBoxInspectionState: Equatable {
+        public let selectionCount: Int
+        public let representativeStyle: TextBoxStyle
+        public let isFontMixed: Bool
+        public let isSizeMixed: Bool
+        public let isTextColorMixed: Bool
+        public let isAlignmentMixed: Bool
+        public let isFillMixed: Bool
+        public let isBorderEnabledMixed: Bool
+        public let isBorderWidthMixed: Bool
+        public let isDashedMixed: Bool
+
+        public var isAnyMixed: Bool {
+            isFontMixed || isSizeMixed || isTextColorMixed || isAlignmentMixed
+                || isFillMixed || isBorderEnabledMixed || isBorderWidthMixed || isDashedMixed
+        }
+    }
+
+    public var isTextBoxPanelVisible: Bool {
+        if activeFreeTextSession != nil { return true }
+        if pdfInteractionMode == .freeText { return true }
+        guard let tabID = activeTab?.id else { return false }
+        return !selectedTextBoxes(in: tabID).isEmpty
+    }
+
+    public var textBoxInspectionState: TextBoxInspectionState {
+        if let editing = activeFreeTextSession {
+            return TextBoxInspectionState(
+                selectionCount: 1,
+                representativeStyle: editing.draft.style,
+                isFontMixed: false,
+                isSizeMixed: false,
+                isTextColorMixed: false,
+                isAlignmentMixed: false,
+                isFillMixed: false,
+                isBorderEnabledMixed: false,
+                isBorderWidthMixed: false,
+                isDashedMixed: false
+            )
+        }
+        guard let tabID = activeTab?.id else {
+            let tool = toolTextBoxStyle ?? TextBoxPreferences.load()
+            return TextBoxInspectionState(
+                selectionCount: 0, representativeStyle: tool,
+                isFontMixed: false, isSizeMixed: false, isTextColorMixed: false,
+                isAlignmentMixed: false, isFillMixed: false, isBorderEnabledMixed: false,
+                isBorderWidthMixed: false, isDashedMixed: false
+            )
+        }
+        let selected = selectedTextBoxes(in: tabID)
+        if selected.isEmpty {
+            let tool = toolTextBoxStyle ?? TextBoxPreferences.load()
+            return TextBoxInspectionState(
+                selectionCount: 0, representativeStyle: tool,
+                isFontMixed: false, isSizeMixed: false, isTextColorMixed: false,
+                isAlignmentMixed: false, isFillMixed: false, isBorderEnabledMixed: false,
+                isBorderWidthMixed: false, isDashedMixed: false
+            )
+        }
+
+        let styles = selected.map(TextBoxStyle.init(annotation:))
+        let first = styles[0]
+        return TextBoxInspectionState(
+            selectionCount: styles.count,
+            representativeStyle: styles.last ?? first,
+            isFontMixed: styles.contains { $0.font.fontName != first.font.fontName },
+            isSizeMixed: styles.contains { abs($0.font.pointSize - first.font.pointSize) >= 0.01 },
+            isTextColorMixed: styles.contains { !TextBoxColorMath.colorsEqual($0.textColor, first.textColor) },
+            isAlignmentMixed: styles.contains { $0.alignment != first.alignment },
+            isFillMixed: styles.contains { s in
+                switch (s.fill, first.fill) {
+                case (nil, nil): return false
+                case (let a?, let b?): return !TextBoxColorMath.colorsEqual(a, b)
+                default: return true
+                }
+            },
+            isBorderEnabledMixed: styles.contains { ($0.borderWidth > 0) != (first.borderWidth > 0) },
+            isBorderWidthMixed: styles.contains { abs($0.borderWidth - first.borderWidth) >= 0.01 },
+            isDashedMixed: styles.contains { $0.borderDash.isEmpty != first.borderDash.isEmpty }
+        )
+    }
+
     func selectedTextBoxes(in tabID: UUID) -> [PDFAnnotation] {
         guard let selection = textBoxController.selection, selection.tabID == tabID,
               let document = pdfDocuments[tabID] else { return [] }
         return selection.annotations.filter { $0.page?.document === document }
     }
 
-    var inspectorTextBoxStyle: TextBoxStyle? {
+    public var inspectorTextBoxStyle: TextBoxStyle? {
         if let editing = activeFreeTextSession { return editing.draft.style }
-        guard let tabID = activeTab?.id else { return nil }
-        return selectedTextBoxes(in: tabID).last.map(TextBoxStyle.init(annotation:))
+        if let tabID = activeTab?.id, let last = selectedTextBoxes(in: tabID).last {
+            return TextBoxStyle(annotation: last)
+        }
+        if pdfInteractionMode == .freeText {
+            return toolTextBoxStyle ?? TextBoxPreferences.load()
+        }
+        return nil
     }
 
     func updateInspectorTextBoxStyle(_ style: TextBoxStyle) {
@@ -188,23 +283,187 @@ extension WorkspaceSessionController {
             textBoxController.update(style: style)
             return
         }
-        guard let (tab, document) = editablePDFDocument(), textBoxController.selection?.tabID == tab.id else { return }
-        textBoxController.updateSelectionStyle(style, in: document, displayBox: .cropBox,
-                                              undoManager: undoManager(for: tab.id)) { [weak self] in
-            self?.textBoxDidChange(in: tab.id)
+        if let (tab, document) = editablePDFDocument(), textBoxController.selection?.tabID == tab.id {
+            textBoxController.updateSelectionStyle(style, in: document, displayBox: .cropBox,
+                                                  undoManager: undoManager(for: tab.id)) { [weak self] in
+                self?.textBoxDidChange(in: tab.id)
+            }
+            return
+        }
+        if pdfInteractionMode == .freeText {
+            toolTextBoxStyle = style
         }
     }
 
-    func applyInspectorTextBoxFormat(_ format: (inout TextBoxStyle) -> Void) {
+    public func applyInspectorTextBoxFormat(_ format: (inout TextBoxStyle) -> Void) {
         if var style = activeFreeTextSession?.draft.style {
             format(&style)
             textBoxController.update(style: style)
             return
         }
-        guard let (tab, document) = editablePDFDocument(), textBoxController.selection?.tabID == tab.id else { return }
-        textBoxController.formatSelection(in: document, displayBox: .cropBox, undoManager: undoManager(for: tab.id),
-                                          apply: format) { [weak self] in
-            self?.textBoxDidChange(in: tab.id)
+        if let (tab, document) = editablePDFDocument(), textBoxController.selection?.tabID == tab.id {
+            textBoxController.formatSelection(in: document, displayBox: .cropBox, undoManager: undoManager(for: tab.id),
+                                              apply: format) { [weak self] in
+                self?.textBoxDidChange(in: tab.id)
+            }
+            return
+        }
+        if pdfInteractionMode == .freeText {
+            var style = toolTextBoxStyle ?? TextBoxPreferences.load()
+            format(&style)
+            toolTextBoxStyle = style
+        }
+    }
+
+    public func applyTextBoxTextColor(
+        _ newColor: NSColor,
+        defaults: UserDefaults = .standard
+    ) {
+        var rng = SystemRandomNumberGenerator()
+        applyTextBoxTextColor(newColor, defaults: defaults, rng: &rng)
+    }
+
+    public func applyTextBoxTextColor(
+        _ newColor: NSColor,
+        defaults: UserDefaults = .standard,
+        rng: inout some RandomNumberGenerator
+    ) {
+        let fillPalette = TextBoxPreferences.loadFillPalette(defaults: defaults)
+        var notice: String?
+        // Sample pre-resolution fill using representative style when single-color, or resolve per-box inside format block.
+        let pickedFillFallback: NSColor? = TextBoxColorMath.resolveConflictColor(against: newColor, palette: fillPalette, using: &rng)
+        applyInspectorTextBoxFormat { style in
+            style.textColor = newColor
+            if TextBoxColorMath.isConflict(textColor: newColor, fill: style.fill) {
+                style.fill = pickedFillFallback
+                notice = "Fill color changed to avoid matching text"
+            }
+        }
+        textBoxConflictNotice = notice
+    }
+
+    public func applyTextBoxFillColor(
+        _ newFill: NSColor?,
+        defaults: UserDefaults = .standard
+    ) {
+        var rng = SystemRandomNumberGenerator()
+        applyTextBoxFillColor(newFill, defaults: defaults, rng: &rng)
+    }
+
+    public func applyTextBoxFillColor(
+        _ newFill: NSColor?,
+        defaults: UserDefaults = .standard,
+        rng: inout some RandomNumberGenerator
+    ) {
+        let textPalette = TextBoxPreferences.loadTextPalette(defaults: defaults)
+        var notice: String?
+        let pickedTextFallback: NSColor? = newFill.flatMap {
+            TextBoxColorMath.resolveConflictColor(against: $0, palette: textPalette, using: &rng)
+        }
+        applyInspectorTextBoxFormat { style in
+            style.fill = newFill
+            if let newFill, TextBoxColorMath.isConflict(textColor: style.textColor, fill: newFill), let picked = pickedTextFallback {
+                style.textColor = picked
+                notice = "Text color changed to avoid matching fill"
+            }
+        }
+        textBoxConflictNotice = notice
+    }
+
+    func applyTextBoxPreset(
+        _ preset: TextBoxPreset,
+        defaults: UserDefaults = .standard
+    ) {
+        var rng = SystemRandomNumberGenerator()
+        applyTextBoxPreset(preset, defaults: defaults, rng: &rng)
+    }
+
+    func applyTextBoxPreset(
+        _ preset: TextBoxPreset,
+        defaults: UserDefaults = .standard,
+        rng: inout some RandomNumberGenerator
+    ) {
+        let (sanitized, notice) = TextBoxPreferences.sanitizeStyle(
+            preset.style,
+            adjustingTextWhenConflicting: true,
+            textPalette: TextBoxPreferences.loadTextPalette(defaults: defaults),
+            fillPalette: TextBoxPreferences.loadFillPalette(defaults: defaults),
+            using: &rng
+        )
+        applyInspectorTextBoxFormat { style in
+            style = sanitized
+        }
+        textBoxConflictNotice = notice
+    }
+
+    public func beginTextBoxHoldFormat() {
+        if activeFreeTextSession == nil,
+           let (tab, document) = editablePDFDocument(),
+           textBoxController.selection?.tabID == tab.id {
+            textBoxController.beginCoalescedFormatHold(in: document)
+        }
+    }
+
+    public func stepTextBoxSizeHold(delta: CGFloat) {
+        let clampedApply: (inout TextBoxStyle) -> Void = { style in
+            let nextSize = min(400, max(4, (style.font.pointSize + delta)))
+            let rounded = (nextSize * 2).rounded() / 2
+            style.font = NSFont(descriptor: style.font.fontDescriptor, size: rounded) ?? style.font.withSize(rounded)
+        }
+        if var draftStyle = activeFreeTextSession?.draft.style {
+            clampedApply(&draftStyle)
+            textBoxController.update(style: draftStyle)
+            return
+        }
+        if let (tab, document) = editablePDFDocument(), textBoxController.selection?.tabID == tab.id {
+            textBoxController.stepCoalescedFormatHold(in: document, displayBox: .cropBox, apply: clampedApply) { [weak self] in
+                guard let self else { return }
+                self.pdfAnnotationRevisions[tab.id, default: 0] += 1
+            }
+            return
+        }
+        if pdfInteractionMode == .freeText {
+            var style = toolTextBoxStyle ?? TextBoxPreferences.load()
+            clampedApply(&style)
+            toolTextBoxStyle = style
+        }
+    }
+
+    public func stepTextBoxBorderWidthHold(delta: CGFloat) {
+        let clampedApply: (inout TextBoxStyle) -> Void = { style in
+            guard style.borderWidth > 0 else { return }
+            let nextWidth = min(20, max(0.5, style.borderWidth + delta))
+            let rounded = (nextWidth * 2).rounded() / 2
+            style.borderWidth = rounded
+            TextBoxPreferences.saveLastBorderWidth(rounded)
+            if !style.borderDash.isEmpty {
+                style.borderDash = TextBoxStyle.scaledDashPattern(forLineWidth: rounded)
+            }
+        }
+        if var draftStyle = activeFreeTextSession?.draft.style {
+            clampedApply(&draftStyle)
+            textBoxController.update(style: draftStyle)
+            return
+        }
+        if let (tab, document) = editablePDFDocument(), textBoxController.selection?.tabID == tab.id {
+            textBoxController.stepCoalescedFormatHold(in: document, displayBox: .cropBox, apply: clampedApply) { [weak self] in
+                guard let self else { return }
+                self.pdfAnnotationRevisions[tab.id, default: 0] += 1
+            }
+            return
+        }
+        if pdfInteractionMode == .freeText {
+            var style = toolTextBoxStyle ?? TextBoxPreferences.load()
+            clampedApply(&style)
+            toolTextBoxStyle = style
+        }
+    }
+
+    public func endTextBoxHoldFormat(actionName: String = "Format Text Boxes") {
+        if let (tab, document) = editablePDFDocument(), textBoxController.selection?.tabID == tab.id {
+            textBoxController.endCoalescedFormatHold(in: document, undoManager: undoManager(for: tab.id), actionName: actionName) { [weak self] in
+                self?.textBoxDidChange(in: tab.id)
+            }
         }
     }
 
