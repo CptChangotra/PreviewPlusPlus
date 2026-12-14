@@ -22,6 +22,30 @@ enum WorkspaceFileDrop {
         return ((rawURL as NSURL).filePathURL ?? rawURL).standardizedFileURL
     }
 
+    nonisolated static func loadDroppedFileURL(
+        from provider: NSItemProvider,
+        completion: @escaping @Sendable (URL?, String?) -> Void
+    ) {
+        if provider.canLoadObject(ofClass: URL.self) {
+            nonisolated(unsafe) let fallbackProvider = provider
+            _ = provider.loadObject(ofClass: URL.self) { url, error in
+                if let url {
+                    let normalized = ((url as NSURL).filePathURL ?? url).standardizedFileURL
+                    completion(normalized, nil)
+                } else {
+                    fallbackProvider.loadItem(forTypeIdentifier: UTType.fileURL.identifier, options: nil) { item, itemError in
+                        let resolved = resolveDroppedFileURL(from: item)
+                        completion(resolved, itemError?.localizedDescription ?? error?.localizedDescription)
+                    }
+                }
+            }
+            return
+        }
+        provider.loadItem(forTypeIdentifier: UTType.fileURL.identifier, options: nil) { item, error in
+            completion(resolveDroppedFileURL(from: item), error?.localizedDescription)
+        }
+    }
+
     static func accept(
         _ providers: [NSItemProvider], in session: WorkspaceSessionController,
         folder: URL? = nil, openInTab: Bool = false
@@ -32,9 +56,7 @@ enum WorkspaceFileDrop {
         let type = UTType.fileURL.identifier
         let fileProviders = providers.filter { $0.hasItemConformingToTypeIdentifier(type) }
         for provider in fileProviders {
-            provider.loadItem(forTypeIdentifier: type, options: nil) { item, error in
-                let url = resolveDroppedFileURL(from: item)
-                let errorDescription = error?.localizedDescription
+            loadDroppedFileURL(from: provider) { url, errorDescription in
                 Task { @MainActor in
                     guard session.workspace.id == workspaceID,
                           session.workspace.rootURL == workspaceRoot,

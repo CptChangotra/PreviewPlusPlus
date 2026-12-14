@@ -27,6 +27,7 @@ struct WorkspaceWindowView: View {
     @State private var rightInspectorWidth: CGFloat = 252
     @State private var dragStartLeftWidth: CGFloat?
     @State private var dragStartRightWidth: CGFloat?
+    @State var leftSidebarFrame: CGRect = .zero
 
     private var isShowingCountdownOverlay: Bool {
         session.isWorkspaceAutoOpenActive
@@ -108,6 +109,12 @@ struct WorkspaceWindowView: View {
                                     .shadow(color: .black.opacity(0.12), radius: 8, y: 3)
                                     .padding(.vertical, edgePad)
                                     .padding(.leading, edgePad)
+                                    .onGeometryChange(for: CGRect.self) { proxy in
+                                        proxy.frame(in: .named("workspaceWindow"))
+                                    } action: { frame in
+                                        leftSidebarFrame = frame
+                                    }
+                                    .onDisappear { leftSidebarFrame = .zero }
                                     .transition(.move(edge: .leading).combined(with: .opacity))
                             } else {
                                 Color.clear
@@ -166,6 +173,10 @@ struct WorkspaceWindowView: View {
         }
         .blur(radius: isShowingCountdownOverlay ? 4.5 : 0)
         .allowsHitTesting(!isShowingCountdownOverlay)
+        .onDrop(
+            of: [.fileURL],
+            delegate: WorkspaceWindowFileDropDelegate(session: session, leftSidebarFrame: leftSidebarFrame)
+        )
         .coordinateSpace(name: "previewTitleBar")
         .coordinateSpace(name: "workspaceWindow")
         .animation(.easeOut(duration: 0.22), value: isShowingCountdownOverlay)
@@ -409,9 +420,6 @@ struct WorkspaceWindowView: View {
                 }
             )
         )
-        .onDrop(of: [.fileURL], isTargeted: nil) { providers in
-            WorkspaceFileDrop.accept(providers, in: session, openInTab: true)
-        }
         .onExitCommand {
             if session.isWorkspaceSwitcherPresented {
                 session.isWorkspaceSwitcherPresented = false
@@ -425,5 +433,52 @@ struct WorkspaceWindowView: View {
             coordinator.updateWindowTitle(for: session)
         }
         .focusedSceneValue(\.activeWorkspaceSession, session)
+    }
+}
+
+@MainActor
+struct WorkspaceWindowFileDropDelegate: DropDelegate {
+    let session: WorkspaceSessionController
+    let leftSidebarFrame: CGRect
+
+    static func shouldMergeInLeftSidebar(
+        location: CGPoint,
+        leftSidebarFrame: CGRect,
+        session: WorkspaceSessionController
+    ) -> (tabID: UUID, pageCount: Int)? {
+        guard session.visibleSidebarSpace == .pdfPages,
+              leftSidebarFrame.width > 0,
+              leftSidebarFrame.height > 0,
+              leftSidebarFrame.contains(location),
+              let (tab, doc) = session.activePDFDocument() else {
+            return nil
+        }
+        return (tab.id, doc.pageCount)
+    }
+
+    func validateDrop(info: DropInfo) -> Bool {
+        info.hasItemsConforming(to: [.fileURL])
+    }
+
+    func dropUpdated(info: DropInfo) -> DropProposal? {
+        DropProposal(operation: .copy)
+    }
+
+    func performDrop(info: DropInfo) -> Bool {
+        let providers = info.itemProviders(for: [.fileURL])
+        guard !providers.isEmpty else { return false }
+        if let target = Self.shouldMergeInLeftSidebar(
+            location: info.location,
+            leftSidebarFrame: leftSidebarFrame,
+            session: session
+        ) {
+            return PDFPageDropSupport.handleExternalFileDrop(
+                providers: providers,
+                insertAt: target.pageCount,
+                tabID: target.tabID,
+                session: session
+            )
+        }
+        return WorkspaceFileDrop.accept(providers, in: session, openInTab: true)
     }
 }
