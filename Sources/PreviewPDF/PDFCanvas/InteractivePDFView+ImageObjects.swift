@@ -346,6 +346,10 @@ extension InteractivePDFView {
             }
             // Click outside commits crop
             coordinator?.parent.onImageObjectCommit?()
+            annotationsChanged(on: current.page)
+            if let overlay = coordinator?.overlay(for: current.page) {
+                overlay.setNeedsDisplay(overlay.bounds)
+            }
             return true
         }
 
@@ -398,6 +402,7 @@ extension InteractivePDFView {
         // 4. Click outside deselects any selected image object
         if coordinator?.parent.selectedImageAnnotation != nil {
             coordinator?.parent.onImageObjectSelected?(nil)
+            coordinator?.updatePageOverlays()
         }
         return false
     }
@@ -506,7 +511,9 @@ extension InteractivePDFView {
             coordinator?.parent.imageObjectSession?.draft = draft
             coordinator?.parent.onImageObjectDraftUpdated?(draft)
         }
-        coordinator?.overlay(for: interaction.page)?.needsDisplay = true
+        if let overlay = coordinator?.overlay(for: interaction.page) {
+            overlay.setNeedsDisplay(overlay.bounds)
+        }
         return true
     }
 
@@ -515,6 +522,9 @@ extension InteractivePDFView {
         activeImageInteraction = nil
         switch interaction.kind {
         case .cropPan, .cropHandle:
+            if let overlay = coordinator?.overlay(for: interaction.page) {
+                overlay.setNeedsDisplay(overlay.bounds)
+            }
             // Stay in crop mode until Return or outside click
             return true
         case .move, .resize, .rotate:
@@ -522,6 +532,10 @@ extension InteractivePDFView {
                 coordinator?.parent.onImageObjectCommit?()
             } else {
                 coordinator?.parent.onImageObjectCancel?()
+            }
+            annotationsChanged(on: interaction.page)
+            if let overlay = coordinator?.overlay(for: interaction.page) {
+                overlay.setNeedsDisplay(overlay.bounds)
             }
             return true
         }
@@ -549,10 +563,12 @@ extension InteractivePDFView {
             if phase == .cropping || activeImageInteraction != nil {
                 activeImageInteraction = nil
                 coordinator?.parent.onImageObjectCancel?()
+                coordinator?.invalidateAnnotationsDisplay(in: self)
                 return true
             }
             if selected != nil {
                 coordinator?.parent.onImageObjectSelected?(nil)
+                coordinator?.updatePageOverlays()
                 return true
             }
         }

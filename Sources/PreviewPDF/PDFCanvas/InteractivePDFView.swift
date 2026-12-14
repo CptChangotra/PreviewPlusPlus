@@ -225,6 +225,11 @@ public final class InteractivePDFView: PDFView, NSMenuItemValidation {
         super.draggingExited(sender)
     }
 
+    public override func draggingEnded(_ sender: NSDraggingInfo) {
+        hideLiveImagePreview()
+        super.draggingEnded(sender)
+    }
+
     public override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
         completeImageDrop(sender) ?? super.performDragOperation(sender)
     }
