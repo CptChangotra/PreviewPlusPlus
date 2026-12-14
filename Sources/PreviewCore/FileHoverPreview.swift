@@ -53,6 +53,10 @@ public struct CommandFileHoverPreview: ViewModifier {
                 hover = inside
                 if inside {
                     update(NSEvent.modifierFlags)
+                    if let existing = monitor {
+                        NSEvent.removeMonitor(existing)
+                        monitor = nil
+                    }
                     monitor = NSEvent.addLocalMonitorForEvents(matching: .flagsChanged) { event in
                         update(event.modifierFlags)
                         return event

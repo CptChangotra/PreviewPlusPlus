@@ -132,7 +132,12 @@ final class PDFPageOverlayView: NSView {
         return overlay.hasText(at: overlayPoint) ? super.hitTest(point) : nil
     }
 
+    override var isOpaque: Bool { false }
+
     override func draw(_ dirtyRect: NSRect) {
+        if let cg = NSGraphicsContext.current?.cgContext {
+            cg.clear(dirtyRect)
+        }
         super.draw(dirtyRect)
         guard let page, let pdfView, let coordinator else { return }
         for annotation in coordinator.parent.selectedTextBoxes where annotation.page === page {
@@ -140,6 +145,13 @@ final class PDFPageOverlayView: NSView {
             NSColor.controlAccentColor.setStroke()
             let outline = NSBezierPath(rect: frame)
             outline.lineWidth = 1
+            outline.stroke()
+        }
+        if let note = (pdfView as? InteractivePDFView)?.selectedStickyNote, note.page === page {
+            let frame = convert(pdfView.convert(note.bounds, from: page), from: pdfView).insetBy(dx: -2, dy: -2)
+            NSColor.controlAccentColor.setStroke()
+            let outline = NSBezierPath(roundedRect: frame, xRadius: 3, yRadius: 3)
+            outline.lineWidth = 1.5
             outline.stroke()
         }
         for (index, match) in coordinator.cachedSearchMatches.enumerated() {
@@ -164,30 +176,54 @@ final class PDFPageOverlayView: NSView {
 
     private func drawImageObjectOverlay() {
         guard let page, let pdfView = pdfView as? InteractivePDFView, let coordinator else { return }
+        let activeInteraction = pdfView.activeImageInteraction
         let activeSession = coordinator.parent.imageObjectSession
-        let isSessionOnThisPage = activeSession?.page === page
         let selectedAnn = coordinator.parent.selectedImageAnnotation
-        let isSelectedOnThisPage = selectedAnn?.page === page
 
-        guard isSessionOnThisPage || isSelectedOnThisPage else { return }
+        // 1. Mask the original committed stamp on sourcePage while it is hidden during a drag or crop
+        // (without tearing down PDFDocumentView mid-tracking).
+        let maskedSourceAnnotation: PDFAnnotation? = {
+            if let activeInteraction, activeInteraction.sourcePage === page {
+                return activeInteraction.annotation
+            }
+            if let activeSession, activeSession.sourcePage === page {
+                return activeSession.annotation
+            }
+            return nil
+        }()
+        if let sourceAnnotation = maskedSourceAnnotation, !sourceAnnotation.shouldDisplay,
+           let cg = NSGraphicsContext.current?.cgContext {
+            let hideRect = convert(pdfView.convert(sourceAnnotation.bounds, from: page), from: pdfView).insetBy(dx: -8, dy: -8)
+            let drawTransform = pdfView.pageDrawTransform(for: page, in: self)
+            cg.saveGState()
+            cg.clip(to: hideRect)
+            NSColor.white.setFill()
+            hideRect.fill()
+            cg.concatenate(drawTransform)
+            page.draw(with: pdfView.displayBox, to: cg)
+            cg.restoreGState()
+        }
 
+        // 2. Determine whether this page hosts the active draft or selected image object.
         let draft: ImageObjectDraft
         let isCropping: Bool
-        let underlyingBounds: CGRect?
         let isTransforming: Bool
 
-        if let activeSession, isSessionOnThisPage {
+        if let activeInteraction, activeInteraction.currentPage === page {
+            draft = activeInteraction.currentDraft
+            isCropping = coordinator.parent.imageObjectPhase == .cropping
+            isTransforming = true
+        } else if let activeSession, activeSession.page === page {
             draft = activeSession.draft
             isCropping = coordinator.parent.imageObjectPhase == .cropping
-            underlyingBounds = activeSession.annotation?.bounds
             isTransforming = true
         } else if let selectedAnn,
+                  selectedAnn.page === page,
                   let doc = pdfView.document,
                   case let idx = doc.index(for: page), idx != NSNotFound,
                   let resolved = PDFImageStampStore.draft(from: selectedAnn, on: page, pageIndex: idx) {
             draft = resolved
             isCropping = false
-            underlyingBounds = nil
             isTransforming = false
         } else {
             return
@@ -195,25 +231,9 @@ final class PDFPageOverlayView: NSView {
 
         guard let cg = NSGraphicsContext.current?.cgContext else { return }
 
-        // 1. When transforming or cropping, paint underlying PDF page content over the original annotation rect
-        // so the committed annotation stays hidden without mutating the PDFAnnotation.
-        if isTransforming, let underlyingBounds {
-            let hideRect = convert(pdfView.convert(underlyingBounds, from: page), from: pdfView).insetBy(dx: -8, dy: -8)
-            cg.saveGState()
-            cg.clip(to: hideRect)
-            NSColor.white.setFill()
-            hideRect.fill()
-            if let pageRef = page.pageRef {
-                let pageBounds = page.bounds(for: pdfView.displayBox)
-                let viewPageRect = convert(pdfView.convert(pageBounds, from: page), from: pdfView)
-                let pdfBox: CGPDFBox = pdfView.displayBox == .mediaBox ? .mediaBox : .cropBox
-                let drawTransform = pageRef.getDrawingTransform(pdfBox, rect: viewPageRect, rotate: 0, preserveAspectRatio: true)
-                cg.concatenate(drawTransform)
-                cg.drawPDFPage(pageRef)
-            }
-            cg.restoreGState()
-
-            // 2. Draw live draft image (or full uncropped image + dimmed outside area in crop mode)
+        // In crop mode, draw the full uncropped image + dimmed area outside the crop rect.
+        // During move/resize/rotate, InteractivePDFView renders the live image on a GPU CALayer.
+        if isTransforming && isCropping {
             let viewCenter = convert(pdfView.convert(draft.center, from: page), from: pdfView)
             let pX = convert(pdfView.convert(draft.toPagePoint(CGPoint(x: draft.size.width / 2, y: 0)), from: page), from: pdfView)
             let pY = convert(pdfView.convert(draft.toPagePoint(CGPoint(x: 0, y: draft.size.height / 2)), from: page), from: pdfView)
@@ -237,20 +257,13 @@ final class PDFPageOverlayView: NSView {
             )
             let cropViewRect = CGRect(x: -viewW / 2, y: -viewH / 2, width: viewW, height: viewH)
 
-            if isCropping {
-                // Draw full uncropped image without tinting
-                cg.draw(draft.image.cgImage, in: fullViewRect)
-                // Dim outside crop rect using even-odd fill
-                let dimPath = CGMutablePath()
-                dimPath.addRect(fullViewRect)
-                dimPath.addRect(cropViewRect)
-                cg.addPath(dimPath)
-                cg.setFillColor(NSColor.black.withAlphaComponent(0.45).cgColor)
-                cg.fillPath(using: .evenOdd)
-            } else {
-                cg.clip(to: cropViewRect)
-                cg.draw(draft.image.cgImage, in: fullViewRect)
-            }
+            cg.draw(draft.image.cgImage, in: fullViewRect)
+            let dimPath = CGMutablePath()
+            dimPath.addRect(fullViewRect)
+            dimPath.addRect(cropViewRect)
+            cg.addPath(dimPath)
+            cg.setFillColor(NSColor.black.withAlphaComponent(0.45).cgColor)
+            cg.fillPath(using: .evenOdd)
             cg.restoreGState()
         }
 

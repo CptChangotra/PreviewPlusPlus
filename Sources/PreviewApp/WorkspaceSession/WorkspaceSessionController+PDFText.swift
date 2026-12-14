@@ -17,15 +17,28 @@ extension WorkspaceSessionController {
     }
 
     /// Triggers Highlight / Underline / Strikethrough:
-    /// applies immediately if text is selected, and keeps the tool persistently armed until Esc.
+    /// applies immediately if text is selected; toggles off to Browse if already active with no selection.
     public func triggerPDFMarkup(_ mode: PDFInteractionMode) {
         guard let subtype = mode.markupSubtype, editablePDFDocument() != nil else { return }
         if let selection = activePDFSelection,
            !(selection.string ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             applyArmedPDFMarkup(selection, subtype: subtype)
+            if activeFreeTextSession != nil { finishFreeTextEditing() }
+            pdfInteractionMode = mode
+            textBoxController.setArmed(false)
+            let shortcut = mode.usesFixedBlackMarkup ? "Esc to exit" : "Esc to exit • ⌥↑/↓ color"
+            showStatus("\(mode.displayLabel) (\(shortcut))")
+            return
+        }
+        if pdfInteractionMode == mode {
+            deactivateCurrentPDFTool()
+            return
         }
         if activeFreeTextSession != nil { finishFreeTextEditing() }
         pdfInteractionMode = mode
+        textBoxController.setArmed(false)
+        pendingSignatureForPlacement = nil
+        pendingImageForPlacement = nil
         let shortcut = mode.usesFixedBlackMarkup ? "Esc to exit" : "Esc to exit • ⌥↑/↓ color"
         showStatus("\(mode.displayLabel) (\(shortcut))")
     }
@@ -83,6 +96,18 @@ extension WorkspaceSessionController {
             }
         }
         markPDFDirty(tab.id)
+    }
+
+    public func deleteStickyNote(_ annotation: PDFAnnotation, tabID: UUID? = nil) {
+        let resolvedTabID = tabID ?? activeTab?.id
+        guard let resolvedTabID,
+              let doc = pdfDocuments[resolvedTabID],
+              !doc.isEncrypted, !doc.isLocked, doc.allowsCommenting,
+              annotation.type == "Text",
+              let page = annotation.page, page.document === doc else { return }
+        page.removeAnnotation(annotation)
+        registerAnnotationRemovalUndo(annotation, on: page, actionName: "Delete Sticky Note", tabID: resolvedTabID)
+        markPDFDirty(resolvedTabID)
     }
 
     var activeFreeTextSession: TextBoxController.EditingSession? { textBoxController.editing }

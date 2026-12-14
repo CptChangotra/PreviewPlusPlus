@@ -312,11 +312,11 @@ struct PreviewCommands: Commands {
             }
             .disabled(activeKind != .pdf)
 
-            Button("Erase Annotation") {
+            Button("Eraser") {
                 activeSession?.togglePDFInteractionMode(.eraseInk)
             }
-            .keyboardShortcut("e", modifiers: [.command, .option])
-            .disabled(activeKind != .pdf)
+            .keyboardShortcut("e", modifiers: .control)
+            .disabled(activeKind != .pdf || activeSession?.isActivePDFReadOnly == true)
 
             Button("Export Flattened PDF…") {
                 activeSession?.exportActiveDocumentAsPDF(flattenAnnotations: true)
@@ -324,10 +324,10 @@ struct PreviewCommands: Commands {
             .disabled(activeKind != .pdf)
 
             Button("Mark Redaction") {
-                activeSession?.armPDFInteractionMode(.redact)
+                activeSession?.togglePDFInteractionMode(.redact)
             }
             .keyboardShortcut("r", modifiers: [.command, .shift])
-            .disabled(activeKind != .pdf)
+            .disabled(activeKind != .pdf || activeSession?.isActivePDFReadOnly == true)
 
             Button("Export Redacted Copy…") {
                 if let session = activeSession, let tabID = session.activeTab?.id {

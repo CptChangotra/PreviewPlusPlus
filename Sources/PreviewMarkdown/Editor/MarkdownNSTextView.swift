@@ -20,7 +20,13 @@ final class MarkdownNSTextView: NSTextView {
 
     var onPDFLinkHover: ((CGPoint, Bool) -> Void)?
     private var pdfTrackingArea: NSTrackingArea?
-    private var pdfModifierMonitor: Any?
+    nonisolated(unsafe) private var pdfModifierMonitor: Any?
+
+    deinit {
+        if let pdfModifierMonitor {
+            NSEvent.removeMonitor(pdfModifierMonitor)
+        }
+    }
 
     override func updateTrackingAreas() {
         super.updateTrackingAreas()

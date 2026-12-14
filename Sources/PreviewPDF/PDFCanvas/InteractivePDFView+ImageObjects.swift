@@ -54,7 +54,7 @@ public enum ImageObjectHandle: Int, CaseIterable, Sendable {
 extension InteractivePDFView {
     struct ImageInteractionSession {
         enum Kind {
-            case move(startPagePoint: CGPoint, startCenter: CGPoint)
+            case move(pointerOffsetInView: CGPoint)
             case resize(handle: ImageObjectHandle, initialDraft: ImageObjectDraft, anchorPagePoint: CGPoint)
             case rotate(initialRotation: Double, startAngle: Double)
             case cropHandle(handle: ImageObjectHandle, initialDraft: ImageObjectDraft, startLocal: CGPoint)
@@ -62,9 +62,187 @@ extension InteractivePDFView {
         }
 
         let annotation: PDFAnnotation
-        let page: PDFPage
+        let sourcePage: PDFPage
+        var currentPage: PDFPage
+        var currentDraft: ImageObjectDraft
+        var previousDraftBounds: CGRect
         let kind: Kind
         var hasDragged: Bool = false
+    }
+
+    /// Computes a targeted invalidation rect in view coordinates covering the union of
+    /// `previousPageBounds` and `currentPageBounds` (accounting for zoom and page rotation),
+    /// expanded by `margin` (handle size, border width, shadow radius, and safety margin).
+    public static func dirtyViewRect(
+        previousPageBounds: CGRect?,
+        currentPageBounds: CGRect,
+        on page: PDFPage,
+        convertRect: (CGRect, PDFPage) -> CGRect,
+        margin: CGFloat
+    ) -> CGRect {
+        let currentViewRect = convertRect(currentPageBounds, page)
+        let unionRect: CGRect
+        if let previousPageBounds {
+            unionRect = currentViewRect.union(convertRect(previousPageBounds, page))
+        } else {
+            unionRect = currentViewRect
+        }
+        return unionRect.insetBy(dx: -margin, dy: -margin)
+    }
+
+    func invalidateImageDirtyRect(
+        previousPageBounds: CGRect?,
+        currentPageBounds: CGRect,
+        on page: PDFPage,
+        includePDFView: Bool = false
+    ) {
+        // Margin covers: 8pt handles, 3pt high-contrast border, 24pt rotate stem + 6pt circle + angle pill + 8pt safety margin.
+        let margin: CGFloat = 52.0
+        let viewRect = Self.dirtyViewRect(
+            previousPageBounds: previousPageBounds,
+            currentPageBounds: currentPageBounds,
+            on: page,
+            convertRect: { self.convert($0, from: $1) },
+            margin: margin
+        )
+        if let overlay = coordinator?.overlay(for: page) {
+            let overlayRect = overlay.convert(viewRect, from: self).intersection(overlay.bounds)
+            if !overlayRect.isNull, !overlayRect.isEmpty {
+                overlay.setNeedsDisplay(overlayRect)
+            }
+        }
+        if includePDFView {
+            let clamped = viewRect.intersection(bounds)
+            if !clamped.isNull, !clamped.isEmpty {
+                setNeedsDisplay(clamped)
+            }
+            if let docView = documentView {
+                let docRect = docView.convert(viewRect, from: self).intersection(docView.bounds)
+                if !docRect.isNull, !docRect.isEmpty {
+                    docView.setNeedsDisplay(docRect)
+                }
+            }
+        }
+    }
+
+    func pageDrawTransform(for page: PDFPage, in targetView: NSView) -> CGAffineTransform {
+        let o = targetView.convert(convert(CGPoint(x: 0, y: 0), from: page), from: self)
+        let xAxis = targetView.convert(convert(CGPoint(x: 1, y: 0), from: page), from: self)
+        let yAxis = targetView.convert(convert(CGPoint(x: 0, y: 1), from: page), from: self)
+        let pageToTarget = CGAffineTransform(
+            a: xAxis.x - o.x, b: xAxis.y - o.y,
+            c: yAxis.x - o.x, d: yAxis.y - o.y,
+            tx: o.x, ty: o.y
+        )
+        return page.transform(for: displayBox).inverted().concatenating(pageToTarget)
+    }
+
+    func refreshPDFKitPageCachePreservingViewport() {
+        guard let doc = document else { return }
+        let savedScale = scaleFactor
+        let savedAutoScales = autoScales
+        let savedPage = currentPage
+        let scrollView = documentView?.enclosingScrollView
+            ?? subviews.compactMap { $0 as? NSScrollView }.first
+        let savedClipOrigin = scrollView?.contentView.bounds.origin
+        let previousApplying = coordinator?.isApplyingAutoFit ?? false
+        coordinator?.isApplyingAutoFit = true
+
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        document = nil
+        document = doc
+        autoScales = savedAutoScales
+        scaleFactor = savedScale
+        if let savedPage, displayMode == .singlePage || displayMode == .twoUp {
+            go(to: savedPage)
+        }
+        layoutDocumentView()
+        let activeScrollView = documentView?.enclosingScrollView ?? scrollView
+        if let activeScrollView, let savedClipOrigin {
+            activeScrollView.contentView.scroll(to: savedClipOrigin)
+            activeScrollView.reflectScrolledClipView(activeScrollView.contentView)
+        }
+        CATransaction.commit()
+
+        coordinator?.isApplyingAutoFit = previousApplying
+        coordinator?.updatePageOverlays()
+    }
+
+    func hideCommittedImageAnnotation(_ annotation: PDFAnnotation, on page: PDFPage) {
+        if let existing = hiddenImageAnnotation, existing.annotation !== annotation {
+            existing.annotation.shouldDisplay = true
+        }
+        annotation.shouldDisplay = false
+        hiddenImageAnnotation = (annotation, page)
+        invalidateImageDirtyRect(previousPageBounds: nil, currentPageBounds: annotation.bounds, on: page)
+    }
+
+    func updateLiveImageTransformLayer(draft: ImageObjectDraft, on page: PDFPage) {
+        wantsLayer = true
+        let container: CALayer
+        let content: CALayer
+        if let existingContainer = liveImageTransformContainer, let existingContent = liveImageContentLayer {
+            container = existingContainer
+            content = existingContent
+        } else {
+            let newContainer = CALayer()
+            newContainer.masksToBounds = true
+            newContainer.zPosition = 996
+            let newContent = CALayer()
+            newContent.contentsGravity = .resize
+            newContainer.addSublayer(newContent)
+            layer?.addSublayer(newContainer)
+            liveImageTransformContainer = newContainer
+            liveImageContentLayer = newContent
+            container = newContainer
+            content = newContent
+        }
+
+        let viewCenter = convert(draft.center, from: page)
+        let pX = convert(draft.toPagePoint(CGPoint(x: draft.size.width / 2, y: 0)), from: page)
+        let pY = convert(draft.toPagePoint(CGPoint(x: 0, y: draft.size.height / 2)), from: page)
+        let vx = CGPoint(x: pX.x - viewCenter.x, y: pX.y - viewCenter.y)
+        let vy = CGPoint(x: pY.x - viewCenter.x, y: pY.y - viewCenter.y)
+        let viewW = max(1, hypot(vx.x, vx.y) * 2)
+        let viewH = max(1, hypot(vy.x, vy.y) * 2)
+        let viewAngle = atan2(vx.y, vx.x)
+
+        let fullLocal = draft.fullImageLocalRect
+        let scaleX = viewW / max(1, draft.size.width)
+        let scaleY = viewH / max(1, draft.size.height)
+        let contentFrame = CGRect(
+            x: viewW / 2 + fullLocal.minX * scaleX,
+            y: viewH / 2 + fullLocal.minY * scaleY,
+            width: fullLocal.width * scaleX,
+            height: fullLocal.height * scaleY
+        )
+
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        container.isHidden = false
+        container.setAffineTransform(.identity)
+        container.bounds = CGRect(x: 0, y: 0, width: viewW, height: viewH)
+        container.position = viewCenter
+        container.setAffineTransform(CGAffineTransform(rotationAngle: viewAngle))
+        if (content.contents as AnyObject?) !== (draft.image.cgImage as AnyObject?) {
+            content.contents = draft.image.cgImage
+        }
+        content.frame = contentFrame
+        CATransaction.commit()
+    }
+
+    func endLiveImageTransformIfNeeded(refreshCache: Bool = true) {
+        liveImageTransformContainer?.removeFromSuperlayer()
+        liveImageTransformContainer = nil
+        liveImageContentLayer = nil
+        if let hidden = hiddenImageAnnotation {
+            hiddenImageAnnotation = nil
+            hidden.annotation.shouldDisplay = true
+            if refreshCache && activeImageInteraction == nil {
+                refreshPDFKitPageCachePreservingViewport()
+            }
+        }
     }
 
     var isReadOnlyPDF: Bool {
@@ -73,6 +251,10 @@ extension InteractivePDFView {
     }
 
     var currentImageObjectDraft: (annotation: PDFAnnotation, page: PDFPage, draft: ImageObjectDraft, isCropping: Bool)? {
+        if let interaction = activeImageInteraction,
+           interaction.currentPage.document === document {
+            return (interaction.annotation, interaction.currentPage, interaction.currentDraft, coordinator?.parent.imageObjectPhase == .cropping)
+        }
         if let session = coordinator?.parent.imageObjectSession,
            let ann = session.annotation,
            session.page.document === document {
@@ -181,7 +363,9 @@ extension InteractivePDFView {
             }
         }
 
-        let targetPage = bestPage ?? currentPage ?? doc.page(at: 0)!
+        guard let targetPage = bestPage ?? currentPage ?? doc.page(at: 0) else {
+            return (0, CGPoint(x: 306, y: 396))
+        }
         let pageIndex = max(0, doc.index(for: targetPage))
         let pageBounds = targetPage.bounds(for: displayBox)
         let centerInPage: CGPoint
@@ -238,6 +422,9 @@ extension InteractivePDFView {
 
     @objc public func cropSelectedImage(_ sender: Any?) {
         guard let ann = coordinator?.parent.selectedImageAnnotation else { return }
+        if let page = ann.page {
+            hideCommittedImageAnnotation(ann, on: page)
+        }
         coordinator?.parent.onImageObjectCropBegin?(ann)
     }
 
@@ -327,9 +514,13 @@ extension InteractivePDFView {
             if let handle = hitImageHandle(atViewPoint: viewPoint, draft: current.draft, on: current.page, isCropping: true) {
                 let pagePoint = convert(viewPoint, to: current.page)
                 let local = current.draft.toLocalPoint(pagePoint)
+                hideCommittedImageAnnotation(current.annotation, on: current.page)
                 activeImageInteraction = ImageInteractionSession(
                     annotation: current.annotation,
-                    page: current.page,
+                    sourcePage: current.page,
+                    currentPage: current.page,
+                    currentDraft: current.draft,
+                    previousDraftBounds: current.draft.bounds,
                     kind: .cropHandle(handle: handle, initialDraft: current.draft, startLocal: local)
                 )
                 return true
@@ -337,19 +528,22 @@ extension InteractivePDFView {
             let pagePoint = convert(viewPoint, to: current.page)
             if current.draft.contains(pagePoint) {
                 let local = current.draft.toLocalPoint(pagePoint)
+                hideCommittedImageAnnotation(current.annotation, on: current.page)
                 activeImageInteraction = ImageInteractionSession(
                     annotation: current.annotation,
-                    page: current.page,
+                    sourcePage: current.page,
+                    currentPage: current.page,
+                    currentDraft: current.draft,
+                    previousDraftBounds: current.draft.bounds,
                     kind: .cropPan(initialDraft: current.draft, startLocal: local)
                 )
                 return true
             }
             // Click outside commits crop
+            endLiveImageTransformIfNeeded(refreshCache: false)
             coordinator?.parent.onImageObjectCommit?()
-            annotationsChanged(on: current.page)
-            if let overlay = coordinator?.overlay(for: current.page) {
-                overlay.setNeedsDisplay(overlay.bounds)
-            }
+            coordinator?.skipNextAnnotationCacheRefresh = true
+            refreshPDFKitPageCachePreservingViewport()
             return true
         }
 
@@ -359,15 +553,22 @@ extension InteractivePDFView {
             let pagePoint = convert(viewPoint, to: current.page)
             if handle == .rotate {
                 coordinator?.parent.onImageObjectTransformBegin?(.rotate, current.annotation)
+                hideCommittedImageAnnotation(current.annotation, on: current.page)
+                updateLiveImageTransformLayer(draft: current.draft, on: current.page)
                 let angle = atan2(pagePoint.y - current.draft.center.y, pagePoint.x - current.draft.center.x) * 180.0 / .pi
                 activeImageInteraction = ImageInteractionSession(
                     annotation: current.annotation,
-                    page: current.page,
+                    sourcePage: current.page,
+                    currentPage: current.page,
+                    currentDraft: current.draft,
+                    previousDraftBounds: current.draft.bounds,
                     kind: .rotate(initialRotation: current.draft.rotation, startAngle: Double(angle))
                 )
                 return true
             }
             coordinator?.parent.onImageObjectTransformBegin?(.resize, current.annotation)
+            hideCommittedImageAnnotation(current.annotation, on: current.page)
+            updateLiveImageTransformLayer(draft: current.draft, on: current.page)
             let anchorLocal = CGPoint(
                 x: -handle.signX * current.draft.size.width / 2,
                 y: -handle.signY * current.draft.size.height / 2
@@ -375,7 +576,10 @@ extension InteractivePDFView {
             let anchorPage = current.draft.toPagePoint(anchorLocal)
             activeImageInteraction = ImageInteractionSession(
                 annotation: current.annotation,
-                page: current.page,
+                sourcePage: current.page,
+                currentPage: current.page,
+                currentDraft: current.draft,
+                previousDraftBounds: current.draft.bounds,
                 kind: .resize(handle: handle, initialDraft: current.draft, anchorPagePoint: anchorPage)
             )
             return true
@@ -384,17 +588,25 @@ extension InteractivePDFView {
         // 3. Hit-test Preview++ image stamps (true rotated shape)
         if let hit = hitImageAnnotation(atViewPoint: viewPoint) {
             window?.makeFirstResponder(self)
+            selectStickyNote(nil)
             coordinator?.parent.onImageObjectSelected?(hit.annotation)
             if event.clickCount == 2 {
+                hideCommittedImageAnnotation(hit.annotation, on: hit.page)
                 coordinator?.parent.onImageObjectCropBegin?(hit.annotation)
                 return true
             }
-            let pagePoint = convert(viewPoint, to: hit.page)
+            let centerView = convert(hit.draft.center, from: hit.page)
+            let pointerOffsetInView = CGPoint(x: viewPoint.x - centerView.x, y: viewPoint.y - centerView.y)
             coordinator?.parent.onImageObjectTransformBegin?(.move, hit.annotation)
+            hideCommittedImageAnnotation(hit.annotation, on: hit.page)
+            updateLiveImageTransformLayer(draft: hit.draft, on: hit.page)
             activeImageInteraction = ImageInteractionSession(
                 annotation: hit.annotation,
-                page: hit.page,
-                kind: .move(startPagePoint: pagePoint, startCenter: hit.draft.center)
+                sourcePage: hit.page,
+                currentPage: hit.page,
+                currentDraft: hit.draft,
+                previousDraftBounds: hit.draft.bounds,
+                kind: .move(pointerOffsetInView: pointerOffsetInView)
             )
             return true
         }
@@ -410,30 +622,45 @@ extension InteractivePDFView {
     func handleImageMouseDragged(_ event: NSEvent) -> Bool {
         guard var interaction = activeImageInteraction else { return false }
         let viewPoint = convert(event.locationInWindow, from: nil)
-        let pagePoint = convert(viewPoint, to: interaction.page)
-        let pageBounds = interaction.page.bounds(for: displayBox)
+        let previousPage = interaction.currentPage
+        let previousBounds = interaction.previousDraftBounds
         interaction.hasDragged = true
-        activeImageInteraction = interaction
 
-        guard var draft = coordinator?.parent.imageObjectSession?.draft else { return true }
+        var draft = interaction.currentDraft
+        var isLiveLayerTransform = false
 
         switch interaction.kind {
-        case .move(let startPagePoint, let startCenter):
-            draft.center = CGPoint(
-                x: startCenter.x + (pagePoint.x - startPagePoint.x),
-                y: startCenter.y + (pagePoint.y - startPagePoint.y)
+        case .move(let pointerOffsetInView):
+            isLiveLayerTransform = true
+            let targetPage = page(for: viewPoint, nearest: true) ?? interaction.currentPage
+            let desiredCenterView = CGPoint(
+                x: viewPoint.x - pointerOffsetInView.x,
+                y: viewPoint.y - pointerOffsetInView.y
             )
-            draft.clamp(to: pageBounds)
+            let targetPageBounds = targetPage.bounds(for: displayBox)
+            draft.center = convert(desiredCenterView, to: targetPage)
+            if let doc = document {
+                let targetIdx = doc.index(for: targetPage)
+                if targetIdx != NSNotFound {
+                    draft.pageIndex = targetIdx
+                }
+            }
+            draft.clamp(to: targetPageBounds)
+            interaction.currentPage = targetPage
+            coordinator?.parent.imageObjectSession?.page = targetPage
             coordinator?.parent.imageObjectSession?.draft = draft
-            coordinator?.parent.onImageObjectDraftUpdated?(draft)
+            coordinator?.parent.onImageObjectDraftUpdated?(draft, targetPage)
 
         case .rotate(let initialRotation, let startAngle):
+            isLiveLayerTransform = true
+            let pagePoint = convert(viewPoint, to: interaction.currentPage)
+            let pageBounds = interaction.currentPage.bounds(for: displayBox)
             let currentAngle = Double(atan2(pagePoint.y - draft.center.y, pagePoint.x - draft.center.x) * 180.0 / .pi)
             var newRotation = initialRotation + (currentAngle - startAngle)
             newRotation = normalizeAngle(newRotation)
 
             // Viewer-relative angle for snapping
-            let pageRot = Double(((interaction.page.rotation % 360) + 360) % 360)
+            let pageRot = Double(((interaction.currentPage.rotation % 360) + 360) % 360)
             var viewerAngle = normalizeAngle(newRotation - pageRot)
             if event.modifierFlags.contains(.shift) {
                 viewerAngle = (viewerAngle / 15.0).rounded() * 15.0
@@ -448,9 +675,12 @@ extension InteractivePDFView {
             draft.rotation = normalizeAngle(viewerAngle + pageRot)
             draft.clamp(to: pageBounds)
             coordinator?.parent.imageObjectSession?.draft = draft
-            coordinator?.parent.onImageObjectDraftUpdated?(draft)
+            coordinator?.parent.onImageObjectDraftUpdated?(draft, interaction.currentPage)
 
         case .resize(let handle, let initialDraft, let anchorPagePoint):
+            isLiveLayerTransform = true
+            let pagePoint = convert(viewPoint, to: interaction.currentPage)
+            let pageBounds = interaction.currentPage.bounds(for: displayBox)
             let fromCenter = event.modifierFlags.contains(.option)
             let freeStretch = event.modifierFlags.contains(.shift)
             let resized = Self.computeResizedDraft(
@@ -464,9 +694,11 @@ extension InteractivePDFView {
             )
             draft = resized
             coordinator?.parent.imageObjectSession?.draft = draft
-            coordinator?.parent.onImageObjectDraftUpdated?(draft)
+            coordinator?.parent.onImageObjectDraftUpdated?(draft, interaction.currentPage)
 
         case .cropPan(let initialDraft, let startLocal):
+            let pagePoint = convert(viewPoint, to: interaction.currentPage)
+            let pageBounds = interaction.currentPage.bounds(for: displayBox)
             let currentLocal = initialDraft.toLocalPoint(pagePoint)
             let full = initialDraft.fullImageLocalRect
             let dxNorm = (currentLocal.x - startLocal.x) / max(1, full.width)
@@ -478,9 +710,11 @@ extension InteractivePDFView {
             updated.applyCrop(next, clampedTo: pageBounds)
             draft = updated
             coordinator?.parent.imageObjectSession?.draft = draft
-            coordinator?.parent.onImageObjectDraftUpdated?(draft)
+            coordinator?.parent.onImageObjectDraftUpdated?(draft, interaction.currentPage)
 
         case .cropHandle(let handle, let initialDraft, let startLocal):
+            let pagePoint = convert(viewPoint, to: interaction.currentPage)
+            let pageBounds = interaction.currentPage.bounds(for: displayBox)
             let currentLocal = initialDraft.toLocalPoint(pagePoint)
             let full = initialDraft.fullImageLocalRect
             let dxNorm = (currentLocal.x - startLocal.x) / max(1, full.width)
@@ -509,10 +743,22 @@ extension InteractivePDFView {
             updated.applyCrop(nextCrop, clampedTo: pageBounds)
             draft = updated
             coordinator?.parent.imageObjectSession?.draft = draft
-            coordinator?.parent.onImageObjectDraftUpdated?(draft)
+            coordinator?.parent.onImageObjectDraftUpdated?(draft, interaction.currentPage)
         }
-        if let overlay = coordinator?.overlay(for: interaction.page) {
-            overlay.setNeedsDisplay(overlay.bounds)
+
+        interaction.currentDraft = draft
+        interaction.previousDraftBounds = draft.bounds
+        activeImageInteraction = interaction
+
+        if isLiveLayerTransform {
+            updateLiveImageTransformLayer(draft: draft, on: interaction.currentPage)
+        }
+
+        if previousPage !== interaction.currentPage {
+            invalidateImageDirtyRect(previousPageBounds: nil, currentPageBounds: previousBounds, on: previousPage)
+            invalidateImageDirtyRect(previousPageBounds: nil, currentPageBounds: draft.bounds, on: interaction.currentPage)
+        } else {
+            invalidateImageDirtyRect(previousPageBounds: previousBounds, currentPageBounds: draft.bounds, on: interaction.currentPage)
         }
         return true
     }
@@ -522,20 +768,27 @@ extension InteractivePDFView {
         activeImageInteraction = nil
         switch interaction.kind {
         case .cropPan, .cropHandle:
-            if let overlay = coordinator?.overlay(for: interaction.page) {
-                overlay.setNeedsDisplay(overlay.bounds)
-            }
+            invalidateImageDirtyRect(previousPageBounds: interaction.previousDraftBounds, currentPageBounds: interaction.previousDraftBounds, on: interaction.currentPage)
             // Stay in crop mode until Return or outside click
             return true
         case .move, .resize, .rotate:
+            if let hidden = hiddenImageAnnotation {
+                hiddenImageAnnotation = nil
+                hidden.annotation.shouldDisplay = true
+            }
             if interaction.hasDragged {
                 coordinator?.parent.onImageObjectCommit?()
+                coordinator?.skipNextAnnotationCacheRefresh = true
+                refreshPDFKitPageCachePreservingViewport()
+                liveImageTransformContainer?.removeFromSuperlayer()
+                liveImageTransformContainer = nil
+                liveImageContentLayer = nil
             } else {
                 coordinator?.parent.onImageObjectCancel?()
-            }
-            annotationsChanged(on: interaction.page)
-            if let overlay = coordinator?.overlay(for: interaction.page) {
-                overlay.setNeedsDisplay(overlay.bounds)
+                liveImageTransformContainer?.removeFromSuperlayer()
+                liveImageTransformContainer = nil
+                liveImageContentLayer = nil
+                invalidateImageDirtyRect(previousPageBounds: interaction.annotation.bounds, currentPageBounds: interaction.annotation.bounds, on: interaction.sourcePage)
             }
             return true
         }
@@ -549,10 +802,16 @@ extension InteractivePDFView {
         // Return commits crop, or enters crop when image is selected
         if event.keyCode == 36 || event.keyCode == 76 {
             if phase == .cropping {
+                endLiveImageTransformIfNeeded(refreshCache: false)
                 coordinator?.parent.onImageObjectCommit?()
+                coordinator?.skipNextAnnotationCacheRefresh = true
+                refreshPDFKitPageCachePreservingViewport()
                 return true
             }
             if let selected, !isReadOnlyPDF {
+                if let page = selected.page {
+                    hideCommittedImageAnnotation(selected, on: page)
+                }
                 coordinator?.parent.onImageObjectCropBegin?(selected)
                 return true
             }
@@ -562,8 +821,9 @@ extension InteractivePDFView {
         if event.keyCode == 53 {
             if phase == .cropping || activeImageInteraction != nil {
                 activeImageInteraction = nil
+                endLiveImageTransformIfNeeded(refreshCache: false)
                 coordinator?.parent.onImageObjectCancel?()
-                coordinator?.invalidateAnnotationsDisplay(in: self)
+                refreshPDFKitPageCachePreservingViewport()
                 return true
             }
             if selected != nil {

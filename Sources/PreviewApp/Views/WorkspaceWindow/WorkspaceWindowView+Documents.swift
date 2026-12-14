@@ -238,11 +238,16 @@ extension WorkspaceWindowView {
                     zoomScale: zoomBinding,
                     zoomMode: zoomModeBinding,
                     displayMode: session.pdfDisplayMode(for: tab),
-                    interactionMode: isFocusedPane && session.pdfDocuments[tab.id]?.isEncrypted == false
+                    interactionMode: isFocusedPane && {
+                        guard let doc = session.pdfDocuments[tab.id] else { return false }
+                        return !doc.isEncrypted && !doc.isLocked && doc.allowsCommenting
+                    }()
                         ? session.pdfInteractionMode : .browse,
                     inkColor: session.pdfHighlightColor.solidNSColor,
                     cursorColor: isFocusedPane ? session.activeAnnotationCursorColor : .clear,
                     brushSize: session.pdfBrushSize,
+                    eraserMode: session.pdfEraserMode,
+                    eraserSize: session.pdfEraserSize,
                     canvasBackgroundColor: AppSurfaceColors.contentIslandBackground,
                     searchQuery: isFocusedPane && session.isFindPresented ? session.findQuery : "",
                     searchOptions: session.findOptions,
@@ -292,6 +297,15 @@ extension WorkspaceWindowView {
                         session.focusPane(pane.id)
                         session.erasePDFAnnotation(at: point, onPageAt: pageIndex)
                     },
+                    onInkEraseSessionCompleted: { pageIndex, before, after in
+                        session.focusPane(pane.id)
+                        session.recordInkEraseSession(
+                            onPageAt: pageIndex,
+                            initialAnnotations: before,
+                            finalAnnotations: after,
+                            tabID: tab.id
+                        )
+                    },
                     redactions: session.pdfRedactions[tab.id] ?? [],
                     onMarkRedaction: { mark in
                         session.focusPane(pane.id)
@@ -304,6 +318,10 @@ extension WorkspaceWindowView {
                     onStickyNoteEdited: { annotation, text in
                         session.focusPane(pane.id)
                         session.editStickyNote(annotation, text: text)
+                    },
+                    onStickyNoteDeleted: { annotation in
+                        session.focusPane(pane.id)
+                        session.deleteStickyNote(annotation, tabID: tab.id)
                     },
                     onFreeTextRequested: { bounds, pageIndex, displayBox in
                         session.focusPane(pane.id)
@@ -369,8 +387,8 @@ extension WorkspaceWindowView {
                             _ = session.imageObjectController.beginCrop(annotation: annotation, tabID: tab.id, document: doc)
                         }
                     },
-                    onImageObjectDraftUpdated: { draft in
-                        session.imageObjectController.updateDraft { $0 = draft }
+                    onImageObjectDraftUpdated: { draft, page in
+                        session.imageObjectController.updateDraft(on: page) { $0 = draft }
                     },
                     onImageObjectCommit: {
                         session.commitImageObjectEditing(for: tab.id)
@@ -388,7 +406,7 @@ extension WorkspaceWindowView {
                         }
                     },
                     onEscapePressed: {
-                        session.disarmAllTools()
+                        session.handlePDFEscape()
                     },
                     onFitMetricsChanged: { metrics in
                         session.updatePDFFitMetrics(metrics, for: tab.id)

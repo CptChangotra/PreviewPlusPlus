@@ -21,6 +21,12 @@ struct WorkspaceContentMatch: Identifiable, Sendable {
 
     var highlightedSnippet: Text {
         let source = snippet as NSString
+        guard highlight.location != NSNotFound,
+              highlight.location >= 0,
+              highlight.length >= 0,
+              highlight.upperBound <= source.length else {
+            return Text(snippet)
+        }
         let prefix = source.substring(to: highlight.location)
         let match = source.substring(with: highlight)
         let suffix = source.substring(from: highlight.upperBound)
@@ -111,6 +117,7 @@ enum WorkspaceContentSearch {
         var lineStart = 0
         for match in pattern.ranges(in: text) {
             guard results.count < limit else { return }
+            guard match.location != NSNotFound, match.upperBound <= source.length else { continue }
             while lineStart < match.location {
                 let currentLine = source.lineRange(for: NSRange(location: lineStart, length: 0))
                 guard currentLine.upperBound <= match.location else { break }
@@ -120,13 +127,17 @@ enum WorkspaceContentSearch {
             let lineRange = source.lineRange(for: match)
             let start = max(lineRange.location, match.location - 55)
             let end = min(lineRange.upperBound, match.upperBound + 75)
-            let snippetRange = source.rangeOfComposedCharacterSequences(for: NSRange(location: start, length: end - start))
-            let snippet = source.substring(with: snippetRange)
+            let snippetRange = source.rangeOfComposedCharacterSequences(for: NSRange(location: start, length: max(0, end - start)))
+            let rawSnippet = source.substring(with: snippetRange)
+            let snippet = rawSnippet
                 .replacingOccurrences(of: "\n", with: " ")
                 .replacingOccurrences(of: "\r", with: " ")
+            let snippetLength = (snippet as NSString).length
+            let highlightLocation = min(max(0, match.location - snippetRange.location), snippetLength)
+            let highlightLength = min(max(0, match.length), max(0, snippetLength - highlightLocation))
             results.append(.init(
                 file: file, location: location(match, lineNumber), line: lineNumber,
-                snippet: snippet, highlight: NSRange(location: match.location - snippetRange.location, length: match.length)
+                snippet: snippet, highlight: NSRange(location: highlightLocation, length: highlightLength)
             ))
         }
     }

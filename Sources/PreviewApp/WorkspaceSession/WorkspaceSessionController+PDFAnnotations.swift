@@ -7,6 +7,7 @@ import UniformTypeIdentifiers
 extension WorkspaceSessionController {
     public func disarmAllTools() {
         pdfInteractionMode = .browse
+        previousPDFInteractionMode = .browse
         pendingSignatureForPlacement = nil
         pendingImageForPlacement = nil
         finishFreeTextEditing()
@@ -17,8 +18,37 @@ extension WorkspaceSessionController {
         armedMarkdownFormat = nil
     }
 
+    public func handlePDFEscape() {
+        if pdfInteractionMode == .eraseInk {
+            let target = previousPDFInteractionMode == .eraseInk ? .browse : previousPDFInteractionMode
+            previousPDFInteractionMode = .browse
+            if target == .browse {
+                deactivateCurrentPDFTool()
+            } else {
+                armPDFInteractionMode(target)
+            }
+            return
+        }
+        disarmAllTools()
+    }
+
+    public func deactivateCurrentPDFTool() {
+        if activeFreeTextSession != nil {
+            finishFreeTextEditing()
+        }
+        pdfInteractionMode = .browse
+        pendingSignatureForPlacement = nil
+        pendingImageForPlacement = nil
+        textBoxController.setArmed(false)
+    }
+
     public func toggleSignatureTool() {
         guard activeTab?.kind == .pdf else { return }
+        if pdfInteractionMode == .placeSignature {
+            deactivateCurrentPDFTool()
+            return
+        }
+        guard editablePDFDocument() != nil else { return }
         if let first = coordinator.savedSignatures.first {
             armSignaturePlacement(first)
         } else {
@@ -26,11 +56,21 @@ extension WorkspaceSessionController {
         }
     }
 
+    public func toggleSignaturePlacement(_ signature: SavedSignature) {
+        if pdfInteractionMode == .placeSignature && pendingSignatureForPlacement?.id == signature.id {
+            deactivateCurrentPDFTool()
+            return
+        }
+        armSignaturePlacement(signature)
+    }
+
     public func armSignaturePlacement(_ signature: SavedSignature) {
+        guard editablePDFDocument() != nil else { return }
         if activeFreeTextSession != nil { finishFreeTextEditing() }
         pendingSignatureForPlacement = signature
         pendingImageForPlacement = nil
         pdfInteractionMode = .placeSignature
+        textBoxController.setArmed(false)
         showStatus("Click anywhere on the PDF page to sign (Esc to exit)")
     }
 
@@ -39,23 +79,54 @@ extension WorkspaceSessionController {
         return (tab, doc)
     }
 
+    public var isActivePDFReadOnly: Bool {
+        guard let (_, doc) = activePDFDocument() else { return false }
+        return doc.isEncrypted || doc.isLocked || !doc.allowsCommenting
+    }
+
     func editablePDFDocument() -> (tab: TabState, doc: PDFDocument)? {
         guard let active = activePDFDocument() else { return nil }
-        guard !active.doc.isEncrypted else {
-            showStatus("Encrypted PDFs are read-only.")
+        guard !active.doc.isEncrypted && !active.doc.isLocked && active.doc.allowsCommenting else {
+            showStatus("This PDF is read-only or locked.")
             return nil
         }
         return active
     }
 
     public func togglePDFInteractionMode(_ mode: PDFInteractionMode) {
+        if mode != .browse, isActivePDFReadOnly {
+            showStatus("This PDF is read-only or locked.")
+            return
+        }
+        if mode == .freeText, pdfInteractionMode == .freeText, activeFreeTextSession != nil {
+            // First click on Text Box button commits focused text and keeps tool active.
+            finishFreeTextEditing()
+            return
+        }
+        if pdfInteractionMode == mode {
+            if mode == .eraseInk {
+                let target = previousPDFInteractionMode == .eraseInk ? .browse : previousPDFInteractionMode
+                previousPDFInteractionMode = .browse
+                if target == .browse {
+                    deactivateCurrentPDFTool()
+                } else {
+                    armPDFInteractionMode(target)
+                }
+            } else {
+                deactivateCurrentPDFTool()
+            }
+            return
+        }
+        if mode == .eraseInk, pdfInteractionMode != .eraseInk {
+            previousPDFInteractionMode = pdfInteractionMode
+        }
         armPDFInteractionMode(mode)
     }
 
-    /// Arms a PDF annotation mode persistently; only pressing Esc returns to Browse mode.
+    /// Arms a PDF annotation mode persistently; clicking the active tool again or pressing Esc returns to Browse mode.
     public func armPDFInteractionMode(_ mode: PDFInteractionMode) {
-        if mode != .browse, let tab = activeTab, pdfDocuments[tab.id]?.isEncrypted == true {
-            showStatus("Encrypted PDFs are read-only.")
+        if mode != .browse, isActivePDFReadOnly {
+            showStatus("This PDF is read-only or locked.")
             return
         }
         if mode != .freeText, activeFreeTextSession != nil {
@@ -71,6 +142,8 @@ extension WorkspaceSessionController {
         }
         if mode == .redact {
             showStatus("Drag over sensitive content, then export a redacted copy.")
+        } else if mode == .eraseInk {
+            showStatus("Eraser — click or drag ink strokes (⌥ swaps mode • Esc to exit)")
         } else if mode != .browse {
             let shortcut = mode.usesFixedBlackMarkup ? "Esc to exit" : "Esc to exit • ⌥↑/↓ color"
             showStatus("\(mode.displayLabel) (\(shortcut))")
@@ -175,6 +248,25 @@ extension WorkspaceSessionController {
         markPDFDirty(tab.id)
     }
 
+    public func recordInkEraseSession(
+        onPageAt pageIndex: Int,
+        initialAnnotations: [PDFAnnotation],
+        finalAnnotations: [PDFAnnotation],
+        tabID: UUID
+    ) {
+        guard let doc = pdfDocuments[tabID],
+              !doc.isLocked, !doc.isEncrypted, doc.allowsCommenting,
+              let page = doc.page(at: pageIndex) else { return }
+        registerInkEraseUndo(
+            on: page,
+            before: initialAnnotations,
+            after: finalAnnotations,
+            actionName: "Erase Ink",
+            tabID: tabID
+        )
+        markPDFDirty(tabID)
+    }
+
     public func erasePDFAnnotation(at point: CGPoint, onPageAt pageIndex: Int) {
         guard let (tab, doc) = editablePDFDocument(), let page = doc.page(at: pageIndex),
               let annotation = PDFDocumentEngine.movableAnnotation(at: point, on: page)
@@ -202,6 +294,10 @@ extension WorkspaceSessionController {
     }
 
     public func pickAndEmbedImageOnCurrentPage() {
+        if pdfInteractionMode == .placeImage {
+            deactivateCurrentPDFTool()
+            return
+        }
         guard editablePDFDocument() != nil else { return }
         let panel = NSOpenPanel()
         panel.canChooseFiles = true

@@ -2,7 +2,7 @@
 
 All notable changes to **Preview++** are documented in this file.
 
-## [Unreleased] - 2026-12-14
+## [1.2.1] - 2026-12-14
 
 ### Paste images straight into notes and PDFs
 - **Markdown notes**: Copy a screenshot, photo, or image file and press Command-V in your note to save it cleanly beside your document and insert a standard `![image](...)` link. Unsaved notes hold pasted images temporarily and move them into place with updated links the moment you save. Live preview updates smoothly without jumping your scroll position.

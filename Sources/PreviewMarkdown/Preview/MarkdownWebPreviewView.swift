@@ -254,6 +254,11 @@ public struct MarkdownWebPreviewView: NSViewRepresentable {
 
     public static func dismantleNSView(_ nsView: WKWebView, coordinator: Coordinator) {
         coordinator.pdfEmbeds.detach()
+        nsView.configuration.userContentController.removeScriptMessageHandler(
+            forName: "copyCode",
+            contentWorld: MarkdownCodeCopy.world
+        )
+        nsView.navigationDelegate = nil
         coordinator.clickMonitor = nil
         coordinator.renderTask?.cancel()
         coordinator.diagramTask?.cancel()

@@ -7,6 +7,7 @@ extension InteractivePDFView {
         let sourcePage: PDFPage
         let sourcePageIndex: Int
         let originalBounds: CGRect
+        var previousBounds: CGRect
         var currentPage: PDFPage
         let pointerOffsetInPage: CGPoint
         let startViewPoint: CGPoint
@@ -17,6 +18,7 @@ extension InteractivePDFView {
 
     func handleAnnotationMouseDown(_ event: NSEvent) -> Bool {
         consumesTextBoxDismissal = false
+        consumesStickyNoteDismissal = false
         pendingTextBoxPlacement = nil
         pendingTextCaret = nil
         let viewPoint = convert(event.locationInWindow, from: nil)
@@ -27,6 +29,15 @@ extension InteractivePDFView {
         }
         if coordinator?.parent.selectedTextBoxes.isEmpty == false, dismissTextBoxSelectionOnClick(event) {
             consumesTextBoxDismissal = true
+            return true
+        }
+        if wasStickyNotePopoverJustDismissed(by: event) {
+            dismissStickyNotePopover(commit: true)
+            consumesStickyNoteDismissal = true
+            return true
+        }
+        if selectedStickyNote != nil, dismissStickyNoteSelectionOnClick(event) {
+            consumesStickyNoteDismissal = true
             return true
         }
         guard let page = page(for: viewPoint, nearest: true),
@@ -44,7 +55,8 @@ extension InteractivePDFView {
             return true
         }
         if [.browse, .stickyNote].contains(interactionMode),
-           event.clickCount == 2, let note = page.annotation(at: pagePoint), note.type == "Text" {
+           event.clickCount == 2, let note = hitStickyNote(atPagePoint: pagePoint, on: page) {
+            selectStickyNote(note)
             editStickyNote(note, at: pagePoint, on: page)
             return true
         }
@@ -73,7 +85,9 @@ extension InteractivePDFView {
                 beginAnnotationDrag(hit, on: page, pageIndex: pageIndex, pagePoint: pagePoint, viewPoint: viewPoint, event: event)
                 return true
             }
-            editStickyNote(at: pagePoint, on: page)
+            if page.bounds(for: displayBox).contains(pagePoint) {
+                editStickyNote(at: pagePoint, on: page)
+            }
         case .placeSignature:
             hideLiveImagePreview()
             coordinator?.parent.onSignaturePlacementRequested?(pagePoint, pageIndex)
@@ -92,7 +106,7 @@ extension InteractivePDFView {
     }
 
     func handleAnnotationMouseDragged(_ event: NSEvent) -> Bool {
-        if consumesTextBoxDismissal || pendingTextBoxPlacement != nil { return true }
+        if consumesTextBoxDismissal || consumesStickyNoteDismissal || pendingTextBoxPlacement != nil { return true }
         if var drag = activeAnnotationDrag {
             let viewPoint = convert(event.locationInWindow, from: nil)
             if !drag.hasExceededDragThreshold {
@@ -125,18 +139,27 @@ extension InteractivePDFView {
                 updateDragSelectionLayer(around: convert(drag.proposedBounds ?? newBounds, from: targetPage))
                 return true
             }
+            let previousPage = drag.currentPage
+            let previousBounds = drag.previousBounds
             if targetPage !== drag.currentPage {
                 drag.currentPage.removeAnnotation(drag.annotation)
                 targetPage.addAnnotation(drag.annotation)
                 drag.currentPage = targetPage
             }
             drag.annotation.bounds = newBounds
+            drag.previousBounds = newBounds
             activeAnnotationDrag = drag
             positionTextBoxGrips()
 
             updateDragSelectionLayer(around: convert(newBounds, from: targetPage))
-            setNeedsDisplay(bounds)
-            documentView?.setNeedsDisplay(documentView?.bounds ?? .zero)
+            annotationsChanged(on: previousPage)
+            if targetPage !== previousPage {
+                annotationsChanged(on: targetPage)
+                invalidateAnnotationDirtyRect(previousBounds: nil, currentBounds: previousBounds, on: previousPage)
+                invalidateAnnotationDirtyRect(previousBounds: nil, currentBounds: newBounds, on: targetPage)
+            } else {
+                invalidateAnnotationDirtyRect(previousBounds: previousBounds, currentBounds: newBounds, on: targetPage)
+            }
             return true
         }
         if interactionMode == .eraseInk {
@@ -182,6 +205,10 @@ extension InteractivePDFView {
             consumesTextBoxDismissal = false
             return .handled
         }
+        if consumesStickyNoteDismissal {
+            consumesStickyNoteDismissal = false
+            return .handled
+        }
         if finishTextBoxPlacement(event) { return .handled }
         if let drag = activeAnnotationDrag {
             activeAnnotationDrag = nil
@@ -196,11 +223,17 @@ extension InteractivePDFView {
                 positionTextBoxGrips()
                 return .handled
             }
+            if drag.annotation.type == "Text" {
+                selectStickyNote(drag.annotation)
+                window?.makeFirstResponder(self)
+            }
             positionTextBoxGrips()
             clearDragSelectionLayer()
             clearSnapGuides()
             if drag.hasExceededDragThreshold {
                 NSCursor.openHand.set()
+                annotationsChanged(on: drag.currentPage)
+                invalidateAnnotationDirtyRect(previousBounds: drag.previousBounds, currentBounds: drag.annotation.bounds, on: drag.currentPage)
                 let targetIndex = document?.index(for: drag.currentPage) ?? drag.sourcePageIndex
                 coordinator?.parent.onAnnotationMoved?(
                     drag.annotation,
@@ -211,9 +244,7 @@ extension InteractivePDFView {
                 )
                 return .handled
             }
-            if interactionMode == .stickyNote && drag.annotation.type != "Text" {
-                let pagePoint = convert(drag.startViewPoint, to: drag.sourcePage)
-                editStickyNote(at: pagePoint, on: drag.sourcePage)
+            if drag.annotation.type == "Text" {
                 return .handled
             }
             return .replay(drag.mouseDownEvent)
@@ -249,6 +280,38 @@ extension InteractivePDFView {
         return .forward
     }
 
+    func handleInteractionModeTransition(from oldMode: PDFInteractionMode, to newMode: PDFInteractionMode) {
+        if oldMode == .eraseInk {
+            finishActiveEraseSessionIfNeeded()
+        }
+        if newMode != .eraseInk && !isPencilEraserActive {
+            hideEraserVisuals()
+        }
+        if stickyNotePopover?.isShown == true {
+            dismissStickyNotePopover(commit: true)
+        }
+        if newMode != .browse && newMode != .stickyNote {
+            selectStickyNote(nil)
+        }
+        if let page = activeInkPage, let doc = document {
+            let pageIndex = doc.index(for: page)
+            let points = activeStrokePoints
+            activeStrokePoints.removeAll()
+            activeInkPage = nil
+            liveStrokeLayer?.removeFromSuperlayer()
+            liveStrokeLayer = nil
+            if oldMode == .ink, points.count >= 2, pageIndex != NSNotFound {
+                coordinator?.parent.onInkStrokeCompleted?(points, pageIndex)
+            }
+        }
+        if newMode == .browse {
+            cursorBadgeLayer?.isHidden = true
+            hideLiveImagePreview()
+            NSCursor.arrow.set()
+            window?.invalidateCursorRects(for: self)
+        }
+    }
+
     func finishTextMarkup() {
         if let subtype = interactionMode.markupSubtype,
            let selection = currentSelection,
@@ -271,6 +334,7 @@ extension InteractivePDFView {
             sourcePage: page,
             sourcePageIndex: pageIndex,
             originalBounds: annotation.bounds,
+            previousBounds: annotation.bounds,
             currentPage: page,
             pointerOffsetInPage: CGPoint(
                 x: pagePoint.x - annotation.bounds.minX,
@@ -280,6 +344,34 @@ extension InteractivePDFView {
             mouseDownEvent: event
         )
         positionTextBoxGrips()
+    }
+
+    func invalidateAnnotationDirtyRect(previousBounds: CGRect?, currentBounds: CGRect, on page: PDFPage) {
+        // Covers selection outline (2pt), border/stroke width, handles, and 8pt safety margin.
+        let margin: CGFloat = 16.0
+        let viewRect = Self.dirtyViewRect(
+            previousPageBounds: previousBounds,
+            currentPageBounds: currentBounds,
+            on: page,
+            convertRect: { self.convert($0, from: $1) },
+            margin: margin
+        )
+        let clampedViewRect = viewRect.intersection(bounds)
+        if !clampedViewRect.isNull, !clampedViewRect.isEmpty {
+            setNeedsDisplay(clampedViewRect)
+        }
+        if let docView = documentView {
+            let docRect = docView.convert(viewRect, from: self).intersection(docView.bounds)
+            if !docRect.isNull, !docRect.isEmpty {
+                docView.setNeedsDisplay(docRect)
+            }
+        }
+        if let overlay = coordinator?.overlay(for: page) {
+            let overlayRect = overlay.convert(viewRect, from: self).intersection(overlay.bounds)
+            if !overlayRect.isNull, !overlayRect.isEmpty {
+                overlay.setNeedsDisplay(overlayRect)
+            }
+        }
     }
 
     func updateDragSelectionLayer(around rect: CGRect) {

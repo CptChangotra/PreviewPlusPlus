@@ -45,7 +45,7 @@ struct LeftSidebarView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .scrollContentBackground(.hidden)
         .onDrop(of: [UTType.fileURL.identifier], isTargeted: $isDropTargeted) { providers in
-            WorkspaceFileDrop.accept(providers, in: session)
+            PDFPageDropSupport.acceptLeftSidebarDrop(providers: providers, session: session)
         }
         .overlay {
             if isDropTargeted { SidebarDropBorder() }
