@@ -34,6 +34,9 @@ public struct PDFCanvasView: NSViewRepresentable {
 
     public var textBoxEditing: TextBoxController.EditingSession?
     public var selectedTextBoxes: [PDFAnnotation]
+    public var selectedImageAnnotation: PDFAnnotation?
+    public var imageObjectSession: ImageObjectController.ActiveSession?
+    public var imageObjectPhase: ImageObjectController.Phase
     public var pendingPlacementImage: NSImage?
 
     public var onSelectionChanged: ((PDFSelection?) -> Void)?
@@ -52,6 +55,18 @@ public struct PDFCanvasView: NSViewRepresentable {
     public var onSignaturePlacementRequested: ((CGPoint, Int) -> Void)?
     public var onImagePlacementRequested: ((CGPoint, Int) -> Void)?
     public var onImageDropped: ((NSImage, Int, CGRect) -> Void)?
+    public var onImagePasteRequested: (([ImagePastePayload], Int, CGPoint) -> Void)?
+    public var onImagePasteBlocked: ((String) -> Void)?
+    public var onImageObjectSelected: ((PDFAnnotation?) -> Void)?
+    public var onImageObjectDelete: ((PDFAnnotation) -> Void)?
+    public var onImageObjectRotate90: ((PDFAnnotation, Bool) -> Void)?
+    public var onImageObjectResetCrop: ((PDFAnnotation) -> Void)?
+    public var onImageObjectTransformBegin: ((ImageObjectController.TransformKind, PDFAnnotation) -> Void)?
+    public var onImageObjectCropBegin: ((PDFAnnotation) -> Void)?
+    public var onImageObjectDraftUpdated: ((ImageObjectDraft) -> Void)?
+    public var onImageObjectCommit: (() -> Void)?
+    public var onImageObjectCancel: (() -> Void)?
+    public var onImageObjectNudge: ((PDFAnnotation, CGPoint) -> Void)?
     public var onSearchMatchCountChanged: ((Int) -> Void)?
     public var onEscapePressed: (() -> Void)?
     public var onFitMetricsChanged: ((PDFZoomFitMetrics) -> Void)?
@@ -86,6 +101,9 @@ public struct PDFCanvasView: NSViewRepresentable {
         onFitPage: ((PDFOpenZoom) -> Void)? = nil,
         textBoxEditing: TextBoxController.EditingSession? = nil,
         selectedTextBoxes: [PDFAnnotation] = [],
+        selectedImageAnnotation: PDFAnnotation? = nil,
+        imageObjectSession: ImageObjectController.ActiveSession? = nil,
+        imageObjectPhase: ImageObjectController.Phase = .idle,
         pendingPlacementImage: NSImage? = nil,
         onSelectionChanged: ((PDFSelection?) -> Void)? = nil,
         onMarkupSelectionCompleted: ((PDFSelection, PDFAnnotationSubtype) -> Void)? = nil,
@@ -103,6 +121,18 @@ public struct PDFCanvasView: NSViewRepresentable {
         onSignaturePlacementRequested: ((CGPoint, Int) -> Void)? = nil,
         onImagePlacementRequested: ((CGPoint, Int) -> Void)? = nil,
         onImageDropped: ((NSImage, Int, CGRect) -> Void)? = nil,
+        onImagePasteRequested: (([ImagePastePayload], Int, CGPoint) -> Void)? = nil,
+        onImagePasteBlocked: ((String) -> Void)? = nil,
+        onImageObjectSelected: ((PDFAnnotation?) -> Void)? = nil,
+        onImageObjectDelete: ((PDFAnnotation) -> Void)? = nil,
+        onImageObjectRotate90: ((PDFAnnotation, Bool) -> Void)? = nil,
+        onImageObjectResetCrop: ((PDFAnnotation) -> Void)? = nil,
+        onImageObjectTransformBegin: ((ImageObjectController.TransformKind, PDFAnnotation) -> Void)? = nil,
+        onImageObjectCropBegin: ((PDFAnnotation) -> Void)? = nil,
+        onImageObjectDraftUpdated: ((ImageObjectDraft) -> Void)? = nil,
+        onImageObjectCommit: (() -> Void)? = nil,
+        onImageObjectCancel: (() -> Void)? = nil,
+        onImageObjectNudge: ((PDFAnnotation, CGPoint) -> Void)? = nil,
         onSearchMatchCountChanged: ((Int) -> Void)? = nil,
         onEscapePressed: (() -> Void)? = nil,
         onFitMetricsChanged: ((PDFZoomFitMetrics) -> Void)? = nil,
@@ -138,6 +168,9 @@ public struct PDFCanvasView: NSViewRepresentable {
         self.onFitPage = onFitPage
         self.textBoxEditing = textBoxEditing
         self.selectedTextBoxes = selectedTextBoxes
+        self.selectedImageAnnotation = selectedImageAnnotation
+        self.imageObjectSession = imageObjectSession
+        self.imageObjectPhase = imageObjectPhase
         self.pendingPlacementImage = pendingPlacementImage
         self.onSelectionChanged = onSelectionChanged
         self.onMarkupSelectionCompleted = onMarkupSelectionCompleted
@@ -155,6 +188,18 @@ public struct PDFCanvasView: NSViewRepresentable {
         self.onSignaturePlacementRequested = onSignaturePlacementRequested
         self.onImagePlacementRequested = onImagePlacementRequested
         self.onImageDropped = onImageDropped
+        self.onImagePasteRequested = onImagePasteRequested
+        self.onImagePasteBlocked = onImagePasteBlocked
+        self.onImageObjectSelected = onImageObjectSelected
+        self.onImageObjectDelete = onImageObjectDelete
+        self.onImageObjectRotate90 = onImageObjectRotate90
+        self.onImageObjectResetCrop = onImageObjectResetCrop
+        self.onImageObjectTransformBegin = onImageObjectTransformBegin
+        self.onImageObjectCropBegin = onImageObjectCropBegin
+        self.onImageObjectDraftUpdated = onImageObjectDraftUpdated
+        self.onImageObjectCommit = onImageObjectCommit
+        self.onImageObjectCancel = onImageObjectCancel
+        self.onImageObjectNudge = onImageObjectNudge
         self.onSearchMatchCountChanged = onSearchMatchCountChanged
         self.onEscapePressed = onEscapePressed
         self.onFitMetricsChanged = onFitMetricsChanged

@@ -350,6 +350,18 @@ struct PreviewCommands: Commands {
             .keyboardShortcut("i", modifiers: [.command, .shift])
             .disabled(activeKind != .pdf)
 
+            Button("Rotate Image Left") {
+                activeSession?.rotateSelectedPDFImage(clockwise: false)
+            }
+            .keyboardShortcut("l", modifiers: [.command, .option])
+            .disabled(activeKind != .pdf || activeSession?.activeTab.flatMap { activeSession?.selectedPDFImageAnnotation(in: $0.id) } == nil)
+
+            Button("Rotate Image Right") {
+                activeSession?.rotateSelectedPDFImage(clockwise: true)
+            }
+            .keyboardShortcut("r", modifiers: [.command, .option])
+            .disabled(activeKind != .pdf || activeSession?.activeTab.flatMap { activeSession?.selectedPDFImageAnnotation(in: $0.id) } == nil)
+
             Button("Add Blank Page") {
                 activeSession?.addStyledPage(.blank)
             }

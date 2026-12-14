@@ -151,7 +151,9 @@ public final class WorkspaceSessionController {
     public var pdfBrushSize: Double = 2.5
     public var pendingSignatureForPlacement: SavedSignature?
     public var pendingImageForPlacement: NSImage?
-    let textBoxController = TextBoxController()
+    public let textBoxController = TextBoxController()
+    public let imageObjectController = ImageObjectController()
+    @ObservationIgnored var cleanPDFSnapshots: [UUID: PDFDocumentContentSnapshot] = [:]
     @ObservationIgnored var textBoxInspectorFrame: CGRect = .zero
     var pdfRecognizedPages: [UUID: [Int: [RecognizedTextLine]]] = [:]
     var pdfOCRRevisions: [UUID: Int] = [:]

@@ -43,6 +43,10 @@ extension PDFDocumentEngine {
                     kindLabel = "Ink Stroke"
                     symbolName = "pencil.tip"
                     fallbackText = "Freehand drawing"
+                case "Stamp" where PDFImageStampStore.isPreviewPlusPlusImage(annotation):
+                    kindLabel = "Image"
+                    symbolName = "photo"
+                    fallbackText = "Image"
                 default:
                     kindLabel = rawType.isEmpty ? "Annotation" : rawType
                     symbolName = "bookmark"
@@ -259,6 +263,7 @@ extension PDFDocumentEngine {
     public static func movableAnnotation(at point: CGPoint, on page: PDFPage) -> PDFAnnotation? {
         page.annotations.reversed().first { annotation in
             guard let type = annotation.type, movableAnnotationTypes.contains(type) else { return false }
+            if PDFImageStampStore.isPreviewPlusPlusImage(annotation) { return false }
             switch type {
             case "Text", "FreeText", "Stamp":
                 return annotation.bounds.insetBy(dx: -4, dy: -4).contains(point)

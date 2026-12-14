@@ -167,6 +167,7 @@ extension WorkspaceSessionController {
     public func closeTab(_ tabID: UUID) {
         guard let index = tabs.firstIndex(where: { $0.id == tabID }) else { return }
         cancelFreeTextEditing(for: tabID)
+        cancelImageObjectEditing(for: tabID)
         if isDocumentDirty(tabID), !saveDocument(tabID) { return }
         let closingTab = tabs[index]
         coordinator.recordClosedTab(

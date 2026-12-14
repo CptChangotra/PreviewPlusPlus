@@ -210,6 +210,6 @@ extension WorkspaceSessionController {
 
     private func textBoxDidChange(in tabID: UUID) {
         undoStateVersion += 1
-        markPDFDirty(tabID)
+        refreshPDFDirtyBySnapshot(tabID)
     }
 }

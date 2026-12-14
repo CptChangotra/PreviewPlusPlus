@@ -12,6 +12,8 @@ extension WorkspaceSessionController {
         finishFreeTextEditing()
         textBoxController.setArmed(false)
         if let tabID = activeTab?.id { textBoxController.select(nil, in: tabID) }
+        imageObjectController.cancel()
+        imageObjectController.clearSelection()
         armedMarkdownFormat = nil
     }
 
@@ -248,6 +250,207 @@ extension WorkspaceSessionController {
         if reloadView {
             pdfRevisions[tabID, default: 0] += 1
         }
+    }
+
+    // MARK: - PDF Image Objects
+
+    public func pastePDFImages(
+        _ payloads: [ImagePastePayload],
+        onPageAt pageIndex: Int,
+        centerInPage: CGPoint,
+        displayBox: PDFDisplayBox = .cropBox,
+        tabID: UUID
+    ) {
+        guard let doc = pdfDocuments[tabID],
+              !doc.isLocked, !doc.isEncrypted, doc.allowsCommenting else {
+            showStatus("This PDF does not allow editing.")
+            return
+        }
+        if activeFreeTextSession?.tabID == tabID {
+            finishFreeTextEditing()
+        }
+        textBoxController.clearSelection()
+        _ = imageObjectController.paste(
+            payloads: payloads,
+            tabID: tabID,
+            document: doc,
+            pageIndex: pageIndex,
+            centerInPage: centerInPage,
+            displayBox: displayBox,
+            undoManager: undoManager(for: tabID)
+        ) { [weak self] in
+            self?.imageObjectDidChange(in: tabID)
+        }
+    }
+
+    public func selectedPDFImageAnnotation(in tabID: UUID) -> PDFAnnotation? {
+        imageObjectController.selectedAnnotation(in: tabID, document: pdfDocuments[tabID])
+    }
+
+    public func rotateSelectedPDFImage(clockwise: Bool, tabID: UUID? = nil) {
+        let resolvedTabID = tabID ?? activeTab?.id
+        guard let resolvedTabID,
+              let doc = pdfDocuments[resolvedTabID],
+              let ann = selectedPDFImageAnnotation(in: resolvedTabID) else { return }
+        rotatePDFImage(ann, clockwise: clockwise, tabID: resolvedTabID, in: doc)
+    }
+
+    public func rotatePDFImage(_ annotation: PDFAnnotation, clockwise: Bool, tabID: UUID, in doc: PDFDocument? = nil) {
+        guard let document = doc ?? pdfDocuments[tabID] else { return }
+        let delta = clockwise ? -90.0 : 90.0
+        imageObjectController.applyImmediateChange(
+            to: annotation,
+            tabID: tabID,
+            document: document,
+            actionName: clockwise ? "Rotate Image Right" : "Rotate Image Left",
+            undoManager: undoManager(for: tabID),
+            onChange: { [weak self] in self?.imageObjectDidChange(in: tabID) }
+        ) { draft, _ in
+            var next = (draft.rotation + delta).truncatingRemainder(dividingBy: 360.0)
+            if next < 0 { next += 360.0 }
+            draft.rotation = next
+        }
+    }
+
+    public func resetCropPDFImage(_ annotation: PDFAnnotation, tabID: UUID) {
+        guard let doc = pdfDocuments[tabID] else { return }
+        imageObjectController.applyImmediateChange(
+            to: annotation,
+            tabID: tabID,
+            document: doc,
+            actionName: "Reset Crop",
+            undoManager: undoManager(for: tabID),
+            onChange: { [weak self] in self?.imageObjectDidChange(in: tabID) }
+        ) { draft, pageBounds in
+            draft.resetCrop(clampedTo: pageBounds)
+        }
+    }
+
+    public func nudgePDFImage(_ annotation: PDFAnnotation, pageDelta: CGPoint, tabID: UUID) {
+        guard let doc = pdfDocuments[tabID] else { return }
+        imageObjectController.applyImmediateChange(
+            to: annotation,
+            tabID: tabID,
+            document: doc,
+            actionName: "Move Image",
+            undoManager: undoManager(for: tabID),
+            onChange: { [weak self] in self?.imageObjectDidChange(in: tabID) }
+        ) { draft, _ in
+            draft.center = CGPoint(x: draft.center.x + pageDelta.x, y: draft.center.y + pageDelta.y)
+        }
+    }
+
+    public func deletePDFImage(_ annotation: PDFAnnotation, tabID: UUID) {
+        guard let doc = pdfDocuments[tabID] else { return }
+        imageObjectController.delete(
+            annotation,
+            tabID: tabID,
+            document: doc,
+            undoManager: undoManager(for: tabID)
+        ) { [weak self] in
+            self?.imageObjectDidChange(in: tabID)
+        }
+    }
+
+    public func commitImageObjectEditing(for tabID: UUID) {
+        guard let session = imageObjectController.activeSession, session.tabID == tabID,
+              let doc = pdfDocuments[tabID] else {
+            imageObjectController.cancel()
+            return
+        }
+        _ = imageObjectController.commit(document: doc, undoManager: undoManager(for: tabID)) { [weak self] in
+            self?.imageObjectDidChange(in: tabID)
+        }
+    }
+
+    public func cancelImageObjectEditing(for tabID: UUID) {
+        if imageObjectController.activeSession?.tabID == tabID {
+            imageObjectController.cancel()
+        }
+        if imageObjectController.selection?.tabID == tabID {
+            imageObjectController.clearSelection()
+        }
+    }
+
+    private func imageObjectDidChange(in tabID: UUID) {
+        undoStateVersion += 1
+        refreshPDFDirtyBySnapshot(tabID)
+    }
+
+    func captureCleanPDFSnapshot(for tabID: UUID) {
+        guard let doc = pdfDocuments[tabID] else {
+            cleanPDFSnapshots.removeValue(forKey: tabID)
+            return
+        }
+        cleanPDFSnapshots[tabID] = PDFDocumentContentSnapshot(document: doc)
+    }
+
+    func refreshPDFDirtyBySnapshot(_ tabID: UUID) {
+        if let baseline = cleanPDFSnapshots[tabID],
+           let doc = pdfDocuments[tabID],
+           PDFDocumentContentSnapshot(document: doc) == baseline {
+            pdfDirtyTabs.remove(tabID)
+            autosaveTasks.removeValue(forKey: tabID)?.cancel()
+            pdfAnnotationRevisions[tabID, default: 0] += 1
+            return
+        }
+        markPDFDirty(tabID)
+    }
+}
+
+public struct PDFDocumentContentSnapshot: Equatable {
+    struct PageSnapshot: Equatable {
+        let rotation: Int
+        let bounds: CGRect
+        let annotations: [AnnotationSnapshot]
+    }
+
+    struct AnnotationSnapshot: Equatable {
+        let type: String?
+        let bounds: CGRect
+        let contents: String?
+        let fontName: String?
+        let fontSize: CGFloat?
+        let fontColor: NSColor?
+        let color: NSColor
+        let interiorColor: NSColor?
+        let borderWidth: CGFloat?
+        let borderStyle: Int?
+        let borderDash: [Double]?
+        let alignment: Int
+        let pppImageMeta: String?
+
+        init(_ ann: PDFAnnotation) {
+            self.type = ann.type
+            self.bounds = ann.bounds
+            self.contents = ann.contents
+            self.fontName = ann.font?.fontName
+            self.fontSize = ann.font?.pointSize
+            self.fontColor = ann.fontColor
+            self.color = ann.color
+            self.interiorColor = ann.interiorColor
+            self.borderWidth = ann.border?.lineWidth
+            self.borderStyle = ann.border?.style.rawValue
+            self.borderDash = ann.border?.dashPattern?.compactMap { ($0 as? NSNumber)?.doubleValue }
+            self.alignment = ann.alignment.rawValue
+            self.pppImageMeta = ann.value(forAnnotationKey: ImageObjectMetadata.annotationKey) as? String
+        }
+    }
+
+    let pages: [PageSnapshot]
+
+    init(document: PDFDocument) {
+        var list: [PageSnapshot] = []
+        list.reserveCapacity(document.pageCount)
+        for idx in 0..<document.pageCount {
+            guard let page = document.page(at: idx) else { continue }
+            list.append(PageSnapshot(
+                rotation: page.rotation,
+                bounds: page.bounds(for: .cropBox),
+                annotations: page.annotations.map(AnnotationSnapshot.init)
+            ))
+        }
+        self.pages = list
     }
 }
 

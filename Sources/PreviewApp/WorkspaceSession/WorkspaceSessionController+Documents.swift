@@ -120,6 +120,8 @@ extension WorkspaceSessionController {
 
     func unloadCachedResources(for tabID: UUID) {
         cancelFreeTextEditing(for: tabID)
+        cancelImageObjectEditing(for: tabID)
+        cleanPDFSnapshots.removeValue(forKey: tabID)
         textBoxController.select(nil, in: tabID)
         pdfRecognizedPages.removeValue(forKey: tabID)
         pdfOCRRevisions.removeValue(forKey: tabID)
@@ -196,6 +198,7 @@ extension WorkspaceSessionController {
                 pdfDocuments[tabID] = document
                 pdfRevisions[tabID] = 0
                 documentVersions[tabID] = version
+                captureCleanPDFSnapshot(for: tabID)
             case .markdown:
                 guard markdownTexts[tabID] == nil else { return }
                 let (content, version) = try DocumentFileVersion.checkedRead(at: tab.fileURL) {
@@ -235,6 +238,7 @@ extension WorkspaceSessionController {
                 unloadCachedResources(for: tabID)
                 pdfDocuments[tabID] = document
                 documentVersions[tabID] = version
+                captureCleanPDFSnapshot(for: tabID)
             case .markdown:
                 let (content, version) = try DocumentFileVersion.checkedRead(at: tab.fileURL) {
                     try coordinator.fileSystem.readMarkdown(at: tab.fileURL)

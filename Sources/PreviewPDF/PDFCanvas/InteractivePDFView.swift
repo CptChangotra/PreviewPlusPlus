@@ -1,7 +1,7 @@
 import AppKit
 import PDFKit
 
-public final class InteractivePDFView: PDFView {
+public final class InteractivePDFView: PDFView, NSMenuItemValidation {
     weak var coordinator: PDFCanvasView.Coordinator?
     var isActivePane = false {
         didSet {
@@ -29,6 +29,7 @@ public final class InteractivePDFView: PDFView {
     var consumesTextBoxDismissal = false
     var stickyNotePopover: NSPopover?
     var inlineTextEditor: TextBoxEditorView?
+    var activeImageInteraction: ImageInteractionSession?
 
     public override func layout() {
         super.layout()
@@ -56,14 +57,33 @@ public final class InteractivePDFView: PDFView {
 
     public override func menu(for event: NSEvent) -> NSMenu? {
         let original = super.menu(for: event)
-        guard document != nil, coordinator?.parent.onFitPage != nil else { return original }
+        guard document != nil else { return original }
         let menu = original?.copy() as? NSMenu ?? NSMenu()
-        if !menu.items.isEmpty { menu.addItem(.separator()) }
-        let width = menu.addItem(withTitle: "Fit Page to Width", action: #selector(fitContextMenuWidth), keyEquivalent: "")
-        width.target = self
-        let height = menu.addItem(withTitle: "Fit Page to Height", action: #selector(fitContextMenuHeight), keyEquivalent: "")
-        height.target = self
+        appendImageContextMenuItems(to: menu, at: event.locationInWindow)
+        if coordinator?.parent.onFitPage != nil {
+            if !menu.items.isEmpty { menu.addItem(.separator()) }
+            let width = menu.addItem(withTitle: "Fit Page to Width", action: #selector(fitContextMenuWidth), keyEquivalent: "")
+            width.target = self
+            let height = menu.addItem(withTitle: "Fit Page to Height", action: #selector(fitContextMenuHeight), keyEquivalent: "")
+            height.target = self
+        }
         return menu
+    }
+
+    public func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
+        if let decision = validateImageMenuItem(menuItem) {
+            return decision
+        }
+        return responds(to: menuItem.action)
+    }
+
+    @objc public func paste(_ sender: Any?) {
+        _ = handleImagePasteAction(sender)
+    }
+
+    public override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        if handleReadOnlyPasteShortcutIfNeeded(event) { return true }
+        return super.performKeyEquivalent(with: event)
     }
 
     @objc private func fitContextMenuWidth() { coordinator?.parent.onFitPage?(.fitWidth) }
@@ -102,10 +122,30 @@ public final class InteractivePDFView: PDFView {
             NSCursor.crosshair.set()
             return
         }
+        if activeImageInteraction == nil,
+           let current = currentImageObjectDraft,
+           let handle = hitImageHandle(atViewPoint: viewPoint, draft: current.draft, on: current.page, isCropping: current.isCropping) {
+            (handle == .rotate ? NSCursor.crosshair : NSCursor.openHand).set()
+            return
+        }
+        if activeImageInteraction == nil, hitImageAnnotation(atViewPoint: viewPoint) != nil {
+            NSCursor.openHand.set()
+            return
+        }
         if activeAnnotationDrag == nil,
            interactionMode == .browse || interactionMode == .freeText || interactionMode == .stickyNote,
            let grip = hitTest(viewPoint) as? PDFTextBoxResizeGrip {
             grip.setResizeCursor()
+            return
+        }
+        if activeImageInteraction == nil,
+           let current = currentImageObjectDraft,
+           let handle = hitImageHandle(atViewPoint: viewPoint, draft: current.draft, on: current.page, isCropping: current.isCropping) {
+            (handle == .rotate ? NSCursor.crosshair : NSCursor.openHand).set()
+            return
+        }
+        if activeImageInteraction == nil, hitImageAnnotation(atViewPoint: viewPoint) != nil {
+            NSCursor.openHand.set()
             return
         }
         if activeAnnotationDrag == nil,
@@ -129,18 +169,22 @@ public final class InteractivePDFView: PDFView {
     }
 
     public override func keyDown(with event: NSEvent) {
+        if handleImageKeyDown(event) { return }
         if !handleTextBoxKeyDown(event) { super.keyDown(with: event) }
     }
 
     public override func mouseDown(with event: NSEvent) {
+        if handleImageMouseDown(event) { return }
         if !handleAnnotationMouseDown(event) { super.mouseDown(with: event) }
     }
 
     public override func mouseDragged(with event: NSEvent) {
+        if handleImageMouseDragged(event) { return }
         if !handleAnnotationMouseDragged(event) { super.mouseDragged(with: event) }
     }
 
     public override func mouseUp(with event: NSEvent) {
+        if handleImageMouseUp(event) { return }
         switch finishAnnotationGesture(event) {
         case .handled:
             break
@@ -154,6 +198,15 @@ public final class InteractivePDFView: PDFView {
     }
 
     public override func cancelOperation(_ sender: Any?) {
+        if coordinator?.parent.imageObjectPhase == .cropping || activeImageInteraction != nil {
+            activeImageInteraction = nil
+            coordinator?.parent.onImageObjectCancel?()
+            return
+        }
+        if coordinator?.parent.selectedImageAnnotation != nil {
+            coordinator?.parent.onImageObjectSelected?(nil)
+            return
+        }
         if !cancelTextBoxResize() { coordinator?.parent.onEscapePressed?() }
     }
 
