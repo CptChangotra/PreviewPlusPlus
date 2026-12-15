@@ -87,12 +87,12 @@ final class EmbeddedPDFTests: XCTestCase {
         let initialZoom = zoomedView.scaleFactor
         let otherZoom = otherView.scaleFactor
         let zoomIn = try XCTUnwrap(descendants(of: block).compactMap { $0 as? NSButton }.first { $0.toolTip == "Zoom In" })
-        let fitWidth = try XCTUnwrap(descendants(of: block).compactMap { $0 as? NSButton }.first { $0.toolTip == "Fit Width" })
+        let fitButton = try XCTUnwrap(descendants(of: block).compactMap { $0 as? NSButton }.first { $0.toolTip == "Fit" })
         zoomIn.performClick(nil)
         try await Task.sleep(for: .milliseconds(50))
         XCTAssertGreaterThan(zoomedView.scaleFactor, initialZoom)
         XCTAssertEqual(otherView.scaleFactor, otherZoom, accuracy: 0.001)
-        fitWidth.performClick(nil)
+        fitButton.performClick(nil)
         try await Task.sleep(for: .milliseconds(50))
         XCTAssertEqual(zoomedView.scaleFactor, initialZoom, accuracy: 0.01)
 
