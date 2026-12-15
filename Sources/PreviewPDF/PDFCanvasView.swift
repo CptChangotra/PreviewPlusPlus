@@ -78,6 +78,7 @@ public struct PDFCanvasView: NSViewRepresentable {
     public var onTextBoxDraftResized: ((CGRect) -> Void)?
     public var onTextBoxSelectionChanged: ((PDFAnnotation?, Bool) -> Void)?
     public var onAnnotationMoved: ((PDFAnnotation, Int, CGRect, Int, CGRect) -> Void)?
+    public var onViewRegistered: ((InteractivePDFView?) -> Void)?
 
     public init(
         document: PDFDocument?,
@@ -148,6 +149,7 @@ public struct PDFCanvasView: NSViewRepresentable {
         onTextBoxDraftResized: ((CGRect) -> Void)? = nil,
         onTextBoxSelectionChanged: ((PDFAnnotation?, Bool) -> Void)? = nil,
         onAnnotationMoved: ((PDFAnnotation, Int, CGRect, Int, CGRect) -> Void)? = nil,
+        onViewRegistered: ((InteractivePDFView?) -> Void)? = nil,
         isFocused: Bool = false,
         onDocumentClick: (() -> Void)? = nil
     ) {
@@ -219,6 +221,7 @@ public struct PDFCanvasView: NSViewRepresentable {
         self.onTextBoxChanged = onTextBoxChanged
         self.onTextBoxDraftResized = onTextBoxDraftResized
         self.onTextBoxSelectionChanged = onTextBoxSelectionChanged
+        self.onViewRegistered = onViewRegistered
         self.isFocused = isFocused
         self.onDocumentClick = onDocumentClick
     }

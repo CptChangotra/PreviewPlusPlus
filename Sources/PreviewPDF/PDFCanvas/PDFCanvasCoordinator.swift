@@ -44,6 +44,11 @@ extension PDFCanvasView {
         }
 
         func tearDown(_ pdfView: InteractivePDFView) {
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            defer { CATransaction.commit() }
+            pdfView.isHidden = true
+            parent.onViewRegistered?(nil)
             crispSettleTask?.cancel()
             crispSettleTask = nil
             clickMonitor = nil
@@ -69,6 +74,10 @@ extension PDFCanvasView {
             pdfView.delegate = self
             pdfView.pageOverlayViewProvider = self
             pdfView.coordinator = self
+            if parent.openZoom == nil && parent.zoomScale > 0.09 {
+                pdfView.scaleFactor = CGFloat(AutoFitCalculator.clampScale(parent.zoomScale))
+            }
+            parent.onViewRegistered?(pdfView)
 
             NotificationCenter.default.addObserver(
                 self,
@@ -102,6 +111,20 @@ extension PDFCanvasView {
         func update(_ pdfView: InteractivePDFView, from configuration: PDFCanvasView) {
             parent = configuration
             clickMonitor?.onClick = configuration.onDocumentClick
+
+            // When closing/unloading, hide immediately inside a disabled transaction without resetting zoom/layout.
+            if configuration.document == nil {
+                CATransaction.begin()
+                CATransaction.setDisableActions(true)
+                pdfView.isHidden = true
+                CATransaction.commit()
+                return
+            }
+
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            defer { CATransaction.commit() }
+
             updatePageOverlays()
             let previousMode = pdfView.interactionMode
             pdfView.interactionMode = configuration.interactionMode
@@ -138,6 +161,9 @@ extension PDFCanvasView {
             }
             pdfView.syncTextBoxEditor(configuration.textBoxEditing)
             pdfView.positionTextBoxGrips()
+            if pdfView.isHidden {
+                pdfView.isHidden = false
+            }
         }
 
         private func updateDocument(in pdfView: PDFView) {
@@ -147,6 +173,13 @@ extension PDFCanvasView {
                 let savedPageIndex = parent.currentPageIndex
                 isApplyingAutoFit = true
                 pdfView.document = parent.document
+                if parent.openZoom == nil && parent.zoomScale > 0.09 {
+                    let clamped = AutoFitCalculator.clampScale(parent.zoomScale)
+                    pdfView.autoScales = false
+                    pdfView.scaleFactor = CGFloat(clamped)
+                    lastProgrammaticScale = clamped
+                    programmaticScaleAt = Date()
+                }
                 if let doc = parent.document, savedPageIndex >= 0, savedPageIndex < doc.pageCount,
                    let targetPage = doc.page(at: savedPageIndex) {
                     pdfView.go(to: targetPage)

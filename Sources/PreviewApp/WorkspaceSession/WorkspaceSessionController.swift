@@ -107,6 +107,38 @@ public final class WorkspaceSessionController {
 
     var pdfUndoManagers: [UUID: UndoManager] = [:]
     public var undoStateVersion = 0
+    @ObservationIgnored private var livePDFViewsByTabID: [UUID: WeakInteractivePDFView] = [:]
+
+    private struct WeakInteractivePDFView {
+        weak var view: InteractivePDFView?
+    }
+
+    func registerPDFView(_ view: InteractivePDFView?, for tabID: UUID) {
+        if let view {
+            livePDFViewsByTabID[tabID] = WeakInteractivePDFView(view: view)
+        } else {
+            livePDFViewsByTabID.removeValue(forKey: tabID)
+        }
+    }
+
+    func registeredPDFView(for tabID: UUID) -> InteractivePDFView? {
+        livePDFViewsByTabID[tabID]?.view
+    }
+
+    func hideDocumentViewsImmediately(for tabID: UUID) {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        defer { CATransaction.commit() }
+
+        if let pdfView = livePDFViewsByTabID[tabID]?.view {
+            pdfView.isHidden = true
+        }
+        if let controller = markdownControllers[tabID] {
+            controller.textView?.enclosingScrollView?.isHidden = true
+            controller.textView?.isHidden = true
+            controller.webView?.isHidden = true
+        }
+    }
 
     public var markdownTexts: [UUID: String] = [:]
     public var markdownDirtyTabs: Set<UUID> = []

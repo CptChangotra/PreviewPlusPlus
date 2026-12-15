@@ -178,6 +178,7 @@ struct VerticalTabsSpaceView: View {
         }
         .padding(.horizontal, 8)
         .frame(height: Self.rowHeight)
+        .background(MiddleClickAction { session.requestCloseTab(tab.id) })
         .background(
             RoundedRectangle(cornerRadius: 6, style: .continuous)
                 .fill(isHovered ? AppSurfaceColors.sidebarButtonFill : Color.clear)
