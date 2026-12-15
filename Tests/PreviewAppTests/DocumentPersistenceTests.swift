@@ -537,9 +537,12 @@ final class DocumentPersistenceTests: XCTestCase {
                 XCTAssertEqual(session.uiState.focusedPaneID, id)
             }
 
-            try Data("# New".utf8).write(to: folder.appendingPathComponent("New.md"))
-            session.openFile(folder.appendingPathComponent("New.md"))
-            XCTAssertEqual(session.panes.count, 1)
+            let newFile = folder.appendingPathComponent("New.md")
+            try Data("# New".utf8).write(to: newFile)
+            session.openFile(newFile, inNewTab: true)
+            let newTab = try XCTUnwrap(session.activeTab)
+            XCTAssertEqual(newTab.fileURL, newFile)
+            XCTAssertEqual(session.panes.map(\.id), [newTab.id])
             XCTAssertEqual(session.splitTabs(in: groupID).map(\.id), [a, b])
         }
     }
