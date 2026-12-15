@@ -494,17 +494,19 @@ struct PreviewCommands: Commands {
 
             Button(activeKind == .epub ? "Previous Chapter" : "Previous View Mode") {
                 if activeKind == .epub { activeSession?.stepEPUBChapter(by: -1) }
+                else if activeKind == .markdown { activeSession?.cycleMarkdownViewMode(by: -1) }
                 else { activeSession?.cyclePDFDisplayMode(by: -1) }
             }
             .keyboardShortcut(.leftArrow, modifiers: [.command, .option])
-            .disabled(activeKind != .pdf && activeKind != .epub)
+            .disabled(activeKind != .pdf && activeKind != .epub && activeKind != .markdown)
 
             Button(activeKind == .epub ? "Next Chapter" : "Next View Mode") {
                 if activeKind == .epub { activeSession?.stepEPUBChapter(by: 1) }
+                else if activeKind == .markdown { activeSession?.cycleMarkdownViewMode(by: 1) }
                 else { activeSession?.cyclePDFDisplayMode(by: 1) }
             }
             .keyboardShortcut(.rightArrow, modifiers: [.command, .option])
-            .disabled(activeKind != .pdf && activeKind != .epub)
+            .disabled(activeKind != .pdf && activeKind != .epub && activeKind != .markdown)
 
             Button("Single Page") {
                 activeSession?.setPDFDisplayMode(.singlePage)

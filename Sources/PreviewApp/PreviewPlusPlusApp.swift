@@ -2,6 +2,7 @@ import AppKit
 import Foundation
 import PDFKit
 import PreviewCore
+import PreviewMarkdown
 import PreviewPDF
 import SwiftUI
 
@@ -21,6 +22,20 @@ final class PreviewAppDelegate: NSObject, NSApplicationDelegate {
 
     static func attachCoordinator(_ coordinator: AppCoordinator) {
         self.coordinator = coordinator
+        FileHoverPreview.registerRenderer(for: .markdown) { url, frame in
+            guard let text = try? String(contentsOf: url, encoding: .utf8) else { return nil }
+            let excerpt = text.count > 128_000 ? String(text.prefix(128_000)) : text
+            let hosting = NSHostingView(
+                rootView: MarkdownWebPreviewView(
+                    markdown: excerpt,
+                    title: url.lastPathComponent,
+                    baseDirectoryURL: url.deletingLastPathComponent(),
+                    isInsideWorkspace: true
+                )
+            )
+            hosting.frame = frame
+            return hosting
+        }
         coordinator.onCLICommandHandled = {
             Self.markExternalOpenHandled()
         }

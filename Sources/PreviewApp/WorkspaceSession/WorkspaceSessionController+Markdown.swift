@@ -417,14 +417,13 @@ extension WorkspaceSessionController {
         markdownControllers.removeValue(forKey: tabID)
     }
 
-    public func cycleMarkdownViewMode() {
+    public func cycleMarkdownViewMode(by delta: Int = 1) {
         guard let tab = activeTab, tab.kind == .markdown else { return }
-        let next: MarkdownViewMode = switch markdownViewMode(for: tab.id) {
-        case .edit: .split
-        case .split: .preview
-        case .preview: .edit
-        }
-        setMarkdownViewMode(next, for: tab.id)
+        let order: [MarkdownViewMode] = [.edit, .split, .preview]
+        let current = markdownViewMode(for: tab.id)
+        let currentIndex = order.firstIndex(of: current) ?? 0
+        let nextIndex = ((currentIndex + delta) % order.count + order.count) % order.count
+        setMarkdownViewMode(order[nextIndex], for: tab.id)
     }
 
     public func triggerMarkdownFormat(_ format: MarkdownArmedFormat) {

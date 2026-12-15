@@ -2,6 +2,18 @@
 
 All notable changes to **Preview++** are documented in this file.
 
+## [1.2.2] - 2026-12-15
+
+### Faster native Command-hover previews
+- **Powered by Preview++'s own engines**: Command-hovering files in the sidebar or PDF links in Markdown now renders in-process with Preview++'s native PDF, image, and Markdown/LaTeX/Mermaid renderers instead of macOS Quick Look, making previews appear immediately.
+- **Buffer tracking zone & hands-free scrolling**: Moving the pointer from a file across the gap onto the preview keeps the popover open, and once over the preview you can release Command to scroll and read comfortably, with smooth fade-in and fade-out animations (respecting Reduce Motion).
+
+### Split panes, PDF tools & embedded fit
+- **Split-pane click & drop behavior**: Single-clicking a file (sidebar, search, Quick Open, or note links) or dropping it onto a pane now opens it in the active/target split pane after silently autosaving any dirty edits or untitled notes, while keeping per-pane Back/Forward history. Clicking a file already open in the other pane focuses that pane, and Command-click, middle-click, or Command-Return opens a new tab.
+- **Clean tool deselection**: Re-clicking any active annotation tool (such as Eraser after Text Box), pressing the eraser shortcut, or pressing Escape always returns to default browse/select mode rather than restoring the previous tool.
+- **No zoom flash on tab close**: Closing zoomed PDF tabs, split tabs, embedded PDFs, or middle-clicked background tabs hides the closing view immediately before switching selection so no 100% zoom frame flashes.
+- **Orientation-aware inline PDF embeds**: Inline PDFs inside Markdown notes now fit height for portrait pages and fit width for landscape or square pages (based on the first displayed page and its rotation), preserve manual zoom across resizes, and refit on double-click or clicking **Fit**.
+
 ## [1.2.1] - 2026-12-14
 
 ### Paste images straight into notes and PDFs

@@ -348,14 +348,14 @@ extension MarkdownEditorView {
             guard command, let view = textView,
                   let embed = pdfEmbeds.first(where: { NSLocationInRange(view.characterIndexForInsertion(at: point), $0.range) && isEditing($0, in: view) }),
                   let url = pdfResolver.resolve(embed), let layout = view.layoutManager, let container = view.textContainer else {
-                pdfHoverPreview.dismiss()
+                pdfHoverPreview.dismissIfOutsideTrackingZone()
                 return
             }
             let glyphs = layout.glyphRange(forCharacterRange: embed.range, actualCharacterRange: nil)
             let rect = layout.boundingRect(forGlyphRange: glyphs, in: container)
                 .offsetBy(dx: view.textContainerOrigin.x, dy: view.textContainerOrigin.y)
             if rect.contains(point) { pdfHoverPreview.show(url, relativeTo: rect, in: view) }
-            else { pdfHoverPreview.dismiss() }
+            else { pdfHoverPreview.dismissIfOutsideTrackingZone() }
         }
 
         private func layoutVisiblePDFBlocks() {
