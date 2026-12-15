@@ -1,3 +1,4 @@
+import AppKit
 import PreviewCore
 import SwiftUI
 
@@ -135,7 +136,10 @@ struct QuickOpenAddressBar: View {
                         .font(.system(size: 14.5))
                         .focused($isSearchFocused)
                         .onSubmit {
-                            openSelected(inSplit: false)
+                            let shouldOpenInNewTab = session.panes.count > 1
+                                ? NSEvent.modifierFlags.contains(.command)
+                                : true
+                            openSelected(inSplit: false, inNewTab: shouldOpenInNewTab)
                         }
 
                     if !query.isEmpty {
@@ -207,8 +211,17 @@ struct QuickOpenAddressBar: View {
                                         .id(item.id)
                                         .onTapGesture {
                                             selectedIndex = index
-                                            openSelected(inSplit: false, inNewTab: true)
+                                            let shouldOpenInNewTab = session.panes.count > 1
+                                                ? NSEvent.modifierFlags.contains(.command)
+                                                : true
+                                            openSelected(inSplit: false, inNewTab: shouldOpenInNewTab)
                                         }
+                                        .background(
+                                            MiddleClickAction {
+                                                selectedIndex = index
+                                                openSelected(inSplit: false, inNewTab: true)
+                                            }
+                                        )
                                 }
                             }
                             .padding(6)
@@ -310,6 +323,13 @@ struct QuickOpenAddressBar: View {
         }
         .onKeyPress(.escape) {
             onDismiss()
+            return .handled
+        }
+        .onKeyPress(keys: [.return]) { press in
+            let shouldOpenInNewTab = session.panes.count > 1
+                ? press.modifiers.contains(.command)
+                : true
+            openSelected(inSplit: false, inNewTab: shouldOpenInNewTab)
             return .handled
         }
     }

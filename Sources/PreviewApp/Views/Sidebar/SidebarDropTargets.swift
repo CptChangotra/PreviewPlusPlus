@@ -48,7 +48,7 @@ enum WorkspaceFileDrop {
 
     static func accept(
         _ providers: [NSItemProvider], in session: WorkspaceSessionController,
-        folder: URL? = nil, openInTab: Bool = false
+        folder: URL? = nil, openInTab: Bool = false, targetPaneID: UUID? = nil
     ) -> Bool {
         let workspaceID = session.workspace.id
         let workspaceRoot = session.workspace.rootURL
@@ -62,7 +62,7 @@ enum WorkspaceFileDrop {
                           session.workspace.rootURL == workspaceRoot,
                           session.activeGroup?.id == groupID else { return }
                     if let url {
-                        session.receiveDroppedFile(url, into: folder, openInTab: openInTab)
+                        session.receiveDroppedFile(url, into: folder, openInTab: openInTab, targetPaneID: targetPaneID)
                     } else {
                         session.showStatus(errorDescription ?? "Could not read the dropped file.", duration: 6)
                     }
