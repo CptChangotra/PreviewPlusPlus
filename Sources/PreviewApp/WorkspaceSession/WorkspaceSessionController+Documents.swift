@@ -7,7 +7,12 @@ import PreviewPDF
 import UniformTypeIdentifiers
 
 extension WorkspaceSessionController {
-    public func openFile(_ url: URL, inNewTab: Bool = false, allowOutsideWorkspacePrompt: Bool = true) {
+    public func openFile(
+        _ url: URL,
+        inNewTab: Bool = false,
+        allowOutsideWorkspacePrompt: Bool = true,
+        targetPaneID: UUID? = nil
+    ) {
         if isWorkspaceAutoOpenActive {
             becomeIndependentWindow()
         }
@@ -72,6 +77,18 @@ extension WorkspaceSessionController {
             addFileToActiveGroup(standardized)
         }
 
+        let visibleSplitPanes = panes
+        if visibleSplitPanes.count > 1 {
+            openFileInSplitLayout(
+                standardized,
+                kind: kind,
+                inNewTab: inNewTab,
+                targetPaneID: targetPaneID,
+                visibleSplitPanes: visibleSplitPanes
+            )
+            return
+        }
+
         if let existing = tabs.first(where: { $0.filePath == standardized.path }) {
             selectTab(existing.id)
             return
@@ -114,7 +131,161 @@ extension WorkspaceSessionController {
         persistTabsAndUI()
     }
 
-    public func receiveDroppedPDF(_ url: URL) {
+    private func openFileInSplitLayout(
+        _ standardized: URL,
+        kind: DocumentKind,
+        inNewTab: Bool,
+        targetPaneID: UUID?,
+        visibleSplitPanes: [SplitPaneState]
+    ) {
+        let activeGroupID = activeTab?.splitGroupID
+        let visibleSplitTabs = visibleSplitPanes.compactMap { pane in
+            tabs.first(where: { $0.id == pane.tabID })
+        }
+        let targetTab = targetPaneID.flatMap { id in visibleSplitTabs.first(where: { $0.id == id }) }
+            ?? visibleSplitTabs.first(where: { $0.id == uiState.focusedPaneID })
+            ?? visibleSplitTabs.first(where: { $0.id == activeTab?.id })
+            ?? visibleSplitTabs.first
+
+        if inNewTab {
+            let groupLastIndex = activeGroupID.flatMap { gid in
+                tabs.lastIndex(where: { $0.splitGroupID == gid })
+            }
+            let insertIndex = (groupLastIndex ?? (tabs.count - 1)) + 1
+            let tab = TabState(
+                workspaceID: workspace.id,
+                filePath: standardized.path,
+                title: standardized.lastPathComponent,
+                kind: kind,
+                orderIndex: insertIndex
+            )
+            tabs.insert(tab, at: insertIndex)
+            for idx in tabs.indices {
+                tabs[idx].orderIndex = idx
+            }
+            if kind == .pdf { newPDFTabIDs.insert(tab.id) }
+            activateTab(tab.id)
+            persistTabsAndUI()
+            return
+        }
+
+        let targetCanonical = WorkspaceScopeGate.resolveCanonicalURL(standardized).path
+        if let targetTab,
+           WorkspaceScopeGate.resolveCanonicalURL(targetTab.fileURL).path == targetCanonical {
+            focusPane(targetTab.id)
+            return
+        }
+
+        if let otherTab = visibleSplitTabs.first(where: {
+            $0.id != targetTab?.id && WorkspaceScopeGate.resolveCanonicalURL($0.fileURL).path == targetCanonical
+        }) {
+            focusPane(otherTab.id)
+            return
+        }
+
+        guard let targetTab else { return }
+        replaceSplitPaneTab(targetTab.id, with: standardized, kind: kind)
+    }
+
+    func replaceSplitPaneTab(
+        _ targetTabID: UUID,
+        with url: URL,
+        kind: DocumentKind,
+        isForeignFile: Bool = false,
+        foreignCacheEntry: ForeignFileCacheEntry? = nil
+    ) {
+        autosaveBeforeReplacingTab(targetTabID)
+        guard let targetIdx = tabs.firstIndex(where: { $0.id == targetTabID }) else { return }
+
+        ensureHistoryInitialized(for: targetTabID)
+        var history = tabHistories[targetTabID] ?? NavigationHistoryStack()
+        if let outgoing = initialNavigationLocation(for: targetTabID) {
+            history.visit(outgoing)
+        }
+
+        let oldTab = tabs[targetIdx]
+        unloadCachedResources(for: oldTab.id)
+        forgetMarkdownView(for: oldTab.id)
+        tabHistories.removeValue(forKey: oldTab.id)
+
+        let replacement = TabState(
+            workspaceID: workspace.id,
+            filePath: url.path,
+            title: url.lastPathComponent,
+            kind: kind,
+            isPinned: oldTab.isPinned,
+            orderIndex: oldTab.orderIndex,
+            splitGroupID: oldTab.splitGroupID,
+            splitWeight: oldTab.splitWeight,
+            isForeignFile: isForeignFile,
+            isOpenedFromMissingOriginalCache: false,
+            foreignCacheEntry: foreignCacheEntry
+        )
+        tabs[targetIdx] = replacement
+        if preferredLeadingPaneID == oldTab.id {
+            preferredLeadingPaneID = replacement.id
+        }
+
+        let incoming = NavigationLocation(
+            filePath: url.path,
+            pageIndex: kind == .pdf ? 0 : nil,
+            chapterIndex: kind == .epub ? 0 : nil,
+            cursorLocation: kind == .markdown ? 0 : nil
+        )
+        history.visit(incoming)
+        tabHistories[replacement.id] = history
+
+        if kind == .pdf { newPDFTabIDs.insert(replacement.id) }
+        uiState.focusedPaneID = replacement.id
+        activateTab(replacement.id)
+        uiState.focusedPaneID = replacement.id
+        persistTabsAndUI()
+    }
+
+    func autosaveBeforeReplacingTab(_ tabID: UUID) {
+        if activeFreeTextSession?.tabID == tabID {
+            finishFreeTextEditing()
+        }
+        commitImageObjectEditing(for: tabID)
+
+        guard let tab = tabs.first(where: { $0.id == tabID }) else { return }
+        if tab.isUntitled && tab.kind == .markdown {
+            let folder = workspace.rootURL
+                ?? FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first
+                ?? FileManager.default.temporaryDirectory
+            let destination = fileOps.uniqueURL(forProposedName: "Untitled", extension: "md", in: folder)
+            if saveUntitledMarkdownTab(tabID, to: destination),
+               let root = workspace.rootURL,
+               isURLInsideWorkspaceFolder(destination, rootURL: root) {
+                expandAncestors(of: destination)
+                refreshFileTree()
+                activeLinkIndex?.updateFile(at: destination)
+            }
+            return
+        }
+
+        if isDocumentDirty(tabID)
+            || pdfDirtyTabs.contains(tabID)
+            || markdownDirtyTabs.contains(tabID)
+            || !(pdfRedactions[tabID] ?? []).isEmpty {
+            _ = saveDocument(tabID)
+        }
+    }
+
+    private func cacheForeignPDF(_ file: URL) -> ForeignFileCacheEntry? {
+        let sessionID = coordinator.windowKey(for: self)
+        switch coordinator.foreignFileCache.cacheFile(file, forSession: sessionID) {
+        case .cached(let entry):
+            return entry
+        case .capExceeded:
+            showStatus("Foreign file cache limit reached (500 MB); opened “\(file.lastPathComponent)” without restore snapshot.")
+            return nil
+        case .failed:
+            return nil
+        }
+    }
+
+    public func receiveDroppedPDF(_ url: URL, targetPaneID: UUID? = nil) {
         if isWorkspaceAutoOpenActive {
             becomeIndependentWindow()
         }
@@ -124,7 +295,12 @@ extension WorkspaceSessionController {
         if activeGroup?.isIndependent != true,
            let root = workspace.rootURL,
            isURLInsideWorkspaceFolder(file, rootURL: root) {
-            openFile(file, inNewTab: true, allowOutsideWorkspacePrompt: false)
+            openFile(
+                file,
+                inNewTab: targetPaneID == nil,
+                allowOutsideWorkspacePrompt: false,
+                targetPaneID: targetPaneID
+            )
             return
         }
 
@@ -132,23 +308,36 @@ extension WorkspaceSessionController {
             addFileToActiveGroup(file)
         }
 
+        let visibleSplitPanes = panes
+        if let targetPaneID,
+           visibleSplitPanes.count > 1,
+           visibleSplitPanes.contains(where: { $0.tabID == targetPaneID }) {
+            let canonical = WorkspaceScopeGate.resolveCanonicalURL(file).path
+            if let existingPaneTab = visibleSplitPanes.compactMap({ pane in
+                tabs.first(where: { $0.id == pane.tabID })
+            }).first(where: {
+                WorkspaceScopeGate.resolveCanonicalURL($0.fileURL).path == canonical
+            }) {
+                focusPane(existingPaneTab.id)
+                return
+            }
+            let cacheEntry = cacheForeignPDF(file)
+            replaceSplitPaneTab(
+                targetPaneID,
+                with: file,
+                kind: .pdf,
+                isForeignFile: true,
+                foreignCacheEntry: cacheEntry
+            )
+            return
+        }
+
         if let existing = tabs.first(where: { $0.filePath == file.path }) {
             selectTab(existing.id)
             return
         }
 
-        let sessionID = coordinator.windowKey(for: self)
-        let cacheResult = coordinator.foreignFileCache.cacheFile(file, forSession: sessionID)
-        var cacheEntry: ForeignFileCacheEntry?
-        switch cacheResult {
-        case .cached(let entry):
-            cacheEntry = entry
-        case .capExceeded:
-            showStatus("Foreign file cache limit reached (500 MB); opened “\(file.lastPathComponent)” without restore snapshot.")
-        case .failed:
-            break
-        }
-
+        let cacheEntry = cacheForeignPDF(file)
         let tab = TabState(
             workspaceID: workspace.id,
             filePath: file.path,
@@ -169,7 +358,7 @@ extension WorkspaceSessionController {
         WorkspaceScopeGate.isInsideWorkspace(fileURL: fileURL, workspaceRootURL: rootURL)
     }
 
-    func unloadCachedResources(for tabID: UUID) {
+    func unloadCachedResources(for tabID: UUID, preserveHistory: Bool = false) {
         cancelFreeTextEditing(for: tabID)
         cancelImageObjectEditing(for: tabID)
         cleanPDFSnapshots.removeValue(forKey: tabID)
@@ -182,7 +371,9 @@ extension WorkspaceSessionController {
         pdfRedactions.removeValue(forKey: tabID)
         epubDocuments.removeValue(forKey: tabID)
         epubChapterIndices.removeValue(forKey: tabID)
-        tabHistories.removeValue(forKey: tabID)
+        if !preserveHistory {
+            tabHistories.removeValue(forKey: tabID)
+        }
         pdfRevisions.removeValue(forKey: tabID)
         pdfAnnotationRevisions.removeValue(forKey: tabID)
         pdfZoomRevisions.removeValue(forKey: tabID)

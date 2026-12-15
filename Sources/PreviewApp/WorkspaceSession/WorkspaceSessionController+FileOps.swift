@@ -6,7 +6,12 @@ import PreviewMarkdown
 extension WorkspaceSessionController {
     // MARK: - Workspace File Changes
 
-    func receiveDroppedFile(_ url: URL, into folder: URL? = nil, openInTab: Bool = false) {
+    func receiveDroppedFile(
+        _ url: URL,
+        into folder: URL? = nil,
+        openInTab: Bool = false,
+        targetPaneID: UUID? = nil
+    ) {
         let file = url.standardizedFileURL
         let kind = DocumentKind.detect(for: file)
         guard file.isFileURL, kind != .unsupported, kind != .graph else {
@@ -14,19 +19,30 @@ extension WorkspaceSessionController {
             return
         }
         if kind == .pdf {
-            receiveDroppedPDF(file)
+            receiveDroppedPDF(file, targetPaneID: targetPaneID)
             return
         }
+        let openOnPaneOrTab = openInTab || targetPaneID != nil
         if activeGroup?.isIndependent != true, let root = workspace.rootURL {
-            if openInTab, isURLInsideWorkspaceFolder(file, rootURL: root) {
-                openFile(file, inNewTab: true, allowOutsideWorkspacePrompt: false)
+            if openOnPaneOrTab, isURLInsideWorkspaceFolder(file, rootURL: root) {
+                openFile(
+                    file,
+                    inNewTab: targetPaneID == nil ? openInTab : false,
+                    allowOutsideWorkspacePrompt: false,
+                    targetPaneID: targetPaneID
+                )
                 return
             }
             let target = folder ?? root
             do {
                 let destination = try coordinator.moveWorkspaceFile(file, into: target, root: root, importingInto: workspace.id)
-                if openInTab {
-                    openFile(destination, inNewTab: true, allowOutsideWorkspacePrompt: false)
+                if openOnPaneOrTab {
+                    openFile(
+                        destination,
+                        inNewTab: targetPaneID == nil ? openInTab : false,
+                        allowOutsideWorkspacePrompt: false,
+                        targetPaneID: targetPaneID
+                    )
                 } else if activeGroup != nil {
                     addFileToActiveGroup(destination)
                 } else {
@@ -41,8 +57,13 @@ extension WorkspaceSessionController {
             }
             return
         }
-        if openInTab {
-            openFile(file, inNewTab: true, allowOutsideWorkspacePrompt: false)
+        if openOnPaneOrTab {
+            openFile(
+                file,
+                inNewTab: targetPaneID == nil ? openInTab : false,
+                allowOutsideWorkspacePrompt: false,
+                targetPaneID: targetPaneID
+            )
             return
         }
         if activeGroup != nil {

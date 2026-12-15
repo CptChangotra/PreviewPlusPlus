@@ -28,6 +28,7 @@ struct WorkspaceWindowView: View {
     @State private var dragStartLeftWidth: CGFloat?
     @State private var dragStartRightWidth: CGFloat?
     @State var leftSidebarFrame: CGRect = .zero
+    @State var paneFrames: [UUID: CGRect] = [:]
 
     private var isShowingCountdownOverlay: Bool {
         session.isWorkspaceAutoOpenActive
@@ -175,7 +176,11 @@ struct WorkspaceWindowView: View {
         .allowsHitTesting(!isShowingCountdownOverlay)
         .onDrop(
             of: [.fileURL],
-            delegate: WorkspaceWindowFileDropDelegate(session: session, leftSidebarFrame: leftSidebarFrame)
+            delegate: WorkspaceWindowFileDropDelegate(
+                session: session,
+                leftSidebarFrame: leftSidebarFrame,
+                paneFrames: paneFrames
+            )
         )
         .coordinateSpace(name: "previewTitleBar")
         .coordinateSpace(name: "workspaceWindow")
@@ -440,6 +445,7 @@ struct WorkspaceWindowView: View {
 struct WorkspaceWindowFileDropDelegate: DropDelegate {
     let session: WorkspaceSessionController
     let leftSidebarFrame: CGRect
+    var paneFrames: [UUID: CGRect] = [:]
 
     static func shouldMergeInLeftSidebar(
         location: CGPoint,
@@ -454,6 +460,26 @@ struct WorkspaceWindowFileDropDelegate: DropDelegate {
             return nil
         }
         return (tab.id, doc.pageCount)
+    }
+
+    static func targetPaneID(
+        at location: CGPoint,
+        paneFrames: [UUID: CGRect],
+        session: WorkspaceSessionController
+    ) -> UUID? {
+        let panes = session.panes
+        guard panes.count > 1 else { return nil }
+        for pane in panes {
+            guard let tabID = pane.tabID,
+                  let frame = paneFrames[tabID],
+                  frame.width > 0,
+                  frame.height > 0,
+                  frame.contains(location) else {
+                continue
+            }
+            return tabID
+        }
+        return nil
     }
 
     func validateDrop(info: DropInfo) -> Bool {
@@ -479,6 +505,16 @@ struct WorkspaceWindowFileDropDelegate: DropDelegate {
                 session: session
             )
         }
-        return WorkspaceFileDrop.accept(providers, in: session, openInTab: true)
+        let targetPaneID = Self.targetPaneID(
+            at: info.location,
+            paneFrames: paneFrames,
+            session: session
+        )
+        return WorkspaceFileDrop.accept(
+            providers,
+            in: session,
+            openInTab: targetPaneID == nil,
+            targetPaneID: targetPaneID
+        )
     }
 }

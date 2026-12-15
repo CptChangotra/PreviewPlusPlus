@@ -206,6 +206,12 @@ struct FileTreeRow: View {
                 }
                 .accessibilityLabel(node.name)
                 .modifier(CommandFileHoverPreview(url: node.url))
+                .background(
+                    MiddleClickAction {
+                        session.isSidebarInteractionActive = true
+                        session.openFile(node.url, inNewTab: true)
+                    }
+                )
                 .onHover(perform: updateHover)
                 .onDrag { NSItemProvider(object: node.url as NSURL) }
                 .contextMenu {

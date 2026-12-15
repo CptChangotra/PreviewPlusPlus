@@ -152,17 +152,20 @@ extension WorkspaceSessionController {
         }
     }
 
-    private func initialNavigationLocation(for tabID: UUID) -> NavigationLocation? {
+    func initialNavigationLocation(for tabID: UUID) -> NavigationLocation? {
         guard let tab = tabs.first(where: { $0.id == tabID }) else { return nil }
+        let filePath = tab.fileURL.standardizedFileURL.path
         switch tab.kind {
         case .pdf:
-            return NavigationLocation(pageIndex: tab.pdfPageIndex)
+            return NavigationLocation(filePath: filePath, pageIndex: tab.pdfPageIndex)
         case .epub:
-            return NavigationLocation(chapterIndex: epubChapterIndices[tabID, default: 0])
+            return NavigationLocation(filePath: filePath, chapterIndex: epubChapterIndices[tabID, default: 0])
         case .markdown:
             let loc = markdownController(for: tabID).textView?.selectedRange().location ?? 0
-            return NavigationLocation(filePath: tab.fileURL.standardizedFileURL.path, cursorLocation: loc)
-        case .image, .graph, .unsupported:
+            return NavigationLocation(filePath: filePath, cursorLocation: loc)
+        case .image, .unsupported:
+            return NavigationLocation(filePath: filePath)
+        case .graph:
             return NavigationLocation()
         }
     }
@@ -173,22 +176,24 @@ extension WorkspaceSessionController {
         defer { isNavigatingHistory = false }
 
         if let targetFilePath = location.filePath,
-           tabs[idx].kind == .markdown,
            WorkspaceScopeGate.resolveCanonicalURL(URL(fileURLWithPath: targetFilePath)).path
                != WorkspaceScopeGate.resolveCanonicalURL(tabs[idx].fileURL).path {
-            if markdownDirtyTabs.contains(tabID) {
-                showStatus("Save changes before navigating back to \(URL(fileURLWithPath: targetFilePath).lastPathComponent).")
-                return
-            }
+            autosaveBeforeReplacingTab(tabID)
             let targetURL = URL(fileURLWithPath: targetFilePath).standardizedFileURL
-            tabs[idx].filePath = targetURL.path
-            tabs[idx].title = targetURL.lastPathComponent
+            let targetKind = DocumentKind.detect(for: targetURL)
+            guard targetKind != .unsupported, targetKind != .graph else { return }
+            unloadCachedResources(for: tabID, preserveHistory: true)
+            forgetMarkdownView(for: tabID)
             markdownTexts.removeValue(forKey: tabID)
             documentVersions.removeValue(forKey: tabID)
             documentLoadErrors.removeValue(forKey: tabID)
             documentSaveErrors.removeValue(forKey: tabID)
             documentConflicts.remove(tabID)
+            tabs[idx].filePath = targetURL.path
+            tabs[idx].title = targetURL.lastPathComponent
+            tabs[idx].kind = targetKind
             markdownController(for: tabID).resetUndoHistory()
+            if targetKind == .pdf { newPDFTabIDs.insert(tabID) }
             loadDocumentIfNeeded(for: tabID)
             persistTabsAndUI()
         }

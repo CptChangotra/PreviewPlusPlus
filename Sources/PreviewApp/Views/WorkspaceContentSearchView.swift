@@ -1,3 +1,4 @@
+import AppKit
 import PDFKit
 import PreviewCore
 import PreviewEPUB
@@ -169,7 +170,10 @@ struct WorkspaceContentSearchView: View {
             }
             List(results) { match in
                 Button {
-                    session.openWorkspaceContentMatch(match, query: query)
+                    let shouldOpenInNewTab = session.panes.count > 1
+                        ? NSEvent.modifierFlags.contains(.command)
+                        : true
+                    session.openWorkspaceContentMatch(match, query: query, inNewTab: shouldOpenInNewTab)
                     dismiss()
                 } label: {
                     VStack(alignment: .leading, spacing: 4) {
@@ -189,6 +193,12 @@ struct WorkspaceContentSearchView: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .background(
+                    MiddleClickAction {
+                        session.openWorkspaceContentMatch(match, query: query, inNewTab: true)
+                        dismiss()
+                    }
+                )
             }
             .listStyle(.plain)
         }

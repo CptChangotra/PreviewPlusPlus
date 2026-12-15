@@ -259,7 +259,12 @@ extension WorkspaceSessionController {
         }
 
         if openInNewTab {
-            if let existing = tabs.first(where: { WorkspaceScopeGate.resolveCanonicalURL($0.fileURL).path == canonical.path }) {
+            if panes.count > 1 {
+                openFile(canonical, inNewTab: true, allowOutsideWorkspacePrompt: false)
+                if let headingAnchor, let openedID = activeTab?.id {
+                    scheduleHeadingScroll(for: openedID, anchor: headingAnchor)
+                }
+            } else if let existing = tabs.first(where: { WorkspaceScopeGate.resolveCanonicalURL($0.fileURL).path == canonical.path }) {
                 selectTab(existing.id)
                 if let headingAnchor {
                     scheduleHeadingScroll(for: existing.id, anchor: headingAnchor)
@@ -272,6 +277,21 @@ extension WorkspaceSessionController {
                 }
             }
             return
+        }
+
+        if panes.count > 1 {
+            let visibleSplitTabs = panes.compactMap { pane in
+                tabs.first(where: { $0.id == pane.tabID })
+            }
+            if let otherTab = visibleSplitTabs.first(where: {
+                $0.id != sourceTab.id && WorkspaceScopeGate.resolveCanonicalURL($0.fileURL).path == canonical.path
+            }) {
+                focusPane(otherTab.id)
+                if let headingAnchor {
+                    scheduleHeadingScroll(for: otherTab.id, anchor: headingAnchor)
+                }
+                return
+            }
         }
 
         let isSourceDirty = markdownDirtyTabs.contains(sourceTab.id) || pdfDirtyTabs.contains(sourceTab.id)
@@ -321,9 +341,17 @@ extension WorkspaceSessionController {
             return
         }
 
-        openFile(canonical, inNewTab: true, allowOutsideWorkspacePrompt: false)
+        let shouldOpenInNewTab = panes.count <= 1
+        openFile(
+            canonical,
+            inNewTab: shouldOpenInNewTab,
+            allowOutsideWorkspacePrompt: false,
+            targetPaneID: shouldOpenInNewTab ? nil : sourceTab.id
+        )
         if let headingAnchor,
-           let opened = tabs.first(where: { WorkspaceScopeGate.resolveCanonicalURL($0.fileURL).path == canonical.path }) {
+           let opened = (shouldOpenInNewTab
+               ? tabs.first(where: { WorkspaceScopeGate.resolveCanonicalURL($0.fileURL).path == canonical.path })
+               : activeTab) {
             scheduleHeadingScroll(for: opened.id, anchor: headingAnchor)
         }
     }

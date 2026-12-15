@@ -44,8 +44,9 @@ extension WorkspaceSessionController {
         return (root, tabs.map(\.fileURL) + additional, buffers)
     }
 
-    func openWorkspaceContentMatch(_ match: WorkspaceContentMatch, query: String) {
-        openFile(match.file.url, inNewTab: true, allowOutsideWorkspacePrompt: false)
+    func openWorkspaceContentMatch(_ match: WorkspaceContentMatch, query: String, inNewTab: Bool? = nil) {
+        let shouldOpenInNewTab = inNewTab ?? (panes.count <= 1)
+        openFile(match.file.url, inNewTab: shouldOpenInNewTab, allowOutsideWorkspacePrompt: false)
         guard let tab = activeTab, tab.fileURL == match.file.url else { return }
         switch match.location {
         case .filename:

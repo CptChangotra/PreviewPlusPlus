@@ -178,6 +178,16 @@ extension WorkspaceWindowView {
                                 }
                             }
                             .contentShape(Rectangle())
+                            .onGeometryChange(for: CGRect.self) { proxy in
+                                proxy.frame(in: .named("workspaceWindow"))
+                            } action: { frame in
+                                if frame.width > 0, frame.height > 0 {
+                                    paneFrames[resolved.id] = frame
+                                }
+                            }
+                            .onDisappear {
+                                paneFrames.removeValue(forKey: resolved.id)
+                            }
                             .simultaneousGesture(TapGesture().onEnded {
                                 focusClickedPane(resolved.id)
                             })

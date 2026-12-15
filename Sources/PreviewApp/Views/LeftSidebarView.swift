@@ -208,6 +208,21 @@ struct LeftSidebarView: View {
                 }
                 session.revealScrollTargetPath = nil
             }
+            .onKeyPress(keys: [.return]) { press in
+                guard session.isSidebarInteractionActive,
+                      session.renamingSidebarPath == nil,
+                      session.pendingSidebarDraft == nil,
+                      let path = session.lastSelectedSidebarPath ?? session.selectedSidebarPaths.first else {
+                    return .ignored
+                }
+                let url = URL(fileURLWithPath: path).standardizedFileURL
+                var isDir: ObjCBool = false
+                guard FileManager.default.fileExists(atPath: url.path, isDirectory: &isDir), !isDir.boolValue else {
+                    return .ignored
+                }
+                session.openFile(url, inNewTab: press.modifiers.contains(.command))
+                return .handled
+            }
         }
     }
 
