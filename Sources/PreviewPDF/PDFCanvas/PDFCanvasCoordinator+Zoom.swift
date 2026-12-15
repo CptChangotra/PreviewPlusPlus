@@ -27,6 +27,20 @@ extension PDFCanvasView.Coordinator {
             pdfView.autoScales = false
             pdfView.scaleFactor = CGFloat(clamped)
             isApplyingAutoFit = false
+        } else if wasWaitingForOpenZoom && !needsOpenZoom {
+            // applyOpenZoomIfNeeded already synchronized scale; avoid triggering animated refit on frame 1.
+            lastObservedZoomMode = parent.zoomMode
+        } else if parent.openZoom == nil && parent.zoomMode == .custom && parent.zoomScale > 0.09 {
+            let clamped = AutoFitCalculator.clampScale(parent.zoomScale)
+            if abs(Double(pdfView.scaleFactor) - clamped) > 0.002 {
+                isApplyingAutoFit = true
+                lastProgrammaticScale = clamped
+                programmaticScaleAt = Date()
+                pdfView.autoScales = false
+                pdfView.scaleFactor = CGFloat(clamped)
+                isApplyingAutoFit = false
+            }
+            lastObservedZoomMode = .custom
         } else if !wasWaitingForOpenZoom {
             let modeChanged = lastObservedZoomMode != parent.zoomMode
             lastObservedZoomMode = parent.zoomMode

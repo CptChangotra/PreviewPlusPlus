@@ -564,9 +564,7 @@ struct TopTabBarView: View {
 
             // Close button placed above the tab button so it never triggers tab selection
             Button {
-                withAnimation(.easeInOut(duration: 0.18)) {
-                    session.requestCloseTab(tab.id)
-                }
+                session.requestCloseTab(tab.id)
             } label: {
                 Image(systemName: "xmark")
                     .font(.system(size: 9, weight: .semibold))
@@ -597,6 +595,7 @@ struct TopTabBarView: View {
                     .allowsHitTesting(false)
             }
         }
+        .background(MiddleClickAction { session.requestCloseTab(tab.id) })
         .onHover { hovering in
             hoveredTabID = hovering ? tab.id : (hoveredTabID == tab.id ? nil : hoveredTabID)
         }

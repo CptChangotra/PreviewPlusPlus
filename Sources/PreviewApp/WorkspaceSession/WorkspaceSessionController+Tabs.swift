@@ -1,5 +1,6 @@
 import AppKit
 import PreviewCore
+import SwiftUI
 
 extension WorkspaceSessionController {
     func reorderTab(_ sourceID: UUID, relativeTo targetID: UUID, after: Bool, persist: Bool = true) {
@@ -177,15 +178,39 @@ extension WorkspaceSessionController {
             atIndex: index
         )
         let splitPartnerID = nearbySplitPartner(ofTabAt: index)
-        tabs.remove(at: index)
-        if let groupID = closingTab.splitGroupID { clearSingleMemberSplit(groupID) }
-        unloadCachedResources(for: tabID)
-        forgetMarkdownView(for: tabID)
-        updateTabOrder()
 
-        if uiState.activeTabID == tabID {
-            let neighborID = tabs.isEmpty ? nil : tabs[min(index, tabs.count - 1)].id
-            activateTab(splitPartnerID ?? neighborID)
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        defer { CATransaction.commit() }
+
+        // (1) Hide the closing document view immediately in the same runloop turn.
+        hideDocumentViewsImmediately(for: tabID)
+
+        let wasActive = (uiState.activeTabID == tabID)
+        let neighborID: UUID? = if wasActive {
+            splitPartnerID ?? {
+                let remaining = tabs.filter { $0.id != tabID }
+                guard !remaining.isEmpty else { return nil }
+                return remaining[min(index, remaining.count - 1)].id
+            }()
+        } else {
+            nil
+        }
+
+        // (2) Select the next tab & remove the closing tab without fade/crossfade transitions.
+        var transaction = Transaction()
+        transaction.disablesAnimations = true
+        withTransaction(transaction) {
+            tabs.remove(at: index)
+            if let groupID = closingTab.splitGroupID { clearSingleMemberSplit(groupID) }
+            updateTabOrder()
+            if wasActive {
+                activateTab(neighborID)
+            }
+            // (3) Release cached documents, models, and view controllers only after hiding & switching.
+            unloadCachedResources(for: tabID)
+            forgetMarkdownView(for: tabID)
+            registerPDFView(nil, for: tabID)
         }
         persistTabsAndUI()
 

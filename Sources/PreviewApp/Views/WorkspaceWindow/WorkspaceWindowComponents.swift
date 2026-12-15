@@ -112,3 +112,62 @@ enum WorkspaceSwitcherLayout {
         return CGPoint(x: xOffset, y: yOffset)
     }
 }
+
+/// Non-hit-testing middle-mouse-click detector (button 2) that leaves left/right clicks and drags untouched.
+struct MiddleClickAction: NSViewRepresentable {
+    let onMiddleClick: () -> Void
+
+    func makeNSView(context: Context) -> MiddleClickMonitorNSView {
+        let view = MiddleClickMonitorNSView()
+        view.onMiddleClick = onMiddleClick
+        return view
+    }
+
+    func updateNSView(_ nsView: MiddleClickMonitorNSView, context: Context) {
+        nsView.onMiddleClick = onMiddleClick
+    }
+
+    static func dismantleNSView(_ nsView: MiddleClickMonitorNSView, coordinator: ()) {
+        nsView.stopMonitoring()
+    }
+}
+
+@MainActor
+final class MiddleClickMonitorNSView: NSView {
+    var onMiddleClick: (() -> Void)?
+    nonisolated(unsafe) private var monitor: Any?
+
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    deinit {
+        if let monitor { NSEvent.removeMonitor(monitor) }
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if window == nil {
+            stopMonitoring()
+        } else if monitor == nil {
+            monitor = NSEvent.addLocalMonitorForEvents(matching: .otherMouseUp) { [weak self] event in
+                guard let self,
+                      event.buttonNumber == 2,
+                      let window = self.window,
+                      event.window === window,
+                      !self.isHiddenOrHasHiddenAncestor else { return event }
+                let local = self.convert(event.locationInWindow, from: nil)
+                if self.visibleRect.contains(local) {
+                    self.onMiddleClick?()
+                    return nil
+                }
+                return event
+            }
+        }
+    }
+
+    func stopMonitoring() {
+        if let monitor {
+            NSEvent.removeMonitor(monitor)
+            self.monitor = nil
+        }
+    }
+}

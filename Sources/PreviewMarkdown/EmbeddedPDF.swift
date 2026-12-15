@@ -450,7 +450,20 @@ final class EmbeddedPDFBlockView: NSView {
         isTrackingMagnification = false
     }
 
+    public func hideImmediatelyForTeardown() {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        isHidden = true
+        pdfView?.isHidden = true
+        CATransaction.commit()
+        stopMonitoring()
+    }
+
     func stopMonitoring() {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        pdfView?.isHidden = true
+        CATransaction.commit()
         if let scrollMonitor { NSEvent.removeMonitor(scrollMonitor) }
         scrollMonitor = nil
         cancelScheduledZoom()

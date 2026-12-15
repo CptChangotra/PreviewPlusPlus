@@ -204,21 +204,21 @@ extension WorkspaceWindowView {
         _ tab: TabState, pane: SplitPaneState, isFocusedPane: Bool, revision: Int
     ) -> some View {
         let pageBinding = Binding<Int>(
-            get: { session.tabs.first(where: { $0.id == tab.id })?.pdfPageIndex ?? 0 },
+            get: { session.tabs.first(where: { $0.id == tab.id })?.pdfPageIndex ?? tab.pdfPageIndex },
             set: { newPage in
-                let currentZoom = session.tabs.first(where: { $0.id == tab.id })?.zoomScale ?? 1.0
+                let currentZoom = session.tabs.first(where: { $0.id == tab.id })?.zoomScale ?? tab.zoomScale
                 session.updateTabPDFPosition(tabID: tab.id, pageIndex: newPage, zoomScale: currentZoom)
             }
         )
         let zoomBinding = Binding<Double>(
-            get: { session.tabs.first(where: { $0.id == tab.id })?.zoomScale ?? 1.0 },
+            get: { session.tabs.first(where: { $0.id == tab.id })?.zoomScale ?? tab.zoomScale },
             set: { newZoom in
-                let currentPage = session.tabs.first(where: { $0.id == tab.id })?.pdfPageIndex ?? 0
+                let currentPage = session.tabs.first(where: { $0.id == tab.id })?.pdfPageIndex ?? tab.pdfPageIndex
                 session.updateTabPDFPosition(tabID: tab.id, pageIndex: currentPage, zoomScale: newZoom)
             }
         )
         let zoomModeBinding = Binding<TabZoomMode>(
-            get: { session.tabs.first(where: { $0.id == tab.id })?.zoomMode ?? .fitWidth },
+            get: { session.tabs.first(where: { $0.id == tab.id })?.zoomMode ?? tab.zoomMode },
             set: { newMode in
                 session.updateTabZoomMode(newMode, for: tab.id)
             }
@@ -432,6 +432,9 @@ extension WorkspaceWindowView {
                             tabID: tab.id
                         )
                     },
+                    onViewRegistered: { pdfView in
+                        session.registerPDFView(pdfView, for: tab.id)
+                    },
                     isFocused: isFocusedPane && !isFindFieldFocused && !session.isQuickOpenPresented
                         && !session.isWorkspaceSwitcherPresented && !session.isTabSwitcherPresented
                         && !session.isWorkspaceAutoOpenActive,
@@ -440,6 +443,7 @@ extension WorkspaceWindowView {
                         if session.activeFreeTextSession == nil { focusClickedPane(pane.id) }
                     }
                 )
+                .id(tab.id)
 
                 if let doc = session.pdfDocuments[tab.id] {
                     pdfPagePill(
