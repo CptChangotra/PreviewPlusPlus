@@ -112,29 +112,53 @@ final class AnnotationToolToggleTests: XCTestCase {
         XCTAssertEqual(page.annotations.filter { $0.type == "FreeText" }.count, 1)
     }
 
-    func testEraserReturnsToPreviousToolOnReclickAndEscape() throws {
-        let (session, coordinator, _, _, _, dir) = try makeSessionWithPDF()
+    func testReclickingEraserOrAnyToolAlwaysDeactivatesToBrowse() throws {
+        let (session, coordinator, _, _, page, dir) = try makeSessionWithPDF()
         defer { try? FileManager.default.removeItem(at: dir) }
         _ = coordinator
 
+        // Add an existing ink stroke and freeText annotation to confirm deselect never modifies annotations.
+        session.addInkStroke([CGPoint(x: 20, y: 20), CGPoint(x: 80, y: 20)], onPageAt: 0)
+        XCTAssertEqual(page.annotations.count, 1)
+
+        // AC 1 & 3: Text Box -> Eraser -> Eraser: never restores Text Box; returns to .browse.
+        session.togglePDFInteractionMode(.freeText)
+        XCTAssertEqual(session.pdfInteractionMode, .freeText)
+        XCTAssertTrue(session.isTextBoxPanelVisible)
+
+        session.togglePDFInteractionMode(.eraseInk)
+        XCTAssertEqual(session.pdfInteractionMode, .eraseInk)
+        XCTAssertFalse(session.isTextBoxPanelVisible)
+
+        session.togglePDFInteractionMode(.eraseInk)
+        XCTAssertEqual(session.pdfInteractionMode, .browse)
+        XCTAssertFalse(session.isTextBoxPanelVisible)
+        XCTAssertEqual(session.activeAnnotationCursorColor, .clear)
+        XCTAssertEqual(page.annotations.count, 1)
+
+        // AC 2: Highlight -> Brush -> Brush -> .browse
+        session.triggerPDFMarkup(.highlight)
+        XCTAssertEqual(session.pdfInteractionMode, .highlight)
         session.togglePDFInteractionMode(.ink)
         XCTAssertEqual(session.pdfInteractionMode, .ink)
+        session.togglePDFInteractionMode(.ink)
+        XCTAssertEqual(session.pdfInteractionMode, .browse)
 
-        // Activate eraser -> remembers .ink
+        // Sticky Note -> Redact -> Redact -> .browse
+        session.togglePDFInteractionMode(.stickyNote)
+        XCTAssertEqual(session.pdfInteractionMode, .stickyNote)
+        session.togglePDFInteractionMode(.redact)
+        XCTAssertEqual(session.pdfInteractionMode, .redact)
+        session.togglePDFInteractionMode(.redact)
+        XCTAssertEqual(session.pdfInteractionMode, .browse)
+
+        // AC 4: Text Box -> Eraser -> Esc returns straight to .browse in one press.
+        session.togglePDFInteractionMode(.freeText)
         session.togglePDFInteractionMode(.eraseInk)
         XCTAssertEqual(session.pdfInteractionMode, .eraseInk)
-
-        // Press again -> returns to .ink
-        session.togglePDFInteractionMode(.eraseInk)
-        XCTAssertEqual(session.pdfInteractionMode, .ink)
-
-        // Activate eraser again -> Esc returns to .ink; Esc again returns to .browse
-        session.togglePDFInteractionMode(.eraseInk)
-        XCTAssertEqual(session.pdfInteractionMode, .eraseInk)
-        session.handlePDFEscape()
-        XCTAssertEqual(session.pdfInteractionMode, .ink)
         session.handlePDFEscape()
         XCTAssertEqual(session.pdfInteractionMode, .browse)
+        XCTAssertEqual(page.annotations.count, 1)
     }
 
     func testMultiWindowToolStateIndependence() throws {

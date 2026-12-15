@@ -19,16 +19,6 @@ extension WorkspaceSessionController {
     }
 
     public func handlePDFEscape() {
-        if pdfInteractionMode == .eraseInk {
-            let target = previousPDFInteractionMode == .eraseInk ? .browse : previousPDFInteractionMode
-            previousPDFInteractionMode = .browse
-            if target == .browse {
-                deactivateCurrentPDFTool()
-            } else {
-                armPDFInteractionMode(target)
-            }
-            return
-        }
         disarmAllTools()
     }
 
@@ -37,6 +27,7 @@ extension WorkspaceSessionController {
             finishFreeTextEditing()
         }
         pdfInteractionMode = .browse
+        previousPDFInteractionMode = .browse
         pendingSignatureForPlacement = nil
         pendingImageForPlacement = nil
         textBoxController.setArmed(false)
@@ -104,21 +95,8 @@ extension WorkspaceSessionController {
             return
         }
         if pdfInteractionMode == mode {
-            if mode == .eraseInk {
-                let target = previousPDFInteractionMode == .eraseInk ? .browse : previousPDFInteractionMode
-                previousPDFInteractionMode = .browse
-                if target == .browse {
-                    deactivateCurrentPDFTool()
-                } else {
-                    armPDFInteractionMode(target)
-                }
-            } else {
-                deactivateCurrentPDFTool()
-            }
+            deactivateCurrentPDFTool()
             return
-        }
-        if mode == .eraseInk, pdfInteractionMode != .eraseInk {
-            previousPDFInteractionMode = pdfInteractionMode
         }
         armPDFInteractionMode(mode)
     }
