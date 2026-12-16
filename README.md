@@ -214,6 +214,13 @@ Edits autosave automatically across documents.
 
 </details>
 
+## Contributions
+This project is free and open source, i.e, feel free to fork this repository, add your own features or fixes, and open a pull request to merge into main.
+You are helping students and your code leaves a legacy, being run by so many machines to let their users manage their time and study well.
+
+See [Architecture.md](Architecture.md) for the full module map and data flow, [CONTRIBUTING.md](CONTRIBUTING.md) for PR guidelines, and [AGENTS.md](AGENTS.md) for coding agent rules.
+
+
 ## Architecture & Engineering
 
 Preview++ is structured as a modular Swift 6 package (`PreviewPlusPlusKit`) with **8 targets** and **7 test suites** (`PreviewCoreTests`, `PreviewPDFTests`, `PreviewMarkdownTests`, `PreviewEPUBTests`, `PreviewAITests`, `PreviewAppTests`, `PreviewIntegrationTests`):

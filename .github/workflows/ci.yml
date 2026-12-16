@@ -31,5 +31,17 @@ jobs:
             fi
           done
 
+      - name: Check repo conventions (non-blocking warnings)
+        run: |
+          if ! grep -Eq 'dependencies:[[:space:]]*\[\]' Package.swift; then
+            echo "::warning file=Package.swift::Package.swift no longer has dependencies: [] — verify any new dependency is strictly necessary."
+          fi
+          while IFS= read -r f; do
+            name=$(basename "$f")
+            if ! grep -Fq "$name" PreviewPlusPlus.xcodeproj/project.pbxproj; then
+              echo "::warning file=$f::$f is missing from PreviewPlusPlus.xcodeproj/project.pbxproj"
+            fi
+          done < <(find Sources/PreviewApp -name '*.swift' | sort)
+
       - name: Test
         run: swift test
