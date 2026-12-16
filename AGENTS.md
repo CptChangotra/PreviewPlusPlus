@@ -1,6 +1,6 @@
 # AGENTS.md — Engineering Guide for Preview++
 
-This repository implements **Preview++** (`v1.2.2`), a native macOS **26.0+ (Tahoe)** PDF annotator, Markdown/LaTeX workspace, EPUB reader, image viewer, and `ppp` CLI built with **Swift 6.2** and **zero third-party Swift package dependencies**.
+This repository implements **Preview++**, a native macOS **26.0+ (Tahoe)** PDF annotator, Markdown/LaTeX workspace, EPUB reader, image viewer, and `ppp` CLI built with **Swift 6.2** and **zero third-party Swift package dependencies**.
 
 Our job is to **make the user's life simpler**—that is one of our highest priorities alongside **staying all-native** and **staying fast**. All coding agents and human contributors should follow the same engineering model described here.
 
