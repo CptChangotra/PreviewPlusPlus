@@ -204,6 +204,7 @@ extension WorkspaceSessionController {
         }
 
         let oldTab = tabs[targetIdx]
+        flushPendingEPUBStateSaves(for: oldTab.id)
         unloadCachedResources(for: oldTab.id)
         forgetMarkdownView(for: oldTab.id)
         tabHistories.removeValue(forKey: oldTab.id)
@@ -376,6 +377,10 @@ extension WorkspaceSessionController {
         epubChapterIndices.removeValue(forKey: tabID)
         epubBookStates.removeValue(forKey: tabID)
         epubLiveCFIs.removeValue(forKey: tabID)
+        epubLiveScrollOffsets.removeValue(forKey: tabID)
+        epubLiveScrollRatios.removeValue(forKey: tabID)
+        epubAnnotationsByTab.removeValue(forKey: tabID)
+        epubSelectionStates.removeValue(forKey: tabID)
         if !preserveHistory {
             tabHistories.removeValue(forKey: tabID)
         }
@@ -476,8 +481,10 @@ extension WorkspaceSessionController {
                     epubDocuments.removeValue(forKey: tabID)
                 }
                 if !coordinator.usesPersistentAppServices {
-                    epubDocuments[tabID] = try coordinator.epubEngine.openEPUB(at: tab.fileURL)
+                    let doc = try coordinator.epubEngine.openEPUB(at: tab.fileURL)
+                    epubDocuments[tabID] = doc
                     restoreEPUBBookStateIfNeeded(for: tabID)
+                    recordEPUBBookOpened(doc, for: tabID)
                     return
                 }
                 guard epubLoadTasks[tabID] == nil else { return }
@@ -494,6 +501,7 @@ extension WorkspaceSessionController {
                     switch result {
                     case .success(let doc):
                         self.epubDocuments[tabID] = doc
+                        self.recordEPUBBookOpened(doc, for: tabID)
                     case .failure(let error):
                         self.documentLoadErrors[tabID] = error.localizedDescription
                         self.showStatus("Could not open \(title). \(error.localizedDescription)")

@@ -313,6 +313,82 @@ extension WorkspaceStore {
             ])
     }
 
+    public func fetchRecentEPUBBooks(limit: Int = 30) throws -> [RecentEPUBBook] {
+        let rows = try db.query(
+            """
+            SELECT file_path, state_json, updated_at
+            FROM epub_book_preferences
+            ORDER BY updated_at DESC
+            LIMIT ?;
+            """,
+            bindings: [.integer(Int64(max(1, limit)))]
+        ) { row -> RecentEPUBBook? in
+            guard let path = row.string(at: 0),
+                  let json = row.string(at: 1),
+                  let data = json.data(using: .utf8),
+                  let state = try? JSONDecoder().decode(EPUBBookState.self, from: data) else {
+                return nil
+            }
+            let updatedAt = state.lastOpenedAt ?? Date(timeIntervalSince1970: row.double(at: 2))
+            let fallbackTitle = URL(fileURLWithPath: path).deletingPathExtension().lastPathComponent
+            let title = (state.bookTitle?.trimmingCharacters(in: .whitespacesAndNewlines)).flatMap { $0.isEmpty ? nil : $0 } ?? fallbackTitle
+            return RecentEPUBBook(
+                filePath: path,
+                title: title,
+                chapterIndex: max(0, state.chapterIndex),
+                scrollRatio: state.scrollRatio,
+                lastOpenedAt: updatedAt
+            )
+        }
+        return rows.compactMap { $0 }
+    }
+
+    public func removeEPUBBookHistory(forFilePath path: String) throws {
+        let normalized = Self.normalizedMarkdownPath(path)
+        try db.execute("DELETE FROM epub_book_preferences WHERE file_path = ?;", bindings: [.text(normalized)])
+    }
+
+    public func fetchRecentIndependentFiles(limit: Int = 25) throws -> [RecentIndependentFile] {
+        let rows = try db.query("SELECT value FROM app_settings WHERE key = 'recent_independent_files';") { row in
+            row.string(at: 0) ?? ""
+        }
+        guard let raw = rows.first,
+              let data = raw.data(using: .utf8),
+              let decoded = try? JSONDecoder().decode([RecentIndependentFile].self, from: data) else {
+            return []
+        }
+        return Array(decoded.filter { $0.kind != .epub }.prefix(limit))
+    }
+
+    public func recordRecentIndependentFile(at url: URL, kind: DocumentKind, maxCount: Int = 25) throws {
+        guard kind != .epub else { return }
+        let path = Self.normalizedMarkdownPath(url.standardizedFileURL.path)
+        var current = try fetchRecentIndependentFiles(limit: maxCount)
+        current.removeAll { $0.filePath == path || $0.kind == .epub }
+        let entry = RecentIndependentFile(
+            filePath: path,
+            title: url.lastPathComponent,
+            kind: kind,
+            lastOpenedAt: Date()
+        )
+        current.insert(entry, at: 0)
+        if current.count > maxCount {
+            current = Array(current.prefix(maxCount))
+        }
+        let data = try JSONEncoder().encode(current)
+        guard let json = String(data: data, encoding: .utf8) else { return }
+        try upsertSetting(key: "recent_independent_files", value: json)
+    }
+
+    public func removeRecentIndependentFile(atFilePath path: String) throws {
+        let normalized = Self.normalizedMarkdownPath(path)
+        var current = try fetchRecentIndependentFiles(limit: 50)
+        current.removeAll { $0.filePath == normalized }
+        let data = try JSONEncoder().encode(current)
+        guard let json = String(data: data, encoding: .utf8) else { return }
+        try upsertSetting(key: "recent_independent_files", value: json)
+    }
+
     private func upsertSetting(key: String, value: String) throws {
         try db.execute(Self.upsertSettingSQL, bindings: [.text(key), .text(value)])
     }

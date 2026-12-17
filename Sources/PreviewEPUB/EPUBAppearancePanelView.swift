@@ -149,7 +149,6 @@ public struct EPUBAppearancePanelView: View {
                     Toggle("Justification", isOn: $settings.justified)
                     Toggle("Hyphenation", isOn: $settings.hyphenation)
                     Toggle("Use book styles", isOn: $settings.useBookStyles)
-                    Toggle("Show cover alone", isOn: $settings.showCoverAlone)
                 }
                 .disabled(isFixedLayout)
                 .opacity(isFixedLayout ? 0.5 : 1)

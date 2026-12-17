@@ -40,6 +40,7 @@ public final class WorkspaceSessionController {
 
     public let createdAt = Date()
     public var isWorkspaceAutoOpenActive: Bool = false
+    public var isWorkspaceAutoOpenBooksMode: Bool = false
     public var workspaceAutoOpenSecondsRemaining: Int = 5
     public var workspaceAutoOpenStartedAt: Date?
     public var workspaceAutoOpenDuration: TimeInterval = 5.0
@@ -51,6 +52,11 @@ public final class WorkspaceSessionController {
     @ObservationIgnored nonisolated(unsafe) var epubStateSaveTask: Task<Void, Never>?
 
     public var isTemporaryWindow: Bool
+    public var isIndependentWelcomeContext: Bool {
+        isTemporaryWindow
+            || !coordinator.isPersistedWorkspace(workspace.id)
+            || activeGroup?.isIndependent == true
+    }
     public var isFullScreen = false {
         didSet {
             guard isFullScreen != oldValue else { return }
@@ -107,7 +113,13 @@ public final class WorkspaceSessionController {
     public var epubChapterIndices: [UUID: Int] = [:]
     public var epubBookStates: [UUID: EPUBBookState] = [:]
     @ObservationIgnored public var epubLiveCFIs: [UUID: String] = [:]
+    @ObservationIgnored public var epubLiveScrollOffsets: [UUID: Double] = [:]
+    @ObservationIgnored public var epubLiveScrollRatios: [UUID: Double] = [:]
     public var epubGlobalAppearance: EPUBAppearanceSettings = .default
+    public var epubAnnotationsByTab: [UUID: [EPUBAnnotation]] = [:]
+    @ObservationIgnored var epubSelectionStates: [UUID: Bool] = [:]
+    public var epubApplyAnnotationRequest: EPUBAnnotationApplyRequest?
+    public var epubRevealAnnotationRequest: EPUBAnnotationRevealRequest?
     public var pdfRevisions: [UUID: Int] = [:]
     public internal(set) var pdfRedactions: [UUID: [PDFRedaction]] = [:]
     public internal(set) var isExportingRedactedCopy = false

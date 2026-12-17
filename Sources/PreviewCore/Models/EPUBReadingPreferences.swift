@@ -341,12 +341,16 @@ public struct EPUBAppearanceSettings: Codable, Equatable, Sendable {
     }
 }
 
-/// Per-book persisted reading state (CFI position, display mode, zoom, and appearance overrides).
+/// Per-book persisted reading state (chapter, scroll pixel/ratio, CFI position, display mode, zoom, and appearance overrides).
 public struct EPUBBookState: Codable, Equatable, Sendable {
     public var displayMode: DefaultPDFDisplayMode?
     public var zoomScale: Double?
     public var chapterIndex: Int
     public var cfi: String?
+    public var scrollOffsetY: Double?
+    public var scrollRatio: Double?
+    public var bookTitle: String?
+    public var lastOpenedAt: Date?
     public var appearanceOverride: EPUBAppearanceSettings?
     public var showCoverAlone: Bool?
 
@@ -355,6 +359,10 @@ public struct EPUBBookState: Codable, Equatable, Sendable {
         zoomScale: Double? = nil,
         chapterIndex: Int = 0,
         cfi: String? = nil,
+        scrollOffsetY: Double? = nil,
+        scrollRatio: Double? = nil,
+        bookTitle: String? = nil,
+        lastOpenedAt: Date? = nil,
         appearanceOverride: EPUBAppearanceSettings? = nil,
         showCoverAlone: Bool? = nil
     ) {
@@ -362,7 +370,49 @@ public struct EPUBBookState: Codable, Equatable, Sendable {
         self.zoomScale = zoomScale
         self.chapterIndex = chapterIndex
         self.cfi = cfi
+        self.scrollOffsetY = scrollOffsetY
+        self.scrollRatio = scrollRatio
+        self.bookTitle = bookTitle
+        self.lastOpenedAt = lastOpenedAt
         self.appearanceOverride = appearanceOverride
         self.showCoverAlone = showCoverAlone
+    }
+}
+
+public struct RecentIndependentFile: Identifiable, Codable, Equatable, Sendable {
+    public var id: String { filePath }
+    public let filePath: String
+    public let title: String
+    public let kind: DocumentKind
+    public var lastOpenedAt: Date
+
+    public init(filePath: String, title: String, kind: DocumentKind, lastOpenedAt: Date = Date()) {
+        self.filePath = filePath
+        self.title = title
+        self.kind = kind
+        self.lastOpenedAt = lastOpenedAt
+    }
+}
+
+public struct RecentEPUBBook: Identifiable, Codable, Equatable, Sendable {
+    public var id: String { filePath }
+    public let filePath: String
+    public let title: String
+    public let chapterIndex: Int
+    public let scrollRatio: Double?
+    public let lastOpenedAt: Date
+
+    public init(
+        filePath: String,
+        title: String,
+        chapterIndex: Int,
+        scrollRatio: Double? = nil,
+        lastOpenedAt: Date = Date()
+    ) {
+        self.filePath = filePath
+        self.title = title
+        self.chapterIndex = chapterIndex
+        self.scrollRatio = scrollRatio
+        self.lastOpenedAt = lastOpenedAt
     }
 }

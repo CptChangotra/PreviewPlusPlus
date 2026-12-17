@@ -145,6 +145,12 @@ public struct MarkdownWebPreviewView: NSViewRepresentable {
             coordinator.pdfEmbeds.onResize = onResizePDFEmbed
             coordinator.pdfEmbeds.onEdit = onEditPDFEmbed
         }
+        if coordinator.lastContentWidth != contentWidth {
+            coordinator.lastContentWidth = contentWidth
+            if coordinator.hasFinishedInitialLoad {
+                coordinator.applyContentWidth(contentWidth, in: webView)
+            }
+        }
         if coordinator.lastMarkdown != markdown,
            coordinator.lastTitle == title,
            coordinator.lastBaseURL == baseDirectoryURL,
@@ -154,13 +160,6 @@ public struct MarkdownWebPreviewView: NSViewRepresentable {
             coordinator.lastMarkdown = markdown
             coordinator.lastAssetRevision = assetRevision
             return
-        }
-
-        if coordinator.lastContentWidth != contentWidth {
-            coordinator.lastContentWidth = contentWidth
-            if coordinator.hasFinishedInitialLoad {
-                coordinator.applyContentWidth(contentWidth, in: webView)
-            }
         }
 
         guard context.coordinator.lastMarkdown != markdown

@@ -20,9 +20,12 @@ final class ContainerXMLParser: NSObject, XMLParserDelegate {
         attributes attributeDict: [String: String]
     ) {
         if elementName.lowercased().hasSuffix("rootfile"),
-           let fullPath = attributeDict["full-path"],
+           let rawPath = attributeDict["full-path"],
            rootfilePath == nil {
-            rootfilePath = fullPath
+            let trimmed = rawPath.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !trimmed.isEmpty {
+                rootfilePath = trimmed
+            }
         }
     }
 }

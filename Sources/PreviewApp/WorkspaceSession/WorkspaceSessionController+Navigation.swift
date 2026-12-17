@@ -82,6 +82,14 @@ extension WorkspaceSessionController {
     public func setEPUBChapter(_ chapterIndex: Int, for tabID: UUID) {
         let old = epubChapterIndices[tabID, default: 0]
         epubChapterIndices[tabID] = chapterIndex
+        if old != chapterIndex {
+            epubLiveCFIs.removeValue(forKey: tabID)
+            epubLiveScrollOffsets.removeValue(forKey: tabID)
+            epubLiveScrollRatios.removeValue(forKey: tabID)
+            epubBookStates[tabID]?.cfi = nil
+            epubBookStates[tabID]?.scrollOffsetY = nil
+            epubBookStates[tabID]?.scrollRatio = nil
+        }
         if !isNavigatingHistory && old != chapterIndex {
             ensureHistoryInitialized(for: tabID, fallbackLocation: NavigationLocation(chapterIndex: old))
             tabHistories[tabID]?.visit(NavigationLocation(chapterIndex: chapterIndex))
@@ -204,7 +212,16 @@ extension WorkspaceSessionController {
             if activeFreeTextSession?.tabID == tabID { finishFreeTextEditing() }
             updateTabPDFPosition(tabID: tabID, pageIndex: clamped, zoomScale: tabs[idx].zoomScale)
         } else if let chapterIndex = location.chapterIndex, tabs[idx].kind == .epub {
-            epubChapterIndices[tabID] = max(0, chapterIndex)
+            let clamped = max(0, chapterIndex)
+            if epubChapterIndices[tabID] != clamped {
+                epubLiveCFIs.removeValue(forKey: tabID)
+                epubLiveScrollOffsets.removeValue(forKey: tabID)
+                epubLiveScrollRatios.removeValue(forKey: tabID)
+                epubBookStates[tabID]?.cfi = nil
+                epubBookStates[tabID]?.scrollOffsetY = nil
+                epubBookStates[tabID]?.scrollRatio = nil
+            }
+            epubChapterIndices[tabID] = clamped
         } else if let anchor = location.headingAnchor, tabs[idx].kind == .markdown {
             scrollTabToHeading(tabID, anchor: anchor)
         } else if let cursorLocation = location.cursorLocation, tabs[idx].kind == .markdown,

@@ -167,6 +167,7 @@ extension WorkspaceSessionController {
 
     public func closeTab(_ tabID: UUID) {
         guard let index = tabs.firstIndex(where: { $0.id == tabID }) else { return }
+        flushPendingEPUBStateSaves(for: tabID)
         cancelFreeTextEditing(for: tabID)
         cancelImageObjectEditing(for: tabID)
         if isDocumentDirty(tabID), !saveDocument(tabID) { return }
@@ -457,6 +458,13 @@ extension WorkspaceSessionController {
             lastActiveSplitGroupID = groupID
         }
         recordRecentTab(tabID)
+        if let tabID,
+           let tab = tabs.first(where: { $0.id == tabID }),
+           isTemporaryWindow,
+           activeGroup == nil,
+           !tab.isUntitled {
+            coordinator.recordRecentIndependentFile(at: tab.fileURL, kind: tab.kind)
+        }
         if let tabID {
             ensureHistoryInitialized(for: tabID)
         }
@@ -464,6 +472,7 @@ extension WorkspaceSessionController {
 
     func activateTab(_ tabID: UUID?) {
         if let previousID = activeTab?.id, previousID != tabID {
+            flushPendingEPUBStateSaves(for: previousID)
             if activeFreeTextSession?.tabID == previousID { finishFreeTextEditing() }
             if isDocumentDirty(previousID) { saveDocument(previousID) }
         }

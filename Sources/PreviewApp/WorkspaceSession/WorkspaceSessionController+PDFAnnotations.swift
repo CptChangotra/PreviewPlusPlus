@@ -131,7 +131,10 @@ extension WorkspaceSessionController {
     /// Cycles the active annotation tool's color when Option+Up / Option+Down is pressed.
     @discardableResult
     public func cycleActiveAnnotationColor(by delta: Int) -> Bool {
-        guard activeTab?.kind == .pdf, pdfInteractionMode != .browse else { return false }
+        guard let kind = activeTab?.kind, (kind == .pdf || kind == .epub), pdfInteractionMode != .browse else { return false }
+        if kind == .epub && Self.epubKind(for: pdfInteractionMode) == nil {
+            return false
+        }
         switch pdfInteractionMode {
         case .browse, .placeSignature, .placeImage, .eraseInk, .redact, .freeText, .underline, .strikeOut:
             return false

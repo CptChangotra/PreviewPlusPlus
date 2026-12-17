@@ -38,6 +38,8 @@ struct RightInspectorView: View {
                     case .graph:
                         graphSection
                     case .epub:
+                        epubMarkupSection
+                        Divider().opacity(0.45)
                         epubLayoutSection(for: tab)
                     case .unsupported:
                         EmptyView()
@@ -145,14 +147,20 @@ struct RightInspectorView: View {
                 compactActionRow(icon: "minus.magnifyingglass", title: "Zoom Out", shortcut: "⌘-") {
                     session.zoomActiveDocument(by: -0.25)
                 }
-                compactActionRow(icon: "arrow.up.left.and.arrow.down.right", title: "Zoom to Fit", shortcut: "⌘⌥0") {
-                    session.zoomActiveDocument(by: nil, fit: true)
-                }
-                compactActionRow(icon: "arrow.left.and.right", title: "Fit Width", shortcut: "⌘⌥W") {
-                    session.zoomToFitWidth()
-                }
-                compactActionRow(icon: "arrow.up.and.down", title: "Fit Height", shortcut: "⌘⌥H") {
-                    session.zoomToFitHeight()
+                if tab.kind == .epub {
+                    compactActionRow(icon: "arrow.up.left.and.arrow.down.right", title: "Actual Size (100%)", shortcut: "⌘0") {
+                        session.zoomActiveDocument(by: nil, reset: true)
+                    }
+                } else {
+                    compactActionRow(icon: "arrow.up.left.and.arrow.down.right", title: "Zoom to Fit", shortcut: "⌘⌥0") {
+                        session.zoomActiveDocument(by: nil, fit: true)
+                    }
+                    compactActionRow(icon: "arrow.left.and.right", title: "Fit Width", shortcut: "⌘⌥W") {
+                        session.zoomToFitWidth()
+                    }
+                    compactActionRow(icon: "arrow.up.and.down", title: "Fit Height", shortcut: "⌘⌥H") {
+                        session.zoomToFitHeight()
+                    }
                 }
             }
         }
@@ -161,78 +169,11 @@ struct RightInspectorView: View {
     // MARK: - PDF Compact Action List
 
     private var pdfMarkupSection: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack {
-                sectionHeader("Annotate")
-                Spacer()
-                if session.pdfInteractionMode.usesFixedBlackMarkup {
-                    Label("Black", systemImage: "circle.fill")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                } else {
-                    HStack(spacing: 4) {
-                        ForEach(PDFHighlightColor.allCases) { color in
-                            Button {
-                                session.pdfHighlightColor = color
-                            } label: {
-                                Circle()
-                                    .fill(Color(nsColor: color.solidNSColor))
-                                    .frame(width: 11, height: 11)
-                                    .overlay(
-                                        Circle()
-                                            .strokeBorder(Color.primary.opacity(session.pdfHighlightColor == color ? 0.85 : 0), lineWidth: 1.5)
-                                    )
-                            }
-                            .buttonStyle(.plain)
-                            .help("\(color.displayName) (⌥↑ / ⌥↓)")
-                        }
-                    }
-                }
-            }
-
-            let readOnly = session.isActivePDFReadOnly
-            let readOnlyHelp = readOnly ? "This PDF is read-only or locked." : nil
-
-            compactActionRow(
-                icon: "highlighter",
-                title: "Highlight",
-                shortcut: "⌘⇧H",
-                isActive: session.pdfInteractionMode == .highlight,
-                isDisabled: readOnly,
-                helpText: readOnlyHelp
-            ) {
-                session.triggerPDFMarkup(.highlight)
-            }
-            compactActionRow(
-                icon: "underline",
-                title: "Underline",
-                shortcut: "⌘⇧U",
-                isActive: session.pdfInteractionMode == .underline,
-                isDisabled: readOnly,
-                helpText: readOnlyHelp
-            ) {
-                session.triggerPDFMarkup(.underline)
-            }
-            compactActionRow(
-                icon: "strikethrough",
-                title: "Strikethrough",
-                shortcut: "⌘⇧X",
-                isActive: session.pdfInteractionMode == .strikeOut,
-                isDisabled: readOnly,
-                helpText: readOnlyHelp
-            ) {
-                session.triggerPDFMarkup(.strikeOut)
-            }
-            compactActionRow(
-                icon: "note.text",
-                title: "Sticky Note",
-                shortcut: "⌘⇧M",
-                isActive: session.pdfInteractionMode == .stickyNote,
-                isDisabled: readOnly,
-                helpText: readOnlyHelp
-            ) {
-                session.togglePDFInteractionMode(.stickyNote)
-            }
+        let readOnly = session.isActivePDFReadOnly
+        let readOnlyHelp = readOnly ? "This PDF is read-only or locked." : nil
+        return VStack(alignment: .leading, spacing: 4) {
+            sharedMarkupHeaderAndColorPicker()
+            sharedTextMarkupRows(isDisabled: readOnly, helpText: readOnlyHelp)
             compactActionRow(
                 icon: "textbox",
                 title: "Text Box",
@@ -596,35 +537,101 @@ struct RightInspectorView: View {
         }
     }
 
-    private func epubLayoutSection(for tab: TabState) -> some View {
-        let activeMode = session.epubDisplayMode(for: tab)
-        let layouts: [(mode: DefaultPDFDisplayMode, pdfMode: PDFDisplayMode, title: String, icon: String)] = [
-            (.singlePage, .singlePage, "Single Page", "doc"),
-            (.singlePageContinuous, .singlePageContinuous, "Continuous Scroll", "doc.text"),
-            (.twoUp, .twoUp, "Two Pages", "book.pages"),
-            (.twoUpContinuous, .twoUpContinuous, "Two Pages Continuous", "books.vertical")
-        ]
-        return VStack(alignment: .leading, spacing: 4) {
-            HStack {
-                sectionHeader("EPUB Layout")
-                Spacer()
-                KeycapShortcutView(shortcut: "⌘⌥←/→", isActive: false)
-            }
-            ForEach(layouts, id: \.mode) { entry in
-                compactActionRow(
-                    icon: entry.icon,
-                    title: entry.title,
-                    isActive: activeMode == entry.mode
-                ) {
-                    session.setPDFDisplayMode(entry.pdfMode)
+    private var epubMarkupSection: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            sharedMarkupHeaderAndColorPicker()
+            sharedTextMarkupRows(isDisabled: false, helpText: nil)
+        }
+    }
+
+    private func sharedMarkupHeaderAndColorPicker() -> some View {
+        HStack {
+            sectionHeader("Annotate")
+            Spacer()
+            if session.pdfInteractionMode.usesFixedBlackMarkup {
+                Label("Black", systemImage: "circle.fill")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            } else {
+                HStack(spacing: 4) {
+                    ForEach(PDFHighlightColor.allCases) { color in
+                        Button {
+                            session.pdfHighlightColor = color
+                        } label: {
+                            Circle()
+                                .fill(Color(nsColor: color.solidNSColor))
+                                .frame(width: 11, height: 11)
+                                .overlay(
+                                    Circle()
+                                        .strokeBorder(Color.primary.opacity(session.pdfHighlightColor == color ? 0.85 : 0), lineWidth: 1.5)
+                                )
+                        }
+                        .buttonStyle(.plain)
+                        .help("\(color.displayName) (⌥↑ / ⌥↓)")
+                    }
                 }
             }
-            compactActionRow(icon: "chevron.up", title: "Previous Chapter", shortcut: "⌘↑") {
+        }
+    }
+
+    @ViewBuilder
+    private func sharedTextMarkupRows(isDisabled: Bool, helpText: String?) -> some View {
+        compactActionRow(
+            icon: "highlighter",
+            title: "Highlight",
+            shortcut: "⌘⇧H",
+            isActive: session.pdfInteractionMode == .highlight,
+            isDisabled: isDisabled,
+            helpText: helpText
+        ) {
+            session.triggerAnnotationTool(.highlight)
+        }
+        compactActionRow(
+            icon: "underline",
+            title: "Underline",
+            shortcut: "⌘⇧U",
+            isActive: session.pdfInteractionMode == .underline,
+            isDisabled: isDisabled,
+            helpText: helpText
+        ) {
+            session.triggerAnnotationTool(.underline)
+        }
+        compactActionRow(
+            icon: "strikethrough",
+            title: "Strikethrough",
+            shortcut: "⌘⇧X",
+            isActive: session.pdfInteractionMode == .strikeOut,
+            isDisabled: isDisabled,
+            helpText: helpText
+        ) {
+            session.triggerAnnotationTool(.strikeOut)
+        }
+        compactActionRow(
+            icon: "note.text",
+            title: "Sticky Note",
+            shortcut: "⌘⇧M",
+            isActive: session.pdfInteractionMode == .stickyNote,
+            isDisabled: isDisabled,
+            helpText: helpText
+        ) {
+            session.triggerAnnotationTool(.stickyNote)
+        }
+    }
+
+    private func epubLayoutSection(for tab: TabState) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            sectionHeader("Chapters")
+            compactActionRow(icon: "chevron.left", title: "Previous Chapter", shortcut: "←") {
                 session.stepEPUBChapter(by: -1)
             }
-            compactActionRow(icon: "chevron.down", title: "Next Chapter", shortcut: "⌘↓") {
+            compactActionRow(icon: "chevron.right", title: "Next Chapter", shortcut: "→") {
                 session.stepEPUBChapter(by: 1)
             }
+            Text("Use ↑ / ↓ to scroll and ← / → to switch chapters.")
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 4)
+                .padding(.top, 2)
         }
     }
 

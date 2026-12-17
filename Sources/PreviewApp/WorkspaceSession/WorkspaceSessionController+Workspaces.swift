@@ -9,6 +9,7 @@ extension WorkspaceSessionController {
 
     public func switchWorkspace(to newWorkspace: Workspace) {
         guard flushAutosaves() else { return }
+        flushPendingEPUBStateSaves()
         cancelWorkspaceAutoOpen()
         persistTabsAndUI()
         self.isTemporaryWindow = false
@@ -23,6 +24,7 @@ extension WorkspaceSessionController {
 
     public func switchToGroup(_ group: WorkspaceGroup, isTemporary: Bool = false) {
         guard flushAutosaves() else { return }
+        flushPendingEPUBStateSaves()
         cancelWorkspaceAutoOpen()
         persistTabsAndUI()
         self.isTemporaryWindow = isTemporary

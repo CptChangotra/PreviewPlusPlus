@@ -83,7 +83,7 @@ public struct FileSystemService: Sendable {
 
         var nodes: [FileTreeNode] = []
         for (item, isDirectory) in visibleContents(of: directoryURL) {
-            if isDirectory {
+            if isDirectory && item.pathExtension.lowercased() != "epub" {
                 let children = buildChildren(
                     at: item,
                     depth: depth + 1,
@@ -125,7 +125,7 @@ public struct FileSystemService: Sendable {
     func visitSupportedFiles(in directory: URL, remainingDepth: Int, visit: (URL, DocumentKind) -> Void) {
         guard remainingDepth > 0 else { return }
         for (url, isDirectory) in visibleContents(of: directory) {
-            if isDirectory {
+            if isDirectory && url.pathExtension.lowercased() != "epub" {
                 visitSupportedFiles(in: url, remainingDepth: remainingDepth - 1, visit: visit)
             } else {
                 let kind = DocumentKind.detect(for: url)

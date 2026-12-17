@@ -43,6 +43,7 @@
 		AA0001010000000000000034 /* SidebarContentFilterSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0001010000000000000034 /* SidebarContentFilterSettings.swift */; };
 		AA0001010000000000000040 /* WorkspaceSessionController+DocumentDisplay.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0001010000000000000040 /* WorkspaceSessionController+DocumentDisplay.swift */; };
 		AA0001010000000000000041 /* WorkspaceSessionController+DocumentExport.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0001010000000000000041 /* WorkspaceSessionController+DocumentExport.swift */; };
+		AA0001010000000000000055 /* WorkspaceSessionController+EPUBAnnotations.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0001010000000000000055 /* WorkspaceSessionController+EPUBAnnotations.swift */; };
 		AA0001010000000000000042 /* WorkspaceSessionController+DocumentSaving.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0001010000000000000042 /* WorkspaceSessionController+DocumentSaving.swift */; };
 		AA0001010000000000000043 /* WorkspaceSessionController+Documents.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0001010000000000000043 /* WorkspaceSessionController+Documents.swift */; };
 		AA0001010000000000000044 /* WorkspaceSessionController+Markdown.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0001010000000000000044 /* WorkspaceSessionController+Markdown.swift */; };
@@ -125,6 +126,7 @@
 		BB0001010000000000000034 /* SidebarContentFilterSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SidebarContentFilterSettings.swift; sourceTree = "<group>"; };
 		BB0001010000000000000040 /* WorkspaceSessionController+DocumentDisplay.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "WorkspaceSessionController+DocumentDisplay.swift"; sourceTree = "<group>"; };
 		BB0001010000000000000041 /* WorkspaceSessionController+DocumentExport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "WorkspaceSessionController+DocumentExport.swift"; sourceTree = "<group>"; };
+		BB0001010000000000000055 /* WorkspaceSessionController+EPUBAnnotations.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "WorkspaceSessionController+EPUBAnnotations.swift"; sourceTree = "<group>"; };
 		BB0001010000000000000042 /* WorkspaceSessionController+DocumentSaving.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "WorkspaceSessionController+DocumentSaving.swift"; sourceTree = "<group>"; };
 		BB0001010000000000000043 /* WorkspaceSessionController+Documents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "WorkspaceSessionController+Documents.swift"; sourceTree = "<group>"; };
 		BB0001010000000000000044 /* WorkspaceSessionController+Markdown.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "WorkspaceSessionController+Markdown.swift"; sourceTree = "<group>"; };
@@ -279,6 +281,7 @@
 				BB0001010000000000000015 /* WorkspaceSessionController+FileOps.swift */,
 				BB0001010000000000000040 /* WorkspaceSessionController+DocumentDisplay.swift */,
 				BB0001010000000000000041 /* WorkspaceSessionController+DocumentExport.swift */,
+				BB0001010000000000000055 /* WorkspaceSessionController+EPUBAnnotations.swift */,
 				BB0001010000000000000042 /* WorkspaceSessionController+DocumentSaving.swift */,
 				BB0001010000000000000043 /* WorkspaceSessionController+Documents.swift */,
 				BB0001010000000000000044 /* WorkspaceSessionController+Markdown.swift */,
@@ -454,6 +457,7 @@
 				AA0001010000000000000013 /* WorkspaceSessionController+FileOps.swift in Sources */,
 				AA0001010000000000000040 /* WorkspaceSessionController+DocumentDisplay.swift in Sources */,
 				AA0001010000000000000041 /* WorkspaceSessionController+DocumentExport.swift in Sources */,
+				AA0001010000000000000055 /* WorkspaceSessionController+EPUBAnnotations.swift in Sources */,
 				AA0001010000000000000042 /* WorkspaceSessionController+DocumentSaving.swift in Sources */,
 				AA0001010000000000000043 /* WorkspaceSessionController+Documents.swift in Sources */,
 				AA0001010000000000000044 /* WorkspaceSessionController+Markdown.swift in Sources */,
