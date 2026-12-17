@@ -2,7 +2,10 @@ import Foundation
 
 extension MarkdownHTMLRenderer {
     public func renderDocument(_ markdown: String, title: String = "Preview") -> String {
-        let body = renderBodyHTML(markdown)
+        renderDocument(bodyHTML: renderBodyHTML(markdown), title: title)
+    }
+
+    func renderDocument(bodyHTML: String, title: String) -> String {
         let imgSrcPolicy = context.loadRemoteImages
             ? "file: http: https: previewpp-image:"
             : "previewpp-image:"
@@ -315,7 +318,7 @@ extension MarkdownHTMLRenderer {
         </head>
         <body data-content-width="\(context.contentWidth == .fullWidth ? "full" : "readable")">
         <main>
-        \(body)
+        \(bodyHTML)
         </main>
         </body>
         </html>

@@ -101,6 +101,7 @@ extension MarkdownHTMLRenderer {
             }
             if isImage {
                 guard context.isInsideWorkspace || context.resolveImageURL != nil else {
+                    context.onExternalDependency?()
                     return protect(groups[0])
                 }
                 let rawAlt = replacingRegex("\u{0007}[0-9]+\u{0007}", in: groups[2]) { _ in "" }
@@ -113,7 +114,7 @@ extension MarkdownHTMLRenderer {
             if lower.hasPrefix("https://") || lower.hasPrefix("http://") || lower.hasPrefix("mailto:") || unescapedDest.hasPrefix("#") {
                 return protect("<a href=\"\(url)\">\(label)</a>")
             }
-            if let meta = context.resolveLinkMeta?(unescapedDest, false) {
+            if let meta = context.linkMeta(for: unescapedDest, isWikilink: false) {
                 let unresolvedClass = meta.isResolved ? "" : " unresolved"
                 let titleAttr = meta.tooltipPath.map { " title=\"\(escapeHTML($0))\"" } ?? ""
                 return protect("<a class=\"md-note-link\(unresolvedClass)\" href=\"previewpp-mdlink:\(anchorToken(unescapedDest))\"\(titleAttr)>\(label)</a>")
@@ -142,7 +143,7 @@ extension MarkdownHTMLRenderer {
             if !context.isInsideWorkspace {
                 return protect("<a class=\"wikilink unresolved\" href=\"previewpp-note:\(anchorToken(target))\" title=\"Open a workspace to resolve links\">\(label)</a>")
             }
-            if let meta = context.resolveLinkMeta?(target, true) {
+            if let meta = context.linkMeta(for: target, isWikilink: true) {
                 let unresolvedClass = meta.isResolved ? "" : " unresolved"
                 let titleAttr = meta.tooltipPath.map { " title=\"\(escapeHTML($0))\"" } ?? ""
                 return protect("<a class=\"wikilink\(unresolvedClass)\" href=\"previewpp-note:\(anchorToken(target))\"\(titleAttr)>\(label)</a>")
@@ -202,6 +203,7 @@ extension MarkdownHTMLRenderer {
             return "<img src=\"\(escapeHTML(destination))\" alt=\"\(alt)\"\(widthStyle)>"
         }
 
+        context.onExternalDependency?()
         // Preserve raw relative fallback when used standalone in tests with nil baseDirectoryURL and nil resolver.
         if !isWikilink && context.resolveImageURL == nil && baseDirectoryURL == nil {
             let widthStyle = widthPt.map { " style=\"width: min(100%, \(Int($0))px);\"" } ?? ""

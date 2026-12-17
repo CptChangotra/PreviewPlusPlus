@@ -502,10 +502,22 @@ private final class HoverPreviewContainerView: NSView {
     }
 }
 
+enum FileRowHoverPresentation: Equatable {
+    case none
+    case fileName
+    case preview
+
+    init(isHovering: Bool, modifiers: NSEvent.ModifierFlags) {
+        self = isHovering ? (modifiers.contains(.command) ? .preview : .fileName) : .none
+    }
+}
+
 public struct CommandFileHoverPreview: ViewModifier {
     let url: URL
     @State private var anchor: NSView?
     @State private var preview = FileHoverPreview()
+    @State private var fileNamePopover: NSPopover?
+    @State private var presentation: FileRowHoverPresentation = .none
     @State private var monitor: Any?
     @State private var hover = false
     @State private var isAnchorMounted = false
@@ -521,6 +533,9 @@ public struct CommandFileHoverPreview: ViewModifier {
                         update(NSEvent.modifierFlags)
                     }
                     .allowsHitTesting(false)
+                    .onReceive(NotificationCenter.default.publisher(for: NSApplication.didResignActiveNotification)) { _ in
+                        stop()
+                    }
                 }
             }
             .onHover { inside in
@@ -538,19 +553,40 @@ public struct CommandFileHoverPreview: ViewModifier {
                     }
                 } else {
                     clearTriggerMonitor()
-                    preview.dismissIfOutsideTrackingZone(modifiers: NSEvent.modifierFlags)
-                    if !preview.isShown {
-                        isAnchorMounted = false
-                        anchor = nil
-                    }
+                    update(NSEvent.modifierFlags)
                 }
+            }
+            .task(id: presentation) {
+                guard presentation == .fileName else { return }
+                do {
+                    try await Task.sleep(for: .milliseconds(700))
+                } catch {
+                    return
+                }
+                guard !Task.isCancelled,
+                      presentation == .fileName,
+                      !NSEvent.modifierFlags.contains(.command),
+                      let anchor, let window = anchor.window,
+                      NSApplication.shared.isActive else { return }
+                let anchorOnScreen = window.convertToScreen(anchor.convert(anchor.visibleRect, to: nil))
+                guard anchorOnScreen.contains(NSEvent.mouseLocation) else { return }
+                showFileName(in: anchor)
             }
             .onDisappear { stop() }
     }
 
     private func update(_ flags: NSEvent.ModifierFlags) {
-        if hover, flags.contains(.command), let anchor {
-            preview.show(url, relativeTo: anchor.bounds, in: anchor)
+        let next = FileRowHoverPresentation(isHovering: hover, modifiers: flags)
+        if presentation != next {
+            presentation = next
+        }
+        if next != .fileName {
+            closeFileName()
+        }
+        if next == .preview {
+            if let anchor {
+                preview.show(url, relativeTo: anchor.bounds, in: anchor)
+            }
         } else {
             preview.dismissIfOutsideTrackingZone(modifiers: flags)
             if !hover && !preview.isShown {
@@ -560,6 +596,35 @@ public struct CommandFileHoverPreview: ViewModifier {
         }
     }
 
+    private func showFileName(in anchor: NSView) {
+        guard fileNamePopover?.isShown != true, !preview.isShown else { return }
+        // Use an anchored AppKit popover so the name can extend beyond the sidebar
+        // and close immediately on Command, independent of the system help-tag delay.
+        let label = NSTextField(wrappingLabelWithString: url.lastPathComponent)
+        label.font = .systemFont(ofSize: 12)
+        label.lineBreakMode = .byCharWrapping
+        label.preferredMaxLayoutWidth = 360
+        let size = label.intrinsicContentSize
+        label.frame = CGRect(x: 10, y: 6, width: ceil(size.width), height: ceil(size.height))
+        let content = NSView(frame: CGRect(x: 0, y: 0, width: label.frame.width + 20, height: label.frame.height + 12))
+        content.addSubview(label)
+
+        let controller = NSViewController()
+        controller.view = content
+        let popover = NSPopover()
+        popover.behavior = .transient
+        popover.animates = false
+        popover.contentViewController = controller
+        popover.contentSize = content.frame.size
+        popover.show(relativeTo: anchor.bounds, of: anchor, preferredEdge: .maxX)
+        fileNamePopover = popover
+    }
+
+    private func closeFileName() {
+        fileNamePopover?.close()
+        fileNamePopover = nil
+    }
+
     private func clearTriggerMonitor() {
         if let monitor { NSEvent.removeMonitor(monitor) }
         monitor = nil
@@ -567,8 +632,10 @@ public struct CommandFileHoverPreview: ViewModifier {
 
     private func stop() {
         preview.dismiss()
+        closeFileName()
         clearTriggerMonitor()
         hover = false
+        presentation = .none
         isAnchorMounted = false
         anchor = nil
     }

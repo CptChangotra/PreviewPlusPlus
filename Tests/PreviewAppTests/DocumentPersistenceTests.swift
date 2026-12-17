@@ -8,7 +8,7 @@ import XCTest
 
 final class DocumentPersistenceTests: XCTestCase {
     func testHomebrewUpdateCheckerRecognizesOutdatedCask() throws {
-        let outdated = Data(#"{"formulae":[],"casks":[{"name":"previewplusplus","installed_versions":["1.2.0"],"current_version":"1.3.0","pinned":false}]}"#.utf8)
+        let outdated = Data(#"{"formulae":[],"casks":[{"name":"previewplusplus","installed_versions":["1.2.0"],"current_version":"1.3.1","pinned":false}]}"#.utf8)
         let current = Data(#"{"formulae":[],"casks":[]}"#.utf8)
 
         XCTAssertTrue(try HomebrewUpdateService.hasOutdatedCask(in: outdated))

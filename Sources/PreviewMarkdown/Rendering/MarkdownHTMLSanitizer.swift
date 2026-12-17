@@ -950,7 +950,7 @@ public enum MarkdownHTMLSanitizer {
         if trimmed.hasPrefix("#") {
             return .allow(trimmed, extraClass: nil, tooltip: nil)
         }
-        if let meta = context.resolveLinkMeta?(trimmed, false) {
+        if let meta = context.linkMeta(for: trimmed, isWikilink: false) {
             let unresolvedClass = meta.isResolved ? "md-note-link" : "md-note-link unresolved"
             let token = trimmed.addingPercentEncoding(withAllowedCharacters: CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "-_"))) ?? ""
             return .allow("previewpp-mdlink:\(token)", extraClass: unresolvedClass, tooltip: meta.tooltipPath)
@@ -969,6 +969,7 @@ public enum MarkdownHTMLSanitizer {
             return .forbidden
         }
 
+        context.onExternalDependency?()
         if context.resolveImageURL == nil && context.baseDirectoryURL == nil {
             return .resolved(trimmed, naturalSize: nil)
         }

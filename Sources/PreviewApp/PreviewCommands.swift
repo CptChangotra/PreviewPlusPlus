@@ -79,7 +79,7 @@ struct PreviewCommands: Commands {
             Divider()
 
             Button("Quick Open in Workspace…") {
-                activeSession?.isQuickOpenPresented.toggle()
+                activeSession?.focusQuickOpen()
             }
             .keyboardShortcut("t", modifiers: .command)
 
