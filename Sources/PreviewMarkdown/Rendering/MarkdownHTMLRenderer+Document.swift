@@ -86,16 +86,37 @@ extension MarkdownHTMLRenderer {
         hr { border: none; border-top: 1px solid var(--border); margin: 1.8em 0; }
         table {
             width: 100%;
-            border-collapse: collapse;
+            border-collapse: separate;
+            border-spacing: 0;
+            border: 1px solid var(--border);
+            border-radius: 8px;
+            overflow: hidden;
             margin: 1.1em 0;
             font-size: 0.94em;
         }
+        .table-scroll > table {
+            border: 0;
+            border-radius: 0;
+            overflow: visible;
+            margin: 0;
+        }
         th, td {
-            border: 1px solid var(--border);
+            border: 0;
+            border-right: 1px solid var(--border);
+            border-bottom: 1px solid var(--border);
             padding: 8px 12px;
             text-align: left;
         }
+        th:last-child, td:last-child {
+            border-right: 0;
+        }
+        table > :is(thead, tbody, tfoot):last-child > tr:last-child > :is(th, td),
+        table > tr:last-child > :is(th, td),
+        table > thead:has(+ tbody:empty:last-child) > tr:last-child > :is(th, td) {
+            border-bottom: 0;
+        }
         th { background: var(--surface); font-weight: 600; }
+        th:empty::before, td:empty::before { content: "\\200b"; }
         img { max-width: 100%; height: auto; display: block; margin: 0.45em 0; border-radius: 8px; background: transparent; cursor: pointer; }
         .image-click { display: inline-block; max-width: 100%; }
         .image-placeholder {
@@ -190,7 +211,17 @@ extension MarkdownHTMLRenderer {
             border-radius: 6px;
             color: var(--muted);
         }
-        .table-scroll { overflow-x: auto; }
+        .table-scroll {
+            overflow-x: auto;
+            overflow-y: hidden;
+            border: 1px solid var(--border);
+            border-radius: 8px;
+            margin: 1.1em 0;
+            background: transparent;
+        }
+        @media print {
+            .table-scroll { overflow: hidden; }
+        }
         .mermaid { overflow-x: auto; }
         figure.mermaid { margin: 1em 0; padding: 1em; background: white; border-radius: 6px; }
         .mermaid svg { display: block; margin: auto; max-width: 100%; height: auto; }

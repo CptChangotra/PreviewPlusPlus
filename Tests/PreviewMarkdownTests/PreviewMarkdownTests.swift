@@ -422,4 +422,119 @@ final class PreviewMarkdownTests: XCTestCase {
         XCTAssertEqual(fgColor(of: "\"hi\""), CodeSyntaxHighlighter.nsColor(for: .string, isDarkAppearance: true))
         XCTAssertEqual(fgColor(of: "// Build user"), CodeSyntaxHighlighter.nsColor(for: .comment, isDarkAppearance: true))
     }
+
+    func testRenderedMarkdownIncludesRoundedTableCSSRules() {
+        let html = renderer.renderDocument("| A | B |\n| --- | --- |\n| 1 | 2 |\n")
+        XCTAssertTrue(html.contains("border-radius: 8px;"))
+        XCTAssertTrue(html.contains("border-collapse: separate;"))
+        XCTAssertTrue(html.contains("border-spacing: 0;"))
+        XCTAssertTrue(html.contains(".table-scroll"))
+    }
+
+    @MainActor
+    func testTableRoundedCornersAndEdgeCasesInLightAndDarkWKWebView() async throws {
+        _ = NSApplication.shared
+        let config = WKWebViewConfiguration()
+        config.websiteDataStore = .nonPersistent()
+        config.defaultWebpagePreferences.allowsContentJavaScript = false
+        let webView = WKWebView(frame: CGRect(x: 0, y: 0, width: 480, height: 600), configuration: config)
+        let loader = OffscreenWebViewLoadDelegate()
+        webView.navigationDelegate = loader
+
+        let wideCols = (1...12).map { "Column_\($0)_Header" }.joined(separator: " | ")
+        let wideSep = Array(repeating: "---", count: 12).joined(separator: " | ")
+        let wideVals = (1...12).map { "LongValue_\($0)_Content" }.joined(separator: " | ")
+        let md = """
+        | A | B |
+        | --- | --- |
+        | 1 | 2 |
+        | 3 | 4 |
+
+        | HeaderOnlyA | HeaderOnlyB |
+        | --- | --- |
+
+        | SingleCol |
+        | --- |
+        |  |
+
+        | \(wideCols) |
+        | \(wideSep) |
+        | \(wideVals) |
+        """
+        let html = renderer.renderDocument(md, title: "Tables")
+
+        for appearanceName: NSAppearance.Name in [.aqua, .darkAqua] {
+            webView.appearance = NSAppearance(named: appearanceName)
+            try await loader.load(html: html, baseURL: nil, in: webView)
+
+            let checkJSON = try await webView.evaluateJavaScript(#"""
+            (() => {
+              const wrappers = [...document.querySelectorAll('.table-scroll')];
+              const tables = wrappers.map(w => w.querySelector('table'));
+              const std = tables[0];
+              const stdStyle = getComputedStyle(std);
+              const wrap0Style = getComputedStyle(wrappers[0]);
+              const th0 = std.querySelector('thead th:first-child');
+              const th1 = std.querySelector('thead th:last-child');
+              const tdLastRow0 = std.querySelector('tbody tr:last-child td:first-child');
+              const tdLastRow1 = std.querySelector('tbody tr:last-child td:last-child');
+
+              const headerOnly = tables[1];
+              const hoTh = headerOnly.querySelector('thead th:first-child');
+
+              const singleCol = tables[2];
+              const scTh = singleCol.querySelector('thead th');
+              const scTd = singleCol.querySelector('tbody td');
+
+              const wideWrap = wrappers[3];
+              const wideWrapStyle = getComputedStyle(wideWrap);
+              const wideTableStyle = getComputedStyle(tables[3]);
+
+              return JSON.stringify({
+                count: wrappers.length,
+                wrapRadius: wrap0Style.borderTopLeftRadius,
+                wrapBorderTop: wrap0Style.borderTopWidth,
+                wrapOverflowX: wrap0Style.overflowX,
+                stdCollapse: stdStyle.borderCollapse,
+                th0Left: getComputedStyle(th0).borderLeftWidth,
+                th0Top: getComputedStyle(th0).borderTopWidth,
+                th0Right: getComputedStyle(th0).borderRightWidth,
+                th0Bottom: getComputedStyle(th0).borderBottomWidth,
+                th1Right: getComputedStyle(th1).borderRightWidth,
+                tdLastBottom: getComputedStyle(tdLastRow0).borderBottomWidth,
+                tdLastRight: getComputedStyle(tdLastRow1).borderRightWidth,
+                headerOnlyThBottom: getComputedStyle(hoTh).borderBottomWidth,
+                singleColThRight: getComputedStyle(scTh).borderRightWidth,
+                singleColTdBottom: getComputedStyle(scTd).borderBottomWidth,
+                singleColTdHeight: scTd.getBoundingClientRect().height,
+                wideScrolls: wideWrap.scrollWidth > wideWrap.clientWidth,
+                wideWrapRadius: wideWrapStyle.borderTopLeftRadius,
+                wideTableRadius: wideTableStyle.borderTopLeftRadius
+              });
+            })()
+            """#) as? String
+
+            let data = try XCTUnwrap(checkJSON?.data(using: .utf8))
+            let info = try XCTUnwrap(try JSONSerialization.jsonObject(with: data) as? [String: Any])
+            XCTAssertEqual(info["count"] as? Int, 4)
+            XCTAssertEqual(info["wrapRadius"] as? String, "8px")
+            XCTAssertEqual(info["wrapBorderTop"] as? String, "1px")
+            XCTAssertEqual(info["wrapOverflowX"] as? String, "auto")
+            XCTAssertEqual(info["stdCollapse"] as? String, "separate")
+            XCTAssertEqual(info["th0Left"] as? String, "0px")
+            XCTAssertEqual(info["th0Top"] as? String, "0px")
+            XCTAssertEqual(info["th0Right"] as? String, "1px")
+            XCTAssertEqual(info["th0Bottom"] as? String, "1px")
+            XCTAssertEqual(info["th1Right"] as? String, "0px")
+            XCTAssertEqual(info["tdLastBottom"] as? String, "0px")
+            XCTAssertEqual(info["tdLastRight"] as? String, "0px")
+            XCTAssertEqual(info["headerOnlyThBottom"] as? String, "0px")
+            XCTAssertEqual(info["singleColThRight"] as? String, "0px")
+            XCTAssertEqual(info["singleColTdBottom"] as? String, "0px")
+            XCTAssertGreaterThan(info["singleColTdHeight"] as? Double ?? 0, 10)
+            XCTAssertEqual(info["wideScrolls"] as? Bool, true)
+            XCTAssertEqual(info["wideWrapRadius"] as? String, "8px")
+            XCTAssertEqual(info["wideTableRadius"] as? String, "0px")
+        }
+    }
 }
