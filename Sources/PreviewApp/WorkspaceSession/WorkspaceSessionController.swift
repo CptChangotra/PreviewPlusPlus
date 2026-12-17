@@ -94,6 +94,8 @@ public final class WorkspaceSessionController {
     public var pdfDocuments: [UUID: PDFDocument] = [:]
     public var epubDocuments: [UUID: EPUBDocument] = [:]
     public var epubChapterIndices: [UUID: Int] = [:]
+    public var epubBookStates: [UUID: EPUBBookState] = [:]
+    public var epubGlobalAppearance: EPUBAppearanceSettings = .default
     public var pdfRevisions: [UUID: Int] = [:]
     public internal(set) var pdfRedactions: [UUID: [PDFRedaction]] = [:]
     public internal(set) var isExportingRedactedCopy = false
@@ -303,6 +305,7 @@ public final class WorkspaceSessionController {
             ? settings.defaultIndependentSidebarSpace
             : settings.defaultWorkspaceSidebarSpace
         self.markdownContentWidthOverridesByPath = (try? coordinator.store.fetchAllMarkdownContentWidths()) ?? [:]
+        self.epubGlobalAppearance = (try? coordinator.store.fetchEPUBGlobalAppearance()) ?? .default
 
         restoreTabSelection()
         refreshFileTree()

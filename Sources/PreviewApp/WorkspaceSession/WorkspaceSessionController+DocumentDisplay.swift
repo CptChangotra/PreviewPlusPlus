@@ -25,7 +25,13 @@ extension WorkspaceSessionController {
               let layout = DefaultPDFDisplayMode.allCases.first(where: { Self.mapPDFDisplayMode($0) == mode }) else { return }
         tabs[index].pdfLayout = layout
         persistTabsAndUI()
-        if activeTab?.kind == .pdf, activeZoomMode == .fitPage, mode.isContinuous {
+        if tabs[index].kind == .epub {
+            let tab = tabs[index]
+            var bookState = epubBookStates[tab.id] ?? EPUBBookState(chapterIndex: epubChapterIndices[tab.id, default: 0])
+            bookState.displayMode = layout
+            epubBookStates[tab.id] = bookState
+            try? coordinator.store.saveEPUBBookState(bookState, forFilePath: tab.fileURL.path)
+        } else if activeTab?.kind == .pdf, activeZoomMode == .fitPage, mode.isContinuous {
             zoomToFitWidth()
         }
     }
@@ -179,6 +185,11 @@ extension WorkspaceSessionController {
                 zoomScale: tabs[idx].zoomScale,
                 zoomMode: tabs[idx].zoomMode
             )
+            var bookState = epubBookStates[tab.id] ?? EPUBBookState(chapterIndex: epubChapterIndices[tab.id, default: 0])
+            bookState.zoomScale = tabs[idx].zoomScale
+            bookState.displayMode = tabs[idx].pdfLayout
+            epubBookStates[tab.id] = bookState
+            try? coordinator.store.saveEPUBBookState(bookState, forFilePath: tabs[idx].fileURL.path)
         case .markdown, .graph, .unsupported:
             break
         }
@@ -214,5 +225,67 @@ extension WorkspaceSessionController {
 
     public var pdfDisplayMode: PDFDisplayMode {
         activeTab.map { pdfDisplayMode(for: $0) } ?? Self.mapPDFDisplayMode(defaultPDFDisplayMode)
+    }
+
+    // MARK: - EPUB Per-Book Preferences & Position
+
+    public func epubAppearance(for tabID: UUID) -> EPUBAppearanceSettings {
+        epubBookStates[tabID]?.appearanceOverride ?? epubGlobalAppearance
+    }
+
+    public func setEPUBAppearance(_ appearance: EPUBAppearanceSettings, for tabID: UUID) {
+        var bookState = epubBookStates[tabID] ?? EPUBBookState(chapterIndex: epubChapterIndices[tabID, default: 0])
+        let previousTheme = bookState.appearanceOverride?.theme ?? epubGlobalAppearance.theme
+        bookState.appearanceOverride = appearance
+        bookState.showCoverAlone = appearance.showCoverAlone
+        epubBookStates[tabID] = bookState
+        if appearance.theme != previousTheme {
+            epubGlobalAppearance.selectTheme(appearance.theme)
+            try? coordinator.store.saveEPUBGlobalAppearance(epubGlobalAppearance)
+        }
+        if let tab = tabs.first(where: { $0.id == tabID }) {
+            try? coordinator.store.saveEPUBBookState(bookState, forFilePath: tab.fileURL.path)
+        }
+    }
+
+    public func resetEPUBAppearance(for tabID: UUID) {
+        setEPUBAppearance(.default, for: tabID)
+    }
+
+    public func updateEPUBPosition(chapterIndex: Int, cfi: String?, for tabID: UUID) {
+        if epubChapterIndices[tabID] != chapterIndex {
+            epubChapterIndices[tabID] = chapterIndex
+        }
+        var bookState = epubBookStates[tabID] ?? EPUBBookState(chapterIndex: chapterIndex)
+        bookState.chapterIndex = chapterIndex
+        if let cfi, !cfi.isEmpty {
+            bookState.cfi = cfi
+        }
+        if let tab = tabs.first(where: { $0.id == tabID }) {
+            bookState.displayMode = tab.pdfLayout ?? bookState.displayMode
+            bookState.zoomScale = tab.zoomScale
+            epubBookStates[tabID] = bookState
+            try? coordinator.store.saveEPUBBookState(bookState, forFilePath: tab.fileURL.path)
+        } else {
+            epubBookStates[tabID] = bookState
+        }
+    }
+
+    public func restoreEPUBBookStateIfNeeded(for tabID: UUID) {
+        guard epubBookStates[tabID] == nil,
+              let idx = tabs.firstIndex(where: { $0.id == tabID }) else { return }
+        let filePath = tabs[idx].fileURL.path
+        guard let stored = try? coordinator.store.fetchEPUBBookState(forFilePath: filePath) else { return }
+        epubBookStates[tabID] = stored
+        if let savedMode = stored.displayMode {
+            tabs[idx].pdfLayout = savedMode
+        }
+        if let savedZoom = stored.zoomScale, savedZoom > 0.05 {
+            tabs[idx].zoomScale = min(max(savedZoom, 0.5), 3.0)
+            tabs[idx].zoomMode = .custom
+        }
+        if stored.chapterIndex > 0 || epubChapterIndices[tabID] == nil {
+            epubChapterIndices[tabID] = max(0, stored.chapterIndex)
+        }
     }
 }

@@ -139,4 +139,59 @@ final class EPUBCommandTests: XCTestCase {
         let groupPaths = Set(session.fileTree.map(\.url.path))
         XCTAssertEqual(groupPaths, [existingURL.standardizedFileURL.path])
     }
+
+    @MainActor
+    func testEPUBModeZoomCFIAndAppearanceRestoreAcrossRelaunch() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("epub-restore-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let epubURL = dir.appendingPathComponent("Story.epub")
+        try Data("placeholder".utf8).write(to: epubURL)
+        let dbURL = dir.appendingPathComponent("restore.sqlite")
+        let wsID: UUID
+
+        do {
+            let store = try WorkspaceStore(databaseURL: dbURL)
+            let coordinator = AppCoordinator(store: store)
+            let ws = try XCTUnwrap(coordinator.workspaces.first)
+            wsID = ws.id
+            let session = coordinator.session(for: wsID)
+            let tab = TabState(workspaceID: wsID, filePath: epubURL.path, title: "Story.epub", kind: .epub)
+            session.tabs = [tab]
+            session.selectTab(tab.id)
+
+            session.setPDFDisplayMode(.twoUp)
+            session.zoomActiveDocument(by: 0.35)
+            session.updateEPUBPosition(chapterIndex: 2, cfi: "epubcfi(/4!3/1:8)", for: tab.id)
+
+            var customAppearance = session.epubAppearance(for: tab.id)
+            customAppearance.selectTheme(.paper)
+            customAppearance.fontFamily = .newYork
+            customAppearance.fontSizePoints = 20
+            customAppearance.justified = true
+            customAppearance.showCoverAlone = false
+            session.setEPUBAppearance(customAppearance, for: tab.id)
+        }
+
+        let reopenedStore = try WorkspaceStore(databaseURL: dbURL)
+        let reopenedCoordinator = AppCoordinator(store: reopenedStore)
+        let reopenedSession = reopenedCoordinator.session(for: wsID)
+        XCTAssertEqual(reopenedSession.epubGlobalAppearance.theme, .paper)
+
+        let freshTab = TabState(workspaceID: wsID, filePath: epubURL.path, title: "Story.epub", kind: .epub)
+        reopenedSession.tabs = [freshTab]
+        reopenedSession.restoreEPUBBookStateIfNeeded(for: freshTab.id)
+
+        XCTAssertEqual(reopenedSession.epubDisplayMode(for: reopenedSession.tabs[0]), .twoUp)
+        XCTAssertEqual(reopenedSession.tabs[0].zoomScale, 1.35, accuracy: 0.001)
+        XCTAssertEqual(reopenedSession.epubChapterIndices[freshTab.id], 2)
+        XCTAssertEqual(reopenedSession.epubBookStates[freshTab.id]?.cfi, "epubcfi(/4!3/1:8)")
+        let restoredAppearance = reopenedSession.epubAppearance(for: freshTab.id)
+        XCTAssertEqual(restoredAppearance.theme, .paper)
+        XCTAssertEqual(restoredAppearance.fontFamily, .newYork)
+        XCTAssertEqual(restoredAppearance.fontSizePoints, 20)
+        XCTAssertTrue(restoredAppearance.justified)
+        XCTAssertFalse(restoredAppearance.showCoverAlone)
+    }
 }

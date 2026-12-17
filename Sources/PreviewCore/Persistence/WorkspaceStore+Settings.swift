@@ -223,6 +223,59 @@ extension WorkspaceStore {
         ON CONFLICT(key) DO UPDATE SET value = excluded.value;
         """
 
+    // MARK: - EPUB Appearance & Per-Book State
+
+    public func fetchEPUBGlobalAppearance() throws -> EPUBAppearanceSettings {
+        let rows = try db.query("SELECT value FROM app_settings WHERE key = 'epub_global_appearance';") { row in
+            row.string(at: 0) ?? ""
+        }
+        guard let raw = rows.first,
+              let data = raw.data(using: .utf8),
+              let decoded = try? JSONDecoder().decode(EPUBAppearanceSettings.self, from: data) else {
+            return .default
+        }
+        return decoded
+    }
+
+    public func saveEPUBGlobalAppearance(_ settings: EPUBAppearanceSettings) throws {
+        let data = try JSONEncoder().encode(settings)
+        guard let json = String(data: data, encoding: .utf8) else { return }
+        try upsertSetting(key: "epub_global_appearance", value: json)
+    }
+
+    public func fetchEPUBBookState(forFilePath path: String) throws -> EPUBBookState? {
+        let normalized = Self.normalizedMarkdownPath(path)
+        let rows = try db.query(
+            "SELECT state_json FROM epub_book_preferences WHERE file_path = ?;",
+            bindings: [.text(normalized)]
+        ) { row in
+            row.string(at: 0) ?? ""
+        }
+        guard let json = rows.first,
+              let data = json.data(using: .utf8),
+              let decoded = try? JSONDecoder().decode(EPUBBookState.self, from: data) else {
+            return nil
+        }
+        return decoded
+    }
+
+    public func saveEPUBBookState(_ state: EPUBBookState, forFilePath path: String) throws {
+        let normalized = Self.normalizedMarkdownPath(path)
+        let data = try JSONEncoder().encode(state)
+        guard let json = String(data: data, encoding: .utf8) else { return }
+        try db.execute("""
+            INSERT INTO epub_book_preferences (file_path, state_json, updated_at)
+            VALUES (?, ?, ?)
+            ON CONFLICT(file_path) DO UPDATE SET
+                state_json = excluded.state_json,
+                updated_at = excluded.updated_at;
+            """, bindings: [
+                .text(normalized),
+                .text(json),
+                .real(Date().timeIntervalSince1970)
+            ])
+    }
+
     private func upsertSetting(key: String, value: String) throws {
         try db.execute(Self.upsertSettingSQL, bindings: [.text(key), .text(value)])
     }

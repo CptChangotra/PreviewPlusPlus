@@ -199,7 +199,16 @@ extension WorkspaceWindowView {
                             zoomScale: newZoom,
                             zoomMode: .custom
                         )
+                        session.updateEPUBPosition(
+                            chapterIndex: session.epubChapterIndices[tab.id, default: 0],
+                            cfi: session.epubBookStates[tab.id]?.cfi,
+                            for: tab.id
+                        )
                     }
+                )
+                let epubAppearanceBinding = Binding<EPUBAppearanceSettings>(
+                    get: { session.epubAppearance(for: tab.id) },
+                    set: { session.setEPUBAppearance($0, for: tab.id) }
                 )
                 EPUBReaderView(
                     document: epub,
@@ -207,9 +216,17 @@ extension WorkspaceWindowView {
                     displayMode: session.epubDisplayMode(for: tab),
                     zoomScale: epubZoomBinding,
                     zoomMode: tab.zoomMode,
+                    appearance: epubAppearanceBinding,
+                    initialCFI: session.epubBookStates[tab.id]?.cfi,
                     isFocused: isFocusedPane,
                     onDocumentClick: { focusClickedPane(pane.id) },
-                    revealRequest: session.epubSearchReveals[tab.id]
+                    revealRequest: session.epubSearchReveals[tab.id],
+                    onPositionChanged: { chapterIndex, cfi in
+                        session.updateEPUBPosition(chapterIndex: chapterIndex, cfi: cfi, for: tab.id)
+                    },
+                    onResetAppearance: {
+                        session.resetEPUBAppearance(for: tab.id)
+                    }
                 )
             } else {
                 ProgressView("Opening EPUB…")

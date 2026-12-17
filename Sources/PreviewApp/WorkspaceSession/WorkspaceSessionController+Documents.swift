@@ -374,6 +374,7 @@ extension WorkspaceSessionController {
         epubLoadTasks.removeValue(forKey: tabID)?.cancel()
         epubDocuments.removeValue(forKey: tabID)
         epubChapterIndices.removeValue(forKey: tabID)
+        epubBookStates.removeValue(forKey: tabID)
         if !preserveHistory {
             tabHistories.removeValue(forKey: tabID)
         }
@@ -466,6 +467,7 @@ extension WorkspaceSessionController {
                 documentVersions[tabID] = version
                 scheduleDigestIfNeeded(for: tabID, url: tab.fileURL, version: version)
             case .epub:
+                restoreEPUBBookStateIfNeeded(for: tabID)
                 if let existing = epubDocuments[tabID] {
                     if FileManager.default.fileExists(atPath: existing.rootDirectoryURL.path) {
                         return
@@ -474,6 +476,7 @@ extension WorkspaceSessionController {
                 }
                 if !coordinator.usesPersistentAppServices {
                     epubDocuments[tabID] = try coordinator.epubEngine.openEPUB(at: tab.fileURL)
+                    restoreEPUBBookStateIfNeeded(for: tabID)
                     return
                 }
                 guard epubLoadTasks[tabID] == nil else { return }

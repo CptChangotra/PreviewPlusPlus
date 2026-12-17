@@ -1104,4 +1104,55 @@ final class PreviewCoreTests: XCTestCase {
         let decoded = try JSONDecoder().decode(EPUBBookState.self, from: data)
         XCTAssertEqual(decoded, bookState)
     }
+
+    func testEPUBBookStateAndGlobalAppearancePersistAcrossReopen() throws {
+        let dbURL = tempDir.appendingPathComponent("epub-prefs.sqlite")
+        let bookA = tempDir.appendingPathComponent("BookA.epub").path
+        let bookB = tempDir.appendingPathComponent("BookB.epub").path
+
+        var globalAppearance = EPUBAppearanceSettings.default
+        globalAppearance.selectTheme(.calm)
+        globalAppearance.fontSizePoints = 19
+        globalAppearance.fontFamily = .georgia
+
+        var stateA = EPUBBookState(
+            displayMode: .twoUpContinuous,
+            zoomScale: 1.4,
+            chapterIndex: 4,
+            cfi: "epubcfi(/4!2/3:12)",
+            appearanceOverride: EPUBAppearanceSettings(
+                theme: .midnight,
+                fontFamily: .palatino,
+                fontSizePoints: 21,
+                lineSpacing: 1.8,
+                marginPreset: .wide,
+                justified: true,
+                hyphenation: false,
+                useBookStyles: false,
+                showCoverAlone: false
+            ),
+            showCoverAlone: false
+        )
+
+        do {
+            let store = try WorkspaceStore(databaseURL: dbURL)
+            XCTAssertEqual(try store.fetchEPUBGlobalAppearance(), .default)
+            try store.saveEPUBGlobalAppearance(globalAppearance)
+            try store.saveEPUBBookState(stateA, forFilePath: bookA)
+
+            let versions = try store.db.query("SELECT MAX(version) FROM schema_version;") { $0.int(at: 0) }
+            XCTAssertGreaterThanOrEqual(versions.first ?? 0, 15)
+        }
+
+        let reopened = try WorkspaceStore(databaseURL: dbURL)
+        XCTAssertEqual(try reopened.fetchEPUBGlobalAppearance(), globalAppearance)
+        let restoredA = try reopened.fetchEPUBBookState(forFilePath: bookA)
+        XCTAssertEqual(restoredA, stateA)
+        XCTAssertNil(try reopened.fetchEPUBBookState(forFilePath: bookB))
+
+        stateA.chapterIndex = 5
+        try reopened.saveEPUBBookState(stateA, forFilePath: bookA)
+        let reopenedAgain = try WorkspaceStore(databaseURL: dbURL)
+        XCTAssertEqual(try reopenedAgain.fetchEPUBBookState(forFilePath: bookA)?.chapterIndex, 5)
+    }
 }
