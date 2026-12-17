@@ -252,14 +252,47 @@ extension WorkspaceSessionController {
         setEPUBAppearance(.default, for: tabID)
     }
 
+    public func epubInitialCFI(for tabID: UUID) -> String? {
+        epubLiveCFIs[tabID] ?? epubBookStates[tabID]?.cfi
+    }
+
     public func updateEPUBPosition(chapterIndex: Int, cfi: String?, for tabID: UUID) {
-        if epubChapterIndices[tabID] != chapterIndex {
+        let chapterChanged = epubChapterIndices[tabID] != chapterIndex
+        if chapterChanged {
             epubChapterIndices[tabID] = chapterIndex
         }
+        if let cfi, !cfi.isEmpty {
+            epubLiveCFIs[tabID] = cfi
+        }
+
+        // In live UI sessions, keep same-chapter scroll updates out of @Observable/SQLite hot path
+        // and persist after a short debounce; flush immediately on chapter change or in tests.
+        guard !coordinator.usesPersistentAppServices || chapterChanged else {
+            scheduleEPUBStateSave(for: tabID, chapterIndex: chapterIndex)
+            return
+        }
+
+        commitEPUBPositionSave(for: tabID, chapterIndex: chapterIndex)
+    }
+
+    private func scheduleEPUBStateSave(for tabID: UUID, chapterIndex: Int) {
+        epubStateSaveTask?.cancel()
+        epubStateSaveTask = Task { @MainActor [weak self] in
+            do {
+                try await Task.sleep(for: .milliseconds(350))
+            } catch {
+                return
+            }
+            guard !Task.isCancelled, let self else { return }
+            self.commitEPUBPositionSave(for: tabID, chapterIndex: chapterIndex)
+        }
+    }
+
+    private func commitEPUBPositionSave(for tabID: UUID, chapterIndex: Int) {
         var bookState = epubBookStates[tabID] ?? EPUBBookState(chapterIndex: chapterIndex)
         bookState.chapterIndex = chapterIndex
-        if let cfi, !cfi.isEmpty {
-            bookState.cfi = cfi
+        if let liveCFI = epubLiveCFIs[tabID], !liveCFI.isEmpty {
+            bookState.cfi = liveCFI
         }
         if let tab = tabs.first(where: { $0.id == tabID }) {
             bookState.displayMode = tab.pdfLayout ?? bookState.displayMode
@@ -271,12 +304,25 @@ extension WorkspaceSessionController {
         }
     }
 
+    func flushPendingEPUBStateSaves() {
+        epubStateSaveTask?.cancel()
+        epubStateSaveTask = nil
+        for tab in tabs where tab.kind == .epub {
+            if epubLiveCFIs[tab.id] != nil || epubBookStates[tab.id] != nil {
+                commitEPUBPositionSave(for: tab.id, chapterIndex: epubChapterIndices[tab.id, default: 0])
+            }
+        }
+    }
+
     public func restoreEPUBBookStateIfNeeded(for tabID: UUID) {
         guard epubBookStates[tabID] == nil,
               let idx = tabs.firstIndex(where: { $0.id == tabID }) else { return }
         let filePath = tabs[idx].fileURL.path
         guard let stored = try? coordinator.store.fetchEPUBBookState(forFilePath: filePath) else { return }
         epubBookStates[tabID] = stored
+        if let cfi = stored.cfi {
+            epubLiveCFIs[tabID] = cfi
+        }
         if let savedMode = stored.displayMode {
             tabs[idx].pdfLayout = savedMode
         }

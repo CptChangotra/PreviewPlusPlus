@@ -2,6 +2,21 @@
 
 All notable changes to **Preview++** are documented in this file.
 
+## [1.3.0] - 2026-12-17
+
+### Window & Pane Resizing, Performance & Persistence
+- **Smooth 60/120 Hz window & divider resizing**: Gated PDFKit tile re-rasterization and zoom write-backs during live window/divider drags, eliminated per-pixel `TitleBarHitRegion` preference storms and redundant cursor-rect invalidations, isolated sidebar width drag state, and debounced WebKit/embedded-PDF resize reflows.
+- **Persistent window frames & multi-window restore**: Remembers each workspace/group window's frame (clamped onto visible displays when external monitors disconnect), full-screen state, sidebar/inspector widths, and previously open workspace windows across relaunches.
+- **Faster responsiveness & cache-clear recovery**: Moved heavy file-tree scanning, EPUB unpacking, hover-preview decoding, and large-file SHA-256 hashing off the main thread; filtered missing/cloud-evicted entries on activation; added cache-clear reindexing progress and status feedback; restored smooth tab-close animations; and eliminated window traffic-light flicker on tab switches.
+
+### Markdown Previews & PDF Export
+- **Cmd+P paginated Export as PDF**: Opens an offline export sheet with live paginated preview, paper sizes, orientation, margins, title/H1 deduplication, table scaling, code line wrapping, Light/Match App/Print-friendly themes, page numbers/headers, metadata, URL footnotes, and per-workspace remembered options.
+- **GitHub-flavoured HTML & table styling**: Renders sanitized HTML blocks (`<details>`, `<div align="center">`, `<kbd>`, `<img>`, tables, etc.) with remote content gated off by default, rounded 8 pt table corners, and a **Readable** / **Full width** (`⌃⌘W`) preview toggle remembered per file.
+
+### EPUB Reader Modes, Themes & Keyboard Navigation
+- **Unified PDF display modes & keyboard navigation**: Added Single Page, Continuous Scroll, Two Pages (`Show cover alone` + RTL support), and Two Pages Continuous with `KEY_MAP` arrow navigation, chapter/book boundary handling, fixed-layout zoom scaling, live background page counts (`Page N of ~M`), Go-to-Page (`N` or `%`), and a chapter scrubber.
+- **Apple Books-inspired themes & appearance**: Added the `Aa` popover with 9 themes (all verified ≥ 4.5:1 text/highlight contrast), font family/size/spacing/margin/justification/hyphenation/book-style controls, CFI position anchoring, and per-book persistence across relaunches.
+
 ## [1.2.2] - 2026-12-15
 
 ### Faster native Command-hover previews

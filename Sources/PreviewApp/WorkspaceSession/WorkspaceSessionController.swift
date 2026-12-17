@@ -48,6 +48,7 @@ public final class WorkspaceSessionController {
     @ObservationIgnored var workspaceAutoOpenTask: Task<Void, Never>?
     @ObservationIgnored var scrollSaveTask: Task<Void, Never>?
     @ObservationIgnored nonisolated(unsafe) var windowFrameSaveTask: Task<Void, Never>?
+    @ObservationIgnored nonisolated(unsafe) var epubStateSaveTask: Task<Void, Never>?
 
     public var isTemporaryWindow: Bool
     public var isFullScreen = false {
@@ -105,6 +106,7 @@ public final class WorkspaceSessionController {
     public var epubDocuments: [UUID: EPUBDocument] = [:]
     public var epubChapterIndices: [UUID: Int] = [:]
     public var epubBookStates: [UUID: EPUBBookState] = [:]
+    @ObservationIgnored public var epubLiveCFIs: [UUID: String] = [:]
     public var epubGlobalAppearance: EPUBAppearanceSettings = .default
     public var pdfRevisions: [UUID: Int] = [:]
     public internal(set) var pdfRedactions: [UUID: [PDFRedaction]] = [:]
@@ -345,6 +347,7 @@ public final class WorkspaceSessionController {
         }
         fileTreeRefreshTask?.cancel()
         windowFrameSaveTask?.cancel()
+        epubStateSaveTask?.cancel()
         for task in epubLoadTasks.values { task.cancel() }
         for task in digestTasks.values { task.cancel() }
         for task in pdfSnapshotTasks.values { task.cancel() }

@@ -74,4 +74,26 @@ final class WindowTitleTests: XCTestCase {
         XCTAssertEqual(miniaturizeButton.frame.origin, expectedMiniaturizeOrigin)
         XCTAssertEqual(zoomButton.frame.origin, expectedZoomOrigin)
     }
+
+    @MainActor
+    func testWindowChromeFlushesFrameOnWillCloseWithoutWaitingForDebounce() throws {
+        var didFlushClose = false
+        let window = WorkspaceWindow(
+            contentRect: NSRect(x: 120, y: 140, width: 920, height: 640),
+            styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
+            backing: .buffered,
+            defer: false
+        )
+        window.isReleasedWhenClosed = false
+
+        let configurator = WindowChromeConfigurator(
+            titleBarHeight: AppGlassLayout.headerHeight,
+            titleBarOrigin: CGPoint(x: AppGlassLayout.windowPadding, y: AppGlassLayout.windowPadding),
+            onWindowWillClose: { _ in didFlushClose = true }
+        )
+        let coordinator = configurator.makeCoordinator()
+        coordinator.attach(to: window)
+        NotificationCenter.default.post(name: NSWindow.willCloseNotification, object: window)
+        XCTAssertTrue(didFlushClose)
+    }
 }

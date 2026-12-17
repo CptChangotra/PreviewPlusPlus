@@ -201,7 +201,7 @@ extension WorkspaceWindowView {
                         )
                         session.updateEPUBPosition(
                             chapterIndex: session.epubChapterIndices[tab.id, default: 0],
-                            cfi: session.epubBookStates[tab.id]?.cfi,
+                            cfi: session.epubInitialCFI(for: tab.id),
                             for: tab.id
                         )
                     }
@@ -217,7 +217,7 @@ extension WorkspaceWindowView {
                     zoomScale: epubZoomBinding,
                     zoomMode: tab.zoomMode,
                     appearance: epubAppearanceBinding,
-                    initialCFI: session.epubBookStates[tab.id]?.cfi,
+                    initialCFI: session.epubInitialCFI(for: tab.id),
                     isFocused: isFocusedPane,
                     onDocumentClick: { focusClickedPane(pane.id) },
                     revealRequest: session.epubSearchReveals[tab.id],

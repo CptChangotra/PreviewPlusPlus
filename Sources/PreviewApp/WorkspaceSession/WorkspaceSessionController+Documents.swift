@@ -375,6 +375,7 @@ extension WorkspaceSessionController {
         epubDocuments.removeValue(forKey: tabID)
         epubChapterIndices.removeValue(forKey: tabID)
         epubBookStates.removeValue(forKey: tabID)
+        epubLiveCFIs.removeValue(forKey: tabID)
         if !preserveHistory {
             tabHistories.removeValue(forKey: tabID)
         }

@@ -183,6 +183,7 @@ public final class AppCoordinator {
         for (key, box) in openWindowsBySessionID {
             if let win = box.window, let sess = sessions[key] {
                 sess.flushWindowGeometrySave(for: win)
+                sess.flushPendingEPUBStateSaves()
             }
         }
         persistOpenWorkspaceWindows()
