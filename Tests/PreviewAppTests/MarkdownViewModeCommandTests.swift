@@ -91,7 +91,7 @@ final class MarkdownViewModeCommandTests: XCTestCase {
         XCTAssertEqual(reopenedSession.markdownContentWidth(for: reopenedTabB), .fullWidth)
     }
 
-    func testCmdPPrintActiveDocumentOpensExportSheetOnlyForMarkdownAndPersistsWorkspaceOptions() throws {
+    func testCmdPPrintActiveDocumentOpensPrintSheetOnlyForMarkdownAndPersistsWorkspaceOptions() throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: dir) }
@@ -117,11 +117,11 @@ final class MarkdownViewModeCommandTests: XCTestCase {
             ]
             session.selectTab(session.tabs[0].id)
             session.printActiveDocument()
-            XCTAssertFalse(session.isMarkdownPDFExportSheetPresented)
+            XCTAssertFalse(session.isMarkdownPrintSheetPresented)
 
             session.selectTab(session.tabs[1].id)
             session.printActiveDocument()
-            XCTAssertTrue(session.isMarkdownPDFExportSheetPresented)
+            XCTAssertTrue(session.isMarkdownPrintSheetPresented)
 
             var opts = session.loadMarkdownPDFExportOptions()
             opts.paperSize = .a4

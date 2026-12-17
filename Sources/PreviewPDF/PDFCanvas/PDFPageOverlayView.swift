@@ -197,10 +197,8 @@ final class PDFPageOverlayView: NSView {
             let drawTransform = pdfView.pageDrawTransform(for: page, in: self)
             cg.saveGState()
             cg.clip(to: hideRect)
-            NSColor.white.setFill()
-            hideRect.fill()
             cg.concatenate(drawTransform)
-            page.draw(with: pdfView.displayBox, to: cg)
+            pdfView.draw(page, to: cg)
             cg.restoreGState()
         }
 

@@ -432,9 +432,6 @@ struct RightInspectorView: View {
             compactActionRow(icon: "tablecells", title: "Insert Table", shortcut: "⌘⇧K") {
                 session.markdownController(for: tab.id).insertSnippet("\n| Column 1 | Column 2 |\n| --- | --- |\n|  |  |\n")
             }
-            compactActionRow(icon: "doc.richtext", title: "Export as PDF…", shortcut: "⌘⇧E") {
-                session.exportActiveDocumentAsPDF()
-            }
             compactActionRow(icon: "printer", title: "Print…", shortcut: "⌘P") {
                 session.printActiveDocument()
             }

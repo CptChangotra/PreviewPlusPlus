@@ -1,21 +1,19 @@
 import AppKit
+import CoreText
 import Foundation
 import PDFKit
 import PreviewCore
 import WebKit
 
-/// Renders Markdown into paginated vector PDFs via WebKit's native print pipeline without network calls.
+/// Captures Markdown with WebKit and lays out the vector PDF on paper-sized pages.
 public enum MarkdownPDFExporter {
     @MainActor
     private static let printWorld = WKContentWorld.world(name: "PreviewPlusPlus.PDFExport")
 
     public static func cleanTitleBaseName(from fileName: String) -> String {
         let lower = fileName.lowercased()
-        if lower.hasSuffix(".markdown") {
-            return String(fileName.dropLast(".markdown".count))
-        }
-        if lower.hasSuffix(".md") {
-            return String(fileName.dropLast(".md".count))
+        if let fileExtension = DocumentKind.markdown.filenameExtensions.first(where: { lower.hasSuffix("." + $0) }) {
+            return String(fileName.dropLast(fileExtension.count + 1))
         }
         return fileName
     }
@@ -196,14 +194,13 @@ public enum MarkdownPDFExporter {
             try Task.checkCancellation()
         }
 
-        onProgress?(0.6, "Adjusting tables & page breaks…")
-        try await applyTableScaling(
+        onProgress?(0.6, "Fitting content & finding page breaks…")
+        try await fitWideContent(
             in: webView,
-            printableWidth: printableWidth,
             scaleTablesToFit: options.scaleTablesToFit,
-            tableScalePercent: options.tableScalePercent
+            tableScalePercent: options.tableScalePercent,
+            wrapCodeLines: options.wrapCodeLines
         )
-        try await Task.sleep(for: .milliseconds(40))
         try Task.checkCancellation()
 
         let layoutMetrics = try await computePageSlices(in: webView, printableHeight: printableHeight)
@@ -221,6 +218,12 @@ public enum MarkdownPDFExporter {
             throw CocoaError(.fileReadCorruptFile)
         }
 
+        let titleInfo = resolveDocumentTitle(markdown: markdown, fileName: fileName, options: options)
+        let effectiveTitle = options.metadataTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            ? (titleInfo.title.isEmpty ? cleanTitleBaseName(from: fileName) : titleInfo.title)
+            : options.metadataTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+        let effectiveAuthor = options.metadataAuthor.trimmingCharacters(in: .whitespacesAndNewlines)
+
         let pageBackgroundColor = resolvedPageBackgroundCGColor(options: options, isAppDarkMode: appDark)
         let paginatedData = try paginateVectorPDF(
             sourcePage: sourcePage,
@@ -231,19 +234,18 @@ public enum MarkdownPDFExporter {
             printableWidth: printableWidth,
             printableHeight: printableHeight,
             backgroundColor: pageBackgroundColor,
+            pageLabels: PageLabels(
+                header: options.showHeaderWithTitle ? effectiveTitle : "",
+                showsPageNumbers: options.showPageNumbers,
+                color: options.theme == .printFriendly ? .black : NSColor(white: useDarkAppearance ? 0.72 : 0.40, alpha: 1)
+            ),
             onProgress: onProgress
         )
 
-        onProgress?(0.94, "Finalizing metadata & page numbers…")
+        onProgress?(0.94, "Finalizing metadata…")
         guard let pdfDoc = PDFDocument(data: paginatedData) else {
             throw CocoaError(.fileReadCorruptFile)
         }
-
-        let titleInfo = resolveDocumentTitle(markdown: markdown, fileName: fileName, options: options)
-        let effectiveTitle = options.metadataTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            ? (titleInfo.title.isEmpty ? cleanTitleBaseName(from: fileName) : titleInfo.title)
-            : options.metadataTitle.trimmingCharacters(in: .whitespacesAndNewlines)
-        let effectiveAuthor = options.metadataAuthor.trimmingCharacters(in: .whitespacesAndNewlines)
 
         var attrs = pdfDoc.documentAttributes ?? [:]
         if !effectiveTitle.isEmpty {
@@ -254,19 +256,11 @@ public enum MarkdownPDFExporter {
         }
         pdfDoc.documentAttributes = attrs
 
-        stampHeadersAndPageNumbers(
-            on: pdfDoc,
-            options: options,
-            headerTitle: effectiveTitle,
-            margins: margins,
-            isDarkBackground: useDarkAppearance
-        )
-
-        guard let stampedData = pdfDoc.dataRepresentation() else {
+        guard let finalData = pdfDoc.dataRepresentation() else {
             throw CocoaError(.fileWriteUnknown)
         }
         onProgress?(1.0, "Ready")
-        return try MarkdownPDFConversion.pdfData(stampedData, preserving: markdown)
+        return try MarkdownPDFConversion.pdfData(finalData, preserving: markdown)
     }
 
     // MARK: - Title & H1 Helpers
@@ -436,12 +430,9 @@ public enum MarkdownPDFExporter {
               """
             : """
               white-space: pre !important;
-              overflow-x: hidden !important;
               """
-
-        let fixedTableCSS = options.scaleTablesToFit
-            ? ""
-            : "table { zoom: \(String(format: "%.2f", min(max(options.tableScalePercent, 50), 100) / 100.0)); }"
+        let margins = options.resolvedMarginsPoints
+        let printableHeight = max(200, options.resolvedPaperSize.height - margins.top - margins.bottom)
 
         return """
         @page { margin: 0; }
@@ -452,7 +443,10 @@ public enum MarkdownPDFExporter {
             width: 100% !important;
             background: var(--bg) !important;
             color: var(--text) !important;
+            /* The vector capture uses one viewport unit per output PDF point. */
             font-size: \(String(format: "%.1f", options.fontSize.bodyPointSize))px !important;
+            line-height: 1.42;
+            overflow: visible;
             -webkit-print-color-adjust: exact;
             print-color-adjust: exact;
         }
@@ -465,7 +459,7 @@ public enum MarkdownPDFExporter {
         .print-doc-title h1 {
             margin-top: 0 !important;
             margin-bottom: 0.7em !important;
-            font-size: 2.0em !important;
+            font-size: 1.6em !important;
         }
         h1, h2, h3, h4, h5, h6 {
             break-after: avoid;
@@ -478,6 +472,10 @@ public enum MarkdownPDFExporter {
         pre, pre code {
             \(codeWrapCSS)
         }
+        pre { overflow: visible; }
+        pre code { line-height: inherit; }
+        .copy-code { display: none; }
+        .code-block > pre { padding-top: 14px; }
         .table-scroll {
             overflow: visible !important;
             border: 0 !important;
@@ -487,14 +485,17 @@ public enum MarkdownPDFExporter {
         .table-scroll > table {
             border: 1px solid var(--border) !important;
             border-radius: 8px !important;
-            overflow: hidden !important;
+            overflow: visible !important;
             margin: 0 !important;
             width: 100% !important;
         }
-        \(fixedTableCSS)
+        th, td { overflow-wrap: anywhere; }
+        .mermaid, .math-display { overflow: visible; }
         img, svg {
             max-width: 100% !important;
+            max-height: \(printableHeight)px;
             height: auto !important;
+            object-fit: contain;
         }
         .remote-load-button { display: none !important; }
         .url-footnote-ref {
@@ -591,37 +592,48 @@ public enum MarkdownPDFExporter {
     // MARK: - WebKit Table Scaling & PDF Stamping
 
     @MainActor
-    private static func applyTableScaling(
+    private static func fitWideContent(
         in webView: WKWebView,
-        printableWidth: CGFloat,
         scaleTablesToFit: Bool,
-        tableScalePercent: Double
+        tableScalePercent: Double,
+        wrapCodeLines: Bool
     ) async throws {
         let userScale = min(max(tableScalePercent, 50), 100) / 100.0
-        _ = try? await webView.callAsyncJavaScript(#"""
-        const tables = [...document.querySelectorAll('table')];
-        for (const table of tables) {
-            table.style.zoom = '';
-            const naturalWidth = Math.max(table.scrollWidth, table.getBoundingClientRect().width);
-            if (!naturalWidth || naturalWidth <= 0) continue;
-            if (scaleToFit) {
-                if (naturalWidth > maxWidth) {
-                    const fitRatio = Math.max(0.35, maxWidth / naturalWidth);
-                    table.style.zoom = String(fitRatio);
-                }
-            } else {
-                const maxAllowed = naturalWidth > maxWidth ? Math.max(0.35, maxWidth / naturalWidth) : 1.0;
-                const applied = Math.min(fixedScale, maxAllowed);
-                if (applied < 0.999) {
-                    table.style.zoom = String(applied);
-                }
+        _ = try await webView.callAsyncJavaScript(#"""
+        const pageRight = document.querySelector('main').getBoundingClientRect().right;
+        const selector = wrapCodeLines ? 'table' : 'table, pre';
+        for (const element of [...document.querySelectorAll(selector)].reverse()) {
+            const rect = element.getBoundingClientRect();
+            const parentRight = element.parentElement.getBoundingClientRect().right;
+            const availableWidth = Math.min(pageRight, parentRight) - rect.left;
+            const contentWidth = Math.max(rect.width, element.scrollWidth + element.offsetWidth - element.clientWidth);
+            if (availableWidth <= 0 || contentWidth <= 0) continue;
+            const preferred = element.matches('table') && !scaleToFit ? fixedScale : 1;
+            const scale = Math.min(preferred, availableWidth / contentWidth);
+            if (scale >= 0.999) continue;
+
+            let frame = element.parentElement;
+            if (!frame.matches('.table-scroll, .code-block')) {
+                frame = document.createElement('div');
+                frame.style.margin = getComputedStyle(element).margin;
+                element.before(frame);
+                frame.append(element);
+                element.style.margin = '0';
             }
+            if (element.matches('pre')) element.style.width = `${contentWidth}px`;
+            const height = element.getBoundingClientRect().height;
+            // Keep the scaled block in the flow. A transform preserves the measured
+            // proportions even when WebKit applies minimum font sizes during layout.
+            element.style.transformOrigin = 'top left';
+            element.style.transform = `scale(${scale})`;
+            frame.style.height = `${height * scale}px`;
+            frame.style.setProperty('overflow', 'clip', 'important');
         }
         return true;
         """#, arguments: [
-            "maxWidth": Double(printableWidth),
             "scaleToFit": scaleTablesToFit,
-            "fixedScale": userScale
+            "fixedScale": userScale,
+            "wrapCodeLines": wrapCodeLines
         ], in: nil, contentWorld: printWorld)
     }
 
@@ -641,45 +653,82 @@ public enum MarkdownPDFExporter {
             document.body.scrollHeight,
             printableHeight
         ));
-        const avoidSelectors = 'tr, pre, blockquote, figure, img, .callout, details, .mermaid, .math-display';
-        const avoidRects = [...document.querySelectorAll(avoidSelectors)].map(el => {
-            const r = el.getBoundingClientRect();
-            return { top: r.top + window.scrollY, bottom: r.bottom + window.scrollY };
-        }).filter(r => r.bottom > r.top);
+        const bounds = rect => ({ top: rect.top + window.scrollY, bottom: rect.bottom + window.scrollY });
+        const elementBounds = selector => [...document.querySelectorAll(selector)]
+            .map(element => bounds(element.getBoundingClientRect()))
+            .filter(rect => rect.bottom > rect.top);
 
-        const headingRects = [...document.querySelectorAll('h1, h2, h3, h4, h5, h6')].map(el => {
-            const r = el.getBoundingClientRect();
-            return { top: r.top + window.scrollY, bottom: r.bottom + window.scrollY };
-        }).filter(r => r.bottom > r.top);
+        function mergeOverlaps(rects) {
+            const merged = [];
+            for (const rect of rects.sort((a, b) => a.top - b.top)) {
+                const last = merged.at(-1);
+                if (last && last.bottom > rect.top) {
+                    last.bottom = Math.max(last.bottom, rect.bottom);
+                } else {
+                    merged.push({ ...rect });
+                }
+            }
+            return merged;
+        }
+
+        function firstStartingAtOrAfter(rects, y) {
+            let lo = 0;
+            let hi = rects.length;
+            while (lo < hi) {
+                const mid = Math.floor((lo + hi) / 2);
+                if (rects[mid].top < y) lo = mid + 1;
+                else hi = mid;
+            }
+            return lo;
+        }
+
+        // The WebKit PDF capture lays out one continuous canvas. Use its rendered
+        // line fragments to find safe cuts before drawing that canvas onto paper.
+        const textRects = [];
+        const walker = document.createTreeWalker(document.querySelector('main'), NodeFilter.SHOW_TEXT);
+        const range = document.createRange();
+        for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+            if (!node.data.trim() || node.parentElement.closest('svg, style, script')) continue;
+            range.selectNodeContents(node);
+            for (const rect of range.getClientRects()) {
+                if (rect.width > 0 && rect.height > 0) textRects.push(bounds(rect));
+            }
+        }
+        const lines = mergeOverlaps(textRects);
+        const media = elementBounds('img, svg')
+            .filter(rect => rect.bottom - rect.top <= printableHeight);
+        const indivisible = mergeOverlaps([...lines, ...media]);
+        const blocks = elementBounds('tr, pre, blockquote, figure, .callout, details, .math-display');
+        for (const heading of elementBounds('h1, h2, h3, h4, h5, h6')) {
+            const nextLine = lines[firstStartingAtOrAfter(lines, heading.bottom)];
+            if (nextLine && nextLine.top - heading.bottom < 40) {
+                heading.bottom = nextLine.bottom;
+            }
+            blocks.push(heading);
+        }
+        const preferred = mergeOverlaps([
+            ...indivisible,
+            ...blocks.filter(rect => rect.bottom - rect.top <= printableHeight)
+        ]);
+
+        function breakBeforeOverlap(rects, end) {
+            const rect = rects[firstStartingAtOrAfter(rects, end) - 1];
+            return rect && rect.bottom > end ? rect.top : end;
+        }
 
         const slices = [];
         let y = 0;
-        const headingGuard = Math.min(96, printableHeight * 0.25);
-
-        while (y < totalHeight - 0.5) {
-            let nextY = Math.min(totalHeight, y + printableHeight);
-            if (nextY < totalHeight) {
-                for (const h of headingRects) {
-                    if (h.top > y + 16 && h.bottom <= nextY && (nextY - h.top) < headingGuard) {
-                        const cut = Math.floor(h.top);
-                        if (cut > y + 16 && cut < nextY) {
-                            nextY = cut;
-                        }
-                    }
-                }
-                for (const a of avoidRects) {
-                    if (a.top < nextY && a.bottom > nextY && a.top > y + 16 && (a.bottom - a.top) <= printableHeight) {
-                        const cut = Math.floor(a.top);
-                        if (cut > y + 16 && cut < nextY) {
-                            nextY = cut;
-                        }
-                    }
-                }
-                if (nextY <= y + 16) {
-                    nextY = Math.min(totalHeight, y + printableHeight);
-                }
+        while (y < totalHeight) {
+            const limit = Math.min(totalHeight, y + printableHeight);
+            let nextY = limit;
+            if (limit < totalHeight) {
+                const blockBreak = breakBeforeOverlap(preferred, limit);
+                const lineBreak = breakBeforeOverlap(indivisible, limit);
+                // A block taller than the available page can continue between lines.
+                if (blockBreak > y + 0.5) nextY = blockBreak;
+                else if (lineBreak > y + 0.5) nextY = lineBreak;
             }
-            slices.push([y, Math.max(1, nextY - y)]);
+            slices.push([y, nextY - y]);
             y = nextY;
         }
         return { totalHeight, slices };
@@ -688,17 +737,19 @@ public enum MarkdownPDFExporter {
         guard let dict = raw as? [String: Any],
               let totalNumber = dict["totalHeight"] as? NSNumber,
               let rawSlices = dict["slices"] as? [[NSNumber]] else {
-            return (printableHeight, [PageSlice(y: 0, height: printableHeight)])
+            throw CocoaError(.fileReadCorruptFile)
         }
 
         let totalHeight = max(CGFloat(totalNumber.doubleValue), printableHeight)
         let slices = rawSlices.compactMap { pair -> PageSlice? in
             guard pair.count == 2 else { return nil }
             let y = max(0, CGFloat(pair[0].doubleValue))
-            let height = max(1, CGFloat(pair[1].doubleValue))
+            let height = CGFloat(pair[1].doubleValue)
+            guard height > 0 else { return nil }
             return PageSlice(y: y, height: height)
         }
-        return (totalHeight, slices.isEmpty ? [PageSlice(y: 0, height: printableHeight)] : slices)
+        guard !slices.isEmpty else { throw CocoaError(.fileReadCorruptFile) }
+        return (totalHeight, slices)
     }
 
     private static func resolvedPageBackgroundCGColor(
@@ -724,6 +775,7 @@ public enum MarkdownPDFExporter {
         printableWidth: CGFloat,
         printableHeight: CGFloat,
         backgroundColor: CGColor,
+        pageLabels: PageLabels,
         onProgress: ((Double, String) -> Void)?
     ) throws -> Data {
         let sourceBounds = sourcePage.bounds(for: .mediaBox)
@@ -763,6 +815,15 @@ public enum MarkdownPDFExporter {
             ctx.translateBy(x: margins.left, y: dy)
             ctx.drawPDFPage(cgSourcePage)
             ctx.restoreGState()
+            let labelCenterX = margins.left + printableWidth / 2
+            if pageLabels.showsPageNumbers {
+                pageLabels.draw("\(idx + 1) / \(pageCount)", center: CGPoint(x: labelCenterX, y: margins.bottom / 2),
+                                maxWidth: printableWidth, in: ctx)
+            }
+            if !pageLabels.header.isEmpty {
+                pageLabels.draw(pageLabels.header, center: CGPoint(x: labelCenterX, y: paperSize.height - margins.top / 2),
+                                maxWidth: printableWidth, in: ctx)
+            }
             ctx.endPDFPage()
         }
         ctx.closePDF()
@@ -798,60 +859,29 @@ public enum MarkdownPDFExporter {
         return result
     }
 
-    private static func stampHeadersAndPageNumbers(
-        on document: PDFDocument,
-        options: MarkdownPDFExportOptions,
-        headerTitle: String,
-        margins: (top: CGFloat, bottom: CGFloat, left: CGFloat, right: CGFloat),
-        isDarkBackground: Bool
-    ) {
-        guard options.showPageNumbers || (options.showHeaderWithTitle && !headerTitle.isEmpty) else { return }
-        let pageCount = document.pageCount
-        guard pageCount > 0 else { return }
+    private struct PageLabels {
+        let header: String
+        let showsPageNumbers: Bool
+        let color: NSColor
 
-        let textColor: NSColor
-        if options.theme == .printFriendly {
-            textColor = .black
-        } else if isDarkBackground {
-            textColor = NSColor(white: 0.72, alpha: 1.0)
-        } else {
-            textColor = NSColor(white: 0.40, alpha: 1.0)
+        func draw(_ text: String, center: CGPoint, maxWidth: CGFloat, in context: CGContext) {
+            let attributes: [NSAttributedString.Key: Any] = [
+                .font: NSFont.systemFont(ofSize: 9.5),
+                NSAttributedString.Key(kCTForegroundColorAttributeName as String): color.cgColor
+            ]
+            let fullLine = CTLineCreateWithAttributedString(NSAttributedString(string: text, attributes: attributes))
+            let ellipsis = CTLineCreateWithAttributedString(NSAttributedString(string: "…", attributes: attributes))
+            guard let line = CTLineCreateTruncatedLine(fullLine, maxWidth, .end, ellipsis) else { return }
+            var ascent: CGFloat = 0
+            var descent: CGFloat = 0
+            let width = CTLineGetTypographicBounds(line, &ascent, &descent, nil)
+
+            // Draw into the page itself so PDFKit's free-text appearance cannot crop the glyphs.
+            context.saveGState()
+            context.textMatrix = .identity
+            context.textPosition = CGPoint(x: center.x - width / 2, y: center.y - (ascent - descent) / 2)
+            CTLineDraw(line, context)
+            context.restoreGState()
         }
-        let font = NSFont.systemFont(ofSize: 9.5, weight: .regular)
-
-        for index in 0..<pageCount {
-            guard let page = document.page(at: index) else { continue }
-            let bounds = page.bounds(for: .mediaBox)
-            let horizontalInset = max(margins.left, 24)
-            let labelWidth = max(80, bounds.width - horizontalInset * 2)
-
-            if options.showPageNumbers {
-                let yPos = min(max(bounds.minY + 10, bounds.minY + margins.bottom * 0.42), bounds.minY + margins.bottom - 16)
-                let rect = CGRect(x: bounds.minX + horizontalInset, y: yPos, width: labelWidth, height: 14)
-                let annotation = makeStampAnnotation(bounds: rect, text: "\(index + 1) / \(pageCount)", font: font, color: textColor)
-                page.addAnnotation(annotation)
-            }
-
-            if options.showHeaderWithTitle, !headerTitle.isEmpty {
-                let yPos = max(bounds.maxY - margins.top + 4, bounds.maxY - max(18, margins.top * 0.56))
-                let rect = CGRect(x: bounds.minX + horizontalInset, y: yPos, width: labelWidth, height: 14)
-                let annotation = makeStampAnnotation(bounds: rect, text: headerTitle, font: font, color: textColor)
-                page.addAnnotation(annotation)
-            }
-        }
-    }
-
-    private static func makeStampAnnotation(bounds: CGRect, text: String, font: NSFont, color: NSColor) -> PDFAnnotation {
-        let annotation = PDFAnnotation(bounds: bounds, forType: .freeText, withProperties: nil)
-        annotation.contents = text
-        annotation.font = font
-        annotation.fontColor = color
-        annotation.color = .clear
-        annotation.alignment = .center
-        annotation.isReadOnly = true
-        let border = PDFBorder()
-        border.lineWidth = 0
-        annotation.border = border
-        return annotation
     }
 }

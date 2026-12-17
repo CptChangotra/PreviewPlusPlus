@@ -6,10 +6,18 @@ import SwiftUI
 
 struct PreviewCommands: Commands {
     let coordinator: AppCoordinator
+    @Environment(\.colorScheme) private var colorScheme
+    @AppStorage(PDFPageAppearance.defaultsKey) private var pdfPageAppearance = PDFPageAppearance.defaultAppearance
     @FocusedValue(\.activeWorkspaceSession) private var focusedSession
 
-    private var activeSession: WorkspaceSessionController? {
+    private var commandSession: WorkspaceSessionController? {
         focusedSession ?? coordinator.activeSession
+    }
+
+    private var activeSession: WorkspaceSessionController? {
+        if let guide = coordinator.shortcutGuideWindow, guide.isKeyWindow { return nil }
+        guard let session = commandSession, session.shortcutGuideEntries == nil else { return nil }
+        return session
     }
 
     private var activeKind: DocumentKind? {
@@ -37,6 +45,13 @@ struct PreviewCommands: Commands {
     }
 
     var body: some Commands {
+        CommandGroup(before: .help) {
+            Button("Keyboard Shortcuts") {
+                coordinator.toggleShortcutGuide(in: commandSession)
+            }
+            .keyboardShortcut("k", modifiers: .command)
+        }
+
         CommandGroup(replacing: .appInfo) {
             Button("About Preview++") {
                 coordinator.showAboutWindow()
@@ -79,7 +94,9 @@ struct PreviewCommands: Commands {
             Divider()
 
             Button("Quick Open in Workspace…") {
-                activeSession?.focusQuickOpen()
+                if coordinator.shortcutGuideWindow?.isKeyWindow != true {
+                    commandSession?.focusQuickOpen()
+                }
             }
             .keyboardShortcut("t", modifiers: .command)
 
@@ -102,11 +119,13 @@ struct PreviewCommands: Commands {
         }
 
         CommandGroup(replacing: .saveItem) {
-            Button("Export as PDF…") {
-                activeSession?.exportActiveDocumentAsPDF()
+            if activeKind != .markdown {
+                Button("Export as PDF…") {
+                    activeSession?.exportActiveDocumentAsPDF()
+                }
+                .keyboardShortcut("e", modifiers: [.command, .shift])
+                .disabled(activeKind != .pdf)
             }
-            .keyboardShortcut("e", modifiers: [.command, .shift])
-            .disabled(activeKind != .pdf && activeKind != .markdown)
 
             Button("Convert PDF to Markdown…") {
                 activeSession?.convertActivePDFToMarkdown()
@@ -116,7 +135,11 @@ struct PreviewCommands: Commands {
             Divider()
 
             Button(activeSession?.activeTab == nil ? "Close Window" : "Close Tab") {
-                if let tabID = activeSession?.activeTab?.id {
+                if let guide = coordinator.shortcutGuideWindow, guide.isKeyWindow {
+                    guide.close()
+                } else if let session = commandSession, session.shortcutGuideEntries != nil {
+                    session.shortcutGuideEntries = nil
+                } else if let tabID = activeSession?.activeTab?.id {
                     activeSession?.requestCloseTab(tabID)
                 } else if let targetWindow = NSApp.keyWindow ?? NSApp.mainWindow {
                     targetWindow.performClose(nil)
@@ -191,7 +214,7 @@ struct PreviewCommands: Commands {
             .disabled(activeKind != .pdf && activeKind != .markdown && activeKind != .image)
         }
 
-        CommandGroup(after: .sidebar) {
+        CommandMenu("Panes") {
             Button("Toggle Folder Pane") {
                 activeSession?.toggleLeftSidebar()
             }
@@ -448,7 +471,16 @@ struct PreviewCommands: Commands {
             .disabled(activeKind != .markdown)
         }
 
-        CommandMenu("View & Go") {
+        CommandGroup(after: .toolbar) {
+            Toggle("PDF Dark Mode", isOn: Binding(
+                get: { pdfPageAppearance.usesDarkPages(systemIsDark: colorScheme == .dark) },
+                set: { pdfPageAppearance = $0 ? .alwaysDark : .alwaysLight }
+            ))
+            .keyboardShortcut("d", modifiers: [.control, .command, .shift])
+            .disabled(activeKind != .pdf)
+
+            Divider()
+
             Button("Zoom In") {
                 activeSession?.zoomActiveDocument(by: 0.25)
             }

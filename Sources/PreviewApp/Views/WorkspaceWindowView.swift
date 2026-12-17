@@ -13,6 +13,8 @@ struct WorkspaceWindowView: View {
     @Environment(AppCoordinator.self) var coordinator
     @Environment(\.accessibilityReduceMotion) var reduceMotion
     @Environment(\.accessibilityReduceTransparency) var reduceTransparency
+    @Environment(\.colorScheme) var colorScheme
+    @AppStorage(PDFPageAppearance.defaultsKey) var pdfPageAppearance = PDFPageAppearance.defaultAppearance
     @Bindable var session: WorkspaceSessionController
 
     @State var showNewWorkspaceSheet = false
@@ -32,6 +34,7 @@ struct WorkspaceWindowView: View {
             && session.tabs.isEmpty
             && (!coordinator.workspaces.isEmpty || !coordinator.independentGroups.isEmpty)
             && !session.isQuickOpenPresented
+            && session.shortcutGuideEntries == nil
     }
 
     var isPointerInFullScreenNavigation: Bool {
@@ -144,7 +147,17 @@ struct WorkspaceWindowView: View {
             }
         }
         .overlay {
-            if session.isQuickOpenPresented {
+            if let entries = session.shortcutGuideEntries {
+                SearchPaletteOverlay(onDismiss: { session.shortcutGuideEntries = nil }) {
+                    ShortcutGuideView(
+                        entries: entries,
+                        onClose: { session.shortcutGuideEntries = nil },
+                        accentColor: session.headerColor.swiftUIColor
+                    )
+                }
+                .transition(.opacity)
+                .zIndex(20)
+            } else if session.isQuickOpenPresented {
                 QuickOpenAddressBar(session: session) {
                     session.isQuickOpenPresented = false
                 }
@@ -210,6 +223,7 @@ struct WorkspaceWindowView: View {
         .animation(.easeOut(duration: 0.12), value: session.isTabSwitcherPresented)
         .animation(.easeOut(duration: 0.14), value: session.isWorkspaceSwitcherPresented)
         .animation(.easeOut(duration: 0.14), value: session.isQuickOpenPresented)
+        .animation(.easeOut(duration: 0.14), value: session.shortcutGuideEntries != nil)
         .animation(.easeOut(duration: 0.16), value: session.uiState.isLeftSidebarVisible)
         .animation(.easeOut(duration: 0.16), value: session.uiState.isRightInspectorVisible)
         .sheet(isPresented: $session.isWorkspaceContentSearchPresented) {
@@ -241,13 +255,13 @@ struct WorkspaceWindowView: View {
         .sheet(isPresented: $session.isNewGroupSheetPresented) {
             NewGroupSheet(session: session)
         }
-        .sheet(isPresented: $session.isMarkdownPDFExportSheetPresented) {
+        .sheet(isPresented: $session.isMarkdownPrintSheetPresented) {
             if let tab = session.activeTab, tab.kind == .markdown {
                 let rawMarkdown = session.markdownTexts[tab.id]
                     ?? (try? String(contentsOf: tab.fileURL, encoding: .utf8))
                     ?? ""
                 let isInsideWS = session.isTabInsideWorkspace(tab)
-                MarkdownPDFExportSheetView(
+                MarkdownPrintSheetView(
                     markdown: rawMarkdown,
                     fileName: tab.fileURL.lastPathComponent,
                     baseDirectoryURL: tab.isUntitled ? nil : tab.fileURL.deletingLastPathComponent(),
@@ -262,13 +276,8 @@ struct WorkspaceWindowView: View {
                     onOptionsChanged: { options in
                         session.saveMarkdownPDFExportOptions(options)
                     },
-                    onExported: { destinationURL in
-                        session.isMarkdownPDFExportSheetPresented = false
-                        session.refreshFileTree()
-                        session.showStatus("Exported \(destinationURL.lastPathComponent)")
-                    },
-                    onCancel: {
-                        session.isMarkdownPDFExportSheetPresented = false
+                    onClose: {
+                        session.isMarkdownPrintSheetPresented = false
                     }
                 )
             }
@@ -322,6 +331,10 @@ struct WorkspaceWindowView: View {
                     session.activeFreeTextSession == nil && session.canDragWindow(at: point)
                 },
                 onEscapePressed: {
+                    if session.shortcutGuideEntries != nil {
+                        session.shortcutGuideEntries = nil
+                        return true
+                    }
                     if session.tabDragController.cancelDrag(session: session) {
                         return true
                     }
@@ -353,7 +366,7 @@ struct WorkspaceWindowView: View {
                     session.cycleActiveAnnotationColor(by: delta)
                 },
                 onNumberKeyPressed: { number in
-                    guard session.isWorkspaceAutoOpenActive else { return false }
+                    guard session.isWorkspaceAutoOpenActive, session.shortcutGuideEntries == nil else { return false }
                     if session.isWorkspaceAutoOpenBooksMode {
                         let books = coordinator.recentEPUBBooks
                         let index = number - 1
@@ -368,7 +381,8 @@ struct WorkspaceWindowView: View {
                     return true
                 },
                 onStartupBooksToggle: {
-                    session.toggleStartupBooksMode()
+                    guard session.shortcutGuideEntries == nil else { return false }
+                    return session.toggleStartupBooksMode()
                 },
                 onCtrlTabPressed: { backward in
                     if coordinator.cycleWindows(backward: backward, from: session) { return true }
@@ -384,7 +398,7 @@ struct WorkspaceWindowView: View {
                     direction < 0 ? session.navigateBack() : session.navigateForward()
                 },
                 onPDFArrowPressed: { direction in
-                    guard !session.isQuickOpenPresented, !session.isTabSwitcherPresented,
+                    guard session.shortcutGuideEntries == nil, !session.isQuickOpenPresented, !session.isTabSwitcherPresented,
                           !session.isWorkspaceSwitcherPresented, !session.isWorkspaceAutoOpenActive else {
                         return false
                     }
@@ -415,7 +429,9 @@ struct WorkspaceWindowView: View {
         )
         .environment(\.titleBarRegionsBox, session.titleBarRegionsBox)
         .onExitCommand {
-            if session.isWorkspaceSwitcherPresented {
+            if session.shortcutGuideEntries != nil {
+                session.shortcutGuideEntries = nil
+            } else if session.isWorkspaceSwitcherPresented {
                 session.isWorkspaceSwitcherPresented = false
             } else if session.isQuickOpenPresented {
                 session.isQuickOpenPresented = false

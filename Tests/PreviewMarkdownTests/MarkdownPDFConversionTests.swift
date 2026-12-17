@@ -4,7 +4,7 @@ import XCTest
 
 final class MarkdownPDFConversionTests: XCTestCase {
     @MainActor
-    func testLocalExportAndImportPreservesExactSource() async throws {
+    func testPrintPDFAndImportPreservesExactSource() async throws {
         _ = NSApplication.shared
         let destination = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID()).pdf")
         defer { try? FileManager.default.removeItem(at: destination) }
@@ -20,7 +20,8 @@ final class MarkdownPDFConversionTests: XCTestCase {
 
         $$\begin{cases} x^2 & x>0 \\ 0 & x\leq 0 \end{cases}$$
         """#
-        try await MarkdownEditorController().exportPDF(markdown: markdown, title: "Algebra", baseDirectoryURL: nil, to: destination)
+        let data = try await MarkdownPDFExporter.generatePDFData(markdown: markdown, fileName: "Algebra.md")
+        try data.write(to: destination)
         XCTAssertEqual(try MarkdownPDFConversion.markdown(from: destination), markdown)
     }
 }

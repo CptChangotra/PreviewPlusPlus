@@ -7,13 +7,39 @@ extension PDFDocumentEngine {
         return thumbnailCache.thumbnail(for: document, page: page, size: size)
     }
 
-    public func thumbnail(for page: PDFPage, in document: PDFDocument, size: CGSize = CGSize(width: 140, height: 180)) -> NSImage {
-        thumbnailCache.thumbnail(for: document, page: page, size: size)
+    public func thumbnail(
+        for page: PDFPage, in document: PDFDocument, size: CGSize = CGSize(width: 140, height: 180),
+        usesDarkPages: Bool = false
+    ) -> NSImage {
+        thumbnailCache.thumbnail(for: document, page: page, size: size, usesDarkPages: usesDarkPages)
+    }
+
+    @MainActor
+    public func readerThumbnail(
+        for page: PDFPage, in document: PDFDocument, size: CGSize, usesDarkPages: Bool
+    ) async -> NSImage? {
+        let request = ReaderThumbnailRequest(page: page, document: document)
+        let task = Task.detached(priority: .userInitiated) { [self] () -> NSImage? in
+            guard !Task.isCancelled else { return nil }
+            return thumbnail(for: request.page, in: request.document, size: size, usesDarkPages: usesDarkPages)
+        }
+        return await withTaskCancellationHandler {
+            await task.value
+        } onCancel: {
+            task.cancel()
+        }
     }
 
     public func clearThumbnailCache() {
         thumbnailCache.removeAll()
     }
+}
+
+/// Retain the original PDFKit page for background drawing, as PDFKit does for its
+/// own tiles. The request only renders the page and never mutates document state.
+private struct ReaderThumbnailRequest: @unchecked Sendable {
+    let page: PDFPage
+    let document: PDFDocument
 }
 
 final class PDFThumbnailCache {
@@ -25,7 +51,7 @@ final class PDFThumbnailCache {
         images.countLimit = 120
     }
 
-    func thumbnail(for document: PDFDocument, page: PDFPage, size: CGSize) -> NSImage {
+    func thumbnail(for document: PDFDocument, page: PDFPage, size: CGSize, usesDarkPages: Bool = false) -> NSImage {
         let identifier = lock.withLock {
             if let existing = keyByDocument.object(forKey: document) { return existing }
             let created = UUID().uuidString as NSString
@@ -33,12 +59,38 @@ final class PDFThumbnailCache {
             return created
         }
         let pageIdentity = UInt(bitPattern: ObjectIdentifier(page))
-        let key = "\(identifier)#\(pageIdentity)#r\(page.rotation)#\(size.width)x\(size.height)" as NSString
+        let crop = page.bounds(for: .cropBox)
+        let key = "\(identifier)#\(pageIdentity)#r\(page.rotation)#\(crop)#\(size.width)x\(size.height)#\(usesDarkPages)" as NSString
         if let cached = images.object(forKey: key) { return cached }
 
-        let image = page.thumbnail(of: size, for: .cropBox)
+        let image = usesDarkPages
+            ? darkThumbnail(for: page, crop: crop, size: size)
+            : page.thumbnail(of: size, for: .cropBox)
         images.setObject(image, forKey: key)
         return image
+    }
+
+    private func darkThumbnail(for page: PDFPage, crop: CGRect, size: CGSize) -> NSImage {
+        let paper = crop.applying(page.transform(for: .cropBox))
+        guard paper.width > 0, paper.height > 0, size.width > 0, size.height > 0 else {
+            return page.thumbnail(of: size, for: .cropBox)
+        }
+        let scale = min(size.width / paper.width, size.height / paper.height)
+        let pixels = CGSize(width: ceil(paper.width * scale * 2), height: ceil(paper.height * scale * 2))
+        guard let width = Int(exactly: pixels.width), let height = Int(exactly: pixels.height),
+              let colorSpace = CGColorSpace(name: CGColorSpace.sRGB),
+              let context = CGContext(
+                  data: nil, width: width, height: height,
+                  bitsPerComponent: 8, bytesPerRow: 0, space: colorSpace,
+                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+              ) else {
+            return page.thumbnail(of: size, for: .cropBox)
+        }
+        context.scaleBy(x: pixels.width / paper.width, y: pixels.height / paper.height)
+        context.translateBy(x: -paper.minX, y: -paper.minY)
+        PDFPageRendering(isDark: true).draw(page, to: context)
+        guard let image = context.makeImage() else { return page.thumbnail(of: size, for: .cropBox) }
+        return NSImage(cgImage: image, size: CGSize(width: paper.width * scale, height: paper.height * scale))
     }
 
     func removeAll() {

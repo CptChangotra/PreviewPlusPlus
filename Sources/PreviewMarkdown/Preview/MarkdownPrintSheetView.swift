@@ -2,10 +2,9 @@ import AppKit
 import PDFKit
 import PreviewCore
 import SwiftUI
-import UniformTypeIdentifiers
 
-/// Export dialog for Markdown documents with live paginated PDF preview and per-workspace remembered options.
-public struct MarkdownPDFExportSheetView: View {
+/// Markdown print settings with a preview of the pages sent to macOS.
+public struct MarkdownPrintSheetView: View {
     public let markdown: String
     public let fileName: String
     public let baseDirectoryURL: URL?
@@ -17,19 +16,15 @@ public struct MarkdownPDFExportSheetView: View {
     public let resolveImageURL: (@Sendable (String, Bool) -> URL?)?
     public let resolveLinkMeta: (@Sendable (String, Bool) -> MarkdownResolvedLinkMeta)?
     public let onOptionsChanged: (MarkdownPDFExportOptions) -> Void
-    public let onExported: (URL) -> Void
-    public let onCancel: () -> Void
+    public let onClose: () -> Void
 
     @State private var options: MarkdownPDFExportOptions
-    @State private var previewDocument: PDFDocument?
-    @State private var cachedData: (options: MarkdownPDFExportOptions, data: Data)?
+    @State private var preview: (options: MarkdownPDFExportOptions, document: PDFDocument)?
     @State private var isGeneratingPreview = false
-    @State private var isExporting = false
     @State private var progressValue: Double = 0
     @State private var progressStatus: String = ""
     @State private var errorMessage: String?
     @State private var previewTask: Task<Void, Never>?
-    @State private var exportTask: Task<Void, Never>?
 
     public init(
         markdown: String,
@@ -44,8 +39,7 @@ public struct MarkdownPDFExportSheetView: View {
         resolveImageURL: (@Sendable (String, Bool) -> URL?)? = nil,
         resolveLinkMeta: (@Sendable (String, Bool) -> MarkdownResolvedLinkMeta)? = nil,
         onOptionsChanged: @escaping (MarkdownPDFExportOptions) -> Void,
-        onExported: @escaping (URL) -> Void,
-        onCancel: @escaping () -> Void
+        onClose: @escaping () -> Void
     ) {
         self.markdown = markdown
         self.fileName = fileName
@@ -59,8 +53,7 @@ public struct MarkdownPDFExportSheetView: View {
         self.resolveImageURL = resolveImageURL
         self.resolveLinkMeta = resolveLinkMeta
         self.onOptionsChanged = onOptionsChanged
-        self.onExported = onExported
-        self.onCancel = onCancel
+        self.onClose = onClose
     }
 
     public var body: some View {
@@ -91,14 +84,13 @@ public struct MarkdownPDFExportSheetView: View {
         }
         .onDisappear {
             previewTask?.cancel()
-            exportTask?.cancel()
         }
     }
 
     private var optionsSidebar: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                Text("Export as PDF")
+                Text("Print Markdown")
                     .font(.headline)
 
                 sectionBox("Page Setup") {
@@ -228,17 +220,17 @@ public struct MarkdownPDFExportSheetView: View {
         ZStack(alignment: .topTrailing) {
             Color(nsColor: .underPageBackgroundColor)
 
-            if let previewDocument {
+            if let previewDocument = preview?.document {
                 PaginatedPDFPreviewView(document: previewDocument)
             } else if !isGeneratingPreview {
                 ContentUnavailableView(
                     "No Preview Available",
                     systemImage: "doc.richtext",
-                    description: Text(errorMessage ?? "Adjust export options to render preview.")
+                    description: Text(errorMessage ?? "Adjust print options to render preview.")
                 )
             }
 
-            if let previewDocument {
+            if let previewDocument = preview?.document {
                 Text("\(previewDocument.pageCount) \(previewDocument.pageCount == 1 ? "page" : "pages")")
                     .font(.caption.weight(.medium))
                     .monospacedDigit()
@@ -248,7 +240,7 @@ public struct MarkdownPDFExportSheetView: View {
                     .padding(12)
             }
 
-            if isGeneratingPreview || isExporting {
+            if isGeneratingPreview {
                 VStack {
                     Spacer()
                     HStack(spacing: 10) {
@@ -286,34 +278,31 @@ public struct MarkdownPDFExportSheetView: View {
             Spacer()
 
             Button("Cancel") {
-                cancelCurrentOperation()
-                onCancel()
+                onClose()
             }
             .keyboardShortcut(.cancelAction)
 
-            Button("Export…") {
-                startExportFlow()
+            Button("Print…") {
+                printPreview()
             }
             .buttonStyle(.borderedProminent)
             .keyboardShortcut(.defaultAction)
-            .disabled(isExporting)
+            .disabled(preview?.options != options)
         }
     }
 
     private func cancelCurrentOperation() {
         previewTask?.cancel()
         previewTask = nil
-        exportTask?.cancel()
-        exportTask = nil
         isGeneratingPreview = false
-        isExporting = false
     }
 
     private func schedulePreviewGeneration(immediate: Bool) {
         previewTask?.cancel()
         let currentOptions = options
-        if let cachedData, cachedData.options == currentOptions {
-            previewDocument = PDFDocument(data: cachedData.data)
+        isGeneratingPreview = false
+        if preview?.options == currentOptions {
+            errorMessage = nil
             return
         }
 
@@ -350,10 +339,10 @@ public struct MarkdownPDFExportSheetView: View {
                     progressStatus = status
                 }
                 guard !Task.isCancelled, options == currentOptions else { return }
-                cachedData = (currentOptions, data)
-                previewDocument = PDFDocument(data: data)
-                isGeneratingPreview = false
-            } catch is CancellationError {
+                guard let document = PDFDocument(data: data) else {
+                    throw CocoaError(.fileReadCorruptFile)
+                }
+                preview = (currentOptions, document)
                 isGeneratingPreview = false
             } catch {
                 guard !Task.isCancelled else { return }
@@ -363,64 +352,37 @@ public struct MarkdownPDFExportSheetView: View {
         }
     }
 
-    private func startExportFlow() {
-        let baseName = MarkdownPDFExporter.cleanTitleBaseName(from: fileName)
-        let defaultName = baseName.isEmpty ? "Document.pdf" : "\(baseName).pdf"
-
-        let panel = NSSavePanel()
-        panel.allowedContentTypes = [.pdf]
-        panel.nameFieldStringValue = defaultName
-        panel.directoryURL = baseDirectoryURL
-        guard panel.runModal() == .OK, let destination = panel.url else { return }
-
-        let exportOptions = options
-        exportTask?.cancel()
-        errorMessage = nil
-
-        if let cachedData, cachedData.options == exportOptions {
-            do {
-                try cachedData.data.write(to: destination, options: .atomic)
-                onExported(destination)
-            } catch {
-                errorMessage = error.localizedDescription
-            }
+    private func printPreview() {
+        guard let preview, preview.options == options else { return }
+        guard let operation = Self.makePrintOperation(document: preview.document, options: options, fileName: fileName) else {
+            errorMessage = "Could not open the print dialog."
             return
         }
-
-        isExporting = true
-        progressValue = 0.05
-        progressStatus = "Exporting PDF…"
-
-        exportTask = Task { @MainActor in
-            do {
-                let data = try await MarkdownPDFExporter.generatePDFData(
-                    markdown: markdown,
-                    fileName: fileName,
-                    baseDirectoryURL: baseDirectoryURL,
-                    workspaceRootURL: workspaceRootURL,
-                    allowedImageRoots: allowedImageRoots,
-                    isInsideWorkspace: isInsideWorkspace,
-                    loadRemoteImages: loadRemoteImages,
-                    renderHTML: renderHTML,
-                    options: exportOptions,
-                    resolveImageURL: resolveImageURL,
-                    resolveLinkMeta: resolveLinkMeta
-                ) { progress, status in
-                    progressValue = progress
-                    progressStatus = status
-                }
-                try Task.checkCancellation()
-                try data.write(to: destination, options: .atomic)
-                cachedData = (exportOptions, data)
-                isExporting = false
-                onExported(destination)
-            } catch is CancellationError {
-                isExporting = false
-            } catch {
-                isExporting = false
-                errorMessage = error.localizedDescription
-            }
+        if operation.run() {
+            onClose()
         }
+    }
+
+    static func makePrintOperation(
+        document: PDFDocument,
+        options: MarkdownPDFExportOptions,
+        fileName: String
+    ) -> NSPrintOperation? {
+        guard let printInfo = NSPrintInfo.shared.copy() as? NSPrintInfo else { return nil }
+        printInfo.orientation = .portrait
+        printInfo.paperSize = options.paperSize.portraitSize
+        printInfo.orientation = options.orientation == .landscape ? .landscape : .portrait
+        // The paginated PDF already contains the margins chosen in the preview.
+        printInfo.topMargin = 0
+        printInfo.bottomMargin = 0
+        printInfo.leftMargin = 0
+        printInfo.rightMargin = 0
+
+        let operation = document.printOperation(for: printInfo, scalingMode: .pageScaleDownToFit, autoRotate: false)
+        operation?.jobTitle = MarkdownPDFExporter.cleanTitleBaseName(from: fileName)
+        operation?.showsPrintPanel = true
+        operation?.showsProgressPanel = true
+        return operation
     }
 }
 

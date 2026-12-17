@@ -1,5 +1,6 @@
 import AppKit
 import PreviewCore
+import PreviewPDF
 import SwiftUI
 
 struct PreferencesSettingsView: View {
@@ -494,6 +495,7 @@ private struct WorkspacesSettingsTab: View {
 }
 
 private struct PanelsAndViewsSettingsTab: View {
+    @AppStorage(PDFPageAppearance.defaultsKey) private var pdfPageAppearance = PDFPageAppearance.defaultAppearance
     let onShowTextBoxSettings: () -> Void
     @Environment(AppCoordinator.self) private var coordinator
     @State private var appliedBanner = false
@@ -543,6 +545,14 @@ private struct PanelsAndViewsSettingsTab: View {
                 }
 
                 Toggle("Show PDF Page Thumbnails Rail by Default", isOn: binding(\.defaultShowPDFThumbnails))
+            }
+
+            Section("Appearance") {
+                Picker("PDF Page Appearance", selection: $pdfPageAppearance) {
+                    ForEach(PDFPageAppearance.allCases) { appearance in
+                        Text(appearance.title).tag(appearance)
+                    }
+                }
             }
 
             Section("Default PDF Open Zoom") {

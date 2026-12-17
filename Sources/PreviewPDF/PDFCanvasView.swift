@@ -18,6 +18,7 @@ public struct PDFCanvasView: NSViewRepresentable {
     public var eraserSize: CGFloat
     public var cursorColor: NSColor
     public var canvasBackgroundColor: NSColor?
+    public var usesDarkPages: Bool
     public var recognizedPages: [Int: [RecognizedTextLine]]
     public var searchOptions: DocumentFindOptions
     public var searchQuery: String
@@ -93,6 +94,7 @@ public struct PDFCanvasView: NSViewRepresentable {
         eraserMode: PDFEraserMode = .stroke,
         eraserSize: CGFloat = CGFloat(PDFEraserPreferences.defaultSize),
         canvasBackgroundColor: NSColor? = nil,
+        usesDarkPages: Bool = false,
         searchQuery: String = "",
         searchOptions: DocumentFindOptions = DocumentFindOptions(),
         recognizedPages: [Int: [RecognizedTextLine]] = [:],
@@ -165,6 +167,7 @@ public struct PDFCanvasView: NSViewRepresentable {
         self.eraserMode = eraserMode
         self.eraserSize = eraserSize
         self.canvasBackgroundColor = canvasBackgroundColor
+        self.usesDarkPages = usesDarkPages
         self.searchQuery = searchQuery
         self.searchOptions = searchOptions
         self.recognizedPages = recognizedPages

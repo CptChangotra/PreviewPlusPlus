@@ -1,7 +1,6 @@
 import AppKit
 import PreviewCore
 import SwiftUI
-import UniformTypeIdentifiers
 import WebKit
 
 public enum MarkdownArmedFormat: String, Sendable {
@@ -157,45 +156,6 @@ public final class MarkdownEditorController: ObservableObject {
         } else if let textView {
             textView.printView(nil)
         }
-    }
-
-    public func exportPDF(to url: URL) async throws {
-        if let webView {
-            let data = try await webView.pdf()
-            try data.write(to: url, options: .atomic)
-            return
-        }
-        let fallbackMarkdown = textView?.string ?? ""
-        try await exportPDF(markdown: fallbackMarkdown, title: url.deletingPathExtension().lastPathComponent, baseDirectoryURL: url.deletingLastPathComponent(), to: url)
-    }
-
-    public func exportPDF(
-        markdown: String,
-        title: String,
-        baseDirectoryURL: URL?,
-        to url: URL
-    ) async throws {
-        let config = WKWebViewConfiguration()
-        config.websiteDataStore = .nonPersistent()
-        config.defaultWebpagePreferences.allowsContentJavaScript = false
-        config.setURLSchemeHandler(MarkdownLocalImages(), forURLScheme: MarkdownLocalImages.scheme)
-        let offscreen = WKWebView(frame: NSRect(x: 0, y: 0, width: 794, height: 1123), configuration: config)
-        offscreen.appearance = NSAppearance(named: .aqua)
-
-        let html = MarkdownHTMLRenderer(baseDirectoryURL: baseDirectoryURL).renderDocument(markdown, title: title)
-        let loader = OffscreenWebViewLoadDelegate()
-        offscreen.navigationDelegate = loader
-        try await loader.load(html: html, baseURL: baseDirectoryURL, in: offscreen)
-        if MermaidPreview.hasDiagrams(html) {
-            try await MermaidPreview.render(in: offscreen)
-        }
-        if MathJaxPreview.hasMath(html) {
-            try await MathJaxPreview.render(in: offscreen)
-        }
-        try await Task.sleep(for: .milliseconds(60))
-
-        let data = try await offscreen.pdf()
-        try MarkdownPDFConversion.pdfData(data, preserving: markdown).write(to: url, options: .atomic)
     }
 
     public func toggleBold() { applyWrap("**") }

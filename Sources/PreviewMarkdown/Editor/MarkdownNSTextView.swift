@@ -19,6 +19,7 @@ final class MarkdownNSTextView: NSTextView {
     let isolatedUndoManager = UndoManager()
 
     var onPDFLinkHover: ((CGPoint, Bool) -> Void)?
+    private var inlineTitleLabel: NSTextField?
     private var pdfTrackingArea: NSTrackingArea?
     nonisolated(unsafe) private var pdfModifierMonitor: Any?
 
@@ -68,8 +69,42 @@ final class MarkdownNSTextView: NSTextView {
         let maxLineWidth: CGFloat = 680
         let targetInsetX = max(28, floor((newSize.width - maxLineWidth) / 2))
         if abs(textContainerInset.width - targetInsetX) > 1 {
-            textContainerInset = NSSize(width: targetInsetX, height: 24)
+            textContainerInset.width = targetInsetX
         }
+    }
+
+    func setInlineTitle(_ title: String?) {
+        guard inlineTitleLabel?.stringValue != title else { return }
+        if let title {
+            let label = inlineTitleLabel ?? NSTextField(labelWithString: "")
+            if inlineTitleLabel == nil {
+                label.font = .systemFont(ofSize: 28, weight: .semibold)
+                label.usesSingleLineMode = true
+                label.lineBreakMode = .byTruncatingTail
+                addSubview(label)
+                inlineTitleLabel = label
+            }
+            label.stringValue = title
+            label.toolTip = title
+        } else {
+            inlineTitleLabel?.removeFromSuperview()
+            inlineTitleLabel = nil
+        }
+        // The text container reserves room for the label so it scrolls with the editor without entering text storage.
+        textContainerInset.height = inlineTitleLabel == nil ? 24 : 68
+        needsLayout = true
+    }
+
+    override func layout() {
+        super.layout()
+        guard let label = inlineTitleLabel, let textContainer else { return }
+        let x = textContainerOrigin.x + textContainer.lineFragmentPadding
+        label.frame = NSRect(
+            x: x,
+            y: 24,
+            width: max(0, bounds.width - 2 * x),
+            height: label.intrinsicContentSize.height
+        )
     }
 
     override func drawBackground(in rect: NSRect) {

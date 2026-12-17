@@ -98,12 +98,14 @@ public struct MarkdownWorkspaceView: View {
     }
 
     public var body: some View {
+        let inlineTitle = MarkdownPDFExporter.cleanTitleBaseName(from: title)
         VStack(spacing: 0) {
             HStack(spacing: 0) {
                 if viewMode == .edit || viewMode == .split {
                     ZStack(alignment: .bottomLeading) {
                         MarkdownEditorView(
                             text: $text,
+                            inlineTitle: inlineTitle,
                             workspaceFileNames: workspaceFileNames,
                             controller: controller,
                             armedFormat: armedFormat,
@@ -159,6 +161,7 @@ public struct MarkdownWorkspaceView: View {
                     MarkdownWebPreviewView(
                         markdown: text,
                         title: title,
+                        inlineTitle: inlineTitle,
                         baseDirectoryURL: baseDirectoryURL,
                         workspaceRootURL: workspaceRootURL,
                         allowedImageRoots: allowedImageRoots,

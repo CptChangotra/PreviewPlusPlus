@@ -278,6 +278,67 @@ extension AppCoordinator {
         NSRunningApplication.current.activate(options: [])
     }
 
+    func toggleShortcutGuide(in preferredSession: WorkspaceSessionController? = nil) {
+        if let panel = shortcutGuideWindow, panel.isKeyWindow {
+            panel.close()
+            return
+        }
+
+        if let session = preferredSession ?? activeSession,
+           let window = window(forSession: session), window.isKeyWindow, window.attachedSheet == nil {
+            if session.shortcutGuideEntries != nil {
+                session.shortcutGuideEntries = nil
+            } else {
+                let entries = ShortcutGuideCatalog.entries(from: NSApp.mainMenu)
+                session.isQuickOpenPresented = false
+                session.isWorkspaceSwitcherPresented = false
+                if session.isTabSwitcherPresented { session.cancelTabSwitcher() }
+                session.shortcutGuideEntries = entries
+            }
+            return
+        }
+
+        let entries = ShortcutGuideCatalog.entries(from: NSApp.mainMenu)
+        let panel: NSPanel
+        if let existing = shortcutGuideWindow {
+            panel = existing
+        } else {
+            panel = ShortcutGuidePanel(
+                contentRect: NSRect(x: 0, y: 0, width: SearchPaletteSurface.width, height: 402),
+                styleMask: .borderless,
+                backing: .buffered,
+                defer: false
+            )
+            panel.title = "Keyboard Shortcuts"
+            panel.isFloatingPanel = true
+            panel.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
+            panel.isMovableByWindowBackground = true
+            panel.isOpaque = false
+            panel.backgroundColor = .clear
+            panel.hasShadow = true
+            panel.isReleasedWhenClosed = false
+            panel.isRestorable = false
+            panel.isExcludedFromWindowsMenu = true
+            shortcutGuideWindow = panel
+        }
+        let contentSize = panel.contentRect(forFrameRect: panel.frame).size
+        let hosting = NSHostingController(
+            rootView: ShortcutGuideView(entries: entries, onClose: { [weak panel] in panel?.close() })
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                .modifier(SearchPaletteSurface())
+        )
+        hosting.sizingOptions = .minSize
+        panel.contentViewController = hosting
+        panel.setContentSize(contentSize)
+        if let screen = NSApp.keyWindow?.screen ?? NSScreen.main {
+            let frame = screen.visibleFrame
+            let topOffset = min(48, max(0, (frame.height - panel.frame.height) / 2))
+            panel.setFrameOrigin(NSPoint(x: frame.midX - panel.frame.width / 2,
+                                         y: frame.midY - panel.frame.height / 2 + topOffset))
+        }
+        panel.makeKeyAndOrderFront(nil)
+    }
+
     /// Opens a fresh independent window that counts down 5 seconds before defaulting to the previous workspace.
     public func createEmptyWindowID(startWorkspaceCountdown: Bool = true) -> UUID {
         createStartupWindowID(startWorkspaceCountdown: startWorkspaceCountdown)

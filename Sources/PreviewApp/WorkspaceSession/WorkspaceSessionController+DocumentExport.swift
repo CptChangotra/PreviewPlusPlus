@@ -17,7 +17,7 @@ extension WorkspaceSessionController {
             op.showsProgressPanel = true
             op.run()
         case .markdown:
-            isMarkdownPDFExportSheetPresented = true
+            isMarkdownPrintSheetPresented = true
         case .image:
             if let image = NSImage(contentsOf: tab.fileURL) {
                 let imageView = NSImageView(frame: NSRect(origin: .zero, size: image.size))
@@ -53,7 +53,7 @@ extension WorkspaceSessionController {
     }
 
     public func exportActiveDocumentAsPDF(flattenAnnotations: Bool = false) {
-        guard let tab = activeTab else { return }
+        guard let tab = activeTab, tab.kind == .pdf, let doc = pdfDocuments[tab.id] else { return }
         let panel = NSSavePanel()
         panel.allowedContentTypes = [.pdf]
         let baseName = tab.fileURL.deletingPathExtension().lastPathComponent
@@ -61,47 +61,19 @@ extension WorkspaceSessionController {
         panel.directoryURL = tab.fileURL.deletingLastPathComponent()
         guard panel.runModal() == .OK, let dest = panel.url else { return }
 
-        switch tab.kind {
-        case .pdf:
-            guard let doc = pdfDocuments[tab.id] else { return }
-            if dest.resolvingSymlinksInPath() == tab.fileURL.resolvingSymlinksInPath() {
-                if flattenAnnotations {
-                    showStatus("Choose another file for the flattened copy.")
-                } else {
-                    _ = saveDocument(tab.id)
-                }
-                return
+        if dest.resolvingSymlinksInPath() == tab.fileURL.resolvingSymlinksInPath() {
+            if flattenAnnotations {
+                showStatus("Choose another file for the flattened copy.")
+            } else {
+                _ = saveDocument(tab.id)
             }
-            do {
-                try coordinator.pdfEngine.save(doc, to: dest, flattenAnnotations: flattenAnnotations)
-                showStatus("Exported \(dest.lastPathComponent)")
-            } catch {
-                showStatus("Export failed: \(error.localizedDescription)")
-            }
-        case .markdown:
-            let rawMarkdown = markdownTexts[tab.id]
-                ?? (try? String(contentsOf: tab.fileURL, encoding: .utf8))
-                ?? ""
-            let baseDir = tab.fileURL.deletingLastPathComponent()
-            let title = tab.title
-            let controller = markdownController(for: tab.id)
-            Task { @MainActor [weak self] in
-                guard let self else { return }
-                do {
-                    try await controller.exportPDF(
-                        markdown: rawMarkdown,
-                        title: title,
-                        baseDirectoryURL: baseDir,
-                        to: dest
-                    )
-                    self.refreshFileTree()
-                    self.showStatus("Exported \(dest.lastPathComponent)")
-                } catch {
-                    self.showStatus("Export PDF failed: \(error.localizedDescription)")
-                }
-            }
-        case .epub, .image, .graph, .unsupported:
-            break
+            return
+        }
+        do {
+            try coordinator.pdfEngine.save(doc, to: dest, flattenAnnotations: flattenAnnotations)
+            showStatus("Exported \(dest.lastPathComponent)")
+        } catch {
+            showStatus("Export failed: \(error.localizedDescription)")
         }
     }
 

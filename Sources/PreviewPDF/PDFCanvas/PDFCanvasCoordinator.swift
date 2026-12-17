@@ -9,6 +9,7 @@ extension PDFCanvasView {
         private var clickMonitor: DocumentClickMonitor?
         private var lastRevision: Int = -1
         private var lastAnnotationRevision: Int = -1
+        var isRestoringPageAppearance = false
         var lastZoomRevision: Int = 0
         var lastFitRevision: Int = 0
         var lastFitWidthRevision: Int = 0
@@ -68,12 +69,7 @@ extension PDFCanvasView {
             clickMonitor = DocumentClickMonitor(view: pdfView, onClick: parent.onDocumentClick)
             pdfView.autoScales = false
             pdfView.displaysPageBreaks = true
-            pdfView.backgroundColor = parent.canvasBackgroundColor ?? NSColor(name: nil) { appearance in
-                if appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua {
-                    return NSColor(calibratedRed: 0.094, green: 0.094, blue: 0.096, alpha: 1.0)
-                }
-                return NSColor(calibratedRed: 0.880, green: 0.880, blue: 0.886, alpha: 1.0)
-            }
+            updatePageAppearance(in: pdfView, refreshExistingTiles: false)
             pdfView.delegate = self
             pdfView.pageOverlayViewProvider = self
             pdfView.coordinator = self
@@ -171,10 +167,13 @@ extension PDFCanvasView {
             pdfView.cursorColor = configuration.cursorColor
             pdfView.pendingPlacementImage = configuration.pendingPlacementImage
             pdfView.updateCursorBadgeVisibility()
-            pdfView.documentView?.unregisterDraggedTypes()
-            if let backgroundColor = configuration.canvasBackgroundColor, pdfView.backgroundColor != backgroundColor {
-                pdfView.backgroundColor = backgroundColor
-            }
+            let editorHadFocus = pdfView.inlineTextEditor?.textView === pdfView.window?.firstResponder
+                && pdfView.inlineTextEditor != nil
+            updatePageAppearance(
+                in: pdfView,
+                refreshExistingTiles: pdfView.document === configuration.document
+                    && lastRevision == configuration.documentRevision
+            )
 
             let layoutChanged = updateReadingLayout(for: configuration.zoomMode, in: pdfView)
             if layoutChanged && configuration.zoomMode == .custom {
@@ -186,6 +185,7 @@ extension PDFCanvasView {
             }
 
             updateDocument(in: pdfView)
+            pdfView.documentView?.unregisterDraggedTypes()
             updateZoom(in: pdfView, layoutChanged: layoutChanged)
             if !(liveResizeActive && sameDocAndSearch) {
                 updateSearch(in: pdfView)
@@ -195,10 +195,28 @@ extension PDFCanvasView {
                 pdfView.endLiveImageTransformIfNeeded()
             }
             pdfView.syncTextBoxEditor(configuration.textBoxEditing)
+            if editorHadFocus { pdfView.focusTextBoxEditor() }
             pdfView.positionTextBoxGrips()
             if pdfView.isHidden {
                 pdfView.isHidden = false
             }
+        }
+
+        private static let defaultCanvasBackground = NSColor(name: nil) { appearance in
+            if appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua {
+                return NSColor(calibratedRed: 0.094, green: 0.094, blue: 0.096, alpha: 1.0)
+            }
+            return NSColor(calibratedRed: 0.880, green: 0.880, blue: 0.886, alpha: 1.0)
+        }
+
+        private func updatePageAppearance(in pdfView: InteractivePDFView, refreshExistingTiles: Bool) {
+            let background = parent.usesDarkPages
+                ? NSColor(cgColor: PDFPageRendering.darkPaperColor) ?? .darkGray
+                : parent.canvasBackgroundColor ?? Self.defaultCanvasBackground
+            if pdfView.backgroundColor != background {
+                pdfView.backgroundColor = background
+            }
+            pdfView.setDarkPages(parent.usesDarkPages, refreshExistingTiles: refreshExistingTiles)
         }
 
         private func updateDocument(in pdfView: PDFView) {
@@ -313,7 +331,7 @@ extension PDFCanvasView {
         }
 
         @objc func handleSelectionChange(_ notification: Notification) {
-            guard let pdfView = notification.object as? PDFView else { return }
+            guard !isRestoringPageAppearance, let pdfView = notification.object as? PDFView else { return }
             parent.onSelectionChanged?(pdfView.currentSelection)
         }
     }
