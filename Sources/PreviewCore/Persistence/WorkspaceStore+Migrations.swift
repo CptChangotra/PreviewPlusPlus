@@ -344,6 +344,19 @@ extension WorkspaceStore {
                 try db.execute("INSERT INTO schema_version (version) VALUES (14);")
             }
         }
+
+        if currentVersion < 15 {
+            try db.inTransaction {
+                try db.execute("""
+                    CREATE TABLE IF NOT EXISTS epub_book_preferences (
+                        file_path TEXT PRIMARY KEY,
+                        state_json TEXT NOT NULL,
+                        updated_at REAL NOT NULL
+                    );
+                    """)
+                try db.execute("INSERT INTO schema_version (version) VALUES (15);")
+            }
+        }
     }
 
     private func migrateLegacySplit(tabs: String, panes: String, scope: String) throws {
