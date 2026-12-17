@@ -39,13 +39,7 @@ struct QuickOpenAddressBar: View {
     }
 
     var body: some View {
-        ZStack(alignment: .top) {
-            Color.black.opacity(0.22)
-                .ignoresSafeArea()
-                .onTapGesture {
-                    onDismiss()
-                }
-
+        SearchPaletteOverlay(onDismiss: onDismiss) {
             VStack(spacing: 0) {
                 HStack(spacing: 10) {
                     let wsColor = session.headerColor.swiftUIColor
@@ -223,7 +217,7 @@ struct QuickOpenAddressBar: View {
                             }
                             .padding(6)
                         }
-                        .frame(maxHeight: 320)
+                        .frame(maxHeight: SearchPaletteSurface.resultsHeight)
                         .onChange(of: selectedIndex) { _, newIdx in
                             let list = results
                             guard list.indices.contains(newIdx) else { return }
@@ -265,15 +259,6 @@ struct QuickOpenAddressBar: View {
                 .padding(.horizontal, 12)
                 .padding(.vertical, 7)
             }
-            .frame(width: 560)
-            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-            .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .strokeBorder(AppSurfaceColors.islandBorderStroke, lineWidth: 1)
-            )
-            .shadow(color: .black.opacity(0.24), radius: 28, y: 12)
-            .padding(.top, 76)
         }
         .onAppear {
             selectedIndex = 0
@@ -409,16 +394,16 @@ struct QuickOpenAddressBar: View {
     }
 }
 
-/// Owns the AppKit field editor so Quick Open can take focus after the overlay joins the window.
+/// Owns the AppKit field editor so search can take focus after the field joins its window.
 struct QuickOpenSearchField: NSViewRepresentable {
     @Binding var text: String
     var placeholder: String
     var focusRequest: Int
     var isPresented: () -> Bool
     var onStep: (Int) -> Void
-    var onSubmit: (Bool) -> Void
+    var onSubmit: ((Bool) -> Void)?
     var onCancel: () -> Void
-    var onBackspaceOnEmpty: () -> Void
+    var onBackspaceOnEmpty: (() -> Void)?
 
     func makeCoordinator() -> Coordinator {
         Coordinator(self)
@@ -431,6 +416,7 @@ struct QuickOpenSearchField: NSViewRepresentable {
         field.drawsBackground = false
         field.focusRingType = .none
         field.font = .systemFont(ofSize: 14.5)
+        field.setAccessibilityLabel(placeholder)
         field.usesSingleLineMode = true
         field.lineBreakMode = .byTruncatingTail
         field.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
@@ -445,6 +431,7 @@ struct QuickOpenSearchField: NSViewRepresentable {
     func updateNSView(_ field: SearchTextField, context: Context) {
         context.coordinator.parent = self
         field.placeholderString = placeholder
+        field.setAccessibilityLabel(placeholder)
         if let editor = field.currentEditor() as? NSTextView {
             if !editor.hasMarkedText(), editor.string != text {
                 editor.string = text
@@ -514,11 +501,13 @@ struct QuickOpenSearchField: NSViewRepresentable {
             case #selector(NSResponder.moveUp(_:)):
                 parent.onStep(-1)
             case #selector(NSResponder.insertNewline(_:)):
-                parent.onSubmit(NSEvent.modifierFlags.contains(.command))
+                guard let onSubmit = parent.onSubmit else { return false }
+                onSubmit(NSEvent.modifierFlags.contains(.command))
             case #selector(NSResponder.cancelOperation(_:)):
                 parent.onCancel()
             case #selector(NSResponder.deleteBackward(_:)) where textView.string.isEmpty:
-                parent.onBackspaceOnEmpty()
+                guard let onBackspaceOnEmpty = parent.onBackspaceOnEmpty else { return false }
+                onBackspaceOnEmpty()
             default:
                 return false
             }

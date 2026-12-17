@@ -5,6 +5,11 @@ extension MarkdownHTMLRenderer {
         renderDocument(bodyHTML: renderBodyHTML(markdown), title: title)
     }
 
+    func renderPreviewBodyHTML(_ bodyHTML: String, inlineTitle: String?) -> String {
+        guard let inlineTitle, !inlineTitle.isEmpty else { return bodyHTML }
+        return "<h1 class=\"note-title\">\(escapeHTML(inlineTitle))</h1>\n\(bodyHTML)"
+    }
+
     func renderDocument(bodyHTML: String, title: String) -> String {
         let imgSrcPolicy = context.loadRemoteImages
             ? "file: http: https: previewpp-image:"
@@ -73,6 +78,7 @@ extension MarkdownHTMLRenderer {
             font-weight: 650;
         }
         h1 { font-size: 1.85em; border-bottom: 1px solid var(--border); padding-bottom: 0.3em; margin-top: 0.2em; }
+        h1.note-title { font-size: 2em; margin: 0 0 0.5em; border: 0; padding: 0; overflow-wrap: anywhere; }
         h2 { font-size: 1.45em; }
         h3 { font-size: 1.2em; }
         p { margin: 0.75em 0; }

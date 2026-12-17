@@ -106,9 +106,9 @@ public struct MarkdownPDFExportOptions: Codable, Equatable, Sendable {
 
         public var bodyPointSize: Double {
             switch self {
-            case .small: 13.0
-            case .normal: 15.0
-            case .large: 17.5
+            case .small: 10.0
+            case .normal: 11.5
+            case .large: 14.0
             }
         }
     }

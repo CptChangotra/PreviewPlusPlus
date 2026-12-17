@@ -1,0 +1,259 @@
+import AppKit
+import CoreText
+import PDFKit
+@testable import PreviewPDF
+import XCTest
+
+final class PDFPageRenderingTests: XCTestCase {
+    func testPDFDarkModeDefaultsOffEvenWhenSystemIsDark() {
+        XCTAssertFalse(PDFPageAppearance.defaultAppearance.usesDarkPages(systemIsDark: true))
+    }
+
+    func testAppearanceResolvesSystemAndExplicitOverrides() {
+        for systemIsDark in [false, true] {
+            XCTAssertEqual(PDFPageAppearance.followSystem.usesDarkPages(systemIsDark: systemIsDark), systemIsDark)
+            XCTAssertFalse(PDFPageAppearance.alwaysLight.usesDarkPages(systemIsDark: systemIsDark))
+            XCTAssertTrue(PDFPageAppearance.alwaysDark.usesDarkPages(systemIsDark: systemIsDark))
+        }
+    }
+
+    @MainActor
+    func testCanvasInvertsVectorMarksAndPaperAtDifferentScales() throws {
+        let doc = try XCTUnwrap(PDFDocument(data: makePDFData()))
+        let page = try XCTUnwrap(doc.page(at: 0))
+        let view = InteractivePDFView()
+        view.document = doc
+
+        for scale: CGFloat in [1, 2, 8, 16] {
+            let light = try render(scale: scale) { view.draw(page, to: $0) }
+            view.setDarkPages(true, refreshExistingTiles: true)
+            let dark = try render(scale: scale) { view.draw(page, to: $0) }
+            view.setDarkPages(false, refreshExistingTiles: true)
+
+            XCTAssertEqual(pixel(in: light, x: 5, y: 30, scale: scale), [255, 255, 255])
+            XCTAssertEqual(pixel(in: light, x: 15, y: 30, scale: scale), [0, 0, 0])
+            XCTAssertEqual(pixel(in: dark, x: 5, y: 30, scale: scale), [30, 30, 30])
+            XCTAssertEqual(pixel(in: dark, x: 15, y: 30, scale: scale), [255, 255, 255])
+            // The one-point-wide mark retains the same edge after color inversion.
+            for x in 14 * Int(scale)..<17 * Int(scale) {
+                let lightChannel = Double(pixel(in: light, x: x, y: 30 * Int(scale))[0])
+                let darkChannel = Double(pixel(in: dark, x: x, y: 30 * Int(scale))[0])
+                XCTAssertEqual(darkChannel, 30 + 225 * (1 - lightChannel / 255), accuracy: 1)
+            }
+            XCTAssertEqual(Double(pixel(in: dark, x: 9, y: 30, scale: scale)[0]), 142, accuracy: 1)
+        }
+    }
+
+    @MainActor
+    func testInversionPreservesImagesInFormsAndInlineImagesWithClips() throws {
+        let doc = try makeImageFixture()
+        let page = try XCTUnwrap(doc.page(at: 0))
+        let light = try render(scale: 1) { PDFPageRendering(isDark: false).draw(page, to: $0) }
+        let dark = try render(scale: 1) { PDFPageRendering(isDark: true).draw(page, to: $0) }
+        let imageRegions = try XCTUnwrap(PDFImageRegions.path(for: page))
+
+        // The form draws a red image twice, with overlap. A clip trims both copies.
+        for x in [9, 15, 20] {
+            XCTAssertTrue(imageRegions.contains(CGPoint(x: x, y: 30)))
+            XCTAssertEqual(pixel(in: light, x: x, y: 30), [255, 0, 0])
+            XCTAssertEqual(pixel(in: dark, x: x, y: 30), [255, 0, 0])
+        }
+        // An inline image follows the form and sits outside the former clip.
+        XCTAssertEqual(pixel(in: light, x: 30, y: 30), [0, 255, 0])
+        XCTAssertEqual(pixel(in: dark, x: 30, y: 30), [0, 255, 0])
+        for x in [3, 5, 23, 35] {
+            XCTAssertFalse(imageRegions.contains(CGPoint(x: x, y: 30)))
+            XCTAssertEqual(pixel(in: dark, x: x, y: 30), [30, 30, 30])
+        }
+        XCTAssertEqual(pixel(in: dark, x: 38, y: 30), [255, 255, 255])
+    }
+
+    @MainActor
+    func testDarkThumbnailKeepsImageColorsWithRotatedCrop() async throws {
+        let doc = try makeImageFixture()
+        let page = try XCTUnwrap(doc.page(at: 0))
+        page.setBounds(CGRect(x: 2, y: 10, width: 36, height: 40), for: .cropBox)
+        page.rotation = 90
+        let thumbnail = await PDFDocumentEngine().readerThumbnail(
+            for: page, in: doc, size: CGSize(width: 40, height: 40), usesDarkPages: true
+        )
+        let image = try XCTUnwrap(thumbnail)
+        let cgImage = try XCTUnwrap(image.cgImage(forProposedRect: nil, context: nil, hints: nil))
+        let bitmap = NSBitmapImageRep(cgImage: cgImage)
+        let transform = page.transform(for: .cropBox)
+        let imagePoint = CGPoint(x: 15, y: 30).applying(transform)
+        let paperPoint = CGPoint(x: 5, y: 30).applying(transform)
+        let preserved = try XCTUnwrap(bitmap.colorAt(x: Int(imagePoint.x * 2), y: bitmap.pixelsHigh - 1 - Int(imagePoint.y * 2)))
+        XCTAssertGreaterThan(preserved.redComponent, 0.95)
+        XCTAssertLessThan(preserved.greenComponent, 0.05)
+        XCTAssertLessThan(preserved.blueComponent, 0.05)
+        XCTAssertEqual(cgImage.colorSpace?.name as String?, CGColorSpace.sRGB as String)
+        XCTAssertEqual(
+            pixel(in: cgImage, x: Int(paperPoint.x * 2), y: cgImage.height - 1 - Int(paperPoint.y * 2)),
+            [30, 30, 30]
+        )
+    }
+
+    @MainActor
+    func testImageStampsKeepTheirColorsInDarkMode() throws {
+        let doc = try XCTUnwrap(PDFDocument(data: makePDFData()))
+        let page = try XCTUnwrap(doc.page(at: 0))
+        let image = try render(scale: 1) { context in
+            context.setFillColor(gray: 1, alpha: 1)
+            context.fill(CGRect(x: 0, y: 0, width: 40, height: 60))
+            context.setFillColor(red: 0, green: 0, blue: 1, alpha: 1)
+            context.fill(CGRect(x: 8, y: 12, width: 24, height: 36))
+        }
+        let draft = ImageObjectDraft(
+            image: ImageObjectSource(cgImage: image), size: CGSize(width: 12, height: 12),
+            center: CGPoint(x: 28, y: 30), pageIndex: 0
+        )
+        let stamp = PDFImageStampStore.compileAnnotation(for: draft, matching: page)
+        page.addAnnotation(stamp)
+
+        let light = try render(scale: 1) { PDFPageRendering(isDark: false).draw(page, to: $0) }
+        let dark = try render(scale: 1) { PDFPageRendering(isDark: true).draw(page, to: $0) }
+        XCTAssertEqual(pixel(in: light, x: 28, y: 30), [0, 0, 255])
+        XCTAssertEqual(pixel(in: dark, x: 28, y: 30), [0, 0, 255])
+        XCTAssertEqual(pixel(in: dark, x: 23, y: 30), [255, 255, 255])
+        XCTAssertEqual(pixel(in: dark, x: 5, y: 30), [30, 30, 30])
+    }
+
+    @MainActor
+    func testTogglingKeepsDocumentViewportAndOutputColors() throws {
+        let sourceURL = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".pdf")
+        defer { try? FileManager.default.removeItem(at: sourceURL) }
+        let source = try makePDFData(pageCount: 3)
+        try source.write(to: sourceURL)
+        let doc = try XCTUnwrap(PDFDocument(url: sourceURL))
+        let page = try XCTUnwrap(doc.page(at: 1))
+        let view = InteractivePDFView(frame: NSRect(x: 0, y: 0, width: 120, height: 100))
+        view.displayMode = .singlePage
+        view.document = doc
+        view.scaleFactor = 4
+        view.go(to: page)
+        view.layoutDocumentView()
+        let clip = try XCTUnwrap(view.documentView?.enclosingScrollView?.contentView)
+        clip.scroll(to: CGPoint(x: 30, y: 20))
+        let scrollPosition = clip.bounds.origin
+        let hit = try XCTUnwrap(page.selection(for: NSRange(location: 0, length: 1)))
+        view.setCurrentSelection(hit, animate: false)
+        view.highlightedSelections = [hit]
+
+        view.setDarkPages(true, refreshExistingTiles: true)
+
+        XCTAssertTrue(view.document === doc)
+        XCTAssertTrue(view.currentPage === page)
+        XCTAssertEqual(view.scaleFactor, 4)
+        XCTAssertEqual(view.currentSelection?.string, hit.string)
+        XCTAssertEqual(view.highlightedSelections?.first?.string, hit.string)
+        XCTAssertEqual(view.documentView?.enclosingScrollView?.contentView.bounds.origin, scrollPosition)
+        let screen = try render(scale: 1) { view.draw(page, to: $0) }
+        let export = try XCTUnwrap(PDFDocument(data: XCTUnwrap(doc.dataRepresentation())))
+        let exportedPage = try XCTUnwrap(export.page(at: 1))
+        let original = try render(scale: 1) { context in
+            context.setFillColor(CGColor(gray: 1, alpha: 1))
+            context.fill(CGRect(x: 0, y: 0, width: 40, height: 60))
+            exportedPage.draw(with: .cropBox, to: context)
+        }
+
+        XCTAssertEqual(pixel(in: screen, x: 15, y: 30), [255, 255, 255])
+        XCTAssertEqual(pixel(in: original, x: 15, y: 30), [0, 0, 0])
+        XCTAssertEqual(try Data(contentsOf: sourceURL), source)
+    }
+
+    @MainActor
+    func testPasswordProtectedPageUsesAppearanceAfterUnlock() throws {
+        let doc = try XCTUnwrap(PDFDocument(data: makePDFData()))
+        let data = try XCTUnwrap(doc.dataRepresentation(options: [
+            PDFDocumentWriteOption.ownerPasswordOption: "owner-password",
+            PDFDocumentWriteOption.userPasswordOption: "reader-password"
+        ]))
+        let locked = try XCTUnwrap(PDFDocument(data: data))
+        XCTAssertTrue(locked.isLocked)
+        let view = InteractivePDFView()
+        view.document = locked
+        view.setDarkPages(true, refreshExistingTiles: true)
+
+        XCTAssertTrue(locked.unlock(withPassword: "reader-password"))
+        let page = try XCTUnwrap(locked.page(at: 0))
+        let image = try render(scale: 1) { view.draw(page, to: $0) }
+        XCTAssertEqual(pixel(in: image, x: 5, y: 30), [30, 30, 30])
+        XCTAssertEqual(pixel(in: image, x: 15, y: 30), [255, 255, 255])
+    }
+
+    private func makeImageFixture() throws -> PDFDocument {
+        func stream(_ dictionary: String, _ contents: String) -> String {
+            "<< \(dictionary) /Length \(contents.utf8.count) >>\nstream\n\(contents)\nendstream"
+        }
+        let objects = [
+            "<< /Type /Catalog /Pages 2 0 R >>",
+            "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 40 60] /Resources << /XObject << /F 5 0 R /Img 6 0 R >> >> /Contents 4 0 R >>",
+            stream("", """
+            q 8 20 13 20 re W n 1 0 0 1 3 0 cm /F Do 1 0 0 1 8 0 cm /F Do Q
+            q 5 0 0 10 27 25 cm
+            BI /W 1 /H 1 /CS /RGB /BPC 8 /F /AHx ID 00ff00> EI
+            Q
+            0 g 37 25 3 10 re f
+            """),
+            stream("/Type /XObject /Subtype /Form /BBox [0 0 14 20] /Matrix [1 0 0 1 0 20]", "14 0 0 20 0 0 cm /Img Do"),
+            stream("/Type /XObject /Subtype /Image /Width 1 /Height 1 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /ASCIIHexDecode", "ff0000>")
+        ]
+        var data = Data("%PDF-1.4\n".utf8)
+        var offsets: [Int] = []
+        for (index, object) in objects.enumerated() {
+            offsets.append(data.count)
+            data.append(Data("\(index + 1) 0 obj\n\(object)\nendobj\n".utf8))
+        }
+        let xref = data.count
+        data.append(Data("xref\n0 \(objects.count + 1)\n0000000000 65535 f \n".utf8))
+        for offset in offsets {
+            data.append(Data(String(format: "%010d 00000 n \n", offset).utf8))
+        }
+        data.append(Data("trailer\n<< /Size \(objects.count + 1) /Root 1 0 R >>\nstartxref\n\(xref)\n%%EOF\n".utf8))
+        return try XCTUnwrap(PDFDocument(data: data))
+    }
+
+    @MainActor
+    private func makePDFData(pageCount: Int = 1) throws -> Data {
+        let data = NSMutableData()
+        let consumer = try XCTUnwrap(CGDataConsumer(data: data))
+        var bounds = CGRect(x: 0, y: 0, width: 40, height: 60)
+        let context = try XCTUnwrap(CGContext(consumer: consumer, mediaBox: &bounds, nil))
+        for _ in 0..<pageCount {
+            context.beginPDFPage(nil)
+            context.setFillColor(CGColor(gray: 0, alpha: 1))
+            context.fill(CGRect(x: 15, y: 0, width: 1, height: 60))
+            context.setFillColor(CGColor(srgbRed: 0.5, green: 0.5, blue: 0.5, alpha: 1))
+            context.fill(CGRect(x: 8, y: 25, width: 3, height: 10))
+            context.setFillColor(CGColor(gray: 0, alpha: 1))
+            context.textPosition = CGPoint(x: 22, y: 5)
+            let label = NSAttributedString(string: "A", attributes: [
+                .font: NSFont.systemFont(ofSize: 8)
+            ])
+            CTLineDraw(CTLineCreateWithAttributedString(label), context)
+            context.endPDFPage()
+        }
+        context.closePDF()
+        return data as Data
+    }
+
+    private func render(scale: CGFloat, draw: (CGContext) -> Void) throws -> CGImage {
+        let colorSpace = try XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB))
+        let context = try XCTUnwrap(CGContext(
+            data: nil, width: Int(40 * scale), height: Int(60 * scale),
+            bitsPerComponent: 8, bytesPerRow: 0, space: colorSpace,
+            bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue
+        ))
+        context.scaleBy(x: scale, y: scale)
+        draw(context)
+        return try XCTUnwrap(context.makeImage())
+    }
+
+    private func pixel(in image: CGImage, x: Int, y: Int, scale: CGFloat = 1) -> [UInt8] {
+        let bytes = CFDataGetBytePtr(image.dataProvider?.data)
+        let offset = y * Int(scale) * image.bytesPerRow + x * Int(scale) * 4
+        return (0..<3).map { bytes?[offset + $0] ?? 0 }
+    }
+}

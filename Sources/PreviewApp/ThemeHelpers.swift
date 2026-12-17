@@ -124,6 +124,48 @@ enum AppSurfaceColors {
     })
 }
 
+struct SearchPaletteOverlay<Content: View>: View {
+    let onDismiss: () -> Void
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        ZStack(alignment: .top) {
+            Color.black.opacity(0.22)
+                .ignoresSafeArea()
+                .onTapGesture(perform: onDismiss)
+
+            content()
+                .frame(maxWidth: SearchPaletteSurface.width)
+                .modifier(SearchPaletteSurface())
+                .shadow(color: .black.opacity(0.24), radius: 28, y: 12)
+                .padding(.horizontal, 12)
+                .padding(.top, 76)
+        }
+    }
+}
+
+struct SearchPaletteSurface: ViewModifier {
+    static let width: CGFloat = 560
+    static let resultsHeight: CGFloat = 320
+
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
+        Group {
+            if reduceTransparency {
+                content.background(Color(nsColor: AppSurfaceColors.sidePanelBackground), in: shape)
+            } else {
+                content.clipShape(shape).glassEffect(.regular, in: shape)
+            }
+        }
+        .overlay {
+            shape.strokeBorder(AppSurfaceColors.islandBorderStroke, lineWidth: 1)
+                .allowsHitTesting(false)
+        }
+    }
+}
+
 extension WorkspaceColor {
     public var swiftUIColor: Color {
         let c = rgb
@@ -211,11 +253,15 @@ struct KeycapShortcutView: View {
     let shortcut: String
     var isActive: Bool = false
 
-    private var tokens: [String] {
-        shortcut.map { String($0) }
+    nonisolated static func tokens(for shortcut: String) -> [String] {
+        let modifiers = shortcut.prefix { "⌘⇧⌥⌃".contains($0) }
+        let key = shortcut.dropFirst(modifiers.count)
+        let label = key.hasPrefix(" + ") ? key.dropFirst(3) : key
+        return modifiers.map(String.init) + (label.isEmpty ? [] : [String(label)])
     }
 
     var body: some View {
+        let tokens = Self.tokens(for: shortcut)
         HStack(spacing: 2) {
             ForEach(tokens.indices, id: \.self) { idx in
                 KeycapTokenChip(token: tokens[idx], isActive: isActive)

@@ -8,6 +8,43 @@ final class PreviewMarkdownTests: XCTestCase {
     private let highlighter = MarkdownSyntaxHighlighter()
     private let autocomplete = MarkdownAutocompleteEngine()
 
+    func testPreviewPlacesLiteralFilenameBeforeMarkdownHeadings() {
+        let filename = "Draft 2.1 & <notes>.MARKDOWN"
+        let title = MarkdownPDFExporter.cleanTitleBaseName(from: filename)
+        let bodyHTML = renderer.renderBodyHTML("# Draft contents\n\nBody text.")
+        let preview = renderer.renderPreviewBodyHTML(bodyHTML, inlineTitle: title)
+
+        XCTAssertTrue(preview.hasPrefix("<h1 class=\"note-title\">Draft 2.1 &amp; &lt;notes&gt;</h1>\n"))
+        XCTAssertTrue(preview.contains("<h1 id=\"draft-contents\">Draft contents</h1>"))
+        XCTAssertEqual(renderer.renderPreviewBodyHTML(bodyHTML, inlineTitle: nil), bodyHTML)
+    }
+
+    @MainActor
+    func testEditorInlineTitleChangesWithoutEditingTheNote() throws {
+        let editor = MarkdownNSTextView(frame: NSRect(x: 0, y: 0, width: 800, height: 300))
+        editor.string = "# Contents\n\nBody text."
+        editor.allowsUndo = true
+        let selectedRange = NSRange(location: 2, length: 8)
+        editor.setSelectedRange(selectedRange)
+
+        editor.setInlineTitle("Draft")
+        editor.setInlineTitle("Renamed Draft")
+        editor.layoutSubtreeIfNeeded()
+
+        let labels = editor.subviews.compactMap { $0 as? NSTextField }
+        let label = try XCTUnwrap(labels.first)
+        XCTAssertEqual(labels.map(\.stringValue), ["Renamed Draft"])
+        XCTAssertGreaterThan(label.frame.width, 0)
+        XCTAssertGreaterThan(label.frame.height, 0)
+        XCTAssertLessThan(label.frame.maxY, editor.textContainerOrigin.y)
+        XCTAssertEqual(editor.string, "# Contents\n\nBody text.")
+        XCTAssertEqual(editor.selectedRange(), selectedRange)
+        XCTAssertFalse(editor.isolatedUndoManager.canUndo)
+
+        editor.setInlineTitle(nil)
+        XCTAssertNil(label.superview)
+    }
+
     func testHTMLRendererSupportsCoreAndGFMConstructs() {
         let md = """
         # Lecture Notes

@@ -13,6 +13,42 @@ struct ActiveWorkspaceSessionKey: FocusedValueKey {
     typealias Value = WorkspaceSessionController
 }
 
+struct PDFThumbnailImage: View {
+    @Environment(AppCoordinator.self) private var coordinator
+    @Environment(\.colorScheme) private var colorScheme
+    @AppStorage(PDFPageAppearance.defaultsKey) private var appearance = PDFPageAppearance.defaultAppearance
+
+    @State private var image: NSImage?
+    let page: PDFPage
+    let document: PDFDocument
+    let size: CGSize
+    let revision: Int
+
+    var body: some View {
+        let isDark = appearance.usesDarkPages(systemIsDark: colorScheme == .dark)
+        Group {
+            if let image {
+                Image(nsImage: image).resizable().aspectRatio(contentMode: .fit)
+            } else {
+                Color.clear.aspectRatio(size, contentMode: .fit)
+            }
+        }
+        .task(id: ThumbnailIdentity(page: ObjectIdentifier(page), rotation: page.rotation, revision: revision, isDark: isDark)) {
+            let thumbnail = await coordinator.pdfEngine.readerThumbnail(
+                for: page, in: document, size: size, usesDarkPages: isDark
+            )
+            if !Task.isCancelled { image = thumbnail }
+        }
+    }
+
+    private struct ThumbnailIdentity: Equatable {
+        let page: ObjectIdentifier
+        let rotation: Int
+        let revision: Int
+        let isDark: Bool
+    }
+}
+
 struct WelcomeShortcutButton: View {
     let keys: String
     let label: String

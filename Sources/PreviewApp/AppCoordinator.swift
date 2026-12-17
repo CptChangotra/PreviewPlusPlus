@@ -33,6 +33,7 @@ public final class AppCoordinator {
     var openWindowsBySessionID: [UUID: WeakWindowBox] = [:]
     private var linkIndicesByRootPath: [String: WorkspaceLinkIndex] = [:]
     weak var aboutWindow: NSWindow?
+    @ObservationIgnored var shortcutGuideWindow: NSPanel?
     var pendingFrontWindowID: UUID?
     var initialLaunchWindowID: UUID?
     var pendingWindowIDsToOpen: [UUID] = []

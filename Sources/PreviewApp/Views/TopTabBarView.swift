@@ -1,4 +1,5 @@
 import PreviewCore
+import PreviewPDF
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -18,6 +19,8 @@ struct TopTabBarView: View {
     }
 
     @Environment(AppCoordinator.self) var coordinator
+    @Environment(\.colorScheme) private var colorScheme
+    @AppStorage(PDFPageAppearance.defaultsKey) private var pdfPageAppearance = PDFPageAppearance.defaultAppearance
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Bindable var session: WorkspaceSessionController
 
@@ -42,7 +45,8 @@ struct TopTabBarView: View {
         let liveEntries = showHorizontalTabs ? TabBarEntry.build(from: session.tabs) : []
         let isDraggingOrSettling = dragController.isDragging || dragController.isSettling
         let displayedEntries = isDraggingOrSettling ? (dragController.frozenEntries ?? liveEntries) : liveEntries
-        let reservedWidth: CGFloat = showLeftSidebarControls ? 350 : 140
+        let pdfAppearanceButtonWidth: CGFloat = session.activeTab?.kind == .pdf ? 30 : 0
+        let reservedWidth: CGFloat = (showLeftSidebarControls ? 350 : 140) + pdfAppearanceButtonWidth
         let slotCapacity = max(0, availableWidth - reservedWidth)
         let gaps = Self.tabSpacing * CGFloat(max(0, displayedEntries.count - 1))
         let liveTabWidth = max(104, min(Self.standardTabWidth, (slotCapacity - gaps) / CGFloat(max(1, displayedEntries.count))))
@@ -285,6 +289,20 @@ struct TopTabBarView: View {
             }
 
             if session.activeTab?.kind == .pdf {
+                let dark = pdfPageAppearance.usesDarkPages(systemIsDark: colorScheme == .dark)
+                let appearanceAction = dark ? "Use Light PDF Pages" : "Use Dark PDF Pages"
+                Button {
+                    pdfPageAppearance = dark ? .alwaysLight : .alwaysDark
+                } label: {
+                    Image(systemName: dark ? "sun.max" : "moon")
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 26, height: 26)
+                }
+                .buttonStyle(.borderless)
+                .accessibilityLabel(appearanceAction)
+                .help("\(appearanceAction) (⌃⌘⇧D)")
+
                 Button {
                     if session.isFindPresented { session.isFindPresented = false } else { session.openFind() }
                 } label: {

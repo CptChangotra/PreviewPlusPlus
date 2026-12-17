@@ -54,18 +54,16 @@ final class MermaidPreviewTests: XCTestCase {
     }
 
     @MainActor
-    func testMarkdownPDFExportIncludesRenderedMermaidDiagram() async throws {
+    func testMarkdownPrintPDFIncludesRenderedMermaidDiagram() async throws {
         _ = NSApplication.shared
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID()).pdf")
-        defer { try? FileManager.default.removeItem(at: url) }
         let markdown = """
         ```mermaid
         flowchart LR
             Draft --> Publish
         ```
         """
-        try await MarkdownEditorController().exportPDF(markdown: markdown, title: "Diagram", baseDirectoryURL: nil, to: url)
-        let document = try XCTUnwrap(PDFDocument(url: url))
+        let data = try await MarkdownPDFExporter.generatePDFData(markdown: markdown, fileName: "Diagram.md")
+        let document = try XCTUnwrap(PDFDocument(data: data))
         let text = try XCTUnwrap(document.string)
         XCTAssertTrue(text.contains("Draft"))
         XCTAssertTrue(text.contains("Publish"))

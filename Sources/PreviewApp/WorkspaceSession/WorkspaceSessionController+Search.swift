@@ -78,6 +78,7 @@ extension WorkspaceSessionController {
     }
 
     func focusQuickOpen() {
+        shortcutGuideEntries = nil
         isQuickOpenPresented = true
         quickOpenFocusRequest += 1
     }

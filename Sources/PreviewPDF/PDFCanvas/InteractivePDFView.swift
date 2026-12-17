@@ -1,7 +1,10 @@
 import AppKit
 import PDFKit
+import Synchronization
 
 public final class InteractivePDFView: PDFView, NSMenuItemValidation {
+    // PDFKit calls the page drawing hook from its tile workers.
+    private let usesDarkPages = Mutex(false)
     weak var coordinator: PDFCanvasView.Coordinator?
     var isActivePane = false {
         didSet {
@@ -45,6 +48,24 @@ public final class InteractivePDFView: PDFView, NSMenuItemValidation {
     var activeEraseSession: InkEraseSession?
     var isOptionHeldForEraser = false
     var isPencilEraserActive = false
+
+    func setDarkPages(_ enabled: Bool, refreshExistingTiles: Bool) {
+        let changed = usesDarkPages.withLock { isDark in
+            guard isDark != enabled else { return false }
+            isDark = enabled
+            return true
+        }
+        if changed, refreshExistingTiles, document?.isLocked == false {
+            // needsDisplay only repaints PDFKit's existing backing. Reattach the same
+            // in-memory document so the tile pool renders using the new appearance.
+            refreshPDFKitPageCachePreservingViewport(preservingSelection: true)
+        }
+    }
+
+    public nonisolated override func draw(_ page: PDFPage, to context: CGContext) {
+        let isDark = usesDarkPages.withLock { $0 }
+        PDFPageRendering(isDark: isDark).draw(page, to: context)
+    }
 
     public override func layout() {
         super.layout()

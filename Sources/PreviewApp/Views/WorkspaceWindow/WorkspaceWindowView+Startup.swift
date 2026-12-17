@@ -61,6 +61,10 @@ extension WorkspaceWindowView {
             }
             .padding(.top, 2)
 
+            shortcutHint("⌘K", label: "Keyboard Shortcuts") {
+                coordinator.toggleShortcutGuide(in: session)
+            }
+
             if session.isIndependentWelcomeContext {
                 HStack(alignment: .top, spacing: 16) {
                     welcomeRecentFilesCard

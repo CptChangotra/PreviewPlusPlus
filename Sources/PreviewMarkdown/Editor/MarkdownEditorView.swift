@@ -6,6 +6,7 @@ import WebKit
 
 public struct MarkdownEditorView: NSViewRepresentable {
     @Binding public var text: String
+    public var inlineTitle: String?
     public var workspaceFileNames: [String]
     public var controller: MarkdownEditorController?
     public var armedFormat: MarkdownArmedFormat?
@@ -29,6 +30,7 @@ public struct MarkdownEditorView: NSViewRepresentable {
 
     public init(
         text: Binding<String>,
+        inlineTitle: String? = nil,
         workspaceFileNames: [String] = [],
         controller: MarkdownEditorController? = nil,
         armedFormat: MarkdownArmedFormat? = nil,
@@ -51,6 +53,7 @@ public struct MarkdownEditorView: NSViewRepresentable {
         onDocumentClick: (() -> Void)? = nil
     ) {
         self._text = text
+        self.inlineTitle = inlineTitle
         self.workspaceFileNames = workspaceFileNames
         self.controller = controller
         self.armedFormat = armedFormat
@@ -124,6 +127,7 @@ public struct MarkdownEditorView: NSViewRepresentable {
         textView.isVerticallyResizable = true
         textView.isHorizontallyResizable = false
         textView.textContainer?.widthTracksTextView = true
+        textView.setInlineTitle(inlineTitle)
 
         textView.onPDFLinkHover = { [weak coordinator = context.coordinator] point, command in
             coordinator?.hoverPDFLink(at: point, command: command)
@@ -153,6 +157,7 @@ public struct MarkdownEditorView: NSViewRepresentable {
         let currentIsDark = textView.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
         let appearanceChanged = context.coordinator.lastIsDarkAppearance != currentIsDark
         if let mdTextView = textView as? MarkdownNSTextView {
+            mdTextView.setInlineTitle(inlineTitle)
             mdTextView.onImageDrop = onImageDrop
             mdTextView.onAsyncImageInsert = onAsyncImageInsert
             mdTextView.onPasteImages = onPasteImages

@@ -542,7 +542,6 @@ struct PDFPagesGridSpaceView: View {
 }
 
 private struct PDFPageGridCardView: View {
-    @Environment(AppCoordinator.self) private var coordinator
     @Bindable var session: WorkspaceSessionController
     let tab: TabState
     let doc: PDFDocument
@@ -558,12 +557,12 @@ private struct PDFPageGridCardView: View {
         let hideNoOpIndicator = dropState.reorderingSourceIndex == index
         let showsBeforeIndicator = !hideNoOpIndicator && dropState.dropGapIndex == index
         let showsAfterIndicator = !hideNoOpIndicator && dropState.dropGapIndex == index + 1
-        let thumb = coordinator.pdfEngine.thumbnail(for: page, in: doc, size: CGSize(width: 110, height: 145))
 
         VStack(spacing: 4) {
-            Image(nsImage: thumb)
-                .resizable()
-                .aspectRatio(contentMode: .fit)
+            PDFThumbnailImage(
+                page: page, document: doc, size: CGSize(width: 110, height: 145),
+                revision: session.pdfRevisions[tab.id, default: 0]
+            )
                 .frame(height: 104)
                 .clipShape(RoundedRectangle(cornerRadius: 5))
                 .overlay(

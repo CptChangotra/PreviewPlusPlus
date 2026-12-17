@@ -293,7 +293,7 @@ extension WorkspaceWindowView {
         return HStack(spacing: 0) {
             if isFocusedPane && session.isPDFThumbnailsVisible,
                let doc = session.pdfDocuments[tab.id] {
-                pdfThumbnailRail(doc: doc, currentPage: pageBinding)
+                pdfThumbnailRail(doc: doc, currentPage: pageBinding, revision: revision)
                 Divider().opacity(0.45)
             }
 
@@ -315,6 +315,7 @@ extension WorkspaceWindowView {
                     eraserMode: session.pdfEraserMode,
                     eraserSize: session.pdfEraserSize,
                     canvasBackgroundColor: AppSurfaceColors.contentIslandBackground,
+                    usesDarkPages: pdfPageAppearance.usesDarkPages(systemIsDark: colorScheme == .dark),
                     searchQuery: isFocusedPane && session.isFindPresented ? session.findQuery : "",
                     searchOptions: session.findOptions,
                     recognizedPages: session.pdfRecognizedPages[tab.id] ?? [:],
@@ -501,7 +502,7 @@ extension WorkspaceWindowView {
                     onViewRegistered: { pdfView in
                         session.registerPDFView(pdfView, for: tab.id)
                     },
-                    isFocused: isFocusedPane && !isFindFieldFocused && !session.isQuickOpenPresented
+                    isFocused: isFocusedPane && !isFindFieldFocused && !session.isQuickOpenPresented && session.shortcutGuideEntries == nil
                         && !session.isWorkspaceSwitcherPresented && !session.isTabSwitcherPresented
                         && !session.isWorkspaceAutoOpenActive,
                     onDocumentClick: {
@@ -544,7 +545,7 @@ extension WorkspaceWindowView {
         }
     }
 
-    private func pdfThumbnailRail(doc: PDFDocument, currentPage: Binding<Int>) -> some View {
+    private func pdfThumbnailRail(doc: PDFDocument, currentPage: Binding<Int>, revision: Int) -> some View {
         let pages: [(offset: Int, page: PDFPage)] = (0..<doc.pageCount).compactMap { idx in
             doc.page(at: idx).map { (offset: idx, page: $0) }
         }
@@ -553,14 +554,11 @@ extension WorkspaceWindowView {
                 ForEach(pages, id: \.page) { entry in
                     let index = entry.offset
                     let isSelected = currentPage.wrappedValue == index
-                    let thumb = coordinator.pdfEngine.thumbnail(for: entry.page, in: doc, size: CGSize(width: 96, height: 126))
                     Button {
                         currentPage.wrappedValue = index
                     } label: {
                         VStack(spacing: 4) {
-                            Image(nsImage: thumb)
-                                .resizable()
-                                .aspectRatio(contentMode: .fit)
+                            PDFThumbnailImage(page: entry.page, document: doc, size: CGSize(width: 96, height: 126), revision: revision)
                                 .frame(width: 82)
                                 .clipShape(RoundedRectangle(cornerRadius: 4))
                                 .overlay(

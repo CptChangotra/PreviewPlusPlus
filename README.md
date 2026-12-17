@@ -115,7 +115,7 @@ Also integrates with [Raycast & Tinycast](https://www.raycast.com/cptchangotra/p
 
 ### Markdown, LaTeX, Knowledge Graph, EPUB & Images
 - **Distraction-Free `~80ch` Markdown + LaTeX Editor**: Custom **Ayu MiDas** syntax highlighting for headings, `==highlights==`, tags, callouts, footnotes, `$...$` / `$$...$$` math, fenced code blocks, `[[wikilinks]]`, slash commands (`/h1`–`/hr`), smart list continuation, and LaTeX/code-block-aware spell check.
-- **Split WebKit Preview, Offline Diagrams & Embedded PDFs**: Switch seamlessly between **Edit**, **Split**, and **Preview** (`⌘⇧P`), paste or drop images directly into `attachments/`, render [MathJax](https://www.mathjax.org/) ([Apache-2.0](Sources/PreviewMarkdown/Resources/MathJax-LICENSE.txt)) and [Mermaid](https://mermaid.js.org/) ([MIT](Sources/PreviewMarkdown/Resources/Mermaid-LICENSE.txt)) offline, embed interactive PDF blocks inline, and convert locally between Markdown and PDF (`⌘⇧E`).
+- **Split WebKit Preview, Offline Diagrams & Embedded PDFs**: Switch seamlessly between **Edit**, **Split**, and **Preview** (`⌘⇧P`), paste or drop images directly into `attachments/`, render [MathJax](https://www.mathjax.org/) ([Apache-2.0](Sources/PreviewMarkdown/Resources/MathJax-LICENSE.txt)) and [Mermaid](https://mermaid.js.org/) ([MIT](Sources/PreviewMarkdown/Resources/Mermaid-LICENSE.txt)) offline, embed interactive PDF blocks inline, and print paginated Markdown (`⌘P`).
 - **Wikilinks, Backlinks & Interactive Knowledge Graph (`⌘⌥⇧G`)**: Off-main-thread workspace indexing resolves `[[Note#Heading|Alias]]` links, populates **Linked Mentions** backlinks in the Right Inspector, and powers a native force-directed Knowledge Graph with global/local depth modes, search, filters, and persisted node positions.
 - **EPUB, Images & Privacy AI Toggle**: Built-in EPUB reader with ordered spine/chapter navigation, fast image viewer with auto-fit & rotation, per-workspace `todo` / `doing` / `done` status tags, and a dedicated **AI Off / On** kill-switch.
 
@@ -153,6 +153,8 @@ Add the completion directory to `fpath` in `~/.zshrc` before `compinit` or befor
 
 ## Keyboard Shortcuts
 
+Press `⌘K` or choose **Help → Keyboard Shortcuts** to open the searchable shortcut guide.
+
 Edits autosave automatically across documents.
 
 <details open>
@@ -168,7 +170,8 @@ Edits autosave automatically across documents.
 | `⌘T` | Quick Open in New Tab (`⌫` switches to Mac-wide search) |
 | `⌘W` | Close Active Tab *(closes independent window on last tab; closes window if empty)* |
 | `⌘⇧T` | Reopen Closed Tab or Closed Window |
-| `⌘P` / `⌘⇧E` | Print / Export Markdown or PDF as PDF… |
+| `⌘P` | Print… |
+| `⌘⇧E` | Export a PDF document as PDF… |
 | `⌘1`–`⌘9` | Switch to Tab 1–9 |
 | `⌃Tab` / `⌃⇧Tab` | Open Tab Switcher (Next / Previous Tab) |
 | `⌃⇧←` / `⌃⇧→` | Move Active Tab or Split Group Left / Right |
@@ -203,6 +206,7 @@ Edits autosave automatically across documents.
 | `↑` / `↓` | Scroll up / down in continuous layouts, previous / next page in paginated layouts |
 | `⌘⌥←` / `⌘⌥→` | Cycle PDF Display Mode *(or Previous / Next EPUB Chapter)* |
 | `⌘⌥P` | Toggle PDF Page Thumbnails |
+| `⌃⌘⇧D` | Toggle PDF Dark Mode |
 | `⌘⇧H` / `⌘⇧U` / `⌘⇧X` | Highlight / Underline / Strikethrough |
 | `⌘⇧M` / `⌘⌥T` / `⌘⇧D` | Sticky Note / Text Box / Freehand Ink |
 | `⌃E` / `⌘⇧R` | Eraser / Mark Redaction |

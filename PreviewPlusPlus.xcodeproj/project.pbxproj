@@ -18,6 +18,7 @@
 		AA0001010000000000000009 /* WorkspaceWindowView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0001010000000000000009 /* WorkspaceWindowView.swift */; };
 		AA000101000000000000000A /* WindowChromeConfigurator.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB000101000000000000000B /* WindowChromeConfigurator.swift */; };
 		AA000101000000000000000B /* QuickOpenAddressBar.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB000101000000000000000C /* QuickOpenAddressBar.swift */; };
+		042D884BF02F25EA9CCD5981 /* ShortcutGuideView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 119E0AC4E5B517889F9ADA10 /* ShortcutGuideView.swift */; };
 		AA000101000000000000000C /* TextBoxInspector.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB000101000000000000000D /* TextBoxInspector.swift */; };
 		AA0002010000000000000001 /* PreviewCore in Frameworks */ = {isa = PBXBuildFile; productRef = DD0001010000000000000001 /* PreviewCore */; };
 		AA0002010000000000000002 /* PreviewPDF in Frameworks */ = {isa = PBXBuildFile; productRef = DD0001010000000000000002 /* PreviewPDF */; };
@@ -107,6 +108,7 @@
 		BB000101000000000000000A /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		BB000101000000000000000B /* WindowChromeConfigurator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WindowChromeConfigurator.swift; sourceTree = "<group>"; };
 		BB000101000000000000000C /* QuickOpenAddressBar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QuickOpenAddressBar.swift; sourceTree = "<group>"; };
+		119E0AC4E5B517889F9ADA10 /* ShortcutGuideView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShortcutGuideView.swift; sourceTree = "<group>"; };
 		BB000101000000000000000D /* TextBoxInspector.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TextBoxInspector.swift; sourceTree = "<group>"; };
 		BB000101000000000000000E /* LocationPermissionPrompter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocationPermissionPrompter.swift; sourceTree = "<group>"; };
 		BB000101000000000000000F /* ScrollOffsetPersistenceView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScrollOffsetPersistenceView.swift; sourceTree = "<group>"; };
@@ -239,6 +241,7 @@
 				3691EA2565D1487A43F2438B /* WorkspaceWindow */,
 				BB000101000000000000000B /* WindowChromeConfigurator.swift */,
 				BB000101000000000000000C /* QuickOpenAddressBar.swift */,
+				119E0AC4E5B517889F9ADA10 /* ShortcutGuideView.swift */,
 				BB000101000000000000000F /* ScrollOffsetPersistenceView.swift */,
 				BB0001010000000000000010 /* SettingsView.swift */,
 				BB0001010000000000000011 /* TabSwitcherOverlayView.swift */,
@@ -447,6 +450,7 @@
 				AA0001010000000000000009 /* WorkspaceWindowView.swift in Sources */,
 				AA000101000000000000000A /* WindowChromeConfigurator.swift in Sources */,
 				AA000101000000000000000B /* QuickOpenAddressBar.swift in Sources */,
+				042D884BF02F25EA9CCD5981 /* ShortcutGuideView.swift in Sources */,
 				AA000101000000000000000D /* LocationPermissionPrompter.swift in Sources */,
 				AA000101000000000000000E /* ScrollOffsetPersistenceView.swift in Sources */,
 				AA000101000000000000000F /* SettingsView.swift in Sources */,

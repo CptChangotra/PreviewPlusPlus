@@ -8,6 +8,7 @@ import WebKit
 public struct MarkdownWebPreviewView: NSViewRepresentable {
     public let markdown: String
     public let title: String
+    public var inlineTitle: String?
     public var baseDirectoryURL: URL?
     public var workspaceRootURL: URL?
     public var allowedImageRoots: [URL]?
@@ -31,6 +32,7 @@ public struct MarkdownWebPreviewView: NSViewRepresentable {
     public init(
         markdown: String,
         title: String,
+        inlineTitle: String? = nil,
         baseDirectoryURL: URL? = nil,
         workspaceRootURL: URL? = nil,
         allowedImageRoots: [URL]? = nil,
@@ -50,6 +52,7 @@ public struct MarkdownWebPreviewView: NSViewRepresentable {
     ) {
         self.markdown = markdown
         self.title = title
+        self.inlineTitle = inlineTitle
         self.baseDirectoryURL = baseDirectoryURL
         self.workspaceRootURL = workspaceRootURL
         self.allowedImageRoots = allowedImageRoots
@@ -153,6 +156,7 @@ public struct MarkdownWebPreviewView: NSViewRepresentable {
         }
         if coordinator.lastMarkdown != markdown,
            coordinator.lastTitle == title,
+           coordinator.lastInlineTitle == inlineTitle,
            coordinator.lastBaseURL == baseDirectoryURL,
            coordinator.lastIsInsideWorkspace == isInsideWorkspace,
            coordinator.lastLoadRemoteImages == loadRemoteImages,
@@ -164,6 +168,7 @@ public struct MarkdownWebPreviewView: NSViewRepresentable {
 
         guard context.coordinator.lastMarkdown != markdown
                 || context.coordinator.lastTitle != title
+                || context.coordinator.lastInlineTitle != inlineTitle
                 || context.coordinator.lastBaseURL != baseDirectoryURL
                 || context.coordinator.lastIsInsideWorkspace != isInsideWorkspace
                 || context.coordinator.lastLoadRemoteImages != loadRemoteImages
@@ -184,6 +189,7 @@ public struct MarkdownWebPreviewView: NSViewRepresentable {
 
         coordinator.lastMarkdown = markdown
         coordinator.lastTitle = title
+        coordinator.lastInlineTitle = inlineTitle
         coordinator.lastBaseURL = baseDirectoryURL
         coordinator.lastIsInsideWorkspace = isInsideWorkspace
         coordinator.lastLoadRemoteImages = loadRemoteImages
@@ -208,15 +214,17 @@ public struct MarkdownWebPreviewView: NSViewRepresentable {
             resolveLinkMeta: resolveLinkMeta
         )
         let (source, documentTitle, baseURL) = (markdown, title, baseDirectoryURL)
+        let inlineTitle = inlineTitle
         coordinator.renderTask = Task { @MainActor [weak webView] in
             if !immediate {
                 do { try await Task.sleep(for: .milliseconds(80)) }
                 catch { return }
             }
             let worker = Task.detached(priority: .userInitiated) {
-                MarkdownPreviewHTMLCache.shared.body(for: source, context: context) { renderContext in
+                let bodyHTML = MarkdownPreviewHTMLCache.shared.body(for: source, context: context) { renderContext in
                     MarkdownHTMLRenderer(context: renderContext).renderBodyHTML(source)
                 }
+                return MarkdownHTMLRenderer(context: context).renderPreviewBodyHTML(bodyHTML, inlineTitle: inlineTitle)
             }
             let bodyHTML = await withTaskCancellationHandler {
                 await worker.value
@@ -304,6 +312,7 @@ public struct MarkdownWebPreviewView: NSViewRepresentable {
         var hasFinishedInitialLoad = false
         var lastMarkdown: String = ""
         var lastTitle: String = ""
+        var lastInlineTitle: String?
         var lastBaseURL: URL?
         var lastIsInsideWorkspace: Bool = true
         var lastLoadRemoteImages: Bool = false

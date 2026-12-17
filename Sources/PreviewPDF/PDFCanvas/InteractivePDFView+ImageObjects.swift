@@ -137,11 +137,15 @@ extension InteractivePDFView {
         return page.transform(for: displayBox).inverted().concatenating(pageToTarget)
     }
 
-    func refreshPDFKitPageCachePreservingViewport() {
+    func refreshPDFKitPageCachePreservingViewport(preservingSelection: Bool = false) {
         guard let doc = document else { return }
         let savedScale = scaleFactor
         let savedAutoScales = autoScales
         let savedPage = currentPage
+        let savedSelection = preservingSelection ? currentSelection : nil
+        let savedHighlights = preservingSelection ? highlightedSelections : nil
+        let previousRestoringAppearance = coordinator?.isRestoringPageAppearance ?? false
+        if preservingSelection { coordinator?.isRestoringPageAppearance = true }
         let scrollView = documentView?.enclosingScrollView
             ?? subviews.compactMap { $0 as? NSScrollView }.first
         let savedClipOrigin = scrollView?.contentView.bounds.origin
@@ -163,8 +167,13 @@ extension InteractivePDFView {
             activeScrollView.contentView.scroll(to: savedClipOrigin)
             activeScrollView.reflectScrolledClipView(activeScrollView.contentView)
         }
+        if preservingSelection {
+            setCurrentSelection(savedSelection, animate: false)
+            highlightedSelections = savedHighlights
+        }
         CATransaction.commit()
 
+        coordinator?.isRestoringPageAppearance = previousRestoringAppearance
         coordinator?.isApplyingAutoFit = previousApplying
         coordinator?.updatePageOverlays()
     }
