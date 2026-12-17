@@ -17,7 +17,7 @@ extension WorkspaceSessionController {
             op.showsProgressPanel = true
             op.run()
         case .markdown:
-            markdownController(for: tab.id).printDocument()
+            isMarkdownPDFExportSheetPresented = true
         case .image:
             if let image = NSImage(contentsOf: tab.fileURL) {
                 let imageView = NSImageView(frame: NSRect(origin: .zero, size: image.size))
@@ -103,5 +103,13 @@ extension WorkspaceSessionController {
         case .epub, .image, .graph, .unsupported:
             break
         }
+    }
+
+    public func loadMarkdownPDFExportOptions() -> MarkdownPDFExportOptions {
+        (try? coordinator.store.fetchMarkdownPDFExportOptions(for: workspace.id)) ?? .default
+    }
+
+    public func saveMarkdownPDFExportOptions(_ options: MarkdownPDFExportOptions) {
+        try? coordinator.store.saveMarkdownPDFExportOptions(options, for: workspace.id)
     }
 }

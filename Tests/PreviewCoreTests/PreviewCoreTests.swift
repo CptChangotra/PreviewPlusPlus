@@ -1016,4 +1016,53 @@ final class PreviewCoreTests: XCTestCase {
         let reopenedAgain = try WorkspaceStore(databaseURL: dbURL)
         XCTAssertFalse(try reopenedAgain.fetchSettings().renderHTMLInMarkdown)
     }
+
+    func testMarkdownPDFExportOptionsPersistPerWorkspaceAcrossReopen() throws {
+        let dbURL = tempDir.appendingPathComponent("md-pdf-export-options.sqlite")
+        let wsA = Workspace(name: "Alpha")
+        let wsB = Workspace(name: "Beta")
+
+        var custom = MarkdownPDFExportOptions(
+            paperSize: .a4,
+            orientation: .landscape,
+            marginPreset: .custom,
+            customMarginTopInches: 0.75,
+            customMarginBottomInches: 1.25,
+            customMarginLeftInches: 0.6,
+            customMarginRightInches: 0.6,
+            includeTitle: false,
+            titleSource: .firstHeading,
+            scaleTablesToFit: false,
+            tableScalePercent: 80,
+            wrapCodeLines: false,
+            fontSize: .large,
+            theme: .printFriendly,
+            showPageNumbers: false,
+            showHeaderWithTitle: true,
+            metadataTitle: "Quarterly Report",
+            metadataAuthor: "Preview User",
+            showURLsAsFootnotes: true
+        )
+
+        do {
+            let store = try WorkspaceStore(databaseURL: dbURL)
+            try store.saveWorkspace(wsA)
+            try store.saveWorkspace(wsB)
+            XCTAssertEqual(try store.fetchMarkdownPDFExportOptions(for: wsA.id), .default)
+            try store.saveMarkdownPDFExportOptions(custom, for: wsA.id)
+
+            // Verify migration bumped schema_version to at least 14.
+            let versions = try store.db.query("SELECT MAX(version) FROM schema_version;") { $0.int(at: 0) ?? 0 }
+            XCTAssertGreaterThanOrEqual(versions.first ?? 0, 14)
+        }
+
+        let reopened = try WorkspaceStore(databaseURL: dbURL)
+        let loadedA = try reopened.fetchMarkdownPDFExportOptions(for: wsA.id)
+        XCTAssertEqual(loadedA, custom)
+        XCTAssertEqual(try reopened.fetchMarkdownPDFExportOptions(for: wsB.id), .default)
+
+        custom.paperSize = .letter
+        XCTAssertEqual(custom.resolvedPaperSize.width, 792, accuracy: 0.1)
+        XCTAssertEqual(custom.resolvedPaperSize.height, 612, accuracy: 0.1)
+    }
 }

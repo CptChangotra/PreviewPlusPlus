@@ -185,6 +185,39 @@ extension WorkspaceStore {
         }
     }
 
+    // MARK: - Markdown PDF Export Options
+
+    public func fetchMarkdownPDFExportOptions(for workspaceID: UUID) throws -> MarkdownPDFExportOptions {
+        let rows = try db.query(
+            "SELECT options_json FROM workspace_markdown_pdf_export_options WHERE workspace_id = ?;",
+            bindings: [.text(workspaceID.uuidString)]
+        ) { row in
+            row.string(at: 0) ?? ""
+        }
+        guard let json = rows.first,
+              let data = json.data(using: .utf8),
+              let decoded = try? JSONDecoder().decode(MarkdownPDFExportOptions.self, from: data) else {
+            return .default
+        }
+        return decoded
+    }
+
+    public func saveMarkdownPDFExportOptions(_ options: MarkdownPDFExportOptions, for workspaceID: UUID) throws {
+        let data = try JSONEncoder().encode(options)
+        guard let json = String(data: data, encoding: .utf8) else { return }
+        try db.execute("""
+            INSERT INTO workspace_markdown_pdf_export_options (workspace_id, options_json, updated_at)
+            VALUES (?, ?, ?)
+            ON CONFLICT(workspace_id) DO UPDATE SET
+                options_json = excluded.options_json,
+                updated_at = excluded.updated_at;
+            """, bindings: [
+                .text(workspaceID.uuidString),
+                .text(json),
+                .real(Date().timeIntervalSince1970)
+            ])
+    }
+
     private static let upsertSettingSQL = """
         INSERT INTO app_settings (key, value) VALUES (?, ?)
         ON CONFLICT(key) DO UPDATE SET value = excluded.value;
