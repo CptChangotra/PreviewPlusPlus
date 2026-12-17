@@ -44,6 +44,7 @@ struct PreviewCommands: Commands {
         return activeSession?.canRedoActiveDocument ?? false
     }
 
+    @CommandsBuilder
     var body: some Commands {
         CommandGroup(before: .help) {
             Button("Keyboard Shortcuts") {
@@ -289,6 +290,12 @@ struct PreviewCommands: Commands {
             .disabled((activeSession?.panes.count ?? 0) <= 1)
         }
 
+        documentCommands
+    }
+
+    // The macOS 26 CommandsBuilder accepts up to ten top-level commands.
+    @CommandsBuilder
+    private var documentCommands: some Commands {
         CommandMenu("PDF Tools") {
             Button("Highlight (Apply / Arm Selection)") {
                 activeSession?.triggerAnnotationTool(.highlight)
