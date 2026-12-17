@@ -21,6 +21,7 @@ struct WindowChromeConfigurator: NSViewRepresentable {
     var onUndoStateChanged: () -> Void
     var onWindowAttached: (NSWindow) -> Void
     var onWindowFrameChanged: (NSWindow) -> Void
+    var onWindowWillClose: (NSWindow) -> Void
     var onWindowClosed: () -> Void
 
     init(
@@ -41,6 +42,7 @@ struct WindowChromeConfigurator: NSViewRepresentable {
         onUndoStateChanged: @escaping () -> Void = {},
         onWindowAttached: @escaping (NSWindow) -> Void = { _ in },
         onWindowFrameChanged: @escaping (NSWindow) -> Void = { _ in },
+        onWindowWillClose: @escaping (NSWindow) -> Void = { _ in },
         onWindowClosed: @escaping () -> Void = {}
     ) {
         self.titleBarHeight = titleBarHeight
@@ -60,6 +62,7 @@ struct WindowChromeConfigurator: NSViewRepresentable {
         self.onUndoStateChanged = onUndoStateChanged
         self.onWindowAttached = onWindowAttached
         self.onWindowFrameChanged = onWindowFrameChanged
+        self.onWindowWillClose = onWindowWillClose
         self.onWindowClosed = onWindowClosed
     }
 
@@ -82,6 +85,7 @@ struct WindowChromeConfigurator: NSViewRepresentable {
             onUndoStateChanged: onUndoStateChanged,
             onWindowAttached: onWindowAttached,
             onWindowFrameChanged: onWindowFrameChanged,
+            onWindowWillClose: onWindowWillClose,
             onWindowClosed: onWindowClosed
         )
     }
@@ -110,6 +114,7 @@ struct WindowChromeConfigurator: NSViewRepresentable {
         context.coordinator.onUndoStateChanged = onUndoStateChanged
         context.coordinator.onWindowAttached = onWindowAttached
         context.coordinator.onWindowFrameChanged = onWindowFrameChanged
+        context.coordinator.onWindowWillClose = onWindowWillClose
         context.coordinator.onWindowClosed = onWindowClosed
         if let window = nsView.window {
             context.coordinator.attach(to: window)
@@ -139,6 +144,7 @@ struct WindowChromeConfigurator: NSViewRepresentable {
         var onUndoStateChanged: () -> Void
         var onWindowAttached: (NSWindow) -> Void
         var onWindowFrameChanged: (NSWindow) -> Void
+        var onWindowWillClose: (NSWindow) -> Void
         var onWindowClosed: () -> Void
         private weak var observedWindow: NSWindow?
         private weak var observedTitlebarSuperview: NSView?
@@ -179,6 +185,7 @@ struct WindowChromeConfigurator: NSViewRepresentable {
             onUndoStateChanged: @escaping () -> Void,
             onWindowAttached: @escaping (NSWindow) -> Void,
             onWindowFrameChanged: @escaping (NSWindow) -> Void,
+            onWindowWillClose: @escaping (NSWindow) -> Void,
             onWindowClosed: @escaping () -> Void
         ) {
             self.titleBarHeight = titleBarHeight
@@ -198,6 +205,7 @@ struct WindowChromeConfigurator: NSViewRepresentable {
             self.onUndoStateChanged = onUndoStateChanged
             self.onWindowAttached = onWindowAttached
             self.onWindowFrameChanged = onWindowFrameChanged
+            self.onWindowWillClose = onWindowWillClose
             self.onWindowClosed = onWindowClosed
         }
 
@@ -274,7 +282,7 @@ struct WindowChromeConfigurator: NSViewRepresentable {
                                 self.onBecomeKey()
                                 self.scheduleTrafficLightAlignment(in: window)
                             case NSWindow.willCloseNotification:
-                                self.onWindowFrameChanged(window)
+                                self.onWindowWillClose(window)
                                 self.onWindowClosed()
                                 return
                             case NSWindow.willEnterFullScreenNotification, NSWindow.willExitFullScreenNotification:

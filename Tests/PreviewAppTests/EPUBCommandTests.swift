@@ -187,6 +187,7 @@ final class EPUBCommandTests: XCTestCase {
         XCTAssertEqual(reopenedSession.tabs[0].zoomScale, 1.35, accuracy: 0.001)
         XCTAssertEqual(reopenedSession.epubChapterIndices[freshTab.id], 2)
         XCTAssertEqual(reopenedSession.epubBookStates[freshTab.id]?.cfi, "epubcfi(/4!3/1:8)")
+        XCTAssertEqual(reopenedSession.epubInitialCFI(for: freshTab.id), "epubcfi(/4!3/1:8)")
         let restoredAppearance = reopenedSession.epubAppearance(for: freshTab.id)
         XCTAssertEqual(restoredAppearance.theme, .paper)
         XCTAssertEqual(restoredAppearance.fontFamily, .newYork)

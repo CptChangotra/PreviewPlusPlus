@@ -145,6 +145,7 @@ extension WorkspaceSessionController {
         refreshFileTree()
         loadDocumentsForPanes()
         updateFileWatcher()
+        coordinator.persistOpenWorkspaceWindows()
     }
 
     public func setWorkspaceFolder(_ url: URL) {

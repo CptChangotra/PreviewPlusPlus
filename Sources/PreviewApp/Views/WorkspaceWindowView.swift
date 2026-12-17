@@ -392,6 +392,10 @@ struct WorkspaceWindowView: View {
                 onWindowFrameChanged: { window in
                     session.scheduleWindowGeometrySave(for: window)
                 },
+                onWindowWillClose: { window in
+                    session.flushWindowGeometrySave(for: window)
+                    session.flushPendingEPUBStateSaves()
+                },
                 onWindowClosed: {
                     stopFullScreenPointerTracking()
                     coordinator.unregisterWindow(forSession: session)
