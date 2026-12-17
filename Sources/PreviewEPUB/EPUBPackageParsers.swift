@@ -28,13 +28,26 @@ final class ContainerXMLParser: NSObject, XMLParserDelegate {
 }
 
 final class OPFPackageParser: NSObject, XMLParserDelegate {
+    struct ParsedPackage {
+        let title: String?
+        let author: String?
+        let chapters: [EPUBChapter]
+        let progressionDirection: EPUBPageProgressionDirection
+        let isFixedLayout: Bool
+        let renditionSpread: String?
+    }
+
     let opfDirectory: URL
     var title: String?
     var author: String?
+    var progressionDirection: EPUBPageProgressionDirection = .defaultDirection
+    var isFixedLayout = false
+    var renditionSpread: String?
     private var currentElement: String = ""
+    private var currentMetaProperty: String?
     var currentText: String = ""
     private var manifest: [String: String] = [:]
-    private var spineIDs: [String] = []
+    private var spineItems: [(idref: String, properties: Set<String>)] = []
     private var navHref: String?
     private var ncxHref: String?
     private var spineTocID: String?
@@ -43,7 +56,7 @@ final class OPFPackageParser: NSObject, XMLParserDelegate {
         self.opfDirectory = opfDirectory
     }
 
-    static func parse(data: Data, opfDirectory: URL) -> (title: String?, author: String?, chapters: [EPUBChapter]) {
+    static func parse(data: Data, opfDirectory: URL) -> ParsedPackage {
         let delegate = OPFPackageParser(opfDirectory: opfDirectory)
         let parser = XMLParser(data: data)
         parser.delegate = delegate
@@ -71,8 +84,8 @@ final class OPFPackageParser: NSObject, XMLParserDelegate {
         }
 
         var chapters: [EPUBChapter] = []
-        for (idx, idref) in delegate.spineIDs.enumerated() {
-            guard let href = delegate.manifest[idref] else { continue }
+        for (idx, item) in delegate.spineItems.enumerated() {
+            guard let href = delegate.manifest[item.idref] else { continue }
             let decodedHref = href.removingPercentEncoding ?? href
             let cleanHref = decodedHref.components(separatedBy: "#").first ?? decodedHref
             let fileURL = opfDirectory.appendingPathComponent(cleanHref).standardizedFileURL
@@ -81,9 +94,16 @@ final class OPFPackageParser: NSObject, XMLParserDelegate {
                 .replacingOccurrences(of: "-", with: " ")
             let fallbackTitle = stem.isEmpty ? "Chapter \(idx + 1)" : stem.capitalized
             let chapterTitle = tocTitles[fileURL.path] ?? fallbackTitle
-            chapters.append(EPUBChapter(id: idref, title: chapterTitle, fileURL: fileURL))
+            chapters.append(EPUBChapter(id: item.idref, title: chapterTitle, fileURL: fileURL, properties: item.properties))
         }
-        return (delegate.title, delegate.author, chapters)
+        return ParsedPackage(
+            title: delegate.title,
+            author: delegate.author,
+            chapters: chapters,
+            progressionDirection: delegate.progressionDirection,
+            isFixedLayout: delegate.isFixedLayout,
+            renditionSpread: delegate.renditionSpread
+        )
     }
 
     func parser(
@@ -95,6 +115,7 @@ final class OPFPackageParser: NSObject, XMLParserDelegate {
     ) {
         let lower = elementName.lowercased()
         currentElement = lower
+        currentMetaProperty = attributeDict["property"]?.lowercased()
         currentText = ""
 
         if lower == "item",
@@ -107,12 +128,33 @@ final class OPFPackageParser: NSObject, XMLParserDelegate {
             if attributeDict["media-type"]?.lowercased() == "application/x-dtbncx+xml" {
                 ncxHref = href
             }
-        } else if lower == "spine",
-                  let toc = attributeDict["toc"] {
-            spineTocID = toc
+        } else if lower == "meta" {
+            let name = attributeDict["name"]?.lowercased()
+            let content = attributeDict["content"]?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            if name == "fixed-layout", content == "true" {
+                isFixedLayout = true
+            } else if name == "rendition:layout", content == "pre-paginated" {
+                isFixedLayout = true
+            } else if name == "rendition:spread", let content, !content.isEmpty {
+                renditionSpread = content
+            }
+        } else if lower == "spine" {
+            if let toc = attributeDict["toc"] {
+                spineTocID = toc
+            }
+            if let ppd = attributeDict["page-progression-direction"]?.lowercased() {
+                switch ppd {
+                case "ltr": progressionDirection = .ltr
+                case "rtl": progressionDirection = .rtl
+                default: progressionDirection = .defaultDirection
+                }
+            }
         } else if lower == "itemref",
                   let idref = attributeDict["idref"] {
-            spineIDs.append(idref)
+            let props = Set((attributeDict["properties"] ?? "")
+                .split(whereSeparator: \.isWhitespace)
+                .map { String($0).lowercased() })
+            spineItems.append((idref, props))
         }
     }
 
@@ -133,9 +175,17 @@ final class OPFPackageParser: NSObject, XMLParserDelegate {
                 title = trimmed
             } else if lower == "dc:creator" || lower == "creator", author == nil {
                 author = trimmed
+            } else if lower == "meta", let metaProp = currentMetaProperty {
+                let loweredValue = trimmed.lowercased()
+                if metaProp == "rendition:layout", loweredValue == "pre-paginated" {
+                    isFixedLayout = true
+                } else if metaProp == "rendition:spread" {
+                    renditionSpread = loweredValue
+                }
             }
         }
         currentElement = ""
+        currentMetaProperty = nil
         currentText = ""
     }
 }

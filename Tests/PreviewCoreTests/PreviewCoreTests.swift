@@ -1052,7 +1052,7 @@ final class PreviewCoreTests: XCTestCase {
             try store.saveMarkdownPDFExportOptions(custom, for: wsA.id)
 
             // Verify migration bumped schema_version to at least 14.
-            let versions = try store.db.query("SELECT MAX(version) FROM schema_version;") { $0.int(at: 0) ?? 0 }
+            let versions = try store.db.query("SELECT MAX(version) FROM schema_version;") { $0.int(at: 0) }
             XCTAssertGreaterThanOrEqual(versions.first ?? 0, 14)
         }
 
@@ -1064,5 +1064,44 @@ final class PreviewCoreTests: XCTestCase {
         custom.paperSize = .letter
         XCTAssertEqual(custom.resolvedPaperSize.width, 792, accuracy: 0.1)
         XCTAssertEqual(custom.resolvedPaperSize.height, 612, accuracy: 0.1)
+    }
+
+    func testAllEPUBThemesMeetWCAGContrastAndAppearanceRules() throws {
+        XCTAssertEqual(EPUBTheme.allCases.count, 9)
+        for isDark in [false, true] {
+            for theme in EPUBTheme.allCases {
+                let palette = theme.palette(isSystemDark: isDark)
+                let highlightContrast = EPUBTheme.contrastRatio(hex1: palette.highlightHex, hex2: palette.highlightTextHex)
+                let bodyContrast = EPUBTheme.contrastRatio(hex1: palette.backgroundHex, hex2: palette.textHex)
+                XCTAssertGreaterThanOrEqual(
+                    highlightContrast, 4.5,
+                    "Theme \(theme.rawValue) highlight contrast too low: \(highlightContrast)"
+                )
+                XCTAssertGreaterThanOrEqual(
+                    bodyContrast, 4.5,
+                    "Theme \(theme.rawValue) body contrast too low: \(bodyContrast)"
+                )
+            }
+        }
+        XCTAssertEqual(EPUBTheme.auto.resolvedTheme(isSystemDark: false), .original)
+        XCTAssertEqual(EPUBTheme.auto.resolvedTheme(isSystemDark: true), .night)
+
+        var appearance = EPUBAppearanceSettings.default
+        appearance.selectTheme(.paper)
+        XCTAssertFalse(appearance.useBookStyles)
+        appearance.selectTheme(.original)
+        XCTAssertTrue(appearance.useBookStyles)
+
+        let bookState = EPUBBookState(
+            displayMode: .twoUp,
+            zoomScale: 1.25,
+            chapterIndex: 3,
+            cfi: "epubcfi(/4!1/2:0)",
+            appearanceOverride: appearance,
+            showCoverAlone: false
+        )
+        let data = try JSONEncoder().encode(bookState)
+        let decoded = try JSONDecoder().decode(EPUBBookState.self, from: data)
+        XCTAssertEqual(decoded, bookState)
     }
 }

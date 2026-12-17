@@ -16,15 +16,23 @@ public enum EPUBEngineError: Error, LocalizedError, Sendable {
     }
 }
 
+public enum EPUBPageProgressionDirection: String, Codable, Equatable, Sendable {
+    case ltr
+    case rtl
+    case defaultDirection
+}
+
 public struct EPUBChapter: Identifiable, Equatable, Sendable {
     public let id: String
     public let title: String
     public let fileURL: URL
+    public let properties: Set<String>
 
-    public init(id: String, title: String, fileURL: URL) {
+    public init(id: String, title: String, fileURL: URL, properties: Set<String> = []) {
         self.id = id
         self.title = title
         self.fileURL = fileURL
+        self.properties = properties
     }
 }
 
@@ -34,19 +42,28 @@ public struct EPUBDocument: Sendable {
     public let author: String?
     public let rootDirectoryURL: URL
     public let chapters: [EPUBChapter]
+    public let progressionDirection: EPUBPageProgressionDirection
+    public let isFixedLayout: Bool
+    public let renditionSpread: String?
 
     public init(
         sourceURL: URL,
         title: String,
         author: String?,
         rootDirectoryURL: URL,
-        chapters: [EPUBChapter]
+        chapters: [EPUBChapter],
+        progressionDirection: EPUBPageProgressionDirection = .defaultDirection,
+        isFixedLayout: Bool = false,
+        renditionSpread: String? = nil
     ) {
         self.sourceURL = sourceURL
         self.title = title
         self.author = author
         self.rootDirectoryURL = rootDirectoryURL
         self.chapters = chapters
+        self.progressionDirection = progressionDirection
+        self.isFixedLayout = isFixedLayout
+        self.renditionSpread = renditionSpread
     }
 }
 
@@ -87,7 +104,10 @@ public final class EPUBDocumentEngine: Sendable {
             title: parsed.title ?? standardized.deletingPathExtension().lastPathComponent,
             author: parsed.author,
             rootDirectoryURL: extractDir,
-            chapters: parsed.chapters
+            chapters: parsed.chapters,
+            progressionDirection: parsed.progressionDirection,
+            isFixedLayout: parsed.isFixedLayout,
+            renditionSpread: parsed.renditionSpread
         )
     }
 }
