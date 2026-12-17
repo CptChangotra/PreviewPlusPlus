@@ -438,6 +438,7 @@ final class DocumentPersistenceTests: XCTestCase {
             let first = session.tabs[0]
             let second = session.tabs[1]
             let initialLayout = session.pdfDisplayMode(for: second)
+            session.updateTabZoomMode(.fitHeight, for: second.id)
             session.selectTab(first.id)
             session.setPDFDisplayMode(.twoUp)
             XCTAssertEqual(session.pdfDisplayMode, .twoUp)
@@ -448,7 +449,39 @@ final class DocumentPersistenceTests: XCTestCase {
             let secondReloaded = try XCTUnwrap(restored.tabs.first(where: { $0.id == second.id }))
             XCTAssertEqual(restored.pdfDisplayMode(for: firstReloaded), .twoUp)
             XCTAssertEqual(restored.pdfDisplayMode(for: secondReloaded), initialLayout)
+            XCTAssertEqual(secondReloaded.zoomMode, .fitHeight)
         }
+    }
+
+    @MainActor
+    func testOpeningPDFInAnExistingWindowUsesTheLatestDefault() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: folder) }
+
+        let coordinator = AppCoordinator(store: try WorkspaceStore(inMemory: true))
+        coordinator.updateAppSettings { $0.defaultPDFDisplayMode = .singlePage }
+        let session = coordinator.session(for: coordinator.createTemporaryWindowID())
+        func openPDF(_ name: String) throws -> UUID {
+            let url = folder.appendingPathComponent("\(name).pdf")
+            try makePDF(at: url, with: coordinator.pdfEngine)
+            session.openFile(url, inNewTab: true, allowOutsideWorkspacePrompt: false)
+            return try XCTUnwrap(session.activeTab?.id)
+        }
+        let existing = try openPDF("Existing")
+        let manual = try openPDF("Manual")
+        session.setPDFDisplayMode(.twoUp)
+        coordinator.updateAppSettings { $0.defaultPDFDisplayMode = .twoUpContinuous }
+        _ = try openPDF("New")
+
+        XCTAssertEqual(session.tabs.map { session.pdfDisplayMode(for: $0) }, [.singlePage, .twoUp, .twoUpContinuous])
+        session.selectTab(existing)
+        session.zoomToFitHeight()
+        session.splitFocusedPane(withTabID: manual)
+        coordinator.applyViewDefaultsToOpenWindows()
+        XCTAssertEqual(session.resolvedSplitLayout.visiblePanes.map(\.id), [existing, manual])
+        XCTAssertEqual(session.tabs.map { session.pdfDisplayMode(for: $0) }, [.twoUpContinuous, .twoUpContinuous, .twoUpContinuous])
+        XCTAssertEqual(session.tabs.first(where: { $0.id == existing })?.zoomMode, .fitHeight)
     }
 
     @MainActor

@@ -176,6 +176,51 @@ final class PreviewPDFTests: XCTestCase {
     }
 
     @MainActor
+    func testFitHeightOnOpenKeepsTheConfiguredContinuousLayout() throws {
+        for (size, layout): (CGSize, PDFDisplayMode) in [
+            (CGSize(width: 612, height: 792), .singlePageContinuous),
+            (CGSize(width: 792, height: 612), .twoUpContinuous)
+        ] {
+            let document = PDFDocument()
+            for index in 0..<4 {
+                let page = PDFPage()
+                page.setBounds(CGRect(origin: .zero, size: size), for: .mediaBox)
+                document.insert(page, at: index)
+            }
+            var mode = TabZoomMode.fitWidth
+            let opened = expectation(description: "Applied open zoom for \(layout)")
+            var canvas = PDFCanvasView(
+                document: document,
+                currentPageIndex: .constant(0),
+                zoomScale: .constant(1),
+                zoomMode: Binding(get: { mode }, set: { mode = $0 }),
+                displayMode: layout,
+                openZoom: (.fitHeight, .fitHeight),
+                onOpenZoomApplied: { opened.fulfill() }
+            )
+            let coordinator = canvas.makeCoordinator()
+            let pdfView = PDFView(frame: CGRect(x: 0, y: 0, width: 1_600, height: 500))
+            pdfView.document = document
+            coordinator.needsOpenZoom = true
+            coordinator.applyOpenZoomIfNeeded(to: pdfView)
+
+            XCTAssertEqual(pdfView.displayMode, layout)
+            let initialMetrics = try XCTUnwrap(coordinator.computeFitMetrics(for: pdfView))
+            XCTAssertEqual(Double(pdfView.scaleFactor), initialMetrics.fitHeightScale, accuracy: 0.002)
+            wait(for: [opened], timeout: 1)
+            XCTAssertTrue(mode.isFitMode)
+
+            canvas.openZoom = nil
+            coordinator.parent = canvas
+            pdfView.frame.size.height = 380
+            coordinator.updateReadingLayout(for: mode, in: pdfView)
+            coordinator.applyAutoFitIfNeeded(to: pdfView, animated: false)
+            XCTAssertEqual(pdfView.displayMode, layout)
+            XCTAssertLessThan(Double(pdfView.scaleFactor), initialMetrics.fitHeightScale)
+        }
+    }
+
+    @MainActor
     func testFitPageFitsMixedPageSpreadsAndRestoresContinuousLayout() async throws {
         let document = PDFDocument()
         let widePage = PDFPage()

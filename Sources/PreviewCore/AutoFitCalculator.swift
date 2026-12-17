@@ -4,11 +4,14 @@ import Foundation
 /// Per-tab zoom behavior governing how a document responds to viewport resizes.
 public enum TabZoomMode: String, Codable, Hashable, Sendable {
     case fitWidth
+    /// Fits the page height while keeping the selected PDF layout.
+    case fitHeight
+    /// Fits the full page or spread in a paginated PDF layout.
     case fitPage
     case custom
 
     public var isFitMode: Bool {
-        self == .fitWidth || self == .fitPage
+        self != .custom
     }
 }
 
@@ -79,7 +82,7 @@ public enum AutoFitCalculator {
                 twoUp: twoUp,
                 scrollbarReserve: scrollbarReserve
             )
-        case .fitPage:
+        case .fitHeight, .fitPage:
             return fitPageScale(
                 viewportSize: viewportSize,
                 pageSize: pageSize,

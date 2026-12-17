@@ -266,7 +266,7 @@ extension PDFCanvasView.Coordinator {
             case .fitWidth:
                 resolvedMode = .fitWidth
             case .fitHeight:
-                resolvedMode = .fitPage
+                resolvedMode = parent.displayMode.isContinuous ? .fitHeight : .fitPage
             case .oneHundredPercent:
                 scale = 1
                 resolvedMode = .custom
