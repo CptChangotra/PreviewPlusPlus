@@ -69,7 +69,8 @@ extension WorkspaceStore {
             markdownLinkFormat: dict["md_link_format"].flatMap(MarkdownAttachmentLinkFormat.init(rawValue:)) ?? .wikilink,
             loadRemoteMarkdownImages: dict["load_remote_md_images"] == "1",
             livePreviewImagesInEditMode: dict["live_preview_images_in_edit"].map { $0 == "1" } ?? true,
-            defaultMarkdownContentWidth: dict["default_md_content_width"].flatMap(MarkdownContentWidth.init(rawValue:)) ?? .readable
+            defaultMarkdownContentWidth: dict["default_md_content_width"].flatMap(MarkdownContentWidth.init(rawValue:)) ?? .readable,
+            renderHTMLInMarkdown: dict["render_html_in_md"].map { $0 == "1" } ?? true
         )
     }
 
@@ -95,7 +96,8 @@ extension WorkspaceStore {
             ("md_link_format", settings.markdownLinkFormat.rawValue),
             ("load_remote_md_images", settings.loadRemoteMarkdownImages ? "1" : "0"),
             ("live_preview_images_in_edit", settings.livePreviewImagesInEditMode ? "1" : "0"),
-            ("default_md_content_width", settings.defaultMarkdownContentWidth.rawValue)
+            ("default_md_content_width", settings.defaultMarkdownContentWidth.rawValue),
+            ("render_html_in_md", settings.renderHTMLInMarkdown ? "1" : "0")
         ]
         let activeIDs = [("last_workspace_id", settings.lastActiveWorkspaceID), ("last_group_id", settings.lastActiveGroupID)]
         try db.inTransaction {

@@ -17,6 +17,7 @@ public struct MarkdownHTMLRenderContext: Sendable {
     public let isInsideWorkspace: Bool
     public let loadRemoteImages: Bool
     public let contentWidth: MarkdownContentWidth
+    public let renderHTML: Bool
     public let resolveImageURL: (@Sendable (String, Bool) -> URL?)?
     public let resolveLinkMeta: (@Sendable (String, Bool) -> MarkdownResolvedLinkMeta)?
 
@@ -26,6 +27,7 @@ public struct MarkdownHTMLRenderContext: Sendable {
         isInsideWorkspace: Bool = true,
         loadRemoteImages: Bool = false,
         contentWidth: MarkdownContentWidth = .readable,
+        renderHTML: Bool = true,
         resolveImageURL: (@Sendable (String, Bool) -> URL?)? = nil,
         resolveLinkMeta: (@Sendable (String, Bool) -> MarkdownResolvedLinkMeta)? = nil
     ) {
@@ -34,6 +36,7 @@ public struct MarkdownHTMLRenderContext: Sendable {
         self.isInsideWorkspace = isInsideWorkspace
         self.loadRemoteImages = loadRemoteImages
         self.contentWidth = contentWidth
+        self.renderHTML = renderHTML
         self.resolveImageURL = resolveImageURL
         self.resolveLinkMeta = resolveLinkMeta
     }
