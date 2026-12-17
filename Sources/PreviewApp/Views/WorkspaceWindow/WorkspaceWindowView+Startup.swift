@@ -332,16 +332,18 @@ extension WorkspaceWindowView {
         let defaultName = defaultWS?.name ?? "Previous Workspace"
         let accentColor = booksMode ? Color.accentColor : (defaultWS?.color.swiftUIColor ?? Color.accentColor)
 
+        let cardShape = RoundedRectangle(cornerRadius: 16, style: .continuous)
+
         return ZStack {
             Rectangle()
-                .fill(.ultraThinMaterial.opacity(0.32))
-                .overlay(Color.black.opacity(0.20))
+                .fill(Color.black.opacity(reduceTransparency ? 0.25 : 0.10))
                 .ignoresSafeArea()
                 .onTapGesture {
                     session.stayIndependentWindow()
                 }
 
-            TimelineView(.animation) { timeline in
+            GlassEffectContainer(spacing: 8) {
+                TimelineView(.animation) { timeline in
                 let duration = max(0.1, session.workspaceAutoOpenDuration)
                 let startedAt = session.workspaceAutoOpenStartedAt ?? timeline.date
                 let elapsed = max(0, timeline.date.timeIntervalSince(startedAt))
@@ -417,13 +419,15 @@ extension WorkspaceWindowView {
                 }
                 .padding(18)
                 .frame(maxWidth: 460)
-                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-                .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .overlay {
+                    cardShape
                         .strokeBorder(AppSurfaceColors.islandBorderStroke, lineWidth: 1)
-                )
-                .shadow(color: .black.opacity(0.28), radius: 28, y: 12)
+                        .allowsHitTesting(false)
+                }
+                .clipShape(cardShape)
+                .modifier(InteractiveGlassCardModifier(reduceTransparency: reduceTransparency, shape: cardShape))
+                .shadow(color: .black.opacity(0.22), radius: 24, y: 10)
+            }
             }
         }
     }
@@ -574,11 +578,7 @@ extension WorkspaceWindowView {
             }
             .padding(.horizontal, 10)
             .padding(.vertical, 7)
-            .background(
-                RoundedRectangle(cornerRadius: 7, style: .continuous)
-                    .fill(isDefault ? Color.primary.opacity(0.08) : Color.primary.opacity(0.035))
-            )
-            .contentShape(Rectangle())
+            .modifier(CountdownWorkspaceTileBackground(isDefault: isDefault))
         }
         .buttonStyle(.plain)
     }
@@ -658,5 +658,45 @@ extension WorkspaceWindowView {
 
     private func shortcutHint(_ keys: String, label: String, action: @escaping () -> Void) -> some View {
         WelcomeShortcutButton(keys: keys, label: label, action: action)
+    }
+}
+
+struct CountdownWorkspaceTileBackground: ViewModifier {
+    let isDefault: Bool
+    @State private var isHovered = false
+
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 7, style: .continuous)
+        content
+            .background {
+                shape
+                    .fill(Color.primary.opacity(isDefault ? 0.08 : 0.035))
+                    .overlay {
+                        shape.fill(Self.hoverFill(isHovered: isHovered))
+                    }
+            }
+            .contentShape(Rectangle())
+            .onHover { hovering in
+                withAnimation(.easeOut(duration: 0.14)) {
+                    isHovered = hovering
+                }
+            }
+    }
+
+    static func hoverFill(isHovered: Bool) -> Color {
+        isHovered ? AppSurfaceColors.sidebarButtonFill : .clear
+    }
+}
+
+private struct InteractiveGlassCardModifier<CardShape: Shape>: ViewModifier {
+    let reduceTransparency: Bool
+    let shape: CardShape
+
+    func body(content: Content) -> some View {
+        if reduceTransparency {
+            content.background(Color(nsColor: AppSurfaceColors.sidePanelBackground), in: shape)
+        } else {
+            content.glassEffect(.regular.interactive(), in: shape)
+        }
     }
 }

@@ -12,6 +12,7 @@ import UniformTypeIdentifiers
 struct WorkspaceWindowView: View {
     @Environment(AppCoordinator.self) var coordinator
     @Environment(\.accessibilityReduceMotion) var reduceMotion
+    @Environment(\.accessibilityReduceTransparency) var reduceTransparency
     @Bindable var session: WorkspaceSessionController
 
     @State var showNewWorkspaceSheet = false

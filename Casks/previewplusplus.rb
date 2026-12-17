@@ -1,6 +1,6 @@
 cask "previewplusplus" do
   version "1.3.0"
-  sha256 "1fd52c8bc0b17ce5c9db5de7e5937aac6352bed431d463b88e5862d93b155ff7"
+  sha256 "2e7b01167d1614d7ce5cb2e60ceb1e2d52eabdb81b1b98f8218035cd89998820"
 
   # GitHub hosts the v1.1.1 archive on the v1.1.0 release.
   release_tag = { "1.1.1" => "v1.1.0" }.fetch(version.to_s, "v#{version}")
