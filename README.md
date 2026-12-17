@@ -72,7 +72,7 @@ Obsidian lacks PDF annotation, ships ~525 MiB of Electron overhead, and requires
 | Instant independent windows (zero vault) | ✅ | ✅ | ❌ |
 | Numbered workspaces, groups & split panes | ✅ | ❌ | ❌ |
 | Native Swift 6 macOS app (no Electron) | ✅ | ✅ | ❌ |
-| Official Raycast integration | ✅ | ❌ | ✅ |
+| Official [Raycast](https://www.raycast.com/cptchangotra/previewplusplus) integration | ✅ | ❌ | ✅ |
 | App bundle size (`du -sk`) | ~27 MiB univ. | ~7.6 MiB | ~525 MiB |
 | Cold open PDF to window (3-run median) | **~344 ms** | ~457 ms | vault required |
 | Resident memory (RSS) | ~227 MiB | ~190 MiB | ~513 MiB |
