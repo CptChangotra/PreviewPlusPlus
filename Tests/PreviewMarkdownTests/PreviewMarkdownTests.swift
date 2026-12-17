@@ -537,4 +537,75 @@ final class PreviewMarkdownTests: XCTestCase {
             XCTAssertEqual(info["wideTableRadius"] as? String, "0px")
         }
     }
+
+    @MainActor
+    func testMarkdownContentWidthFullAndReadablePreservesScrollAnchorAndHasNoHorizontalOverflow() async throws {
+        _ = NSApplication.shared
+        let config = WKWebViewConfiguration()
+        config.websiteDataStore = .nonPersistent()
+        config.defaultWebpagePreferences.allowsContentJavaScript = false
+        let webView = WKWebView(frame: CGRect(x: 0, y: 0, width: 1200, height: 420), configuration: config)
+        let loader = OffscreenWebViewLoadDelegate()
+        webView.navigationDelegate = loader
+
+        let paragraphs = (1...35).map { idx in
+            "Paragraph \(idx): " + String(repeating: "Swift native rendering avoids layout jumps. ", count: 4)
+        }.joined(separator: "\n\n")
+        let md = "# Width Test\n\n" + paragraphs + "\n\nLink: https://example.com/" + String(repeating: "a", count: 90)
+        let fullHTML = renderer.renderDocument(md, title: "Width")
+        XCTAssertTrue(fullHTML.contains("data-content-width=\"readable\""))
+
+        let context = MarkdownHTMLRenderContext(contentWidth: .fullWidth)
+        let renderedFull = MarkdownHTMLRenderer(context: context).renderDocument(md, title: "Width")
+        XCTAssertTrue(renderedFull.contains("data-content-width=\"full\""))
+        try await loader.load(html: renderedFull, baseURL: nil, in: webView)
+
+        let fullMetrics = try await webView.evaluateJavaScript("""
+        JSON.stringify({
+          mainWidth: Math.round(document.querySelector('main').getBoundingClientRect().width),
+          clientWidth: document.documentElement.clientWidth,
+          overflowX: document.documentElement.scrollWidth > document.documentElement.clientWidth
+        })
+        """) as? String
+        let fullData = try XCTUnwrap(fullMetrics?.data(using: .utf8))
+        let fullJSON = try XCTUnwrap(try JSONSerialization.jsonObject(with: fullData) as? [String: Any])
+        let clientWidth = try XCTUnwrap(fullJSON["clientWidth"] as? Int)
+        XCTAssertEqual(fullJSON["mainWidth"] as? Int, clientWidth - 48)
+        XCTAssertEqual(fullJSON["overflowX"] as? Bool, false)
+
+        // Scroll to a middle paragraph, toggle to readable and back, verifying scroll anchor stays near viewport top.
+        let coordinator = MarkdownWebPreviewView.Coordinator()
+        _ = try await webView.evaluateJavaScript("""
+        (() => {
+          const target = document.querySelectorAll('main p')[14];
+          target.id = 'anchor-p';
+          target.scrollIntoView({ block: 'start' });
+          return true;
+        })()
+        """)
+        let beforeTop = try await webView.evaluateJavaScript("document.getElementById('anchor-p').getBoundingClientRect().top") as? Double ?? 999
+        XCTAssertLessThan(abs(beforeTop), 8)
+
+        coordinator.applyContentWidth(.readable, in: webView)
+        try await Task.sleep(for: .milliseconds(50))
+        let readableMainWidth = try await webView.evaluateJavaScript("Math.round(document.querySelector('main').getBoundingClientRect().width)") as? Int ?? 9999
+        let afterReadableTop = try await webView.evaluateJavaScript("document.getElementById('anchor-p').getBoundingClientRect().top") as? Double ?? 999
+        let scrollYReadable = try await webView.evaluateJavaScript("window.scrollY") as? Double ?? 0
+        XCTAssertLessThan(readableMainWidth, 900)
+        XCTAssertGreaterThan(scrollYReadable, 100)
+        XCTAssertLessThan(abs(afterReadableTop - beforeTop), 20)
+
+        coordinator.applyContentWidth(.fullWidth, in: webView)
+        try await Task.sleep(for: .milliseconds(50))
+        let afterFullTop = try await webView.evaluateJavaScript("document.getElementById('anchor-p').getBoundingClientRect().top") as? Double ?? 999
+        let scrollYFull = try await webView.evaluateJavaScript("window.scrollY") as? Double ?? 0
+        XCTAssertGreaterThan(scrollYFull, 100)
+        XCTAssertLessThan(abs(afterFullTop - beforeTop), 20)
+
+        // Narrow window: no horizontal overflow for normal paragraphs or long URLs.
+        webView.frame = CGRect(x: 0, y: 0, width: 340, height: 420)
+        try await Task.sleep(for: .milliseconds(50))
+        let narrowOverflow = try await webView.evaluateJavaScript("document.documentElement.scrollWidth > window.innerWidth") as? Bool
+        XCTAssertEqual(narrowOverflow, false)
+    }
 }

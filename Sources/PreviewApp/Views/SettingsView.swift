@@ -116,6 +116,19 @@ private struct MarkdownSettingsTab: View {
             }
 
             Section("Rendering & Privacy") {
+                Picker(
+                    "Content width",
+                    selection: Binding(
+                        get: { coordinator.appSettings.defaultMarkdownContentWidth },
+                        set: { width in
+                            coordinator.updateAppSettings { $0.defaultMarkdownContentWidth = width }
+                        }
+                    )
+                ) {
+                    ForEach(MarkdownContentWidth.allCases) { width in
+                        Text(width.displayName).tag(width)
+                    }
+                }
                 Toggle(
                     "Live preview in edit mode",
                     isOn: Binding(

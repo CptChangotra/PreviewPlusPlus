@@ -13,6 +13,7 @@ public struct MarkdownWebPreviewView: NSViewRepresentable {
     public var allowedImageRoots: [URL]?
     public var isInsideWorkspace: Bool
     public var loadRemoteImages: Bool
+    public var contentWidth: MarkdownContentWidth
     public var assetRevision: Int
     public var controller: MarkdownEditorController?
     public var resolveImageURL: (@Sendable (String, Bool) -> URL?)?
@@ -33,6 +34,7 @@ public struct MarkdownWebPreviewView: NSViewRepresentable {
         allowedImageRoots: [URL]? = nil,
         isInsideWorkspace: Bool = true,
         loadRemoteImages: Bool = false,
+        contentWidth: MarkdownContentWidth = .readable,
         assetRevision: Int = 0,
         controller: MarkdownEditorController? = nil,
         resolveImageURL: (@Sendable (String, Bool) -> URL?)? = nil,
@@ -49,6 +51,7 @@ public struct MarkdownWebPreviewView: NSViewRepresentable {
         self.allowedImageRoots = allowedImageRoots
         self.isInsideWorkspace = isInsideWorkspace
         self.loadRemoteImages = loadRemoteImages
+        self.contentWidth = contentWidth
         self.assetRevision = assetRevision
         self.controller = controller
         self.resolveImageURL = resolveImageURL
@@ -143,6 +146,13 @@ public struct MarkdownWebPreviewView: NSViewRepresentable {
             return
         }
 
+        if coordinator.lastContentWidth != contentWidth {
+            coordinator.lastContentWidth = contentWidth
+            if coordinator.hasFinishedInitialLoad {
+                coordinator.applyContentWidth(contentWidth, in: webView)
+            }
+        }
+
         guard context.coordinator.lastMarkdown != markdown
                 || context.coordinator.lastTitle != title
                 || context.coordinator.lastBaseURL != baseDirectoryURL
@@ -166,6 +176,7 @@ public struct MarkdownWebPreviewView: NSViewRepresentable {
         coordinator.lastBaseURL = baseDirectoryURL
         coordinator.lastIsInsideWorkspace = isInsideWorkspace
         coordinator.lastLoadRemoteImages = loadRemoteImages
+        coordinator.lastContentWidth = contentWidth
         coordinator.lastAssetRevision = assetRevision
         coordinator.onWikiLink = onWikiLink
         coordinator.onLinkClick = onLinkClick
@@ -178,6 +189,7 @@ public struct MarkdownWebPreviewView: NSViewRepresentable {
             workspaceRootURL: workspaceRootURL,
             isInsideWorkspace: isInsideWorkspace,
             loadRemoteImages: loadRemoteImages,
+            contentWidth: contentWidth,
             resolveImageURL: resolveImageURL,
             resolveLinkMeta: resolveLinkMeta
         )
@@ -274,6 +286,7 @@ public struct MarkdownWebPreviewView: NSViewRepresentable {
         var lastBaseURL: URL?
         var lastIsInsideWorkspace: Bool = true
         var lastLoadRemoteImages: Bool = false
+        var lastContentWidth: MarkdownContentWidth = .readable
         var lastAssetRevision: Int = 0
         var lastHeadingScrollID: UUID?
         var pendingHeadingSlug: String?
@@ -305,8 +318,44 @@ public struct MarkdownWebPreviewView: NSViewRepresentable {
             webView.evaluateJavaScript(script, completionHandler: nil)
         }
 
+        func applyContentWidth(_ width: MarkdownContentWidth, in webView: WKWebView) {
+            let mode = width == .fullWidth ? "full" : "readable"
+            let script = """
+            (() => {
+              const body = document.body;
+              if (!body) return false;
+              if (body.getAttribute('data-content-width') === '\(mode)') return true;
+              if (window.scrollY <= 1) {
+                body.setAttribute('data-content-width', '\(mode)');
+                return true;
+              }
+              const candidates = [...document.querySelectorAll('main p, main h1, main h2, main h3, main h4, main h5, main h6, main li, main pre, main blockquote, main .table-scroll, main details')];
+              const list = candidates.length > 0 ? candidates : [...document.querySelectorAll('main > *')];
+              let anchor = null;
+              let anchorTop = 0;
+              for (const el of list) {
+                const rect = el.getBoundingClientRect();
+                if (rect.bottom > 0) {
+                  anchor = el;
+                  anchorTop = rect.top;
+                  break;
+                }
+              }
+              body.setAttribute('data-content-width', '\(mode)');
+              if (anchor) {
+                const nextTop = anchor.getBoundingClientRect().top;
+                const delta = nextTop - anchorTop;
+                if (Math.abs(delta) > 0.5) window.scrollBy(0, delta);
+              }
+              return true;
+            })();
+            """
+            webView.evaluateJavaScript(script, completionHandler: nil)
+        }
+
         public func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
             hasFinishedInitialLoad = true
+            applyContentWidth(lastContentWidth, in: webView)
             pdfEmbeds.install()
             if let slug = pendingHeadingSlug, !slug.isEmpty {
                 pendingHeadingSlug = nil

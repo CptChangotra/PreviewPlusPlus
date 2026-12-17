@@ -18,6 +18,22 @@ public enum MarkdownViewMode: String, CaseIterable, Codable, Sendable, Identifia
     }
 }
 
+// MARK: - Markdown Content Width
+
+public enum MarkdownContentWidth: String, CaseIterable, Codable, Sendable, Identifiable {
+    case readable
+    case fullWidth
+
+    public var id: String { rawValue }
+
+    public var displayName: String {
+        switch self {
+        case .readable: "Readable"
+        case .fullWidth: "Full width"
+        }
+    }
+}
+
 // MARK: - Default PDF Display Mode
 
 public enum DefaultPDFDisplayMode: String, CaseIterable, Codable, Sendable, Identifiable {
@@ -118,6 +134,7 @@ public struct AppSettings: Codable, Hashable, Sendable {
     public var markdownLinkFormat: MarkdownAttachmentLinkFormat
     public var loadRemoteMarkdownImages: Bool
     public var livePreviewImagesInEditMode: Bool
+    public var defaultMarkdownContentWidth: MarkdownContentWidth
 
     public init(
         isAIEnabled: Bool = false,
@@ -139,7 +156,8 @@ public struct AppSettings: Codable, Hashable, Sendable {
         imagePasteFolderMode: AttachmentFolderMode = .documentAssets,
         markdownLinkFormat: MarkdownAttachmentLinkFormat = .wikilink,
         loadRemoteMarkdownImages: Bool = false,
-        livePreviewImagesInEditMode: Bool = true
+        livePreviewImagesInEditMode: Bool = true,
+        defaultMarkdownContentWidth: MarkdownContentWidth = .readable
     ) {
         self.isAIEnabled = isAIEnabled
         self.defaultMarkdownViewMode = defaultMarkdownViewMode
@@ -161,6 +179,7 @@ public struct AppSettings: Codable, Hashable, Sendable {
         self.markdownLinkFormat = markdownLinkFormat
         self.loadRemoteMarkdownImages = loadRemoteMarkdownImages
         self.livePreviewImagesInEditMode = livePreviewImagesInEditMode
+        self.defaultMarkdownContentWidth = defaultMarkdownContentWidth
     }
 
     public var visibleSidebarSpaces: [SidebarSpace] {

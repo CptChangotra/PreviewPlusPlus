@@ -109,6 +109,29 @@ extension WorkspaceWindowView {
         HStack(spacing: 8) {
             NavigationPillView(session: session)
             Spacer(minLength: 0)
+            if let tab = session.activeTab,
+               tab.kind == .markdown,
+               session.markdownViewMode(for: tab.id) != .edit {
+                let isFullWidth = session.markdownContentWidth(for: tab.id) == .fullWidth
+                Button {
+                    session.toggleActiveMarkdownContentWidth()
+                } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: isFullWidth ? "arrow.right.and.line.vertical.and.arrow.left" : "arrow.left.and.right")
+                            .font(.system(size: 11, weight: .semibold))
+                        Text(isFullWidth ? "Full Width" : "Readable")
+                            .font(.system(size: 11.5, weight: .medium, design: .rounded))
+                    }
+                    .padding(.horizontal, 9)
+                    .frame(height: 28)
+                    .foregroundStyle(isFullWidth ? Color.accentColor : Color.primary)
+                    .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .glassEffect(.regular.interactive(), in: Capsule())
+                .accessibilityLabel("Toggle Full Width")
+                .help("Toggle Content Width: Readable / Full width (⌃⌘W)")
+            }
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 6)

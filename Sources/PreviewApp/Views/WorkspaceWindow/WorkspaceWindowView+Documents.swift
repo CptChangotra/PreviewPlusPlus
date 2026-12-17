@@ -105,6 +105,7 @@ extension WorkspaceWindowView {
                 isInsideWorkspace: isInsideWS,
                 livePreviewImages: settings.livePreviewImagesInEditMode,
                 loadRemoteImages: settings.loadRemoteMarkdownImages,
+                contentWidth: session.markdownContentWidth(for: tab.id),
                 assetRevision: session.markdownAssetRevision + (session.activeLinkIndex?.indexRevision ?? 0),
                 resolveImageURL: session.makeMarkdownImageResolver(for: tab.id),
                 resolveLinkMeta: session.makeMarkdownLinkMetaResolver(for: tab.id),

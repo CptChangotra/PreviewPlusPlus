@@ -436,6 +436,25 @@ struct RightInspectorView: View {
             .pickerStyle(.segmented)
             .labelsHidden()
 
+            HStack {
+                sectionHeader("Content Width")
+                Spacer()
+                KeycapShortcutView(shortcut: "⌃⌘W", isActive: session.markdownContentWidth(for: tab.id) == .fullWidth)
+            }
+            .padding(.top, 2)
+            Picker("Content Width", selection: Binding(
+                get: { session.markdownContentWidth(for: tab.id) },
+                set: { session.setMarkdownContentWidth($0, for: tab.id) }
+            )) {
+                ForEach(MarkdownContentWidth.allCases) { width in
+                    Text(width.displayName)
+                        .foregroundStyle(AppSurfaceColors.sidebarLabel)
+                        .tag(width)
+                }
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+
             sectionHeader("Format & Insert")
                 .padding(.top, 4)
 

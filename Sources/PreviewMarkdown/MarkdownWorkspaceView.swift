@@ -18,6 +18,7 @@ public struct MarkdownWorkspaceView: View {
     public var isInsideWorkspace: Bool
     public var livePreviewImages: Bool
     public var loadRemoteImages: Bool
+    public var contentWidth: MarkdownContentWidth
     public var assetRevision: Int
     public var resolveImageURL: (@Sendable (String, Bool) -> URL?)?
     public var resolveLinkMeta: (@Sendable (String, Bool) -> MarkdownResolvedLinkMeta)?
@@ -47,6 +48,7 @@ public struct MarkdownWorkspaceView: View {
         isInsideWorkspace: Bool = true,
         livePreviewImages: Bool = true,
         loadRemoteImages: Bool = false,
+        contentWidth: MarkdownContentWidth = .readable,
         assetRevision: Int = 0,
         resolveImageURL: (@Sendable (String, Bool) -> URL?)? = nil,
         resolveLinkMeta: (@Sendable (String, Bool) -> MarkdownResolvedLinkMeta)? = nil,
@@ -73,6 +75,7 @@ public struct MarkdownWorkspaceView: View {
         self.isInsideWorkspace = isInsideWorkspace
         self.livePreviewImages = livePreviewImages
         self.loadRemoteImages = loadRemoteImages
+        self.contentWidth = contentWidth
         self.assetRevision = assetRevision
         self.resolveImageURL = resolveImageURL
         self.resolveLinkMeta = resolveLinkMeta
@@ -155,6 +158,7 @@ public struct MarkdownWorkspaceView: View {
                         allowedImageRoots: allowedImageRoots,
                         isInsideWorkspace: isInsideWorkspace,
                         loadRemoteImages: loadRemoteImages,
+                        contentWidth: contentWidth,
                         assetRevision: assetRevision,
                         controller: controller,
                         resolveImageURL: resolveImageURL,

@@ -980,4 +980,32 @@ final class PreviewCoreTests: XCTestCase {
             try Data(repeating: 0x43, count: 16).write(to: target)
         })
     }
+
+    func testMarkdownContentWidthSettingsAndPerFileOverridesPersistAcrossReopen() throws {
+        let dbURL = tempDir.appendingPathComponent("md-width.sqlite")
+        let fileA = tempDir.appendingPathComponent("a.md").path
+        let fileB = tempDir.appendingPathComponent("b.md").path
+
+        do {
+            let store = try WorkspaceStore(databaseURL: dbURL)
+            var settings = try store.fetchSettings()
+            XCTAssertEqual(settings.defaultMarkdownContentWidth, .readable)
+            settings.defaultMarkdownContentWidth = .fullWidth
+            try store.saveSettings(settings)
+
+            try store.saveMarkdownContentWidth(.readable, forFilePath: fileA)
+            try store.saveMarkdownContentWidth(.fullWidth, forFilePath: fileB)
+        }
+
+        let reopened = try WorkspaceStore(databaseURL: dbURL)
+        XCTAssertEqual(try reopened.fetchSettings().defaultMarkdownContentWidth, .fullWidth)
+        XCTAssertEqual(try reopened.fetchMarkdownContentWidth(forFilePath: fileA), .readable)
+        XCTAssertEqual(try reopened.fetchMarkdownContentWidth(forFilePath: fileB), .fullWidth)
+        let all = try reopened.fetchAllMarkdownContentWidths()
+        XCTAssertEqual(all[URL(fileURLWithPath: fileA).standardizedFileURL.path], .readable)
+        XCTAssertEqual(all[URL(fileURLWithPath: fileB).standardizedFileURL.path], .fullWidth)
+
+        try reopened.saveMarkdownContentWidth(nil, forFilePath: fileA)
+        XCTAssertNil(try reopened.fetchMarkdownContentWidth(forFilePath: fileA))
+    }
 }

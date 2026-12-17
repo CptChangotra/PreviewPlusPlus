@@ -42,6 +42,7 @@ extension MarkdownHTMLRenderer {
         body {
             margin: 0;
             padding: 36px 40px 64px;
+            overflow-x: clip;
             background: var(--bg);
             color: var(--text);
             font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", sans-serif;
@@ -49,9 +50,17 @@ extension MarkdownHTMLRenderer {
             line-height: 1.68;
             -webkit-font-smoothing: antialiased;
         }
+        body[data-content-width="full"] {
+            padding: 36px 24px 64px;
+        }
         main {
             max-width: 74ch;
             margin: 0 auto;
+            min-width: 0;
+            overflow-wrap: break-word;
+        }
+        body[data-content-width="full"] main {
+            max-width: none;
         }
         h1, h2, h3, h4, h5, h6 {
             font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", sans-serif;
@@ -64,7 +73,7 @@ extension MarkdownHTMLRenderer {
         h2 { font-size: 1.45em; }
         h3 { font-size: 1.2em; }
         p { margin: 0.75em 0; }
-        a { color: var(--accent); text-decoration: none; }
+        a { color: var(--accent); text-decoration: none; overflow-wrap: anywhere; }
         a:hover { text-decoration: underline; }
         code {
             font-family: "SF Mono", ui-monospace, Menlo, monospace;
@@ -228,7 +237,7 @@ extension MarkdownHTMLRenderer {
         \(CodeSyntaxHighlighter.htmlCSS)
         </style>
         </head>
-        <body>
+        <body data-content-width="\(context.contentWidth == .fullWidth ? "full" : "readable")">
         <main>
         \(body)
         </main>
