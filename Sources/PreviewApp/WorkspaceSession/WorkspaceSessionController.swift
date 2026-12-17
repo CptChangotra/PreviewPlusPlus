@@ -372,9 +372,13 @@ public final class WorkspaceSessionController {
     public func applySettingsDefaults(_ settings: AppSettings) {
         defaultMarkdownViewMode = settings.defaultMarkdownViewMode
         defaultPDFDisplayMode = settings.defaultPDFDisplayMode
+        let isContinuous = Self.mapPDFDisplayMode(defaultPDFDisplayMode).isContinuous
         for index in tabs.indices {
             tabs[index].pdfLayout = nil
             tabs[index].markdownLayout = nil
+            if isContinuous && tabs[index].kind == .pdf && tabs[index].zoomMode == .fitPage {
+                tabs[index].zoomMode = .fitHeight
+            }
         }
         persistTabsAndUI()
         isPDFThumbnailsVisible = settings.defaultShowPDFThumbnails

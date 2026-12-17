@@ -9,6 +9,15 @@ extension WorkspaceSessionController {
         Self.mapPDFDisplayMode(tab.pdfLayout ?? defaultPDFDisplayMode)
     }
 
+    func updateDefaultPDFDisplayMode(_ mode: DefaultPDFDisplayMode) {
+        guard defaultPDFDisplayMode != mode else { return }
+        for index in tabs.indices where tabs[index].kind == .pdf && tabs[index].pdfLayout == nil {
+            tabs[index].pdfLayout = defaultPDFDisplayMode
+        }
+        persistTabsAndUI()
+        defaultPDFDisplayMode = mode
+    }
+
     public static let pdfDisplayModes: [PDFDisplayMode] = [
         .singlePage,
         .singlePageContinuous,

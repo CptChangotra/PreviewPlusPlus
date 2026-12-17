@@ -29,6 +29,11 @@ extension AppCoordinator {
                 session.updateDefaultMarkdownViewMode(next.defaultMarkdownViewMode)
             }
         }
+        if next.defaultPDFDisplayMode != appSettings.defaultPDFDisplayMode {
+            for session in sessions.values {
+                session.updateDefaultPDFDisplayMode(next.defaultPDFDisplayMode)
+            }
+        }
         appSettings = next
         aiGatekeeper.setAIEnabled(next.isAIEnabled)
         try? store.saveSettings(next)

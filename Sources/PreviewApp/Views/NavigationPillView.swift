@@ -61,7 +61,8 @@ struct NavigationPillView: View {
                     Button {
                         session.zoomToFitHeight()
                     } label: {
-                        Label("Fit Height", systemImage: session.activeZoomMode == .fitPage ? "checkmark" : "arrow.up.and.down")
+                        let mode = session.activeZoomMode
+                        Label("Fit Height", systemImage: mode == .fitPage || mode == .fitHeight ? "checkmark" : "arrow.up.and.down")
                     }
                     .keyboardShortcut("0", modifiers: [.command, .option])
 
