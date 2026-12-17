@@ -453,56 +453,54 @@ struct PreviewCommands: Commands {
                 activeSession?.zoomActiveDocument(by: 0.25)
             }
             .keyboardShortcut("+", modifiers: .command)
-            .disabled(activeKind != .pdf && activeKind != .image)
+            .disabled(activeKind != .pdf && activeKind != .image && activeKind != .epub)
 
             Button("Zoom Out") {
                 activeSession?.zoomActiveDocument(by: -0.25)
             }
             .keyboardShortcut("-", modifiers: .command)
-            .disabled(activeKind != .pdf && activeKind != .image)
+            .disabled(activeKind != .pdf && activeKind != .image && activeKind != .epub)
 
             Button("Fit Width") {
                 activeSession?.zoomToFitWidth()
             }
             .keyboardShortcut("0", modifiers: .command)
-            .disabled(activeKind != .pdf && activeKind != .image)
+            .disabled(activeKind != .pdf && activeKind != .image && activeKind != .epub)
 
             Button("Fit Height") {
                 activeSession?.zoomToFitHeight()
             }
             .keyboardShortcut("0", modifiers: [.command, .option])
-            .disabled(activeKind != .pdf && activeKind != .image)
+            .disabled(activeKind != .pdf && activeKind != .image && activeKind != .epub)
 
             Button("Actual Size (100%)") {
                 activeSession?.zoomActiveDocument(by: nil, reset: true)
             }
-            .disabled(activeKind != .pdf && activeKind != .image)
+            .disabled(activeKind != .pdf && activeKind != .image && activeKind != .epub)
 
             Button("Fit Width (Alias)") {
                 activeSession?.zoomToFitWidth()
             }
             .keyboardShortcut("w", modifiers: [.command, .option])
-            .disabled(activeKind != .pdf && activeKind != .image)
+            .disabled(activeKind != .pdf && activeKind != .image && activeKind != .epub)
 
             Button("Fit Height (Alias)") {
                 activeSession?.zoomToFitHeight()
             }
             .keyboardShortcut("h", modifiers: [.command, .option])
-            .disabled(activeKind != .pdf && activeKind != .image)
+            .disabled(activeKind != .pdf && activeKind != .image && activeKind != .epub)
 
             Divider()
 
-            Button(activeKind == .epub ? "Previous Chapter" : "Previous View Mode") {
-                if activeKind == .epub { activeSession?.stepEPUBChapter(by: -1) }
-                else if activeKind == .markdown { activeSession?.cycleMarkdownViewMode(by: -1) }
+            Button("Previous View Mode") {
+                if activeKind == .markdown { activeSession?.cycleMarkdownViewMode(by: -1) }
                 else { activeSession?.cyclePDFDisplayMode(by: -1) }
             }
             .keyboardShortcut(.leftArrow, modifiers: [.command, .option])
             .disabled(activeKind != .pdf && activeKind != .epub && activeKind != .markdown)
 
-            Button(activeKind == .epub ? "Next Chapter" : "Next View Mode") {
-                if activeKind == .epub { activeSession?.stepEPUBChapter(by: 1) }
-                else if activeKind == .markdown { activeSession?.cycleMarkdownViewMode(by: 1) }
+            Button("Next View Mode") {
+                if activeKind == .markdown { activeSession?.cycleMarkdownViewMode(by: 1) }
                 else { activeSession?.cyclePDFDisplayMode(by: 1) }
             }
             .keyboardShortcut(.rightArrow, modifiers: [.command, .option])
@@ -511,22 +509,22 @@ struct PreviewCommands: Commands {
             Button("Single Page") {
                 activeSession?.setPDFDisplayMode(.singlePage)
             }
-            .disabled(activeKind != .pdf)
+            .disabled(activeKind != .pdf && activeKind != .epub)
 
             Button("Continuous Scroll") {
                 activeSession?.setPDFDisplayMode(.singlePageContinuous)
             }
-            .disabled(activeKind != .pdf)
+            .disabled(activeKind != .pdf && activeKind != .epub)
 
             Button("Two Pages") {
                 activeSession?.setPDFDisplayMode(.twoUp)
             }
-            .disabled(activeKind != .pdf)
+            .disabled(activeKind != .pdf && activeKind != .epub)
 
             Button("Two Pages Continuous") {
                 activeSession?.setPDFDisplayMode(.twoUpContinuous)
             }
-            .disabled(activeKind != .pdf)
+            .disabled(activeKind != .pdf && activeKind != .epub)
 
             Divider()
 

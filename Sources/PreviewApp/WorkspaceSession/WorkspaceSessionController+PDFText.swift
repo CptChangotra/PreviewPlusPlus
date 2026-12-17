@@ -5,6 +5,10 @@ import PreviewPDF
 
 extension WorkspaceSessionController {
     func recognizePDFText(for tab: TabState) async {
+        if coordinator.usesPersistentAppServices {
+            do { try await Task.sleep(for: .milliseconds(350)) }
+            catch { return }
+        }
         let url = tab.fileURL
         let worker = Task.detached(priority: .utility) {
             (try? DocumentTextRecognition.scannedPDFPages(at: url)) ?? [:]

@@ -79,6 +79,12 @@ public final class WorkspaceSessionController {
 
     let fileOps = FileOperationsService()
     @ObservationIgnored var fileWatcher: WorkspaceFileWatcher?
+    @ObservationIgnored var fileTreeRefreshGeneration = 0
+    @ObservationIgnored nonisolated(unsafe) var fileTreeRefreshTask: Task<Void, Never>?
+    @ObservationIgnored nonisolated(unsafe) var epubLoadTasks: [UUID: Task<Void, Never>] = [:]
+    @ObservationIgnored nonisolated(unsafe) var digestTasks: [UUID: Task<Void, Never>] = [:]
+    @ObservationIgnored nonisolated(unsafe) var pdfSnapshotTasks: [UUID: Task<Void, Never>] = [:]
+    @ObservationIgnored nonisolated(unsafe) var appActiveObserver: NSObjectProtocol?
     @ObservationIgnored private var statusTask: Task<Void, Never>?
     @ObservationIgnored var trashedUndoStack: [(records: [TrashedFileRecord], closedTabs: [ClosedTabSnapshot])] = []
 
@@ -298,12 +304,31 @@ public final class WorkspaceSessionController {
         loadDocumentsForPanes()
         setupFileWatcher()
 
+        if coordinator.usesPersistentAppServices {
+            appActiveObserver = NotificationCenter.default.addObserver(
+                forName: NSApplication.didBecomeActiveNotification,
+                object: nil,
+                queue: .main
+            ) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    self?.reconcileFilesystemAndCachesOnActivate()
+                }
+            }
+        }
+
         if startWorkspaceCountdown {
             startWorkspaceAutoOpenCountdown()
         }
     }
 
     deinit {
+        if let appActiveObserver {
+            NotificationCenter.default.removeObserver(appActiveObserver)
+        }
+        fileTreeRefreshTask?.cancel()
+        for task in epubLoadTasks.values { task.cancel() }
+        for task in digestTasks.values { task.cancel() }
+        for task in pdfSnapshotTasks.values { task.cancel() }
         workspaceAutoOpenTask?.cancel()
         scrollSaveTask?.cancel()
         statusTask?.cancel()

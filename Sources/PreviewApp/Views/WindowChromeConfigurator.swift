@@ -133,12 +133,15 @@ struct WindowChromeConfigurator: NSViewRepresentable {
         var onWindowAttached: (NSWindow) -> Void
         var onWindowClosed: () -> Void
         private weak var observedWindow: NSWindow?
+        private weak var observedTitlebarSuperview: NSView?
         private var preZoomFrame: NSRect?
         nonisolated(unsafe) private var observers: [NSObjectProtocol] = []
+        nonisolated(unsafe) private var trafficLightObservers: [NSObjectProtocol] = []
         nonisolated(unsafe) private var mouseDownMonitor: Any?
         nonisolated(unsafe) private var keyDownMonitor: Any?
         nonisolated(unsafe) private var flagsChangedMonitor: Any?
         private var trafficLightAlignmentScheduled = false
+        private var isAligningTrafficLights = false
 
         private static func arrowDirection(for keyCode: UInt16) -> MoveCommandDirection? {
             switch keyCode {
@@ -192,6 +195,9 @@ struct WindowChromeConfigurator: NSViewRepresentable {
             for token in observers {
                 NotificationCenter.default.removeObserver(token)
             }
+            for token in trafficLightObservers {
+                NotificationCenter.default.removeObserver(token)
+            }
             if let monitor = mouseDownMonitor {
                 NSEvent.removeMonitor(monitor)
             }
@@ -219,7 +225,18 @@ struct WindowChromeConfigurator: NSViewRepresentable {
                         self.fullScreenTransitionTarget = nil
                         self.notifyFullScreenState(for: window)
                     }
+                    workspaceWindow.onTitleChanged = { [weak self, weak window] in
+                        guard let self, let window, self.observedWindow === window else { return }
+                        self.alignTrafficLights(in: window)
+                        self.scheduleTrafficLightAlignment(in: window)
+                    }
+                    workspaceWindow.onLayoutCompleted = { [weak self, weak window] in
+                        guard let self, let window, self.observedWindow === window else { return }
+                        self.alignTrafficLights(in: window)
+                    }
                 }
+                installTrafficLightObservers(for: window)
+                alignTrafficLights(in: window)
 
                 let center = NotificationCenter.default
                 let names: [Notification.Name] = [
@@ -250,9 +267,15 @@ struct WindowChromeConfigurator: NSViewRepresentable {
                             case NSWindow.willEnterFullScreenNotification, NSWindow.willExitFullScreenNotification:
                                 self.fullScreenTransitionTarget = name == NSWindow.willEnterFullScreenNotification
                                 self.notifyFullScreenState(for: window)
-                            case NSWindow.didEnterFullScreenNotification, NSWindow.didExitFullScreenNotification:
+                            case NSWindow.didEnterFullScreenNotification:
                                 self.fullScreenTransitionTarget = nil
                                 self.notifyFullScreenState(for: window)
+                            case NSWindow.didExitFullScreenNotification:
+                                self.fullScreenTransitionTarget = nil
+                                self.notifyFullScreenState(for: window)
+                                self.installTrafficLightObservers(for: window)
+                                self.alignTrafficLights(in: window)
+                                self.scheduleTrafficLightAlignment(in: window)
                             case NSWindow.didChangeScreenNotification, NSWindow.didResizeNotification:
                                 self.notifyFullScreenState(for: window)
                                 self.alignTrafficLights(in: window)
@@ -474,8 +497,65 @@ struct WindowChromeConfigurator: NSViewRepresentable {
             }
         }
 
+        private func installTrafficLightObservers(for window: NSWindow) {
+            for token in trafficLightObservers {
+                NotificationCenter.default.removeObserver(token)
+            }
+            trafficLightObservers.removeAll()
+            observedTitlebarSuperview = window.standardWindowButton(.closeButton)?.superview
+
+            let buttonTypes: [NSWindow.ButtonType] = [.closeButton, .miniaturizeButton, .zoomButton]
+            let themeFrame = window.contentView?.superview
+            var observedViews: [NSView] = []
+            var seenViewIDs = Set<ObjectIdentifier>()
+            for type in buttonTypes {
+                guard let button = window.standardWindowButton(type) else { continue }
+                var current: NSView? = button
+                while let view = current {
+                    if seenViewIDs.insert(ObjectIdentifier(view)).inserted {
+                        observedViews.append(view)
+                    }
+                    if view === themeFrame { break }
+                    current = view.superview
+                }
+            }
+
+            let center = NotificationCenter.default
+            for view in observedViews {
+                view.postsFrameChangedNotifications = true
+                // Use queue: nil so frame changes trigger synchronous re-alignment before CoreAnimation commits.
+                let token = center.addObserver(
+                    forName: NSView.frameDidChangeNotification,
+                    object: view,
+                    queue: nil
+                ) { [weak self, weak window] _ in
+                    guard Thread.isMainThread else { return }
+                    MainActor.assumeIsolated {
+                        guard let self, let window, self.observedWindow === window else { return }
+                        self.alignTrafficLights(in: window)
+                    }
+                }
+                trafficLightObservers.append(token)
+            }
+        }
+
         func alignTrafficLights(in window: NSWindow) {
-            guard !window.styleMask.contains(.fullScreen) else { return }
+            guard !isAligningTrafficLights,
+                  !window.styleMask.contains(.fullScreen),
+                  fullScreenTransitionTarget != true else {
+                return
+            }
+            isAligningTrafficLights = true
+            defer { isAligningTrafficLights = false }
+
+            if let currentSuperview = window.standardWindowButton(.closeButton)?.superview,
+               observedTitlebarSuperview !== currentSuperview {
+                installTrafficLightObservers(for: window)
+            }
+
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            defer { CATransaction.commit() }
 
             let buttonTypes: [NSWindow.ButtonType] = [.closeButton, .miniaturizeButton, .zoomButton]
             for (index, type) in buttonTypes.enumerated() {

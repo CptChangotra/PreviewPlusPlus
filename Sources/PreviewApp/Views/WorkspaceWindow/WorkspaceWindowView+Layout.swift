@@ -24,9 +24,9 @@ extension WorkspaceWindowView {
         .onGeometryChange(for: CGRect.self) { proxy in
             proxy.frame(in: .named("workspaceWindow"))
         } action: { frame in
-            leftSidebarFrame = frame
+            dropTargetFrames.leftSidebarFrame = frame
         }
-        .onDisappear { leftSidebarFrame = .zero }
+        .onDisappear { dropTargetFrames.leftSidebarFrame = .zero }
     }
 
     private var leftIslandHeader: some View {
@@ -182,11 +182,11 @@ extension WorkspaceWindowView {
                                 proxy.frame(in: .named("workspaceWindow"))
                             } action: { frame in
                                 if frame.width > 0, frame.height > 0 {
-                                    paneFrames[resolved.id] = frame
+                                    dropTargetFrames.paneFrames[resolved.id] = frame
                                 }
                             }
                             .onDisappear {
-                                paneFrames.removeValue(forKey: resolved.id)
+                                dropTargetFrames.paneFrames.removeValue(forKey: resolved.id)
                             }
                             .simultaneousGesture(TapGesture().onEnded {
                                 focusClickedPane(resolved.id)

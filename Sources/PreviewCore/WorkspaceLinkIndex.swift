@@ -15,7 +15,14 @@ public final class WorkspaceLinkIndex {
     }
     public private(set) var ambiguousLog: [String: [URL]] = [:]
     public private(set) var isIndexing = false
+    public private(set) var indexedFileCount = 0
+    public private(set) var totalFileCount = 0
+    public private(set) var didClearCacheRebuild = false
     public private(set) var indexRevision = 0
+
+    public var indexingProgress: Double {
+        totalFileCount > 0 ? min(1.0, Double(indexedFileCount) / Double(totalFileCount)) : 0
+    }
 
     private let cacheFileURL: URL
     @ObservationIgnored private var cachedResolver: WorkspaceLinkResolverSnapshot?
@@ -36,21 +43,51 @@ public final class WorkspaceLinkIndex {
     }
 
     /// Rebuilds/verifies the workspace index off the main thread without blocking UI.
-    public func scheduleRebuild() {
+    public func scheduleRebuild(ignoreExistingCache: Bool = false) {
         buildTask?.cancel()
         isIndexing = true
+        indexedFileCount = 0
+        totalFileCount = 0
+        didClearCacheRebuild = ignoreExistingCache
         let root = rootURL
-        let existing = entriesByPath
+        let existing = ignoreExistingCache ? [:] : entriesByPath
         let cacheURL = cacheFileURL
+        let onProgress: @Sendable (Int, Int) -> Void = { [weak self] completed, total in
+            Task { @MainActor in
+                guard let self, self.isIndexing else { return }
+                self.indexedFileCount = completed
+                self.totalFileCount = total
+            }
+        }
         buildTask = Task { @MainActor [weak self] in
             let rebuilt = await Task.detached(priority: .utility) {
-                Self.scanWorkspace(root: root, existingCache: existing, cacheURL: cacheURL)
+                Self.scanWorkspace(root: root, existingCache: existing, cacheURL: cacheURL, onProgress: onProgress)
             }.value
             guard !Task.isCancelled, let self else { return }
             self.entriesByPath = rebuilt
             self.recomputeAmbiguityLog()
+            self.indexedFileCount = rebuilt.count
+            self.totalFileCount = rebuilt.count
             self.isIndexing = false
+            self.didClearCacheRebuild = false
             self.indexRevision += 1
+        }
+    }
+
+    /// Detects if the persisted LinkIndex cache was deleted externally and triggers a fresh reindex,
+    /// or schedules an incremental reconciliation scan otherwise.
+    /// Returns `true` when a cleared cache triggered a full reindex.
+    @discardableResult
+    public func detectCacheClearedAndReindexIfNeeded() -> Bool {
+        if !FileManager.default.fileExists(atPath: cacheFileURL.path) {
+            entriesByPath = [:]
+            ambiguousLog = [:]
+            indexRevision += 1
+            scheduleRebuild(ignoreExistingCache: true)
+            return true
+        } else {
+            scheduleRebuild()
+            return false
         }
     }
 
@@ -59,7 +96,10 @@ public final class WorkspaceLinkIndex {
         let rebuilt = Self.scanWorkspace(root: rootURL, existingCache: entriesByPath, cacheURL: cacheFileURL)
         entriesByPath = rebuilt
         recomputeAmbiguityLog()
+        indexedFileCount = rebuilt.count
+        totalFileCount = rebuilt.count
         isIndexing = false
+        didClearCacheRebuild = false
         indexRevision += 1
     }
 
@@ -188,10 +228,14 @@ public final class WorkspaceLinkIndex {
     nonisolated private static func scanWorkspace(
         root: URL,
         existingCache: [String: IndexedFileEntry],
-        cacheURL: URL
+        cacheURL: URL,
+        onProgress: (@Sendable (Int, Int) -> Void)? = nil
     ) -> [String: IndexedFileEntry] {
         let fm = FileManager.default
+        let cacheExists = fm.fileExists(atPath: cacheURL.path)
+        let effectiveCache = cacheExists ? existingCache : [:]
         var results: [String: IndexedFileEntry] = [:]
+        var candidates: [(url: URL, mtime: TimeInterval)] = []
         var visitedDirectories = Set<Data>()
         if let rootID = try? root.resourceValues(forKeys: [.fileResourceIdentifierKey]).fileResourceIdentifier as? NSObject,
            let idData = try? NSKeyedArchiver.archivedData(withRootObject: rootID, requiringSecureCoding: false) {
@@ -218,16 +262,24 @@ public final class WorkspaceLinkIndex {
                     walk(canonical)
                 } else {
                     let mtime = values?.contentModificationDate?.timeIntervalSince1970 ?? 0
-                    if let cached = existingCache[canonical.path], abs(cached.mtime - mtime) < 0.001 {
-                        results[canonical.path] = cached
-                    } else if let entry = indexSingleFile(canonical, relativeTo: root) {
-                        results[canonical.path] = entry
-                    }
+                    candidates.append((canonical, mtime))
                 }
             }
         }
 
         walk(root)
+        let total = candidates.count
+        onProgress?(0, total)
+        for (idx, candidate) in candidates.enumerated() {
+            if let cached = effectiveCache[candidate.url.path], abs(cached.mtime - candidate.mtime) < 0.001 {
+                results[candidate.url.path] = cached
+            } else if let entry = indexSingleFile(candidate.url, relativeTo: root) {
+                results[candidate.url.path] = entry
+            }
+            if (idx + 1).isMultiple(of: 16) || idx + 1 == total {
+                onProgress?(idx + 1, total)
+            }
+        }
         try? fm.createDirectory(at: cacheURL.deletingLastPathComponent(), withIntermediateDirectories: true)
         if let data = try? JSONEncoder().encode(PersistedLinkIndexSnapshot(rootPath: root.path, entriesByPath: results)) {
             try? data.write(to: cacheURL, options: .atomic)

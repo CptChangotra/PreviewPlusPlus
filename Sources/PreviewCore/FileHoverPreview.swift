@@ -1,4 +1,5 @@
 import AppKit
+import ImageIO
 import PDFKit
 import Quartz
 import QuartzCore
@@ -27,6 +28,7 @@ public final class FileHoverPreview {
     private var hasEnteredPreview = false
     nonisolated(unsafe) private var eventMonitor: Any?
     nonisolated(unsafe) private var resignObserver: NSObjectProtocol?
+    nonisolated(unsafe) private var loadTask: Task<Void, Never>?
 
     public init() {}
 
@@ -38,6 +40,7 @@ public final class FileHoverPreview {
     }
 
     deinit {
+        loadTask?.cancel()
         if let eventMonitor {
             NSEvent.removeMonitor(eventMonitor)
         }
@@ -116,6 +119,10 @@ public final class FileHoverPreview {
         return scrollView
     }
 
+    public var isShown: Bool {
+        popover?.isShown == true
+    }
+
     public func show(_ file: URL, relativeTo rect: CGRect, in anchor: NSView) {
         guard url != file || popover?.isShown != true, anchor.window != nil else { return }
         if let active = Self.activeInstance, active !== self {
@@ -123,14 +130,26 @@ public final class FileHoverPreview {
         }
         dismiss(animated: false)
         let previewFrame = CGRect(origin: .zero, size: Self.defaultPreviewSize)
-        guard let preview = Self.makePreviewContentView(for: file, frame: previewFrame) else {
-            return
+        let kind = DocumentKind.detect(for: file)
+        let fileSize = (try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+        let shouldLoadAsync = Self.registeredRenderers[kind] == nil
+            && (kind == .pdf || kind == .image)
+            && fileSize > 512 * 1024
+
+        let initialView: NSView
+        if shouldLoadAsync {
+            initialView = Self.makeLoadingPlaceholderView(frame: previewFrame)
+        } else {
+            guard let preview = Self.makePreviewContentView(for: file, frame: previewFrame) else {
+                return
+            }
+            initialView = preview
         }
 
         let container = HoverPreviewContainerView(frame: previewFrame)
-        preview.frame = container.bounds
-        preview.autoresizingMask = [.width, .height]
-        container.addSubview(preview)
+        initialView.frame = container.bounds
+        initialView.autoresizingMask = [.width, .height]
+        container.addSubview(initialView)
         container.onPointerEvent = { [weak self] modifiers in
             self?.reevaluateTrackingZone(modifiers: modifiers)
         }
@@ -156,9 +175,91 @@ public final class FileHoverPreview {
         popover.show(relativeTo: rect, of: anchor, preferredEdge: .maxX)
         animateAppearance(container: container, duration: duration)
         reevaluateTrackingZone()
+
+        if shouldLoadAsync {
+            loadTask = Task { @MainActor [weak self] in
+                let loadedView: NSView?
+                switch kind {
+                case .pdf:
+                    let data = await Task.detached(priority: .userInitiated) {
+                        try? Data(contentsOf: file, options: [.mappedIfSafe])
+                    }.value
+                    if let data, let doc = PDFDocument(data: data) {
+                        let pdfView = PDFView(frame: previewFrame)
+                        pdfView.document = doc
+                        pdfView.displayMode = .singlePageContinuous
+                        pdfView.displaysPageBreaks = true
+                        pdfView.autoScales = true
+                        pdfView.backgroundColor = .clear
+                        loadedView = pdfView
+                    } else {
+                        loadedView = nil
+                    }
+                case .image:
+                    let cgImage = await Task.detached(priority: .userInitiated) {
+                        Self.loadThumbnailCGImage(at: file, maxPixelSize: 1200)
+                    }.value
+                    if let cgImage {
+                        let image = NSImage(cgImage: cgImage, size: NSSize(width: cgImage.width, height: cgImage.height))
+                        let imageView = NSImageView(frame: previewFrame)
+                        imageView.image = image
+                        imageView.imageScaling = .scaleProportionallyDown
+                        imageView.animates = true
+                        loadedView = imageView
+                    } else {
+                        loadedView = nil
+                    }
+                default:
+                    loadedView = Self.makePreviewContentView(for: file, frame: previewFrame)
+                }
+
+                guard !Task.isCancelled,
+                      let self,
+                      self.url == file,
+                      self.popover?.isShown == true,
+                      let container = self.containerView,
+                      let loadedView else { return }
+
+                for subview in container.subviews {
+                    subview.removeFromSuperview()
+                }
+                loadedView.frame = container.bounds
+                loadedView.autoresizingMask = [.width, .height]
+                container.addSubview(loadedView)
+            }
+        }
+    }
+
+    private static func makeLoadingPlaceholderView(frame: CGRect) -> NSView {
+        let host = NSView(frame: frame)
+        let spinner = NSProgressIndicator()
+        spinner.style = .spinning
+        spinner.controlSize = .regular
+        spinner.sizeToFit()
+        spinner.frame.origin = CGPoint(
+            x: (frame.width - spinner.frame.width) * 0.5,
+            y: (frame.height - spinner.frame.height) * 0.5
+        )
+        spinner.autoresizingMask = [.minXMargin, .maxXMargin, .minYMargin, .maxYMargin]
+        spinner.startAnimation(nil)
+        host.addSubview(spinner)
+        return host
+    }
+
+    nonisolated private static func loadThumbnailCGImage(at url: URL, maxPixelSize: Int) -> CGImage? {
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
+        let options: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceShouldCacheImmediately: true,
+            kCGImageSourceThumbnailMaxPixelSize: maxPixelSize
+        ]
+        return CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
     }
 
     public func dismiss(animated: Bool = true) {
+        loadTask?.cancel()
+        loadTask = nil
         removeTrackingMonitors()
         if let popover {
             popover.animates = animated && Self.preferredAnimationDuration > 0
@@ -407,15 +508,25 @@ public struct CommandFileHoverPreview: ViewModifier {
     @State private var preview = FileHoverPreview()
     @State private var monitor: Any?
     @State private var hover = false
+    @State private var isAnchorMounted = false
 
     public init(url: URL) { self.url = url }
 
     public func body(content: Content) -> some View {
         content
-            .background(HoverPreviewAnchor { anchor = $0 }.allowsHitTesting(false))
+            .background {
+                if isAnchorMounted {
+                    HoverPreviewAnchor { view in
+                        anchor = view
+                        update(NSEvent.modifierFlags)
+                    }
+                    .allowsHitTesting(false)
+                }
+            }
             .onHover { inside in
                 hover = inside
                 if inside {
+                    isAnchorMounted = true
                     update(NSEvent.modifierFlags)
                     if let existing = monitor {
                         NSEvent.removeMonitor(existing)
@@ -428,6 +539,10 @@ public struct CommandFileHoverPreview: ViewModifier {
                 } else {
                     clearTriggerMonitor()
                     preview.dismissIfOutsideTrackingZone(modifiers: NSEvent.modifierFlags)
+                    if !preview.isShown {
+                        isAnchorMounted = false
+                        anchor = nil
+                    }
                 }
             }
             .onDisappear { stop() }
@@ -438,6 +553,10 @@ public struct CommandFileHoverPreview: ViewModifier {
             preview.show(url, relativeTo: anchor.bounds, in: anchor)
         } else {
             preview.dismissIfOutsideTrackingZone(modifiers: flags)
+            if !hover && !preview.isShown {
+                isAnchorMounted = false
+                anchor = nil
+            }
         }
     }
 
@@ -450,6 +569,8 @@ public struct CommandFileHoverPreview: ViewModifier {
         preview.dismiss()
         clearTriggerMonitor()
         hover = false
+        isAnchorMounted = false
+        anchor = nil
     }
 }
 

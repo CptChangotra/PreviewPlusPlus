@@ -10,8 +10,22 @@ import SwiftUI
 final class WorkspaceWindow: NSWindow, NSWindowDelegate {
     weak var session: WorkspaceSessionController?
     var onFullScreenTransitionFailed: (() -> Void)?
+    var onTitleChanged: (() -> Void)?
+    var onLayoutCompleted: (() -> Void)?
     private var consumesTextBoxDismissal = false
     private var titleBarDrag: (mouse: NSPoint, origin: NSPoint)?
+
+    override var title: String {
+        didSet {
+            guard title != oldValue else { return }
+            onTitleChanged?()
+        }
+    }
+
+    override func layoutIfNeeded() {
+        super.layoutIfNeeded()
+        onLayoutCompleted?()
+    }
 
     override func sendEvent(_ event: NSEvent) {
         switch event.type {

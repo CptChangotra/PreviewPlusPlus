@@ -214,4 +214,55 @@ final class WorkspaceLinkingAndGraphTests: XCTestCase {
         let settled = GraphLayoutEngine.simulate(nodes: snapshotNoOrphans.nodes, edges: snapshotNoOrphans.edges, maxIterations: 220)
         XCTAssertTrue(settled.isSettled)
     }
+
+    @MainActor
+    func testDetectCacheClearedAndReindexDropsDeletedFilesAndRecreatesCache() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let root = dir.appendingPathComponent("Vault", isDirectory: true)
+        let cacheDir = dir.appendingPathComponent("LinkIndex", isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+
+        let keepNote = root.appendingPathComponent("Keep.md")
+        let staleNote = root.appendingPathComponent("Stale.md")
+        try Data("# Keep\n[[Stale]]".utf8).write(to: keepNote)
+        try Data("# Stale".utf8).write(to: staleNote)
+
+        let workspaceID = UUID()
+        let cacheFile = cacheDir.appendingPathComponent("\(workspaceID.uuidString).json")
+        let index = WorkspaceLinkIndex(workspaceID: workspaceID, rootURL: root, cacheDirectoryURL: cacheDir)
+        index.rebuildSynchronously()
+        XCTAssertTrue(FileManager.default.fileExists(atPath: cacheFile.path))
+        XCTAssertEqual(index.entriesByPath.count, 2)
+
+        // Delete the stale note on disk AND simulate user clearing the cache directory
+        try FileManager.default.removeItem(at: staleNote)
+        try FileManager.default.removeItem(at: cacheFile)
+
+        let clearedRebuild = index.detectCacheClearedAndReindexIfNeeded()
+        XCTAssertTrue(clearedRebuild)
+        XCTAssertTrue(index.didClearCacheRebuild)
+        XCTAssertTrue(index.entriesByPath.isEmpty)
+
+        // Wait for async rebuild to finish
+        for _ in 0..<50 {
+            if !index.isIndexing && FileManager.default.fileExists(atPath: cacheFile.path) {
+                break
+            }
+            try await Task.sleep(for: .milliseconds(25))
+        }
+
+        XCTAssertTrue(FileManager.default.fileExists(atPath: cacheFile.path))
+        XCTAssertFalse(index.didClearCacheRebuild)
+        XCTAssertEqual(index.indexedFileCount, 1)
+        XCTAssertEqual(index.totalFileCount, 1)
+        XCTAssertEqual(index.indexingProgress, 1.0, accuracy: 0.001)
+        XCTAssertEqual(index.entriesByPath.count, 1)
+        XCTAssertNotNil(index.entriesByPath[WorkspaceScopeGate.resolveCanonicalURL(keepNote).path])
+        XCTAssertNil(index.entriesByPath[WorkspaceScopeGate.resolveCanonicalURL(staleNote).path])
+
+        let incrementalRebuild = index.detectCacheClearedAndReindexIfNeeded()
+        XCTAssertFalse(incrementalRebuild)
+        index.stop()
+    }
 }

@@ -361,6 +361,8 @@ extension WorkspaceSessionController {
     func unloadCachedResources(for tabID: UUID, preserveHistory: Bool = false) {
         cancelFreeTextEditing(for: tabID)
         cancelImageObjectEditing(for: tabID)
+        pdfSnapshotTasks.removeValue(forKey: tabID)?.cancel()
+        digestTasks.removeValue(forKey: tabID)?.cancel()
         cleanPDFSnapshots.removeValue(forKey: tabID)
         textBoxController.select(nil, in: tabID)
         pdfRecognizedPages.removeValue(forKey: tabID)
@@ -369,6 +371,7 @@ extension WorkspaceSessionController {
         pdfDocuments.removeValue(forKey: tabID)
         newPDFTabIDs.remove(tabID)
         pdfRedactions.removeValue(forKey: tabID)
+        epubLoadTasks.removeValue(forKey: tabID)?.cancel()
         epubDocuments.removeValue(forKey: tabID)
         epubChapterIndices.removeValue(forKey: tabID)
         if !preserveHistory {
@@ -442,7 +445,7 @@ extension WorkspaceSessionController {
                     pdfDocuments[tabID] = document
                     pdfRevisions[tabID] = 0
                     documentVersions.removeValue(forKey: tabID)
-                    captureCleanPDFSnapshot(for: tabID)
+                    scheduleCleanPDFSnapshot(for: tabID)
                     showStatus("Opened “\(tab.title)” — original file not found, opened from session cache")
                 } else {
                     let (document, version) = try DocumentFileVersion.checkedRead(at: tab.fileURL) {
@@ -451,7 +454,8 @@ extension WorkspaceSessionController {
                     pdfDocuments[tabID] = document
                     pdfRevisions[tabID] = 0
                     documentVersions[tabID] = version
-                    captureCleanPDFSnapshot(for: tabID)
+                    scheduleDigestIfNeeded(for: tabID, url: tab.fileURL, version: version)
+                    scheduleCleanPDFSnapshot(for: tabID)
                 }
             case .markdown:
                 guard markdownTexts[tabID] == nil else { return }
@@ -460,9 +464,37 @@ extension WorkspaceSessionController {
                 }
                 markdownTexts[tabID] = content
                 documentVersions[tabID] = version
+                scheduleDigestIfNeeded(for: tabID, url: tab.fileURL, version: version)
             case .epub:
-                guard epubDocuments[tabID] == nil else { return }
-                epubDocuments[tabID] = try coordinator.epubEngine.openEPUB(at: tab.fileURL)
+                if let existing = epubDocuments[tabID] {
+                    if FileManager.default.fileExists(atPath: existing.rootDirectoryURL.path) {
+                        return
+                    }
+                    epubDocuments.removeValue(forKey: tabID)
+                }
+                if !coordinator.usesPersistentAppServices {
+                    epubDocuments[tabID] = try coordinator.epubEngine.openEPUB(at: tab.fileURL)
+                    return
+                }
+                guard epubLoadTasks[tabID] == nil else { return }
+                let fileURL = tab.fileURL
+                let title = tab.title
+                let engine = coordinator.epubEngine
+                epubLoadTasks[tabID] = Task { @MainActor [weak self] in
+                    let result = await Task.detached(priority: .userInitiated) {
+                        Result { try engine.openEPUB(at: fileURL) }
+                    }.value
+                    guard let self else { return }
+                    self.epubLoadTasks.removeValue(forKey: tabID)
+                    guard !Task.isCancelled, self.tabs.contains(where: { $0.id == tabID }) else { return }
+                    switch result {
+                    case .success(let doc):
+                        self.epubDocuments[tabID] = doc
+                    case .failure(let error):
+                        self.documentLoadErrors[tabID] = error.localizedDescription
+                        self.showStatus("Could not open \(title). \(error.localizedDescription)")
+                    }
+                }
             case .image, .graph, .unsupported:
                 break
             }
@@ -492,7 +524,8 @@ extension WorkspaceSessionController {
                 unloadCachedResources(for: tabID)
                 pdfDocuments[tabID] = document
                 documentVersions[tabID] = version
-                captureCleanPDFSnapshot(for: tabID)
+                scheduleDigestIfNeeded(for: tabID, url: tab.fileURL, version: version)
+                scheduleCleanPDFSnapshot(for: tabID)
             case .markdown:
                 let (content, version) = try DocumentFileVersion.checkedRead(at: tab.fileURL) {
                     try coordinator.fileSystem.readMarkdown(at: tab.fileURL)
@@ -500,6 +533,7 @@ extension WorkspaceSessionController {
                 unloadCachedResources(for: tabID)
                 markdownTexts[tabID] = content
                 documentVersions[tabID] = version
+                scheduleDigestIfNeeded(for: tabID, url: tab.fileURL, version: version)
                 markdownController(for: tabID).resetUndoHistory()
             default:
                 unloadCachedResources(for: tabID)
@@ -507,6 +541,21 @@ extension WorkspaceSessionController {
             }
         } catch {
             showStatus("Could not reload \(tab.title). \(error.localizedDescription)", duration: 6)
+        }
+    }
+
+    private func scheduleDigestIfNeeded(for tabID: UUID, url: URL, version: DocumentFileVersion) {
+        digestTasks.removeValue(forKey: tabID)?.cancel()
+        guard !version.hasContentDigest else { return }
+        digestTasks[tabID] = Task { @MainActor [weak self] in
+            let hashed = await Task.detached(priority: .utility) {
+                version.withComputedDigest(at: url)
+            }.value
+            guard !Task.isCancelled, let self else { return }
+            self.digestTasks.removeValue(forKey: tabID)
+            if self.documentVersions[tabID] == version {
+                self.documentVersions[tabID] = hashed
+            }
         }
     }
 

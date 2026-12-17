@@ -20,17 +20,36 @@ final class PreviewAppDelegate: NSObject, NSApplicationDelegate {
         suppressUntitledUntil = Date().addingTimeInterval(1.5)
     }
 
+    private static func readUTF8Prefix(at url: URL, maxBytes: Int) -> String? {
+        guard let handle = try? FileHandle(forReadingFrom: url) else { return nil }
+        defer { try? handle.close() }
+        guard let data = try? handle.read(upToCount: maxBytes) else { return nil }
+        if data.isEmpty { return "" }
+        for trim in 0..<min(4, data.count) {
+            let slice = trim == 0 ? data : data.dropLast(trim)
+            if let text = String(data: slice, encoding: .utf8) {
+                return text
+            }
+        }
+        return nil
+    }
+
     static func attachCoordinator(_ coordinator: AppCoordinator) {
         self.coordinator = coordinator
-        FileHoverPreview.registerRenderer(for: .markdown) { url, frame in
-            guard let text = try? String(contentsOf: url, encoding: .utf8) else { return nil }
-            let excerpt = text.count > 128_000 ? String(text.prefix(128_000)) : text
+        FileHoverPreview.registerRenderer(for: .markdown) { [weak coordinator] url, frame in
+            guard let excerpt = Self.readUTF8Prefix(at: url, maxBytes: 128_000) else { return nil }
+            let matchedRoot = coordinator?.workspaces.compactMap(\.rootURL).first { root in
+                WorkspaceScopeGate.isInsideWorkspace(fileURL: url, workspaceRootURL: root)
+            }
+            let loadRemote = coordinator?.appSettings.loadRemoteMarkdownImages ?? false
             let hosting = NSHostingView(
                 rootView: MarkdownWebPreviewView(
                     markdown: excerpt,
                     title: url.lastPathComponent,
                     baseDirectoryURL: url.deletingLastPathComponent(),
-                    isInsideWorkspace: true
+                    workspaceRootURL: matchedRoot,
+                    isInsideWorkspace: matchedRoot != nil,
+                    loadRemoteImages: loadRemote
                 )
             )
             hosting.frame = frame

@@ -1,4 +1,5 @@
 import AppKit
+import PreviewCore
 import WebKit
 @testable import PreviewEPUB
 import XCTest
@@ -59,6 +60,75 @@ final class EPUBReaderNavigationTests: XCTestCase {
         let finalOffset = try await webView.evaluateJavaScript("window.scrollY") as? Int
         XCTAssertEqual(intercepted, [false, false])
         XCTAssertEqual(finalOffset, 144)
+    }
+
+    @MainActor
+    func testLayoutModesApplyCSSAndPaginatedArrowsScrollHorizontally() async throws {
+        _ = NSApplication.shared
+        let chapter = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID()).xhtml")
+        defer { try? FileManager.default.removeItem(at: chapter) }
+        let markup = """
+        <html xmlns="http://www.w3.org/1999/xhtml">
+          <head><title>Layout test</title></head>
+          <body>
+            \(String(repeating: "<p>Long paragraph content for testing single-page, two-up, and continuous EPUB layouts across pages.</p>", count: 80))
+          </body>
+        </html>
+        """
+        try markup.write(to: chapter, atomically: true, encoding: .utf8)
+
+        let coordinator = EPUBWebView.Coordinator()
+        let config = WKWebViewConfiguration()
+        coordinator.configure(config.userContentController)
+        let webView = WKWebView(frame: CGRect(x: 0, y: 0, width: 800, height: 500), configuration: config)
+        defer { EPUBWebView.dismantleNSView(webView, coordinator: coordinator) }
+
+        let loaded = expectation(description: "XHTML loaded")
+        let observer = ChapterLoadObserver(coordinator: coordinator, didFinish: { loaded.fulfill() })
+        webView.navigationDelegate = observer
+        webView.loadFileURL(chapter, allowingReadAccessTo: chapter)
+        await fulfillment(of: [loaded], timeout: 15)
+
+        // Two-up continuous applies 2 columns and vertical scroll
+        coordinator.displayMode = .twoUpContinuous
+        coordinator.zoomMode = .fitWidth
+        coordinator.fontScalePercent = 120
+        coordinator.applyTypographyCSS(to: webView)
+        let twoUpContLayout = try await webView.evaluateJavaScript("document.documentElement.dataset.epubLayout") as? String
+        let twoUpContCols = try await webView.evaluateJavaScript("getComputedStyle(document.body).columnCount") as? String
+        let twoUpContMaxW = try await webView.evaluateJavaScript("getComputedStyle(document.body).maxWidth") as? String
+        let twoUpContFont = try await webView.evaluateJavaScript("document.getElementById('previewpp-epub-style').textContent.includes('120%')") as? Bool
+        XCTAssertEqual(twoUpContLayout, "twoUpContinuous")
+        XCTAssertEqual(twoUpContCols, "2")
+        XCTAssertEqual(twoUpContMaxW, "none")
+        XCTAssertEqual(twoUpContFont, true)
+
+        // Single-page paginated switches to horizontal pagination and arrow keys page horizontally
+        coordinator.displayMode = .singlePage
+        coordinator.applyTypographyCSS(to: webView)
+        let singlePageLayout = try await webView.evaluateJavaScript("document.documentElement.dataset.epubLayout") as? String
+        let singleOverflowX = try await webView.evaluateJavaScript("getComputedStyle(document.documentElement).overflowX") as? String
+        let singleOverflowY = try await webView.evaluateJavaScript("getComputedStyle(document.documentElement).overflowY") as? String
+        XCTAssertEqual(singlePageLayout, "singlePage")
+        XCTAssertEqual(singleOverflowX, "auto")
+        XCTAssertEqual(singleOverflowY, "hidden")
+
+        let xOffsets = try await webView.evaluateJavaScript("""
+        ['ArrowRight', 'ArrowLeft'].map(key => {
+            document.body.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+            return window.scrollX;
+        });
+        """) as? [Int]
+        XCTAssertEqual(xOffsets, [800, 0])
+
+        // Two-up paginated uses ~half-viewport columns and horizontal pagination
+        coordinator.displayMode = .twoUp
+        coordinator.applyTypographyCSS(to: webView)
+        let twoUpLayout = try await webView.evaluateJavaScript("document.documentElement.dataset.epubLayout") as? String
+        let twoUpWidth = try await webView.evaluateJavaScript("parseFloat(getComputedStyle(document.body).columnWidth)") as? Double ?? 0
+        XCTAssertEqual(twoUpLayout, "twoUp")
+        XCTAssertLessThan(twoUpWidth, 450)
+        XCTAssertGreaterThan(twoUpWidth, 300)
     }
 }
 

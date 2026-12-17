@@ -197,21 +197,21 @@ extension WorkspaceSessionController {
             nil
         }
 
-        // (2) Select the next tab & remove the closing tab without fade/crossfade transitions.
-        var transaction = Transaction()
-        transaction.disablesAnimations = true
-        withTransaction(transaction) {
-            tabs.remove(at: index)
-            if let groupID = closingTab.splitGroupID { clearSingleMemberSplit(groupID) }
-            updateTabOrder()
-            if wasActive {
+        // (2) Select the next tab & remove the closing tab (tab bar animates removal while document view is already hidden).
+        tabs.remove(at: index)
+        if let groupID = closingTab.splitGroupID { clearSingleMemberSplit(groupID) }
+        updateTabOrder()
+        if wasActive {
+            var transaction = Transaction()
+            transaction.disablesAnimations = true
+            withTransaction(transaction) {
                 activateTab(neighborID)
             }
-            // (3) Release cached documents, models, and view controllers only after hiding & switching.
-            unloadCachedResources(for: tabID)
-            forgetMarkdownView(for: tabID)
-            registerPDFView(nil, for: tabID)
         }
+        // (3) Release cached documents, models, and view controllers only after hiding & switching.
+        unloadCachedResources(for: tabID)
+        forgetMarkdownView(for: tabID)
+        registerPDFView(nil, for: tabID)
         persistTabsAndUI()
 
         if tabs.isEmpty, let group = activeGroup {

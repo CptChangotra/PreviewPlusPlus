@@ -57,7 +57,9 @@ extension AppCoordinator {
 
     public func registerWindow(_ window: NSWindow, forSession targetSession: WorkspaceSessionController) {
         registerWindow(window, for: windowKey(for: targetSession))
-        window.title = targetSession.dockWindowTitle
+        if window.title != targetSession.dockWindowTitle {
+            window.title = targetSession.dockWindowTitle
+        }
     }
 
     public func unregisterWindow(for sessionID: UUID) {
@@ -85,7 +87,14 @@ extension AppCoordinator {
     }
 
     func updateWindowTitle(for session: WorkspaceSessionController) {
-        window(forSession: session)?.title = session.dockWindowTitle
+        guard let window = window(forSession: session) else { return }
+        let nextTitle = session.dockWindowTitle
+        guard window.title != nextTitle else { return }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        window.title = nextTitle
+        window.layoutIfNeeded()
+        CATransaction.commit()
     }
 
     /// Closes the NSWindow backing `session`, or cleans up immediately when headless.

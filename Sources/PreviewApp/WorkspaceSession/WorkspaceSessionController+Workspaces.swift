@@ -186,9 +186,16 @@ extension WorkspaceSessionController {
 
     public func refreshFileTree() {
         permissionDeniedFolderURL = nil
+        fileTreeRefreshGeneration += 1
+        let generation = fileTreeRefreshGeneration
+        fileTreeRefreshTask?.cancel()
+        fileTreeRefreshTask = nil
+
         if let group = activeGroup {
+            let fm = FileManager.default
             let nodes: [FileTreeNode] = group.filePaths.compactMap { path in
                 let url = URL(fileURLWithPath: path).standardizedFileURL
+                guard fm.fileExists(atPath: url.path) else { return nil }
                 let kind = DocumentKind.detect(for: url)
                 guard kind != .unsupported else { return nil }
                 if let filter = uiState.activeTagFilter, filter != .none {
@@ -200,37 +207,123 @@ extension WorkspaceSessionController {
             return
         }
 
-        var tree: [FileTreeNode] = []
-        if let root = workspace.rootURL {
-            guard coordinator.fileSystem.checkDirectoryAccess(at: root) else {
-                permissionDeniedFolderURL = root
-                fileTree = []
-                if let granted = LocationPermissionPrompter.shared.requestAccessIfNeeded(
-                    for: root, isDirectory: true,
-                    reason: "Preview++ needs access to display files in this workspace folder."
-                ) {
-                    permissionDeniedFolderURL = nil
-                    fileTree = coordinator.fileSystem.buildTree(
-                        at: granted, tagMap: tagsByPath, filterTag: uiState.activeTagFilter
-                    )
+        let root = workspace.rootURL
+        let externalPaths = externalFilePaths
+        let tagMap = tagsByPath
+        let filterTag = uiState.activeTagFilter
+        let fileSystem = coordinator.fileSystem
+
+        if !coordinator.usesPersistentAppServices {
+            var tree: [FileTreeNode] = []
+            if let root {
+                guard fileSystem.checkDirectoryAccess(at: root) else {
+                    permissionDeniedFolderURL = root
+                    fileTree = []
+                    if let granted = LocationPermissionPrompter.shared.requestAccessIfNeeded(
+                        for: root, isDirectory: true,
+                        reason: "Preview++ needs access to display files in this workspace folder."
+                    ) {
+                        permissionDeniedFolderURL = nil
+                        fileTree = fileSystem.buildTree(at: granted, tagMap: tagMap, filterTag: filterTag)
+                    }
+                    return
                 }
-                return
+                tree = fileSystem.buildTree(at: root, tagMap: tagMap, filterTag: filterTag)
             }
-            tree = coordinator.fileSystem.buildTree(at: root, tagMap: tagsByPath, filterTag: uiState.activeTagFilter)
+            fileTree = Self.appendExternalNodes(
+                to: tree,
+                externalFilePaths: externalPaths,
+                tagMap: tagMap,
+                filterTag: filterTag
+            )
+            return
         }
-        // Include persistently added external files in the workspace file tree
+
+        fileTreeRefreshTask = Task { @MainActor [weak self] in
+            let scanResult = await Task.detached(priority: .userInitiated) { () -> (deniedRoot: URL?, nodes: [FileTreeNode]) in
+                var tree: [FileTreeNode] = []
+                if let root {
+                    guard fileSystem.checkDirectoryAccess(at: root) else {
+                        return (root, [])
+                    }
+                    tree = fileSystem.buildTree(at: root, tagMap: tagMap, filterTag: filterTag)
+                }
+                let combined = Self.appendExternalNodes(
+                    to: tree,
+                    externalFilePaths: externalPaths,
+                    tagMap: tagMap,
+                    filterTag: filterTag
+                )
+                return (nil, combined)
+            }.value
+
+            guard !Task.isCancelled, let self, self.fileTreeRefreshGeneration == generation else { return }
+            if let deniedRoot = scanResult.deniedRoot {
+                self.permissionDeniedFolderURL = deniedRoot
+                self.fileTree = []
+                if LocationPermissionPrompter.shared.requestAccessIfNeeded(
+                    for: deniedRoot, isDirectory: true,
+                    reason: "Preview++ needs access to display files in this workspace folder."
+                ) != nil {
+                    self.permissionDeniedFolderURL = nil
+                    self.refreshFileTree()
+                }
+            } else {
+                self.fileTree = scanResult.nodes
+            }
+        }
+    }
+
+    nonisolated private static func appendExternalNodes(
+        to tree: [FileTreeNode],
+        externalFilePaths: [String],
+        tagMap: [String: DocumentTag],
+        filterTag: DocumentTag?
+    ) -> [FileTreeNode] {
+        var combined = tree
+        let fm = FileManager.default
+        var existingFilePaths = Set(
+            combined.compactMap { !$0.isDirectory ? $0.url.path : nil }
+        )
         for extPath in externalFilePaths {
             let extURL = URL(fileURLWithPath: extPath).standardizedFileURL
+            guard fm.fileExists(atPath: extURL.path) else { continue }
             let kind = DocumentKind.detect(for: extURL)
             guard kind != .unsupported else { continue }
-            if let filter = uiState.activeTagFilter, filter != .none {
-                guard tagsByPath[extURL.path] == filter else { continue }
+            if let filter = filterTag, filter != .none {
+                guard tagMap[extURL.path] == filter else { continue }
             }
-            if !tree.contains(where: { !$0.isDirectory && $0.url.path == extURL.path }) {
-                tree.append(FileTreeNode(url: extURL, isDirectory: false, kind: kind))
+            if existingFilePaths.insert(extURL.path).inserted {
+                combined.append(FileTreeNode(url: extURL, isDirectory: false, kind: kind))
             }
         }
-        fileTree = tree.sorted(by: FileTreeNode.orderedByName)
+        return combined.sorted(by: FileTreeNode.orderedByName)
+    }
+
+    /// Reconciles sidebar files, link index cache, and EPUB extraction caches after cache clears or external changes.
+    public func reconcileFilesystemAndCachesOnActivate() {
+        refreshFileTree()
+        let cacheCleared = activeLinkIndex?.detectCacheClearedAndReindexIfNeeded() ?? false
+        if cacheCleared {
+            showStatus("Cache cleared — reindexing workspace…", duration: 3.5)
+        }
+
+        let fm = FileManager.default
+        var evictedTabIDs: [UUID] = []
+        for (tabID, doc) in epubDocuments where !fm.fileExists(atPath: doc.rootDirectoryURL.path) {
+            evictedTabIDs.append(tabID)
+        }
+        for tabID in evictedTabIDs {
+            epubDocuments.removeValue(forKey: tabID)
+        }
+        for pane in panes {
+            if let tabID = pane.tabID,
+               let tab = tabs.first(where: { $0.id == tabID }),
+               tab.kind == .epub,
+               epubDocuments[tabID] == nil {
+                loadDocumentIfNeeded(for: tabID)
+            }
+        }
     }
 
     public func requestNewGroup() {
