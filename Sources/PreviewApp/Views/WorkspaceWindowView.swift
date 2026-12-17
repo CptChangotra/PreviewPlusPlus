@@ -345,6 +345,38 @@ struct WorkspaceWindowView: View {
         .sheet(isPresented: $session.isNewGroupSheetPresented) {
             NewGroupSheet(session: session)
         }
+        .sheet(isPresented: $session.isMarkdownPDFExportSheetPresented) {
+            if let tab = session.activeTab, tab.kind == .markdown {
+                let rawMarkdown = session.markdownTexts[tab.id]
+                    ?? (try? String(contentsOf: tab.fileURL, encoding: .utf8))
+                    ?? ""
+                let isInsideWS = session.isTabInsideWorkspace(tab)
+                MarkdownPDFExportSheetView(
+                    markdown: rawMarkdown,
+                    fileName: tab.fileURL.lastPathComponent,
+                    baseDirectoryURL: tab.isUntitled ? nil : tab.fileURL.deletingLastPathComponent(),
+                    workspaceRootURL: isInsideWS ? session.workspace.rootURL : nil,
+                    allowedImageRoots: session.allowedMarkdownImageRoots(for: tab.id),
+                    isInsideWorkspace: isInsideWS,
+                    loadRemoteImages: session.shouldLoadRemoteMarkdownContent(for: tab.id),
+                    renderHTML: coordinator.appSettings.renderHTMLInMarkdown,
+                    initialOptions: session.loadMarkdownPDFExportOptions(),
+                    resolveImageURL: session.makeMarkdownImageResolver(for: tab.id),
+                    resolveLinkMeta: session.makeMarkdownLinkMetaResolver(for: tab.id),
+                    onOptionsChanged: { options in
+                        session.saveMarkdownPDFExportOptions(options)
+                    },
+                    onExported: { destinationURL in
+                        session.isMarkdownPDFExportSheetPresented = false
+                        session.refreshFileTree()
+                        session.showStatus("Exported \(destinationURL.lastPathComponent)")
+                    },
+                    onCancel: {
+                        session.isMarkdownPDFExportSheetPresented = false
+                    }
+                )
+            }
+        }
         .sheet(item: $session.renamingTab) { tab in
             TabRenameSheet(originalURL: tab.fileURL) { newName in
                 session.renameSidebarItem(at: tab.fileURL, to: newName)

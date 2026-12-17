@@ -63,6 +63,7 @@ public final class WorkspaceSessionController {
     @ObservationIgnored var titleBarHitRegions: [TitleBarHitRegion] = []
 
     public var isNewGroupSheetPresented = false
+    public var isMarkdownPDFExportSheetPresented = false
     public var isQuickOpenPresented = false
     public var isWorkspaceSwitcherPresented = false
     public var workspacePillFrame: CGRect = .zero
