@@ -23,6 +23,8 @@ public final class AppCoordinator {
     public var savedSignatures: [SavedSignature] = []
     public var defaultWorkspaceID: UUID
     public var closedRestoreHistory: [ClosedRestoreEntry] = []
+    public var recentIndependentFiles: [RecentIndependentFile] = []
+    public var recentEPUBBooks: [RecentEPUBBook] = []
     public weak var focusedSession: WorkspaceSessionController?
     public var onRequestOpenWindow: ((UUID) -> Void)?
     public var onCLICommandHandled: (() -> Void)?
@@ -93,6 +95,14 @@ public final class AppCoordinator {
             self.savedSignatures = signatures
             self.defaultWorkspaceID = resolvedDefaultID
             self.closedRestoreHistory = (try? loadedStore.fetchClosedRestoreHistory()) ?? []
+            self.recentIndependentFiles = Self.filteringExisting(
+                (try? loadedStore.fetchRecentIndependentFiles()) ?? [],
+                path: \.filePath
+            )
+            self.recentEPUBBooks = Self.filteringExisting(
+                (try? loadedStore.fetchRecentEPUBBooks()) ?? [],
+                path: \.filePath
+            )
         } catch {
             // Fallback to in-memory store if disk Application Support is unavailable
             let fallbackStore = try! WorkspaceStore(inMemory: true)
@@ -188,5 +198,37 @@ public final class AppCoordinator {
         }
         persistOpenWorkspaceWindows()
         isTerminating = true
+    }
+
+    private static func filteringExisting<T>(_ items: [T], path: KeyPath<T, String>) -> [T] {
+        let fm = FileManager.default
+        return items.filter { fm.fileExists(atPath: $0[keyPath: path]) }
+    }
+
+    public func refreshRecentWelcomeLists() {
+        recentIndependentFiles = Self.filteringExisting(
+            (try? store.fetchRecentIndependentFiles()) ?? [],
+            path: \.filePath
+        )
+        recentEPUBBooks = Self.filteringExisting(
+            (try? store.fetchRecentEPUBBooks()) ?? [],
+            path: \.filePath
+        )
+    }
+
+    public func recordRecentIndependentFile(at url: URL, kind: DocumentKind) {
+        guard kind != .unsupported, kind != .graph, kind != .epub else { return }
+        try? store.recordRecentIndependentFile(at: url, kind: kind)
+        refreshRecentWelcomeLists()
+    }
+
+    public func removeRecentIndependentFile(_ item: RecentIndependentFile) {
+        try? store.removeRecentIndependentFile(atFilePath: item.filePath)
+        refreshRecentWelcomeLists()
+    }
+
+    public func removeRecentEPUBBook(_ book: RecentEPUBBook) {
+        try? store.removeEPUBBookHistory(forFilePath: book.filePath)
+        refreshRecentWelcomeLists()
     }
 }

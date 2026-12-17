@@ -29,6 +29,15 @@ struct NotesAndHighlightsSpaceView: View {
         }
     }
 
+    private var epubEntries: [EPUBAnnotation] {
+        session.activeEPUBAnnotations().filter { entry in
+            switch entry.kind {
+            case .highlight, .underline, .strikeOut: showHighlights
+            case .note: showNotes
+            }
+        }
+    }
+
     private func markdownLinks(_ tabID: UUID) -> [(offset: Int, element: MarkdownParsedLink)] {
         WorkspaceLinkParser.parse(markdown: session.markdownTexts[tabID] ?? "").links.enumerated().filter { _, link in
             let scheme = URL(string: link.rawTarget)?.scheme
@@ -45,6 +54,10 @@ struct NotesAndHighlightsSpaceView: View {
                 Spacer()
                 if session.activeTab?.kind == .pdf {
                     Text("\(pdfEntries.count)")
+                        .font(.caption2.monospacedDigit())
+                        .foregroundStyle(AppSurfaceColors.sidebarMetadata)
+                } else if session.activeTab?.kind == .epub {
+                    Text("\(epubEntries.count)")
                         .font(.caption2.monospacedDigit())
                         .foregroundStyle(AppSurfaceColors.sidebarMetadata)
                 }
@@ -127,11 +140,31 @@ struct NotesAndHighlightsSpaceView: View {
                         }
                     }
 
-                case .epub, .image, .graph, .unsupported:
+                case .epub:
+                    let entries = epubEntries
+                    if entries.isEmpty {
+                        ContentUnavailableView(
+                            "No Highlights or Notes",
+                            systemImage: "brain",
+                            description: Text("Highlights, underlines, strikethroughs, and notes in this EPUB will appear here.")
+                        )
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    } else {
+                        ScrollView {
+                            LazyVStack(alignment: .leading, spacing: 6) {
+                                ForEach(entries) { entry in
+                                    epubAnnotationRow(entry)
+                                }
+                            }
+                            .padding(10)
+                        }
+                    }
+
+                case .image, .graph, .unsupported:
                     ContentUnavailableView(
                         "No Notes Available",
                         systemImage: "brain",
-                        description: Text("Open a PDF or Markdown note to review highlights and notes.")
+                        description: Text("Open a PDF, EPUB, or Markdown note to review highlights and notes.")
                     )
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
@@ -209,6 +242,56 @@ struct NotesAndHighlightsSpaceView: View {
             Divider()
             Button("Delete", role: .destructive) {
                 session.deletePDFAnnotation(entry)
+            }
+        }
+    }
+
+    private func epubAnnotationRow(_ entry: EPUBAnnotation) -> some View {
+        Button {
+            session.jumpToEPUBAnnotation(entry, openEditor: false)
+        } label: {
+            VStack(alignment: .leading, spacing: 5) {
+                HStack(spacing: 6) {
+                    Circle()
+                        .fill(entry.kind.usesFixedInkColor ? Color.primary.opacity(0.6) : Color(nsColor: entry.color.solidNSColor))
+                        .frame(width: 7, height: 7)
+                    Image(systemName: entry.kind.symbolName)
+                        .font(.system(size: 10.5))
+                        .foregroundStyle(AppSurfaceColors.sidebarLabel)
+                    Text(entry.kind.displayName)
+                        .font(.system(size: 10.5, weight: .semibold))
+                        .foregroundStyle(AppSurfaceColors.sidebarLabel)
+                    Spacer()
+                    Text("Ch. \(entry.chapterIndex + 1)")
+                        .font(.caption2.monospacedDigit())
+                        .foregroundStyle(AppSurfaceColors.sidebarMetadata)
+                }
+
+                Text(entry.displayExcerpt)
+                    .font(.system(size: 12))
+                    .foregroundStyle(AppSurfaceColors.sidebarLabel)
+                    .lineLimit(3)
+                    .multilineTextAlignment(.leading)
+            }
+            .padding(8)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .fill(AppSurfaceColors.sidebarButtonFill)
+            )
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .contextMenu {
+            Button("Jump to Chapter \(entry.chapterIndex + 1)") {
+                session.jumpToEPUBAnnotation(entry, openEditor: false)
+            }
+            Button("Edit Note") {
+                session.jumpToEPUBAnnotation(entry, openEditor: true)
+            }
+            Divider()
+            Button("Delete", role: .destructive) {
+                session.deleteEPUBAnnotation(entry)
             }
         }
     }

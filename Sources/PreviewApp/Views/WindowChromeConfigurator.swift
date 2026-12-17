@@ -13,6 +13,7 @@ struct WindowChromeConfigurator: NSViewRepresentable {
     var onEscapePressed: () -> Bool
     var onOptionArrowStep: (Int) -> Bool
     var onNumberKeyPressed: (Int) -> Bool
+    var onStartupBooksToggle: () -> Bool
     var onCtrlTabPressed: (Bool) -> Bool
     var onCtrlShiftArrow: (Int) -> Bool
     var onNavigateHistory: (Int) -> Bool
@@ -34,6 +35,7 @@ struct WindowChromeConfigurator: NSViewRepresentable {
         onEscapePressed: @escaping () -> Bool = { false },
         onOptionArrowStep: @escaping (Int) -> Bool = { _ in false },
         onNumberKeyPressed: @escaping (Int) -> Bool = { _ in false },
+        onStartupBooksToggle: @escaping () -> Bool = { false },
         onCtrlTabPressed: @escaping (Bool) -> Bool = { _ in false },
         onCtrlShiftArrow: @escaping (Int) -> Bool = { _ in false },
         onNavigateHistory: @escaping (Int) -> Bool = { _ in false },
@@ -54,6 +56,7 @@ struct WindowChromeConfigurator: NSViewRepresentable {
         self.onEscapePressed = onEscapePressed
         self.onOptionArrowStep = onOptionArrowStep
         self.onNumberKeyPressed = onNumberKeyPressed
+        self.onStartupBooksToggle = onStartupBooksToggle
         self.onCtrlTabPressed = onCtrlTabPressed
         self.onCtrlShiftArrow = onCtrlShiftArrow
         self.onNavigateHistory = onNavigateHistory
@@ -77,6 +80,7 @@ struct WindowChromeConfigurator: NSViewRepresentable {
             onEscapePressed: onEscapePressed,
             onOptionArrowStep: onOptionArrowStep,
             onNumberKeyPressed: onNumberKeyPressed,
+            onStartupBooksToggle: onStartupBooksToggle,
             onCtrlTabPressed: onCtrlTabPressed,
             onCtrlShiftArrow: onCtrlShiftArrow,
             onNavigateHistory: onNavigateHistory,
@@ -106,6 +110,7 @@ struct WindowChromeConfigurator: NSViewRepresentable {
         context.coordinator.onEscapePressed = onEscapePressed
         context.coordinator.onOptionArrowStep = onOptionArrowStep
         context.coordinator.onNumberKeyPressed = onNumberKeyPressed
+        context.coordinator.onStartupBooksToggle = onStartupBooksToggle
         context.coordinator.onCtrlTabPressed = onCtrlTabPressed
         context.coordinator.onCtrlShiftArrow = onCtrlShiftArrow
         context.coordinator.onNavigateHistory = onNavigateHistory
@@ -136,6 +141,7 @@ struct WindowChromeConfigurator: NSViewRepresentable {
         var onEscapePressed: () -> Bool
         var onOptionArrowStep: (Int) -> Bool
         var onNumberKeyPressed: (Int) -> Bool
+        var onStartupBooksToggle: () -> Bool
         var onCtrlTabPressed: (Bool) -> Bool
         var onCtrlShiftArrow: (Int) -> Bool
         var onNavigateHistory: (Int) -> Bool
@@ -177,6 +183,7 @@ struct WindowChromeConfigurator: NSViewRepresentable {
             onEscapePressed: @escaping () -> Bool,
             onOptionArrowStep: @escaping (Int) -> Bool,
             onNumberKeyPressed: @escaping (Int) -> Bool,
+            onStartupBooksToggle: @escaping () -> Bool,
             onCtrlTabPressed: @escaping (Bool) -> Bool,
             onCtrlShiftArrow: @escaping (Int) -> Bool,
             onNavigateHistory: @escaping (Int) -> Bool,
@@ -197,6 +204,7 @@ struct WindowChromeConfigurator: NSViewRepresentable {
             self.onEscapePressed = onEscapePressed
             self.onOptionArrowStep = onOptionArrowStep
             self.onNumberKeyPressed = onNumberKeyPressed
+            self.onStartupBooksToggle = onStartupBooksToggle
             self.onCtrlTabPressed = onCtrlTabPressed
             self.onCtrlShiftArrow = onCtrlShiftArrow
             self.onNavigateHistory = onNavigateHistory
@@ -401,6 +409,16 @@ struct WindowChromeConfigurator: NSViewRepresentable {
                            let digit = Int(chars),
                            (1...9).contains(digit) {
                             if self.onNumberKeyPressed(digit) {
+                                return nil
+                            }
+                        }
+
+                        // 'B' hotkey during startup countdown to switch between Workspaces and Books
+                        if modifiers.isEmpty,
+                           !(win.firstResponder is NSTextView),
+                           let chars = event.charactersIgnoringModifiers,
+                           chars.lowercased() == "b" {
+                            if self.onStartupBooksToggle() {
                                 return nil
                             }
                         }

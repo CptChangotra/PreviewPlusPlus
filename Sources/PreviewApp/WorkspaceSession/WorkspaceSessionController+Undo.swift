@@ -23,11 +23,11 @@ extension WorkspaceSessionController {
         }
         guard let tab = activeTab else { return false }
         switch tab.kind {
-        case .pdf:
+        case .pdf, .epub:
             return pdfUndoManagers[tab.id]?.canUndo ?? false
         case .markdown:
             return markdownController(for: tab.id).canUndo
-        case .epub, .image, .graph, .unsupported:
+        case .image, .graph, .unsupported:
             return false
         }
     }
@@ -44,11 +44,11 @@ extension WorkspaceSessionController {
         }
         guard let tab = activeTab else { return false }
         switch tab.kind {
-        case .pdf:
+        case .pdf, .epub:
             return pdfUndoManagers[tab.id]?.canRedo ?? false
         case .markdown:
             return markdownController(for: tab.id).canRedo
-        case .epub, .image, .graph, .unsupported:
+        case .image, .graph, .unsupported:
             return false
         }
     }
@@ -61,19 +61,19 @@ extension WorkspaceSessionController {
         }
         if hasDocumentUndo, let tab = activeTab {
             switch tab.kind {
-            case .pdf:
+            case .pdf, .epub:
                 guard let manager = pdfUndoManagers[tab.id], manager.canUndo else { return }
                 let actionName = manager.undoActionName
                 manager.undo()
                 undoStateVersion += 1
-                markPDFDirty(tab.id)
+                if tab.kind == .pdf { markPDFDirty(tab.id) }
                 showStatus("Undid \(actionName.isEmpty ? "action" : actionName)")
                 return
             case .markdown:
                 markdownController(for: tab.id).undo()
                 undoStateVersion += 1
                 return
-            case .epub, .image, .graph, .unsupported:
+            case .image, .graph, .unsupported:
                 break
             }
         }
@@ -88,17 +88,17 @@ extension WorkspaceSessionController {
         }
         guard let tab = activeTab else { return }
         switch tab.kind {
-        case .pdf:
+        case .pdf, .epub:
             guard let manager = pdfUndoManagers[tab.id], manager.canRedo else { return }
             let actionName = manager.redoActionName
             manager.redo()
             undoStateVersion += 1
-            markPDFDirty(tab.id)
+            if tab.kind == .pdf { markPDFDirty(tab.id) }
             showStatus("Redid \(actionName.isEmpty ? "action" : actionName)")
         case .markdown:
             markdownController(for: tab.id).redo()
             undoStateVersion += 1
-        case .epub, .image, .graph, .unsupported:
+        case .image, .graph, .unsupported:
             break
         }
     }

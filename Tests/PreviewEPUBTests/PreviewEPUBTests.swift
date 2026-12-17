@@ -104,4 +104,142 @@ final class PreviewEPUBTests: XCTestCase {
         let req = EPUBChapterText.revealRequest(for: NSRange(location: 999, length: 5), in: "hello")
         XCTAssertEqual(req, EPUBTextRevealRequest(text: "", occurrence: 0))
     }
+
+    func testOpensNestedWrapperContainerLeadingSlashCaseVariantOPFFallbackAndDirectoryBundle() throws {
+        let fm = FileManager.default
+        let tempRoot = fm.temporaryDirectory.appendingPathComponent("PreviewEPUBVariants-\(UUID().uuidString)", isDirectory: true)
+        try fm.createDirectory(at: tempRoot, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: tempRoot) }
+
+        let opfXML = """
+        <?xml version="1.0" encoding="UTF-8"?>
+        <package xmlns="http://www.idpf.org/2007/opf" version="3.0">
+          <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
+            <dc:title>Variant EPUB</dc:title>
+          </metadata>
+          <manifest>
+            <item id="ch1" href="chapter1.xhtml" media-type="application/xhtml+xml"/>
+          </manifest>
+          <spine><itemref idref="ch1"/></spine>
+        </package>
+        """
+        let containerWithLeadingSlash = """
+        <?xml version="1.0" encoding="UTF-8"?>
+        <container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container">
+          <rootfiles>
+            <rootfile full-path="/OEBPS/content.opf" media-type="application/oebps-package+xml"/>
+          </rootfiles>
+        </container>
+        """
+
+        // 1. Nested wrapper directory + __MACOSX noise + leading slash full-path
+        let nestedSrc = tempRoot.appendingPathComponent("nested_src", isDirectory: true)
+        let macOSNoise = nestedSrc.appendingPathComponent("__MACOSX/META-INF", isDirectory: true)
+        let nestedMeta = nestedSrc.appendingPathComponent("WrappedBook/META-INF", isDirectory: true)
+        let nestedOEBPS = nestedSrc.appendingPathComponent("WrappedBook/OEBPS", isDirectory: true)
+        try fm.createDirectory(at: macOSNoise, withIntermediateDirectories: true)
+        try fm.createDirectory(at: nestedMeta, withIntermediateDirectories: true)
+        try fm.createDirectory(at: nestedOEBPS, withIntermediateDirectories: true)
+        try containerWithLeadingSlash.write(to: nestedMeta.appendingPathComponent("container.xml"), atomically: true, encoding: .utf8)
+        try Data("noise".utf8).write(to: macOSNoise.appendingPathComponent("._container.xml"))
+        try opfXML.write(to: nestedOEBPS.appendingPathComponent("content.opf"), atomically: true, encoding: .utf8)
+        try "<html><body><p>Nested</p></body></html>".write(to: nestedOEBPS.appendingPathComponent("chapter1.xhtml"), atomically: true, encoding: .utf8)
+
+        let nestedEPUB = tempRoot.appendingPathComponent("nested.epub")
+        try zipDirectory(nestedSrc, to: nestedEPUB)
+
+        let engine = EPUBDocumentEngine()
+        let nestedDoc = try engine.openEPUB(at: nestedEPUB)
+        XCTAssertEqual(nestedDoc.title, "Variant EPUB")
+        XCTAssertEqual(nestedDoc.chapters.count, 1)
+
+        // 2. Missing container.xml completely, falls back to OPF inside archive
+        let noContainerSrc = tempRoot.appendingPathComponent("nocontainer_src", isDirectory: true)
+        let noContainerOEBPS = noContainerSrc.appendingPathComponent("OEBPS", isDirectory: true)
+        try fm.createDirectory(at: noContainerOEBPS, withIntermediateDirectories: true)
+        try opfXML.write(to: noContainerOEBPS.appendingPathComponent("content.opf"), atomically: true, encoding: .utf8)
+        try "<html><body><p>Fallback OPF</p></body></html>".write(to: noContainerOEBPS.appendingPathComponent("chapter1.xhtml"), atomically: true, encoding: .utf8)
+
+        let fallbackEPUB = tempRoot.appendingPathComponent("fallback.epub")
+        try zipDirectory(noContainerSrc, to: fallbackEPUB)
+
+        let fallbackDoc = try engine.openEPUB(at: fallbackEPUB)
+        XCTAssertEqual(fallbackDoc.title, "Variant EPUB")
+        XCTAssertEqual(fallbackDoc.chapters.count, 1)
+
+        // 3. Exploded directory-bundle EPUB (Apple Books unpacked format)
+        let bundleEPUB = tempRoot.appendingPathComponent("ExplodedBook.epub", isDirectory: true)
+        let bundleMeta = bundleEPUB.appendingPathComponent("meta-inf", isDirectory: true)
+        let bundleOEBPS = bundleEPUB.appendingPathComponent("OEBPS", isDirectory: true)
+        try fm.createDirectory(at: bundleMeta, withIntermediateDirectories: true)
+        try fm.createDirectory(at: bundleOEBPS, withIntermediateDirectories: true)
+        try containerWithLeadingSlash.write(to: bundleMeta.appendingPathComponent("Container.xml"), atomically: true, encoding: .utf8)
+        try opfXML.write(to: bundleOEBPS.appendingPathComponent("content.opf"), atomically: true, encoding: .utf8)
+        try "<html><body><p>Bundle</p></body></html>".write(to: bundleOEBPS.appendingPathComponent("chapter1.xhtml"), atomically: true, encoding: .utf8)
+
+        let bundleDoc = try engine.openEPUB(at: bundleEPUB)
+        XCTAssertEqual(bundleDoc.title, "Variant EPUB")
+        XCTAssertEqual(bundleDoc.chapters.count, 1)
+        let nodes = FileSystemService().buildTree(at: tempRoot)
+        let bundleNode = nodes.first { $0.url.lastPathComponent == "ExplodedBook.epub" }
+        XCTAssertEqual(bundleNode?.isDirectory, false)
+        XCTAssertEqual(bundleNode?.kind, .epub)
+    }
+
+    private func zipDirectory(_ sourceDir: URL, to destination: URL) throws {
+        let zip = Process()
+        zip.executableURL = URL(fileURLWithPath: "/usr/bin/zip")
+        zip.currentDirectoryURL = sourceDir
+        zip.arguments = ["-qr", destination.path, "."]
+        try zip.run()
+        zip.waitUntilExit()
+        XCTAssertEqual(zip.terminationStatus, 0)
+    }
+
+    func testRecoversAutomaticallyWhenExtractionCacheWasPartiallyWipedByCleaner() throws {
+        let fm = FileManager.default
+        let tempRoot = fm.temporaryDirectory.appendingPathComponent("PreviewEPUBCacheHeal-\(UUID().uuidString)", isDirectory: true)
+        let epubSrc = tempRoot.appendingPathComponent("src", isDirectory: true)
+        let meta = epubSrc.appendingPathComponent("META-INF", isDirectory: true)
+        let ops = epubSrc.appendingPathComponent("ops", isDirectory: true)
+        try fm.createDirectory(at: meta, withIntermediateDirectories: true)
+        try fm.createDirectory(at: ops, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: tempRoot) }
+
+        let container = """
+        <?xml version="1.0" encoding="UTF-8"?>
+        <container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container">
+          <rootfiles><rootfile full-path="ops/content.opf" media-type="application/oebps-package+xml"/></rootfiles>
+        </container>
+        """
+        let opf = """
+        <?xml version="1.0" encoding="UTF-8"?>
+        <package xmlns="http://www.idpf.org/2007/opf" version="2.0">
+          <metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>Healed Book</dc:title></metadata>
+          <manifest><item id="ch1" href="ch1.html" media-type="application/xhtml+xml"/></manifest>
+          <spine><itemref idref="ch1"/></spine>
+        </package>
+        """
+        try container.write(to: meta.appendingPathComponent("container.xml"), atomically: true, encoding: .utf8)
+        try opf.write(to: ops.appendingPathComponent("content.opf"), atomically: true, encoding: .utf8)
+        try "<html xmlns=\"http://www.w3.org/1999/xhtml\"><body><p>Recovered</p></body></html>".write(
+            to: ops.appendingPathComponent("ch1.html"), atomically: true, encoding: .utf8
+        )
+
+        let epubURL = tempRoot.appendingPathComponent("Book.epub")
+        try zipDirectory(epubSrc, to: epubURL)
+
+        let engine = EPUBDocumentEngine()
+        let first = try engine.openEPUB(at: epubURL)
+        defer { try? fm.removeItem(at: first.rootDirectoryURL) }
+
+        // Simulate cache cleaner deleting META-INF/container.xml and ops/ while leaving `.extracted` intact.
+        try fm.removeItem(at: first.rootDirectoryURL.appendingPathComponent("META-INF/container.xml"))
+        try fm.removeItem(at: first.rootDirectoryURL.appendingPathComponent("ops"))
+
+        let healed = try engine.openEPUB(at: epubURL)
+        XCTAssertEqual(healed.title, "Healed Book")
+        XCTAssertEqual(healed.chapters.count, 1)
+        XCTAssertTrue(fm.fileExists(atPath: healed.chapters[0].fileURL.path))
+    }
 }

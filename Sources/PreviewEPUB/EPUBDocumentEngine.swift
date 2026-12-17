@@ -78,25 +78,55 @@ public final class EPUBDocumentEngine: Sendable {
         }
 
         let extractDir = try EPUBExtractionCache.directory(for: standardized)
-        let containerURL = extractDir.appendingPathComponent("META-INF/container.xml")
-        guard FileManager.default.fileExists(atPath: containerURL.path) else {
+        do {
+            return try parseExtractedEPUB(at: standardized, extractDir: extractDir, validateChaptersExist: extractDir != standardized)
+        } catch let error as EPUBEngineError where extractDir != standardized && Self.shouldRetryCorruptCache(error) {
+            let refreshedDir = try EPUBExtractionCache.directory(for: standardized, forceRefresh: true)
+            return try parseExtractedEPUB(at: standardized, extractDir: refreshedDir, validateChaptersExist: false)
+        }
+    }
+
+    private static func shouldRetryCorruptCache(_ error: EPUBEngineError) -> Bool {
+        switch error {
+        case .missingContainerXML, .missingPackageOPF, .emptySpine:
+            return true
+        case .unreadableArchive:
+            return false
+        }
+    }
+
+    private func parseExtractedEPUB(
+        at standardized: URL,
+        extractDir: URL,
+        validateChaptersExist: Bool
+    ) throws -> EPUBDocument {
+        let opfURL: URL
+        if let located = Self.locateContainerXML(in: extractDir) {
+            let containerData = try Data(contentsOf: located.containerURL)
+            if let opfRelativePath = ContainerXMLParser.parseRootfilePath(data: containerData),
+               let resolvedOPF = Self.resolveOPFURL(relativePath: opfRelativePath, packageRoot: located.packageRoot, extractRoot: extractDir) {
+                opfURL = resolvedOPF
+            } else if let fallbackOPF = Self.locateFallbackOPF(in: located.packageRoot) ?? Self.locateFallbackOPF(in: extractDir) {
+                opfURL = fallbackOPF
+            } else {
+                throw EPUBEngineError.missingPackageOPF
+            }
+        } else if let fallbackOPF = Self.locateFallbackOPF(in: extractDir) {
+            opfURL = fallbackOPF
+        } else {
             throw EPUBEngineError.missingContainerXML
-        }
-
-        let containerData = try Data(contentsOf: containerURL)
-        guard let opfRelativePath = ContainerXMLParser.parseRootfilePath(data: containerData) else {
-            throw EPUBEngineError.missingPackageOPF
-        }
-
-        let opfURL = extractDir.appendingPathComponent(opfRelativePath)
-        guard FileManager.default.fileExists(atPath: opfURL.path) else {
-            throw EPUBEngineError.missingPackageOPF
         }
 
         let opfData = try Data(contentsOf: opfURL)
         let parsed = OPFPackageParser.parse(data: opfData, opfDirectory: opfURL.deletingLastPathComponent())
         guard !parsed.chapters.isEmpty else {
             throw EPUBEngineError.emptySpine
+        }
+        if validateChaptersExist {
+            let fm = FileManager.default
+            if parsed.chapters.contains(where: { !fm.fileExists(atPath: $0.fileURL.path) }) {
+                throw EPUBEngineError.missingPackageOPF
+            }
         }
 
         return EPUBDocument(
@@ -109,5 +139,111 @@ public final class EPUBDocumentEngine: Sendable {
             isFixedLayout: parsed.isFixedLayout,
             renditionSpread: parsed.renditionSpread
         )
+    }
+
+    private static func locateContainerXML(in extractRoot: URL) -> (containerURL: URL, packageRoot: URL)? {
+        let fm = FileManager.default
+        let standard = extractRoot.appendingPathComponent("META-INF/container.xml")
+        if fm.fileExists(atPath: standard.path) {
+            return (standard, extractRoot)
+        }
+
+        let candidates = enumeratedNonMetadataFiles(in: extractRoot).compactMap { fileURL -> (containerURL: URL, packageRoot: URL, depth: Int)? in
+            let normalizedName = fileURL.lastPathComponent.replacingOccurrences(of: "\\", with: "/").lowercased()
+            if normalizedName == "meta-inf/container.xml" {
+                return (fileURL, fileURL.deletingLastPathComponent(), pathDepth(of: fileURL, relativeTo: extractRoot))
+            }
+            let fileName = fileURL.lastPathComponent.lowercased()
+            let parentName = fileURL.deletingLastPathComponent().lastPathComponent.lowercased()
+            if fileName == "container.xml" && parentName == "meta-inf" {
+                let packageRoot = fileURL.deletingLastPathComponent().deletingLastPathComponent()
+                return (fileURL, packageRoot, pathDepth(of: fileURL, relativeTo: extractRoot))
+            }
+            return nil
+        }
+        guard let best = candidates.min(by: {
+            if $0.depth != $1.depth { return $0.depth < $1.depth }
+            return $0.containerURL.path < $1.containerURL.path
+        }) else {
+            return nil
+        }
+        return (best.containerURL, best.packageRoot)
+    }
+
+    private static func resolveOPFURL(relativePath: String, packageRoot: URL, extractRoot: URL) -> URL? {
+        let fm = FileManager.default
+        let decoded = (relativePath.removingPercentEncoding ?? relativePath)
+            .replacingOccurrences(of: "\\", with: "/")
+        let components = decoded.split(separator: "/").map(String.init).filter { !$0.isEmpty && $0 != "." }
+        guard !components.isEmpty else { return nil }
+        let cleanRelative = components.joined(separator: "/")
+
+        for base in [packageRoot, extractRoot] {
+            let direct = base.appendingPathComponent(cleanRelative)
+            if fm.fileExists(atPath: direct.path) {
+                return direct
+            }
+            if let caseMatched = findCaseInsensitive(components: components, under: base) {
+                return caseMatched
+            }
+        }
+        return nil
+    }
+
+    private static func findCaseInsensitive(components: [String], under base: URL) -> URL? {
+        let fm = FileManager.default
+        var current = base
+        for component in components {
+            guard let children = try? fm.contentsOfDirectory(at: current, includingPropertiesForKeys: nil) else {
+                return nil
+            }
+            let target = component.lowercased()
+            guard let match = children.first(where: { $0.lastPathComponent.lowercased() == target }) else {
+                return nil
+            }
+            current = match
+        }
+        return fm.fileExists(atPath: current.path) ? current : nil
+    }
+
+    private static func locateFallbackOPF(in root: URL) -> URL? {
+        let candidates = enumeratedNonMetadataFiles(in: root).compactMap { fileURL -> (url: URL, depth: Int, priority: Int)? in
+            guard fileURL.pathExtension.lowercased() == "opf" else { return nil }
+            let name = fileURL.lastPathComponent.lowercased()
+            let priority = (name == "content.opf" || name == "package.opf") ? 0 : 1
+            return (fileURL, pathDepth(of: fileURL, relativeTo: root), priority)
+        }
+        return candidates.min(by: {
+            if $0.depth != $1.depth { return $0.depth < $1.depth }
+            if $0.priority != $1.priority { return $0.priority < $1.priority }
+            return $0.url.path < $1.url.path
+        })?.url
+    }
+
+    private static func enumeratedNonMetadataFiles(in root: URL) -> [URL] {
+        let fm = FileManager.default
+        guard let enumerator = fm.enumerator(
+            at: root,
+            includingPropertiesForKeys: [.isRegularFileKey],
+            options: [.skipsHiddenFiles]
+        ) else {
+            return []
+        }
+        var results: [URL] = []
+        while let item = enumerator.nextObject() as? URL {
+            if item.lastPathComponent == "__MACOSX" {
+                enumerator.skipDescendants()
+                continue
+            }
+            if (try? item.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true {
+                results.append(item)
+            }
+        }
+        return results
+    }
+
+    private static func pathDepth(of url: URL, relativeTo root: URL) -> Int {
+        let rootComponents = root.standardizedFileURL.pathComponents.count
+        return max(0, url.standardizedFileURL.pathComponents.count - rootComponents)
     }
 }

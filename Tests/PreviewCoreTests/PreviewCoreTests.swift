@@ -1222,4 +1222,58 @@ final class PreviewCoreTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(clampedTiny.width, WindowPlacementCalculator.defaultMinimumSize.width)
         XCTAssertGreaterThanOrEqual(clampedTiny.height, WindowPlacementCalculator.defaultMinimumSize.height)
     }
+
+    func testEPUBAnnotationsPersistUpdateAndDeleteAcrossReopen() throws {
+        let dbURL = tempDir.appendingPathComponent("epub-annotations.sqlite")
+        let epubPath = tempDir.appendingPathComponent("Book.epub").standardizedFileURL.path
+        let ann1 = EPUBAnnotation(
+            filePath: epubPath,
+            chapterIndex: 0,
+            startCFI: "epubcfi(/4!1/0:0)",
+            endCFI: "epubcfi(/4!1/0:12)",
+            quotedText: "First quote",
+            kind: .highlight,
+            color: .yellow,
+            noteText: "Important point"
+        )
+        let ann2 = EPUBAnnotation(
+            filePath: epubPath,
+            chapterIndex: 2,
+            startCFI: "epubcfi(/4!3/0:2)",
+            endCFI: "epubcfi(/4!3/0:10)",
+            quotedText: "Second",
+            kind: .underline,
+            color: .blue,
+            noteText: nil
+        )
+
+        do {
+            let store = try WorkspaceStore(databaseURL: dbURL)
+            let version = try store.db.query("SELECT MAX(version) FROM schema_version;") { $0.int(at: 0) }.first ?? 0
+            XCTAssertGreaterThanOrEqual(version, 17)
+            try store.saveEPUBAnnotation(ann1)
+            try store.saveEPUBAnnotation(ann2)
+        }
+
+        let reopened = try WorkspaceStore(databaseURL: dbURL)
+        var fetched = try reopened.fetchEPUBAnnotations(forFilePath: epubPath)
+        XCTAssertEqual(fetched.count, 2)
+        XCTAssertEqual(fetched[0].id, ann1.id)
+        XCTAssertEqual(fetched[0].quotedText, ann1.quotedText)
+        XCTAssertEqual(fetched[0].noteText, ann1.noteText)
+        XCTAssertEqual(fetched[1].id, ann2.id)
+        XCTAssertEqual(fetched[1].kind, .underline)
+
+        var edited = fetched[0]
+        edited.color = .pink
+        edited.noteText = "Updated note"
+        try reopened.saveEPUBAnnotation(edited)
+        try reopened.deleteEPUBAnnotation(id: ann2.id)
+
+        let finalStore = try WorkspaceStore(databaseURL: dbURL)
+        fetched = try finalStore.fetchEPUBAnnotations(forFilePath: epubPath)
+        XCTAssertEqual(fetched.count, 1)
+        XCTAssertEqual(fetched[0].color, .pink)
+        XCTAssertEqual(fetched[0].noteText, "Updated note")
+    }
 }

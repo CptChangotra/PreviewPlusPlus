@@ -213,21 +213,45 @@ extension WorkspaceWindowView {
                 EPUBReaderView(
                     document: epub,
                     chapterIndex: chapterBinding,
-                    displayMode: session.epubDisplayMode(for: tab),
                     zoomScale: epubZoomBinding,
-                    zoomMode: tab.zoomMode,
                     appearance: epubAppearanceBinding,
                     initialCFI: session.epubInitialCFI(for: tab.id),
+                    initialScrollY: session.epubInitialScrollY(for: tab.id),
+                    initialScrollRatio: session.epubInitialScrollRatio(for: tab.id),
                     isFocused: isFocusedPane,
+                    annotations: session.epubAnnotationsByTab[tab.id] ?? [],
+                    activeAnnotationTool: isFocusedPane ? session.activeEPUBAnnotationTool : nil,
+                    annotationColor: session.activeEPUBAnnotationColor,
+                    applySelectionRequest: isFocusedPane ? session.epubApplyAnnotationRequest : nil,
+                    revealAnnotationRequest: isFocusedPane ? session.epubRevealAnnotationRequest : nil,
                     onDocumentClick: { focusClickedPane(pane.id) },
                     revealRequest: session.epubSearchReveals[tab.id],
-                    onPositionChanged: { chapterIndex, cfi in
-                        session.updateEPUBPosition(chapterIndex: chapterIndex, cfi: cfi, for: tab.id)
+                    onPositionChanged: { chapterIndex, cfi, scrollY, scrollRatio in
+                        session.updateEPUBPosition(
+                            chapterIndex: chapterIndex,
+                            cfi: cfi,
+                            scrollOffsetY: scrollY,
+                            scrollRatio: scrollRatio,
+                            for: tab.id
+                        )
                     },
                     onResetAppearance: {
                         session.resetEPUBAppearance(for: tab.id)
+                    },
+                    onSelectionChanged: { hasSelection in
+                        session.epubSelectionStates[tab.id] = hasSelection
+                    },
+                    onCreateAnnotation: { created in
+                        session.addEPUBAnnotation(created, for: tab.id)
+                    },
+                    onUpdateAnnotation: { updated in
+                        session.updateEPUBAnnotation(updated, for: tab.id)
+                    },
+                    onDeleteAnnotation: { deleted in
+                        session.deleteEPUBAnnotation(deleted, for: tab.id)
                     }
                 )
+                .id(tab.id)
             } else {
                 ProgressView("Opening EPUB…")
                     .frame(maxWidth: .infinity, maxHeight: .infinity)

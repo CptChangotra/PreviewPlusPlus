@@ -1,15 +1,12 @@
 import AppKit
 import PDFKit
 import PreviewCore
+import PreviewEPUB
 import PreviewPDF
 
 extension WorkspaceSessionController {
     func pdfDisplayMode(for tab: TabState) -> PDFDisplayMode {
         Self.mapPDFDisplayMode(tab.pdfLayout ?? defaultPDFDisplayMode)
-    }
-
-    public func epubDisplayMode(for tab: TabState) -> DefaultPDFDisplayMode {
-        tab.pdfLayout ?? defaultPDFDisplayMode
     }
 
     public static let pdfDisplayModes: [PDFDisplayMode] = [
@@ -21,17 +18,11 @@ extension WorkspaceSessionController {
 
     func setPDFDisplayMode(_ mode: PDFDisplayMode) {
         guard let index = activeTabIndex,
-              tabs[index].kind == .pdf || tabs[index].kind == .epub,
+              tabs[index].kind == .pdf,
               let layout = DefaultPDFDisplayMode.allCases.first(where: { Self.mapPDFDisplayMode($0) == mode }) else { return }
         tabs[index].pdfLayout = layout
         persistTabsAndUI()
-        if tabs[index].kind == .epub {
-            let tab = tabs[index]
-            var bookState = epubBookStates[tab.id] ?? EPUBBookState(chapterIndex: epubChapterIndices[tab.id, default: 0])
-            bookState.displayMode = layout
-            epubBookStates[tab.id] = bookState
-            try? coordinator.store.saveEPUBBookState(bookState, forFilePath: tab.fileURL.path)
-        } else if activeTab?.kind == .pdf, activeZoomMode == .fitPage, mode.isContinuous {
+        if activeZoomMode == .fitPage, mode.isContinuous {
             zoomToFitWidth()
         }
     }
@@ -256,13 +247,44 @@ extension WorkspaceSessionController {
         epubLiveCFIs[tabID] ?? epubBookStates[tabID]?.cfi
     }
 
-    public func updateEPUBPosition(chapterIndex: Int, cfi: String?, for tabID: UUID) {
+    public func epubInitialScrollY(for tabID: UUID) -> Double? {
+        epubLiveScrollOffsets[tabID] ?? epubBookStates[tabID]?.scrollOffsetY
+    }
+
+    public func epubInitialScrollRatio(for tabID: UUID) -> Double? {
+        epubLiveScrollRatios[tabID] ?? epubBookStates[tabID]?.scrollRatio
+    }
+
+    public func updateEPUBPosition(
+        chapterIndex: Int,
+        cfi: String?,
+        scrollOffsetY: Double? = nil,
+        scrollRatio: Double? = nil,
+        for tabID: UUID
+    ) {
         let chapterChanged = epubChapterIndices[tabID] != chapterIndex
         if chapterChanged {
             epubChapterIndices[tabID] = chapterIndex
         }
         if let cfi, !cfi.isEmpty {
             epubLiveCFIs[tabID] = cfi
+        } else if chapterChanged {
+            epubLiveCFIs.removeValue(forKey: tabID)
+            epubBookStates[tabID]?.cfi = nil
+        }
+
+        if let scrollOffsetY, scrollOffsetY >= 0 {
+            epubLiveScrollOffsets[tabID] = scrollOffsetY
+        } else if chapterChanged {
+            epubLiveScrollOffsets.removeValue(forKey: tabID)
+            epubBookStates[tabID]?.scrollOffsetY = nil
+        }
+
+        if let scrollRatio, scrollRatio >= 0 {
+            epubLiveScrollRatios[tabID] = scrollRatio
+        } else if chapterChanged {
+            epubLiveScrollRatios.removeValue(forKey: tabID)
+            epubBookStates[tabID]?.scrollRatio = nil
         }
 
         // In live UI sessions, keep same-chapter scroll updates out of @Observable/SQLite hot path
@@ -294,27 +316,54 @@ extension WorkspaceSessionController {
         if let liveCFI = epubLiveCFIs[tabID], !liveCFI.isEmpty {
             bookState.cfi = liveCFI
         }
+        if let scrollY = epubLiveScrollOffsets[tabID] {
+            bookState.scrollOffsetY = scrollY
+        }
+        if let ratio = epubLiveScrollRatios[tabID] {
+            bookState.scrollRatio = ratio
+        }
+        if let doc = epubDocuments[tabID] {
+            bookState.bookTitle = doc.title
+        }
+        bookState.lastOpenedAt = Date()
         if let tab = tabs.first(where: { $0.id == tabID }) {
             bookState.displayMode = tab.pdfLayout ?? bookState.displayMode
             bookState.zoomScale = tab.zoomScale
             epubBookStates[tabID] = bookState
             try? coordinator.store.saveEPUBBookState(bookState, forFilePath: tab.fileURL.path)
+            coordinator.refreshRecentWelcomeLists()
         } else {
             epubBookStates[tabID] = bookState
         }
     }
 
-    func flushPendingEPUBStateSaves() {
+    func flushPendingEPUBStateSaves(for targetTabID: UUID? = nil) {
         epubStateSaveTask?.cancel()
         epubStateSaveTask = nil
         for tab in tabs where tab.kind == .epub {
-            if epubLiveCFIs[tab.id] != nil || epubBookStates[tab.id] != nil {
+            if let targetTabID, tab.id != targetTabID { continue }
+            if epubLiveCFIs[tab.id] != nil
+                || epubLiveScrollOffsets[tab.id] != nil
+                || epubLiveScrollRatios[tab.id] != nil
+                || epubBookStates[tab.id] != nil {
                 commitEPUBPositionSave(for: tab.id, chapterIndex: epubChapterIndices[tab.id, default: 0])
             }
         }
     }
 
+    public func recordEPUBBookOpened(_ document: EPUBDocument, for tabID: UUID) {
+        guard let tab = tabs.first(where: { $0.id == tabID }), tab.kind == .epub else { return }
+        var bookState = epubBookStates[tabID] ?? EPUBBookState(chapterIndex: epubChapterIndices[tabID, default: 0])
+        bookState.bookTitle = document.title
+        bookState.lastOpenedAt = Date()
+        bookState.zoomScale = tab.zoomScale
+        epubBookStates[tabID] = bookState
+        try? coordinator.store.saveEPUBBookState(bookState, forFilePath: tab.fileURL.path)
+        coordinator.refreshRecentWelcomeLists()
+    }
+
     public func restoreEPUBBookStateIfNeeded(for tabID: UUID) {
+        loadEPUBAnnotationsIfNeeded(for: tabID)
         guard epubBookStates[tabID] == nil,
               let idx = tabs.firstIndex(where: { $0.id == tabID }) else { return }
         let filePath = tabs[idx].fileURL.path
@@ -322,6 +371,12 @@ extension WorkspaceSessionController {
         epubBookStates[tabID] = stored
         if let cfi = stored.cfi {
             epubLiveCFIs[tabID] = cfi
+        }
+        if let scrollY = stored.scrollOffsetY {
+            epubLiveScrollOffsets[tabID] = scrollY
+        }
+        if let ratio = stored.scrollRatio {
+            epubLiveScrollRatios[tabID] = ratio
         }
         if let savedMode = stored.displayMode {
             tabs[idx].pdfLayout = savedMode

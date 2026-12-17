@@ -118,17 +118,27 @@ extension WorkspaceWindowView {
                 } label: {
                     HStack(spacing: 4) {
                         Image(systemName: isFullWidth ? "arrow.right.and.line.vertical.and.arrow.left" : "arrow.left.and.right")
-                            .font(.system(size: 11, weight: .semibold))
+                            .font(.system(size: 10.5, weight: .medium))
                         Text(isFullWidth ? "Full Width" : "Readable")
-                            .font(.system(size: 11.5, weight: .medium, design: .rounded))
+                            .font(.system(size: 11, weight: .medium, design: .rounded))
                     }
                     .padding(.horizontal, 9)
-                    .frame(height: 28)
-                    .foregroundStyle(isFullWidth ? Color.accentColor : Color.primary)
+                    .frame(height: 24)
+                    .foregroundStyle(isFullWidth ? Color.accentColor.opacity(0.9) : Color.secondary)
+                    .background(
+                        Capsule()
+                            .fill(isFullWidth ? Color.accentColor.opacity(0.10) : Color.primary.opacity(0.05))
+                    )
+                    .overlay(
+                        Capsule()
+                            .strokeBorder(
+                                isFullWidth ? Color.accentColor.opacity(0.22) : Color.primary.opacity(0.08),
+                                lineWidth: 0.75
+                            )
+                    )
                     .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)
-                .glassEffect(.regular.interactive(), in: Capsule())
                 .accessibilityLabel("Toggle Full Width")
                 .help("Toggle Content Width: Readable / Full width (⌃⌘W)")
             }

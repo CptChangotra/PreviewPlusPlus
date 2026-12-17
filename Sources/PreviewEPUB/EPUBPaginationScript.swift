@@ -1,23 +1,67 @@
 import Foundation
 import PreviewCore
 
-/// Generates the CSS/JS reader runtime for EPUB layout, theming, virtualization, CFI anchoring, and KEY_MAP navigation.
+/// Generates the CSS/JS reader runtime for single-chapter EPUB vertical scrolling, theming,
+/// CFI position preservation, simple arrow-key navigation (Up/Down scroll, Left/Right switch chapter),
+/// and reflow-safe DOM text annotations (highlight, underline, strikeOut, note).
 enum EPUBPaginationScript {
+    struct AnnotationPayload: Encodable, Sendable {
+        let id: String
+        let kind: String
+        let color: String
+        let bg: String
+        let solid: String
+        let startCFI: String
+        let endCFI: String
+        let quotedText: String
+
+        init(_ annotation: EPUBAnnotation) {
+            self.id = annotation.id.uuidString
+            self.kind = annotation.kind.rawValue
+            self.color = annotation.color.rawValue
+            self.bg = annotation.color.highlightBackgroundRGBA
+            self.solid = annotation.color.solidHex
+            self.startCFI = annotation.startCFI
+            self.endCFI = annotation.endCFI
+            self.quotedText = annotation.quotedText
+        }
+    }
+
     struct RenderConfiguration: Sendable {
         let fontScalePercent: Int
         let appearance: EPUBAppearanceSettings
-        let displayMode: DefaultPDFDisplayMode
-        let zoomMode: TabZoomMode
         let isSystemDark: Bool
         let isHighContrast: Bool
-        let reduceMotion: Bool
-        let isRTL: Bool
-        let isFixedLayout: Bool
-        let renditionSpread: String?
-        let chapterIndex: Int
-        let chapterCount: Int
-        let landAtEnd: Bool
         let targetCFI: String?
+        let targetScrollY: Double?
+        let targetScrollRatio: Double?
+        let annotations: [EPUBAnnotation]
+        let activeTool: EPUBAnnotationKind?
+        let highlightColor: EPUBAnnotationColor
+
+        init(
+            fontScalePercent: Int,
+            appearance: EPUBAppearanceSettings,
+            isSystemDark: Bool,
+            isHighContrast: Bool,
+            targetCFI: String? = nil,
+            targetScrollY: Double? = nil,
+            targetScrollRatio: Double? = nil,
+            annotations: [EPUBAnnotation] = [],
+            activeTool: EPUBAnnotationKind? = nil,
+            highlightColor: EPUBAnnotationColor = .yellow
+        ) {
+            self.fontScalePercent = fontScalePercent
+            self.appearance = appearance
+            self.isSystemDark = isSystemDark
+            self.isHighContrast = isHighContrast
+            self.targetCFI = targetCFI
+            self.targetScrollY = targetScrollY
+            self.targetScrollRatio = targetScrollRatio
+            self.annotations = annotations
+            self.activeTool = activeTool
+            self.highlightColor = highlightColor
+        }
     }
 
     static func configurationScript(_ config: RenderConfiguration) -> String {
@@ -30,12 +74,6 @@ enum EPUBPaginationScript {
         let computedFontPx = min(max(config.appearance.fontSizePoints * zoomFactor, 8.0), 72.0)
         let lineSpacing = config.appearance.lineSpacing
         let hPadding = config.appearance.marginPreset.horizontalPaddingPoints
-        let cardShadow = palette.isDark
-            ? "0 2px 10px rgba(0,0,0,0.45)"
-            : "0 4px 16px rgba(0,0,0,0.08)"
-        let borderColor = config.isHighContrast
-            ? (palette.isDark ? "#FFFFFF" : "#000000")
-            : palette.cardBorderHex
 
         let fontFamilyDeclaration = cssFont.map { "font-family: \($0) !important;" } ?? ""
         let textAlignDeclaration = config.appearance.justified ? "text-align: justify !important;" : ""
@@ -65,33 +103,22 @@ enum EPUBPaginationScript {
             a, a:visited { color: var(--pp-link) !important; }
         """
 
+        let annotationPayloads = config.annotations.map(AnnotationPayload.init)
+        let annotationsData = (try? JSONEncoder().encode(annotationPayloads)) ?? Data("[]".utf8)
+        let annotationsJSON = String(data: annotationsData, encoding: .utf8) ?? "[]"
+
+        let layoutKey = "\(computedFontPx)|\(hPadding)|\(config.appearance.fontFamily.rawValue)|\(config.appearance.lineSpacing)|\(config.appearance.justified)|\(config.appearance.hyphenation)|\(config.appearance.useBookStyles)"
         let payload: [String: Any] = [
-            "displayMode": config.displayMode.rawValue,
-            "zoomScale": zoomFactor,
-            "fontScalePercent": config.fontScalePercent,
             "computedFontPx": computedFontPx,
             "hPadding": hPadding,
-            "lineSpacing": lineSpacing,
-            "isRTL": config.isRTL,
-            "isFixedLayout": config.isFixedLayout,
-            "renditionSpread": config.renditionSpread ?? "",
-            "showCoverAlone": config.appearance.showCoverAlone,
-            "reduceMotion": config.reduceMotion,
-            "chapterIndex": config.chapterIndex,
-            "chapterCount": config.chapterCount,
-            "landAtEnd": config.landAtEnd,
+            "layoutKey": layoutKey,
             "targetCFI": config.targetCFI ?? "",
-            "bgHex": palette.backgroundHex,
-            "surfaceHex": palette.surfaceHex,
-            "borderHex": borderColor,
-            "textHex": palette.textHex,
-            "mutedHex": palette.mutedHex,
-            "linkHex": palette.linkHex,
-            "highlightHex": palette.highlightHex,
-            "highlightTextHex": palette.highlightTextHex,
-            "selectionHex": palette.selectionHex,
-            "cardShadow": cardShadow,
-            "isDark": palette.isDark
+            "targetScrollY": config.targetScrollY ?? -1,
+            "targetScrollRatio": config.targetScrollRatio ?? -1,
+            "activeTool": config.activeTool?.rawValue ?? "",
+            "highlightColor": config.highlightColor.rawValue,
+            "highlightBg": config.highlightColor.highlightBackgroundRGBA,
+            "highlightSolid": config.highlightColor.solidHex
         ]
 
         let jsonData = (try? JSONSerialization.data(withJSONObject: payload)) ?? Data("{}".utf8)
@@ -101,29 +128,57 @@ enum EPUBPaginationScript {
         :root {
             color-scheme: \(palette.isDark ? "dark" : "light");
             --pp-bg: \(palette.backgroundHex);
-            --pp-surface: \(palette.surfaceHex);
-            --pp-border: \(borderColor);
             --pp-text: \(palette.textHex);
-            --pp-muted: \(palette.mutedHex);
             --pp-link: \(palette.linkHex);
             --pp-highlight: \(palette.highlightHex);
             --pp-highlight-text: \(palette.highlightTextHex);
             --pp-selection: \(palette.selectionHex);
-            --pp-shadow: \(cardShadow);
         }
         ::selection {
             background: var(--pp-selection) !important;
         }
-        mark, [data-pp-highlight="true"] {
+        mark[data-pp-highlight="true"] {
             background: var(--pp-highlight) !important;
             color: var(--pp-highlight-text) !important;
             border-radius: 3px;
             padding: 0 2px;
         }
+        mark.pp-epub-ann {
+            color: inherit !important;
+            cursor: pointer;
+            transition: outline 160ms ease, filter 160ms ease;
+        }
+        mark.pp-epub-ann[data-pp-kind="highlight"] {
+            background: var(--pp-ann-bg) !important;
+            border-radius: 3px;
+            padding: 1px 0;
+        }
+        mark.pp-epub-ann[data-pp-kind="underline"] {
+            background: transparent !important;
+            text-decoration: underline !important;
+            text-decoration-thickness: 2px !important;
+            text-underline-offset: 2px !important;
+            text-decoration-color: currentColor !important;
+        }
+        mark.pp-epub-ann[data-pp-kind="strikeOut"] {
+            background: transparent !important;
+            text-decoration: line-through !important;
+            text-decoration-thickness: 2px !important;
+            text-decoration-color: currentColor !important;
+        }
+        mark.pp-epub-ann[data-pp-kind="note"] {
+            background: var(--pp-ann-bg) !important;
+            border-bottom: 2px dotted var(--pp-ann-solid) !important;
+            border-radius: 3px;
+            padding: 1px 0;
+        }
+        mark.pp-epub-ann[data-pp-flash="true"] {
+            outline: 2px solid var(--pp-ann-solid) !important;
+            outline-offset: 1px;
+        }
         img, svg, video {
             max-width: 100% !important;
             height: auto !important;
-            object-fit: contain;
         }
         table {
             max-width: 100% !important;
@@ -144,6 +199,7 @@ enum EPUBPaginationScript {
             window.__ppApplyConfig = window.__ppApplyConfig || function(){};
             const cfg = \(jsonString);
             cfg.themeCSS = `\(escapedThemeCSS)`;
+            cfg.annotations = \(annotationsJSON);
             window.__ppApplyConfig(cfg);
         })();
         """
@@ -154,40 +210,12 @@ enum EPUBPaginationScript {
         if (window.__ppReaderInitialized) return;
         window.__ppReaderInitialized = true;
 
-        // Single source of truth for arrow key directions across all 4 modes.
-        const KEY_MAP = Object.freeze({
-            ltr: Object.freeze({ forward: ['ArrowDown', 'ArrowRight'], backward: ['ArrowUp', 'ArrowLeft'] }),
-            rtl: Object.freeze({ forward: ['ArrowDown', 'ArrowLeft'], backward: ['ArrowUp', 'ArrowRight'] })
-        });
-
         let state = {
             cfg: null,
-            isVerticalWriting: false,
-            effectiveMode: 'singlePageContinuous',
-            totalPages: 1,
-            currentPage: 0,
-            totalSpreads: 1,
-            currentSpread: 0,
-            hasCoverSpacer: false,
-            colWidth: 720,
-            colStride: 720,
-            cardWidth: 720,
-            cardHeight: 1080,
-            cardContentWidth: 648,
-            cardContentHeight: 1008,
-            lastFlipAt: 0,
-            flipAnim: null,
-            scrollAnim: null,
-            scrollTargetY: null,
-            lastBoundaryBeepAt: 0,
-            wheelLockedUntil: 0,
-            resizeTimer: null,
-            lastReportedPage: -1,
-            lastReportedTotal: -1,
-            virtualHost: null,
-            sourceFlowEl: null,
-            cardElements: [],
-            liveSet: new Set()
+            lastLayoutKey: null,
+            scrollRatio: 0,
+            isRestoring: false,
+            lastSelectionNonEmpty: false
         };
 
         function postBridge(payload) {
@@ -206,59 +234,91 @@ enum EPUBPaginationScript {
             return el;
         }
 
-        function detectVerticalWriting() {
-            const wm = getComputedStyle(document.body || document.documentElement).writingMode || '';
-            return wm.startsWith('vertical');
-        }
-
-        function isPaginatedMode(mode) {
-            return mode === 'singlePage' || mode === 'twoUp';
-        }
-
-        function isTwoUpMode(mode) {
-            return mode === 'twoUp' || mode === 'twoUpContinuous';
-        }
-
-        function teardownVirtualContinuous() {
-            if (!state.virtualHost) return;
-            const flow = state.sourceFlowEl;
-            if (flow) {
-                while (flow.firstChild) {
-                    document.body.appendChild(flow.firstChild);
-                }
+        function collectTextNodes(root) {
+            const nodes = [];
+            if (!root) return nodes;
+            const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+            let total = 0;
+            while (walker.nextNode()) {
+                const node = walker.currentNode;
+                nodes.push({ node, start: total, end: total + node.length });
+                total += node.length;
             }
-            state.virtualHost.remove();
-            state.virtualHost = null;
-            state.sourceFlowEl = null;
-            state.cardElements = [];
-            state.liveSet.clear();
+            return nodes;
         }
 
-        function removeCoverSpacer() {
-            document.body?.classList.remove('previewpp-cover-alone');
-            state.hasCoverSpacer = false;
-        }
-
-        function fitMediaAndTables(maxWidth, maxHeight) {
-            for (const img of document.querySelectorAll('img, svg')) {
-                img.style.maxWidth = maxWidth + 'px';
-                if (maxHeight > 0) img.style.maxHeight = maxHeight + 'px';
-            }
-            for (const table of document.querySelectorAll('table')) {
-                table.style.zoom = '';
-                const naturalW = Math.max(table.scrollWidth, table.getBoundingClientRect().width);
-                if (naturalW > maxWidth && maxWidth > 40) {
-                    table.style.zoom = String(Math.max(0.35, maxWidth / naturalW));
-                }
-            }
-        }
-
-        // Compute a stable lightweight CFI-like DOM locator from an element/text node inside document.body.
-        function nodePathForRange(range) {
+        function rangeToCorpusOffsets(range) {
             if (!range || !document.body) return null;
-            let container = range.startContainer;
-            let offset = range.startOffset || 0;
-            if (!document.body.contains(container)) return null;
+            const nodes = collectTextNodes(document.body);
+            let startOffset = null;
+            let endOffset = null;
+            for (const entry of nodes) {
+                if (entry.node === range.startContainer) {
+                    startOffset = entry.start + range.startOffset;
+                }
+                if (entry.node === range.endContainer) {
+                    endOffset = entry.start + range.endOffset;
+                }
+            }
+            if (startOffset === null && range.startContainer.nodeType === Node.ELEMENT_NODE) {
+                const targetNode = range.startContainer.childNodes[range.startOffset] || range.startContainer;
+                for (const entry of nodes) {
+                    if (targetNode.contains(entry.node)) {
+                        startOffset = entry.start;
+                        break;
+                    }
+                }
+            }
+            if (endOffset === null && range.endContainer.nodeType === Node.ELEMENT_NODE) {
+                const idx = Math.max(0, range.endOffset - 1);
+                const targetNode = range.endContainer.childNodes[idx] || range.endContainer;
+                for (let i = nodes.length - 1; i >= 0; i--) {
+                    if (targetNode.contains(nodes[i].node)) {
+                        endOffset = nodes[i].end;
+                        break;
+                    }
+                }
+            }
+            if (startOffset === null || endOffset === null || endOffset <= startOffset) return null;
+            return { startOffset, endOffset };
+        }
+
+        function rangeFromCorpusOffsets(startOffset, endOffset) {
+            if (!document.body || endOffset <= startOffset) return null;
+            const nodes = collectTextNodes(document.body);
+            let startEntry = null;
+            let endEntry = null;
+            for (const entry of nodes) {
+                if (!startEntry && entry.end > startOffset) startEntry = entry;
+                if (entry.end >= endOffset) {
+                    endEntry = entry;
+                    break;
+                }
+            }
+            if (!startEntry || !endEntry) return null;
+            const r = document.createRange();
+            r.setStart(startEntry.node, Math.max(0, startOffset - startEntry.start));
+            r.setEnd(endEntry.node, Math.max(0, endOffset - endEntry.start));
+            return r;
+        }
+
+        function unwrapAllAnnotations() {
+            if (!document.body) return;
+            const marks = [...document.body.querySelectorAll('mark.pp-epub-ann')];
+            if (marks.length === 0) return;
+            for (const mark of marks) {
+                const parent = mark.parentNode;
+                if (!parent) continue;
+                while (mark.firstChild) {
+                    parent.insertBefore(mark.firstChild, mark);
+                }
+                parent.removeChild(mark);
+            }
+            document.body.normalize();
+        }
+
+        function nodePathForPoint(container, offset) {
+            if (!container || !document.body || !document.body.contains(container)) return null;
             const steps = [];
             let cur = container;
             while (cur && cur !== document.body) {
@@ -273,19 +333,175 @@ enum EPUBPaginationScript {
                 cur = parent;
             }
             steps.reverse();
-            return 'epubcfi(/4!' + steps.join('/') + ':' + offset + ')';
+            return 'epubcfi(/4!' + steps.join('/') + ':' + (offset || 0) + ')';
+        }
+
+        function nodePathForRange(range) {
+            if (!range) return null;
+            return nodePathForPoint(range.startContainer, range.startOffset);
+        }
+
+        function resolveCFIPoint(cfi) {
+            if (!cfi || !cfi.startsWith('epubcfi(') || !document.body) return null;
+            const inner = cfi.slice(8, -1);
+            const bangIdx = inner.indexOf('!');
+            if (bangIdx < 0) return null;
+            const rest = inner.slice(bangIdx + 1);
+            const colonIdx = rest.indexOf(':');
+            const pathPart = colonIdx >= 0 ? rest.slice(0, colonIdx) : rest;
+            const offset = colonIdx >= 0 ? parseInt(rest.slice(colonIdx + 1), 10) || 0 : 0;
+            const indices = pathPart.split('/').filter(Boolean).map(n => parseInt(n, 10));
+            let cur = document.body;
+            for (const i of indices) {
+                if (!cur || !cur.childNodes || i < 0 || i >= cur.childNodes.length) {
+                    return null;
+                }
+                cur = cur.childNodes[i];
+            }
+            const safeOffset = cur.nodeType === Node.TEXT_NODE
+                ? Math.min(Math.max(0, offset), cur.length)
+                : Math.min(Math.max(0, offset), cur.childNodes.length);
+            return { node: cur, offset: safeOffset };
+        }
+
+        function resolveCFIToRange(cfi) {
+            const point = resolveCFIPoint(cfi);
+            if (!point) return null;
+            const r = document.createRange();
+            if (point.node.nodeType === Node.TEXT_NODE) {
+                r.setStart(point.node, point.offset);
+                r.setEnd(point.node, point.offset);
+            } else {
+                r.selectNodeContents(point.node);
+            }
+            return r;
+        }
+
+        function resolveAnnotationRange(ann) {
+            const startPt = resolveCFIPoint(ann.startCFI);
+            const endPt = resolveCFIPoint(ann.endCFI);
+            if (startPt && endPt) {
+                try {
+                    const r = document.createRange();
+                    r.setStart(startPt.node, startPt.offset);
+                    r.setEnd(endPt.node, endPt.offset);
+                    if (!r.collapsed) return r;
+                } catch (_) {}
+            }
+            const quote = (ann.quotedText || '').trim();
+            if (quote && document.body) {
+                const corpusNodes = collectTextNodes(document.body);
+                const fullText = corpusNodes.map(n => n.node.data).join('');
+                const idx = fullText.indexOf(quote);
+                if (idx >= 0) {
+                    return rangeFromCorpusOffsets(idx, idx + quote.length);
+                }
+            }
+            return null;
+        }
+
+        function wrapRangeWithAnnotation(range, ann) {
+            if (!range || range.collapsed || !document.body) return;
+            const root = range.commonAncestorContainer.nodeType === Node.ELEMENT_NODE
+                ? range.commonAncestorContainer
+                : range.commonAncestorContainer.parentElement || document.body;
+            const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
+                acceptNode: (node) => {
+                    if (!node.nodeValue || node.nodeValue.length === 0) return NodeFilter.FILTER_REJECT;
+                    if (node.parentElement?.closest('script, style')) return NodeFilter.FILTER_REJECT;
+                    try {
+                        return range.intersectsNode(node) ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT;
+                    } catch (_) {
+                        return NodeFilter.FILTER_REJECT;
+                    }
+                }
+            });
+            const targets = [];
+            while (walker.nextNode()) {
+                targets.push(walker.currentNode);
+            }
+            for (const textNode of targets) {
+                let startOff = 0;
+                let endOff = textNode.length;
+                if (textNode === range.startContainer) startOff = range.startOffset;
+                if (textNode === range.endContainer) endOff = range.endOffset;
+                if (endOff <= startOff) continue;
+
+                const subRange = document.createRange();
+                subRange.setStart(textNode, startOff);
+                subRange.setEnd(textNode, endOff);
+
+                const mark = document.createElementNS('http://www.w3.org/1999/xhtml', 'mark');
+                mark.className = 'pp-epub-ann';
+                mark.dataset.ppAnnId = ann.id;
+                mark.dataset.ppKind = ann.kind;
+                mark.dataset.ppColor = ann.color;
+                mark.style.setProperty('--pp-ann-bg', ann.bg);
+                mark.style.setProperty('--pp-ann-solid', ann.solid);
+                try {
+                    subRange.surroundContents(mark);
+                } catch (_) {}
+            }
+        }
+
+        function renderAnnotations(annotations) {
+            unwrapAllAnnotations();
+            if (!Array.isArray(annotations) || annotations.length === 0) return;
+            // Compute corpus ranges before wrapping so stacked annotations never invalidate each other.
+            const resolved = [];
+            for (const ann of annotations) {
+                const r = resolveAnnotationRange(ann);
+                if (!r) continue;
+                const offsets = rangeToCorpusOffsets(r);
+                if (offsets) {
+                    resolved.push({ ann, offsets });
+                }
+            }
+            for (const item of resolved) {
+                const freshRange = rangeFromCorpusOffsets(item.offsets.startOffset, item.offsets.endOffset);
+                if (freshRange) {
+                    wrapRangeWithAnnotation(freshRange, item.ann);
+                }
+            }
+        }
+
+        function canonicalRangePayloadForSelectionRange(rawRange) {
+            if (!rawRange || rawRange.collapsed) return null;
+            const quote = rawRange.toString().trim();
+            if (!quote) return null;
+            const offsets = rangeToCorpusOffsets(rawRange);
+            if (!offsets) return null;
+
+            const savedAnnotations = state.cfg?.annotations || [];
+            unwrapAllAnnotations();
+            const canonicalRange = rangeFromCorpusOffsets(offsets.startOffset, offsets.endOffset);
+            const startCFI = canonicalRange ? nodePathForPoint(canonicalRange.startContainer, canonicalRange.startOffset) : null;
+            const endCFI = canonicalRange ? nodePathForPoint(canonicalRange.endContainer, canonicalRange.endOffset) : null;
+            renderAnnotations(savedAnnotations);
+            if (!startCFI || !endCFI) return null;
+            return { startCFI, endCFI, quotedText: quote };
+        }
+
+        function noteRangeFromClickTarget(target) {
+            if (!document.body || !(target instanceof Element)) return null;
+            const block = target.closest('p, li, blockquote, h1, h2, h3, h4, h5, h6, td, th, div') || document.body;
+            const walker = document.createTreeWalker(block, NodeFilter.SHOW_TEXT, {
+                acceptNode: (n) => (n.nodeValue && n.nodeValue.trim()) ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT
+            });
+            if (!walker.nextNode()) return null;
+            const node = walker.currentNode;
+            const trimmed = node.nodeValue.trim();
+            const leading = node.nodeValue.indexOf(trimmed);
+            const r = document.createRange();
+            r.setStart(node, Math.max(0, leading));
+            r.setEnd(node, Math.min(node.length, leading + Math.min(trimmed.length, 48)));
+            return r;
         }
 
         function findVisibleFirstRange() {
             if (!document.body) return null;
             const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, {
-                acceptNode: (n) => {
-                    if (!n.nodeValue || !n.nodeValue.trim()) return NodeFilter.FILTER_REJECT;
-                    if (n.parentElement?.closest('#previewpp-cover-spacer, #previewpp-spine-shadow, .pp-virtual-cards')) {
-                        return NodeFilter.FILTER_REJECT;
-                    }
-                    return NodeFilter.FILTER_ACCEPT;
-                }
+                acceptNode: (n) => (n.nodeValue && n.nodeValue.trim()) ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT
             });
             const vw = window.innerWidth;
             const vh = window.innerHeight;
@@ -314,174 +530,100 @@ enum EPUBPaginationScript {
         }
 
         function captureCFI() {
-            const cfg = state.cfg;
-            if (!cfg) return null;
-            if (state.virtualHost && state.sourceFlowEl) {
-                const cardIdx = state.currentPage;
-                return 'epubcfi(/4/card:' + cardIdx + ')';
-            }
             return nodePathForRange(findVisibleFirstRange());
         }
 
-        function resolveCFIToRange(cfi) {
-            if (!cfi || !cfi.startsWith('epubcfi(') || !document.body) return null;
-            if (cfi.startsWith('epubcfi(/4/card:')) {
-                const num = parseInt(cfi.slice('epubcfi(/4/card:'.length), 10);
-                return Number.isFinite(num) ? { cardIndex: num } : null;
-            }
-            const inner = cfi.slice(8, -1);
-            const bangIdx = inner.indexOf('!');
-            if (bangIdx < 0) return null;
-            const rest = inner.slice(bangIdx + 1);
-            const colonIdx = rest.indexOf(':');
-            const pathPart = colonIdx >= 0 ? rest.slice(0, colonIdx) : rest;
-            const offset = colonIdx >= 0 ? parseInt(rest.slice(colonIdx + 1), 10) || 0 : 0;
-            const indices = pathPart.split('/').filter(Boolean).map(n => parseInt(n, 10));
-            let cur = document.body;
-            for (const i of indices) {
-                if (!cur || !cur.childNodes || i < 0 || i >= cur.childNodes.length) {
-                    return null;
-                }
-                cur = cur.childNodes[i];
-            }
-            const r = document.createRange();
-            if (cur.nodeType === Node.TEXT_NODE) {
-                r.setStart(cur, Math.min(offset, cur.length));
-                r.setEnd(cur, Math.min(offset, cur.length));
-            } else {
-                r.selectNodeContents(cur);
-            }
-            return { range: r };
+        function currentScrollMetrics() {
+            const scroller = document.scrollingElement || document.documentElement;
+            const sy = Math.max(0, window.scrollY);
+            const maxScroll = scroller ? Math.max(0, scroller.scrollHeight - window.innerHeight) : 0;
+            const ratio = maxScroll > 0 ? Math.min(1, Math.max(0, sy / maxScroll)) : 0;
+            return { sy, maxScroll, ratio };
         }
 
-        function updateSpineShadow(show) {
-            let spine = document.getElementById('previewpp-spine-shadow');
-            if (!show) {
-                if (spine) spine.remove();
+        function reportPosition(includeCFI) {
+            const cfi = includeCFI ? captureCFI() : null;
+            const { sy, ratio } = currentScrollMetrics();
+            postBridge({
+                type: 'position',
+                cfi: cfi || '',
+                scrollY: sy,
+                scrollRatio: ratio
+            });
+        }
+
+        window.__ppApplySelectionAnnotation = function(kind, color, bg, solid) {
+            const sel = window.getSelection();
+            if (!sel || sel.rangeCount === 0 || sel.isCollapsed) return false;
+            const payload = canonicalRangePayloadForSelectionRange(sel.getRangeAt(0));
+            if (!payload) return false;
+            sel.removeAllRanges();
+            state.lastSelectionNonEmpty = false;
+            postBridge({
+                type: 'selectionState',
+                hasSelection: false
+            });
+            postBridge({
+                type: 'createAnnotation',
+                kind,
+                color,
+                startCFI: payload.startCFI,
+                endCFI: payload.endCFI,
+                quotedText: payload.quotedText
+            });
+            return true;
+        };
+
+        window.__ppScrollToAnnotation = function(annotationID) {
+            const marks = [...document.querySelectorAll('mark.pp-epub-ann')].filter(el => el.dataset.ppAnnId === annotationID);
+            if (marks.length === 0) return false;
+            marks[0].scrollIntoView({ behavior: 'smooth', block: 'center' });
+            for (const m of marks) {
+                m.dataset.ppFlash = 'true';
+            }
+            setTimeout(() => {
+                for (const m of marks) {
+                    delete m.dataset.ppFlash;
+                }
+            }, 900);
+            return true;
+        };
+
+        window.__ppApplyConfig = function(cfg) {
+            const hasExplicitTarget = Boolean(cfg.targetCFI)
+                || (typeof cfg.targetScrollY === 'number' && cfg.targetScrollY >= 0)
+                || (typeof cfg.targetScrollRatio === 'number' && cfg.targetScrollRatio >= 0);
+            const nextLayoutKey = cfg.layoutKey || '';
+            const layoutChanged = !state.cfg || state.lastLayoutKey !== nextLayoutKey;
+
+            // Only tool, color, or annotations changed: never touch scroll position.
+            if (!hasExplicitTarget && !layoutChanged && state.cfg) {
+                const preservedX = window.scrollX;
+                const preservedY = window.scrollY;
+                state.cfg = cfg;
+                const themeStyle = ensureStyleElement('previewpp-epub-style');
+                if (themeStyle) themeStyle.textContent = cfg.themeCSS || '';
+                renderAnnotations(cfg.annotations || []);
+                if (Math.abs(window.scrollY - preservedY) > 0.5) {
+                    window.scrollTo(preservedX, preservedY);
+                }
                 return;
             }
-            if (!spine) {
-                spine = document.createElement('div');
-                spine.id = 'previewpp-spine-shadow';
-                spine.setAttribute('aria-hidden', 'true');
-                document.documentElement.appendChild(spine);
-            }
-            spine.style.cssText = 'position:fixed;top:24px;bottom:24px;left:50%;width:16px;transform:translateX(-50%);pointer-events:none;z-index:9998;'
-                + 'background:linear-gradient(to right, rgba(0,0,0,0.0), rgba(0,0,0,0.07), rgba(0,0,0,0.0));';
-        }
 
-        function applyPaginatedLayout(cfg) {
-            teardownVirtualContinuous();
-            removeCoverSpacer();
-
-            const W = Math.max(320, window.innerWidth);
-            const H = Math.max(240, window.innerHeight);
-            const narrowTwoUp = cfg.displayMode === 'twoUp' && W < 600;
-            const useTwoUp = cfg.displayMode === 'twoUp' && !narrowTwoUp;
-            state.effectiveMode = useTwoUp ? 'twoUp' : 'singlePage';
-
-            const vPad = 24;
-            const availH = Math.max(180, H - vPad * 2);
-            let colW, colGap, padX, stepW;
-
-            if (useTwoUp) {
-                padX = 24;
-                colGap = 48;
-                colW = Math.max(120, Math.floor((W - padX * 2 - colGap) / 2));
-                stepW = colW + colGap;
-            } else {
-                colW = Math.min(720, Math.max(200, W - 48));
-                padX = Math.max(24, Math.floor((W - colW) / 2));
-                colGap = Math.max(48, W - colW);
-                stepW = colW + colGap;
-            }
-
-            state.colWidth = colW;
-            state.colStride = stepW;
-
-            const useCoverAlone = useTwoUp && cfg.showCoverAlone && cfg.chapterIndex === 0;
-            if (useCoverAlone) {
-                document.body.classList.add('previewpp-cover-alone');
-                state.hasCoverSpacer = true;
-            }
-
-            document.documentElement.style.setProperty('height', '100vh', 'important');
-            document.documentElement.style.setProperty('max-height', 'none', 'important');
-            document.documentElement.style.setProperty('overflow-x', 'auto', 'important');
-            document.documentElement.style.setProperty('overflow-y', 'hidden', 'important');
-            document.body.style.removeProperty('height');
-            document.body.style.removeProperty('max-height');
-            document.body.style.setProperty('overflow-y', 'visible', 'important');
-
-            const layoutStyle = ensureStyleElement('previewpp-layout-style');
-            layoutStyle.textContent = `
-                body {
-                    height: ${availH}px !important;
-                    max-height: ${availH}px !important;
-                    max-width: none !important;
-                    margin: ${vPad}px 0 !important;
-                    padding: 0 ${padX}px !important;
-                    box-sizing: border-box !important;
-                    column-width: ${colW}px !important;
-                    column-gap: ${colGap}px !important;
-                    column-fill: auto !important;
-                    overflow-y: visible !important;
-                    font-size: ${cfg.computedFontPx}px !important;
-                }
-                body.previewpp-cover-alone::before {
-                    content: "";
-                    display: block;
-                    height: ${availH}px;
-                    width: 100%;
-                    break-after: column;
-                    -webkit-column-break-after: always;
-                    pointer-events: none;
-                }
-            `;
-
-            updateSpineShadow(useTwoUp);
-            fitMediaAndTables(colW, availH - 12);
-
-            const totalCols = Math.max(1, Math.round((Math.max(document.body.scrollWidth, document.documentElement.scrollWidth) - padX * 2 + colGap) / Math.max(1, stepW)));
-            state.totalPages = totalCols;
-            state.totalSpreads = useTwoUp ? Math.max(1, Math.ceil(totalCols / 2)) : totalCols;
-
-            if (cfg.targetCFI) {
-                const resolved = resolveCFIToRange(cfg.targetCFI);
-                if (resolved?.range) {
-                    const rect = resolved.range.getBoundingClientRect();
-                    const absX = rect.left + window.scrollX;
-                    const pageIdx = Math.max(0, Math.min(totalCols - 1, Math.floor(absX / Math.max(1, stepW))));
-                    if (useTwoUp) {
-                        jumpToSpread(Math.floor(pageIdx / 2), false);
-                    } else {
-                        jumpToPage(pageIdx, false);
-                    }
-                    reportPageState(true);
-                    return;
+            let reflowAnchorRange = null;
+            let reflowAnchorTop = 0;
+            if (!hasExplicitTarget && layoutChanged && state.cfg && window.scrollY > 1) {
+                reflowAnchorRange = findVisibleFirstRange();
+                if (reflowAnchorRange) {
+                    reflowAnchorTop = reflowAnchorRange.getBoundingClientRect().top;
                 }
             }
 
-            if (cfg.landAtEnd) {
-                if (useTwoUp) jumpToSpread(state.totalSpreads - 1, false);
-                else jumpToPage(totalCols - 1, false);
-            } else {
-                const clampedPage = Math.max(0, Math.min(totalCols - 1, state.currentPage));
-                if (useTwoUp) jumpToSpread(Math.floor(clampedPage / 2), false);
-                else jumpToPage(clampedPage, false);
-            }
-            reportPageState(true);
-        }
+            state.cfg = cfg;
+            state.lastLayoutKey = nextLayoutKey;
 
-        function applyContinuousLayout(cfg) {
-            removeCoverSpacer();
-            updateSpineShadow(false);
-
-            const W = Math.max(320, window.innerWidth);
-            const H = Math.max(240, window.innerHeight);
-            const narrowTwoUp = cfg.displayMode === 'twoUpContinuous' && W < 600;
-            const useTwoUp = cfg.displayMode === 'twoUpContinuous' && !narrowTwoUp;
-            state.effectiveMode = useTwoUp ? 'twoUpContinuous' : 'singlePageContinuous';
+            const themeStyle = ensureStyleElement('previewpp-epub-style');
+            if (themeStyle) themeStyle.textContent = cfg.themeCSS || '';
 
             document.documentElement.style.setProperty('height', 'auto', 'important');
             document.documentElement.style.setProperty('max-height', 'none', 'important');
@@ -491,462 +633,156 @@ enum EPUBPaginationScript {
             document.body.style.setProperty('max-height', 'none', 'important');
             document.body.style.setProperty('overflow-y', 'visible', 'important');
 
-            const cardMaxW = cfg.displayMode === 'twoUpContinuous' && useTwoUp
-                ? Math.min(W - 48, 1280)
-                : Math.min(W - 48, 720);
-            const spreadGutter = 16;
-            const pageW = useTwoUp ? Math.max(180, Math.floor((cardMaxW - spreadGutter) / 2)) : Math.max(220, cardMaxW);
-            const pageH = Math.round(pageW * 1.5);
-            const innerPad = Math.max(16, Math.min(36, Math.round(cfg.hPadding * 0.8)));
-            const colW = Math.max(120, pageW - innerPad * 2);
-            const colH = Math.max(180, pageH - 48);
-
-            // Apply continuous CSS layout on body (keeps document scrollable via window.scrollY and respects narrow fallback).
             const layoutStyle = ensureStyleElement('previewpp-layout-style');
-            if (useTwoUp) {
+            if (layoutStyle) {
                 layoutStyle.textContent = `
                     body {
-                        height: auto !important;
-                        max-height: none !important;
-                        max-width: ${cardMaxW}px !important;
-                        margin: 24px auto !important;
-                        padding: 24px ${innerPad}px !important;
-                        column-count: 2 !important;
-                        column-width: auto !important;
-                        column-gap: ${spreadGutter + innerPad}px !important;
-                        background: var(--pp-surface) !important;
-                        border: 1px solid var(--pp-border) !important;
-                        border-radius: 8px !important;
-                        box-shadow: var(--pp-shadow) !important;
+                        max-width: 720px !important;
+                        margin: 28px auto !important;
+                        padding: 0 ${cfg.hPadding}px !important;
+                        box-sizing: border-box !important;
                         font-size: ${cfg.computedFontPx}px !important;
-                        overflow-y: visible !important;
-                    }
-                `;
-            } else {
-                layoutStyle.textContent = `
-                    body {
-                        height: auto !important;
-                        max-height: none !important;
-                        max-width: ${pageW}px !important;
-                        margin: 24px auto !important;
-                        padding: 28px ${innerPad}px !important;
-                        column-count: auto !important;
-                        column-width: auto !important;
-                        background: var(--pp-surface) !important;
-                        border: 1px solid var(--pp-border) !important;
-                        border-radius: 8px !important;
-                        box-shadow: var(--pp-shadow) !important;
-                        font-size: ${cfg.computedFontPx}px !important;
-                        overflow-y: visible !important;
                     }
                 `;
             }
 
-            state.cardWidth = pageW;
-            state.cardHeight = pageH;
-            state.cardContentWidth = colW;
-            state.cardContentHeight = colH;
-            fitMediaAndTables(useTwoUp ? colW : Math.max(200, pageW - innerPad * 2), 0);
+            renderAnnotations(cfg.annotations || []);
 
-            const contentHeight = Math.max(pageH, document.body.scrollHeight);
-            const approxPages = Math.max(1, Math.ceil(contentHeight / Math.max(200, pageH)));
-            state.totalPages = approxPages;
-            state.totalSpreads = useTwoUp ? Math.max(1, Math.ceil(approxPages / 2)) : approxPages;
-
-            if (cfg.targetCFI) {
-                const resolved = resolveCFIToRange(cfg.targetCFI);
-                if (resolved?.range) {
-                    const rect = resolved.range.getBoundingClientRect();
-                    window.scrollTo(0, Math.max(0, Math.round(window.scrollY + rect.top - 24)));
+            if (hasExplicitTarget) {
+                const { maxScroll } = currentScrollMetrics();
+                if (typeof cfg.targetScrollY === 'number' && cfg.targetScrollY >= 0 && cfg.targetScrollY <= maxScroll + 24) {
+                    window.scrollTo(0, Math.min(maxScroll, cfg.targetScrollY));
+                } else if (cfg.targetCFI) {
+                    const range = resolveCFIToRange(cfg.targetCFI);
+                    if (range) {
+                        const rect = range.getBoundingClientRect();
+                        window.scrollTo(0, Math.max(0, Math.round(window.scrollY + rect.top - 24)));
+                    }
+                } else if (typeof cfg.targetScrollRatio === 'number' && cfg.targetScrollRatio >= 0) {
+                    window.scrollTo(0, Math.round(Math.min(1, Math.max(0, cfg.targetScrollRatio)) * maxScroll));
                 }
-            } else if (cfg.landAtEnd) {
-                const maxScroll = Math.max(0, document.documentElement.scrollHeight - H);
-                window.scrollTo(0, maxScroll);
-            }
-            updateContinuousPageFromScroll();
-            reportPageState(true);
-        }
-
-        function applyFixedLayout(cfg) {
-            teardownVirtualContinuous();
-            removeCoverSpacer();
-            updateSpineShadow(false);
-
-            const zoom = Math.min(3.0, Math.max(0.5, cfg.zoomScale || 1.0));
-            document.documentElement.style.setProperty('height', 'auto', 'important');
-            document.documentElement.style.setProperty('overflow-x', 'auto', 'important');
-            document.documentElement.style.setProperty('overflow-y', 'auto', 'important');
-
-            const layoutStyle = ensureStyleElement('previewpp-layout-style');
-            layoutStyle.textContent = `
-                body {
-                    margin: 24px auto !important;
-                    zoom: ${zoom};
-                    background-color: var(--pp-bg) !important;
+            } else if (reflowAnchorRange) {
+                const nextTop = reflowAnchorRange.getBoundingClientRect().top;
+                const delta = nextTop - reflowAnchorTop;
+                if (Math.abs(delta) > 0.5) {
+                    window.scrollBy(0, delta);
                 }
-            `;
-            state.effectiveMode = cfg.displayMode;
-            state.totalPages = 1;
-            state.totalSpreads = 1;
-            state.currentPage = 0;
-            state.currentSpread = 0;
-            reportPageState(true);
-        }
-
-        function updateContinuousPageFromScroll() {
-            const scroller = document.scrollingElement || document.documentElement;
-            const maxY = Math.max(1, scroller.scrollHeight - window.innerHeight);
-            const ratio = Math.min(1, Math.max(0, window.scrollY / maxY));
-            const approx = Math.min(state.totalPages - 1, Math.max(0, Math.round(ratio * Math.max(0, state.totalPages - 1))));
-            state.currentPage = approx;
-            state.currentSpread = isTwoUpMode(state.effectiveMode) ? Math.floor(approx / 2) : approx;
-        }
-
-        function cancelFlipAnimation(snapToTarget) {
-            if (!state.flipAnim) return;
-            cancelAnimationFrame(state.flipAnim.raf);
-            if (snapToTarget) {
-                window.scrollTo(state.flipAnim.targetX, 0);
             }
-            state.flipAnim = null;
-        }
+            const metrics = currentScrollMetrics();
+            state.scrollRatio = metrics.ratio;
+            reportPosition(true);
+        };
 
-        function animateHorizontalTo(targetX, durationMs) {
-            cancelFlipAnimation(true);
-            const reduce = state.cfg?.reduceMotion === true || durationMs <= 0;
-            if (reduce) {
-                window.scrollTo(targetX, 0);
-                return;
+        document.addEventListener('selectionchange', () => {
+            const sel = window.getSelection();
+            const nonEmpty = Boolean(sel && !sel.isCollapsed && sel.toString().trim().length > 0);
+            if (nonEmpty !== state.lastSelectionNonEmpty) {
+                state.lastSelectionNonEmpty = nonEmpty;
+                postBridge({ type: 'selectionState', hasSelection: nonEmpty });
             }
-            const startX = window.scrollX;
-            const delta = targetX - startX;
-            if (Math.abs(delta) < 1) {
-                window.scrollTo(targetX, 0);
-                return;
-            }
-            const start = performance.now();
-            const step = (now) => {
-                const t = Math.min(1, (now - start) / durationMs);
-                const eased = 1 - Math.pow(1 - t, 3);
-                window.scrollTo(Math.round(startX + delta * eased), 0);
-                if (t < 1 && state.flipAnim) {
-                    state.flipAnim.raf = requestAnimationFrame(step);
-                } else {
-                    window.scrollTo(targetX, 0);
-                    state.flipAnim = null;
-                }
-            };
-            state.flipAnim = { targetX, raf: requestAnimationFrame(step) };
-        }
+        });
 
-        function jumpToPage(pageIdx, animate) {
-            const clamped = Math.max(0, Math.min(state.totalPages - 1, pageIdx));
-            state.currentPage = clamped;
-            state.currentSpread = clamped;
-            const targetX = clamped * state.colStride;
-            animateHorizontalTo(targetX, animate ? 150 : 0);
-            reportPageState(true);
-        }
-
-        function jumpToSpread(spreadIdx, animate) {
-            const clampedSpread = Math.max(0, Math.min(state.totalSpreads - 1, spreadIdx));
-            state.currentSpread = clampedSpread;
-            state.currentPage = clampedSpread * 2;
-            const targetX = state.currentPage * state.colStride;
-            animateHorizontalTo(targetX, animate ? 150 : 0);
-            reportPageState(true);
-        }
-
-        function stepPaginated(delta) {
-            const useTwoUp = state.effectiveMode === 'twoUp';
-            const idx = useTwoUp ? state.currentSpread : state.currentPage;
-            const maxIdx = (useTwoUp ? state.totalSpreads : state.totalPages) - 1;
-            const next = idx + delta;
-            if (next >= 0 && next <= maxIdx) {
-                if (useTwoUp) jumpToSpread(next, true);
-                else jumpToPage(next, true);
-                return;
-            }
+        window.addEventListener('mouseup', (event) => {
             const cfg = state.cfg;
-            if (!cfg) return;
-            if (delta > 0 && cfg.chapterIndex + 1 < cfg.chapterCount) {
-                postBridge({ type: 'chapterStep', delta: 1, landAtEnd: false });
-            } else if (delta < 0 && cfg.chapterIndex > 0) {
-                postBridge({ type: 'chapterStep', delta: -1, landAtEnd: true });
-            } else {
-                const now = performance.now();
-                if (now - state.lastBoundaryBeepAt > 200) {
-                    state.lastBoundaryBeepAt = now;
-                    postBridge({ type: 'boundaryBeep' });
+            const sel = window.getSelection();
+            const hasSelection = Boolean(sel && sel.rangeCount > 0 && !sel.isCollapsed && sel.toString().trim().length > 0);
+
+            if (cfg && cfg.activeTool) {
+                if (hasSelection) {
+                    const payload = canonicalRangePayloadForSelectionRange(sel.getRangeAt(0));
+                    if (payload) {
+                        sel.removeAllRanges();
+                        state.lastSelectionNonEmpty = false;
+                        postBridge({ type: 'selectionState', hasSelection: false });
+                        postBridge({
+                            type: 'createAnnotation',
+                            kind: cfg.activeTool,
+                            color: cfg.highlightColor || 'yellow',
+                            startCFI: payload.startCFI,
+                            endCFI: payload.endCFI,
+                            quotedText: payload.quotedText
+                        });
+                        return;
+                    }
+                } else if (cfg.activeTool === 'note') {
+                    const target = event.target;
+                    if (target instanceof Element && !target.closest('mark.pp-epub-ann, a, button, input')) {
+                        const range = noteRangeFromClickTarget(target);
+                        const payload = canonicalRangePayloadForSelectionRange(range);
+                        if (payload) {
+                            postBridge({
+                                type: 'createAnnotation',
+                                kind: 'note',
+                                color: cfg.highlightColor || 'yellow',
+                                startCFI: payload.startCFI,
+                                endCFI: payload.endCFI,
+                                quotedText: payload.quotedText
+                            });
+                            return;
+                        }
+                    }
                 }
             }
-        }
 
-        function cancelScrollAnimation() {
-            if (state.scrollAnim) {
-                cancelAnimationFrame(state.scrollAnim);
-                state.scrollAnim = null;
-            }
-            state.scrollTargetY = null;
-        }
-
-        function stepContinuousScroll(deltaY, durationMs) {
-            const scroller = document.scrollingElement || document.documentElement;
-            const maxScroll = Math.max(0, scroller.scrollHeight - window.innerHeight);
-            const current = state.scrollTargetY ?? window.scrollY;
-            const target = Math.max(0, Math.min(maxScroll, current + deltaY));
-
-            if (deltaY < 0 && window.scrollY <= 0.5 && (state.cfg?.chapterIndex ?? 0) === 0) {
-                const now = performance.now();
-                if (now - state.lastBoundaryBeepAt > 200) {
-                    state.lastBoundaryBeepAt = now;
-                    postBridge({ type: 'boundaryBeep' });
+            if (!hasSelection && event.target instanceof Element) {
+                const mark = event.target.closest('mark.pp-epub-ann');
+                if (mark && mark.dataset.ppAnnId) {
+                    postBridge({ type: 'clickAnnotation', id: mark.dataset.ppAnnId });
                 }
-                return;
             }
-            if (deltaY > 0 && window.scrollY >= maxScroll - 0.5 && (state.cfg?.chapterIndex ?? 0) + 1 >= (state.cfg?.chapterCount ?? 1)) {
-                const now = performance.now();
-                if (now - state.lastBoundaryBeepAt > 200) {
-                    state.lastBoundaryBeepAt = now;
-                    postBridge({ type: 'boundaryBeep' });
-                }
-                return;
-            }
+        });
 
-            const reduce = state.cfg?.reduceMotion === true || durationMs <= 0;
-            if (reduce) {
-                cancelScrollAnimation();
-                window.scrollTo(0, target);
-                updateContinuousPageFromScroll();
-                reportPageState(false);
-                return;
-            }
-
-            // Latest target wins: do not queue animations.
-            state.scrollTargetY = target;
-            if (state.scrollAnim) cancelAnimationFrame(state.scrollAnim);
-            const startY = window.scrollY;
-            const diff = target - startY;
-            if (Math.abs(diff) < 1) {
-                window.scrollTo(0, target);
-                state.scrollTargetY = null;
-                return;
-            }
-            const start = performance.now();
-            const tick = (now) => {
-                const t = Math.min(1, (now - start) / durationMs);
-                const eased = 1 - Math.pow(1 - t, 2);
-                window.scrollTo(0, Math.round(startY + diff * eased));
-                if (t < 1 && state.scrollTargetY === target) {
-                    state.scrollAnim = requestAnimationFrame(tick);
-                } else {
-                    window.scrollTo(0, target);
-                    state.scrollAnim = null;
-                    state.scrollTargetY = null;
-                    updateContinuousPageFromScroll();
-                    reportPageState(false);
-                }
-            };
-            state.scrollAnim = requestAnimationFrame(tick);
-        }
-
-        function reportPageState(includeCFI) {
-            const cfi = includeCFI ? captureCFI() : null;
-            state.lastReportedPage = state.currentPage;
-            state.lastReportedTotal = state.totalPages;
-            postBridge({
-                type: 'pageState',
-                pageInChapter: state.currentPage + 1,
-                pagesInChapter: state.totalPages,
-                isTwoUp: isTwoUpMode(state.effectiveMode),
-                cfi: cfi || ''
-            });
-        }
-
-        window.__ppApplyConfig = function(cfg) {
-            const preservedCFI = cfg.targetCFI || (state.cfg ? captureCFI() : null);
-            cfg.targetCFI = preservedCFI;
-            state.cfg = cfg;
-            state.isVerticalWriting = detectVerticalWriting();
-
-            document.documentElement.dataset.epubLayout = cfg.displayMode;
-            const themeStyle = ensureStyleElement('previewpp-epub-style');
-            if (themeStyle) themeStyle.textContent = cfg.themeCSS || '';
-
-            if (cfg.isFixedLayout) {
-                applyFixedLayout(cfg);
-            } else if (isPaginatedMode(cfg.displayMode)) {
-                applyPaginatedLayout(cfg);
-            } else {
-                applyContinuousLayout(cfg);
-            }
-        };
-
-        window.__ppScrollToPageInChapter = function(pageIndexZeroBased) {
-            if (isPaginatedMode(state.effectiveMode)) {
-                if (state.effectiveMode === 'twoUp') jumpToSpread(Math.floor(pageIndexZeroBased / 2), false);
-                else jumpToPage(pageIndexZeroBased, false);
-            } else {
-                const scroller = document.scrollingElement || document.documentElement;
-                const maxY = Math.max(0, scroller.scrollHeight - window.innerHeight);
-                const ratio = state.totalPages > 1 ? pageIndexZeroBased / (state.totalPages - 1) : 0;
-                window.scrollTo(0, Math.round(ratio * maxY));
-                updateContinuousPageFromScroll();
-                reportPageState(true);
-            }
-        };
-
-        window.__ppMeasureChapterPages = function() {
-            return Math.max(1, state.totalPages);
-        };
-
-        // Keyboard handler using single constant KEY_MAP.
+        // Up/Down scroll the chapter; Left/Right switch chapters.
         window.addEventListener('keydown', (event) => {
-            if (event.defaultPrevented || event.isComposing || event.ctrlKey) return;
+            if (event.defaultPrevented || event.isComposing || event.ctrlKey || event.metaKey || event.shiftKey) return;
             const target = event.target;
             if (target instanceof Element &&
                 target.closest('input, textarea, select, button, [contenteditable]:not([contenteditable="false"])')) return;
 
-            const cfg = state.cfg;
-            const dir = cfg?.isRTL ? 'rtl' : 'ltr';
-            const group = KEY_MAP[dir];
-
-            // Space / Shift+Space / PageUp / PageDown in paginated modes.
-            if (isPaginatedMode(state.effectiveMode)) {
-                if (event.key === ' ' && !event.metaKey && !event.altKey) {
-                    event.preventDefault();
-                    stepPaginated(event.shiftKey ? -1 : 1);
-                    return;
-                }
-                if ((event.key === 'PageDown' || event.key === 'PageUp') && !event.metaKey && !event.altKey && !event.shiftKey) {
-                    event.preventDefault();
-                    stepPaginated(event.key === 'PageDown' ? 1 : -1);
-                    return;
-                }
-            }
-
-            // Shift+Arrow is reserved for selection extend; do not hijack.
-            if (event.shiftKey) return;
-
-            const isForward = group.forward.includes(event.key);
-            const isBackward = group.backward.includes(event.key);
-            if (!isForward && !isBackward) return;
-            if (state.isVerticalWriting) return;
-
-            const direction = isForward ? 1 : -1;
-
-            // Cmd + Arrow: chapter start / end
-            if (event.metaKey && !event.altKey) {
+            if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
+                const scroller = document.scrollingElement || document.documentElement;
+                if (!scroller || scroller.scrollHeight <= scroller.clientHeight) return;
                 event.preventDefault();
-                if (isPaginatedMode(state.effectiveMode)) {
-                    const lastIdx = state.effectiveMode === 'twoUp' ? state.totalSpreads - 1 : state.totalPages - 1;
-                    if (state.effectiveMode === 'twoUp') jumpToSpread(direction > 0 ? lastIdx : 0, true);
-                    else jumpToPage(direction > 0 ? lastIdx : 0, true);
-                } else {
-                    const scroller = document.scrollingElement || document.documentElement;
-                    const maxScroll = Math.max(0, scroller.scrollHeight - window.innerHeight);
-                    window.scrollTo(0, direction > 0 ? maxScroll : 0);
-                    updateContinuousPageFromScroll();
-                    reportPageState(true);
-                }
+                const step = event.altKey ? Math.max(100, window.innerHeight - 24) : 48;
+                window.scrollBy(0, event.key === 'ArrowUp' ? -step : step);
                 return;
             }
 
-            if (event.metaKey) return;
-
-            event.preventDefault();
-
-            if (isPaginatedMode(state.effectiveMode)) {
-                const now = performance.now();
-                if (event.repeat && (now - state.lastFlipAt) < 166) return;
-                state.lastFlipAt = now;
-                stepPaginated(direction);
-                return;
-            }
-
-            // Continuous modes: option = full viewport, plain = 15% viewport height with 100ms smooth step.
-            const stepPx = event.altKey
-                ? Math.max(100, window.innerHeight - 24)
-                : Math.max(24, Math.round(window.innerHeight * 0.15));
-            stepContinuousScroll(direction * stepPx, 100);
-        }, { capture: true });
-
-        // Stop continuous smooth scroll immediately on arrow key release.
-        window.addEventListener('keyup', (event) => {
-            if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(event.key)) {
-                cancelScrollAnimation();
-                updateContinuousPageFromScroll();
-                reportPageState(false);
+            if (!event.altKey && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) {
+                event.preventDefault();
+                postBridge({
+                    type: 'chapterStep',
+                    delta: event.key === 'ArrowLeft' ? -1 : 1
+                });
             }
         }, { capture: true });
 
-        // Single-page edge click zones (left 15% / right 15%) and link cursor hints.
-        window.addEventListener('mousemove', (event) => {
-            if (state.effectiveMode !== 'singlePage') {
-                if (document.documentElement.style.cursor) document.documentElement.style.cursor = '';
-                return;
-            }
-            const t = event.target;
-            if (t instanceof Element && t.closest('a, button, input, select')) {
-                document.documentElement.style.cursor = '';
-                return;
-            }
-            const w = window.innerWidth;
-            if (event.clientX <= w * 0.15) {
-                document.documentElement.style.cursor = state.cfg?.isRTL ? 'e-resize' : 'w-resize';
-            } else if (event.clientX >= w * 0.85) {
-                document.documentElement.style.cursor = state.cfg?.isRTL ? 'w-resize' : 'e-resize';
-            } else {
-                document.documentElement.style.cursor = '';
-            }
-        }, { passive: true });
-
-        window.addEventListener('click', (event) => {
-            if (state.effectiveMode !== 'singlePage') return;
-            const sel = window.getSelection();
-            if (sel && !sel.isCollapsed) return;
-            const t = event.target;
-            if (t instanceof Element && t.closest('a, button, input, select, summary')) return;
-            const w = window.innerWidth;
-            const rtlSign = state.cfg?.isRTL ? -1 : 1;
-            if (event.clientX <= w * 0.15) {
-                stepPaginated(-1 * rtlSign);
-            } else if (event.clientX >= w * 0.85) {
-                stepPaginated(1 * rtlSign);
-            }
-        });
-
-        // Trackpad horizontal swipe flips one page/spread per gesture in paginated modes.
-        window.addEventListener('wheel', (event) => {
-            if (!isPaginatedMode(state.effectiveMode)) return;
-            if (Math.abs(event.deltaX) <= Math.abs(event.deltaY) || Math.abs(event.deltaX) < 12) return;
-            event.preventDefault();
-            const now = performance.now();
-            if (now < state.wheelLockedUntil) return;
-            state.wheelLockedUntil = now + 260;
-            const rtlSign = state.cfg?.isRTL ? -1 : 1;
-            stepPaginated((event.deltaX > 0 ? 1 : -1) * rtlSign);
-        }, { passive: false });
-
-        // Continuous scroll position tracking + 150ms debounced resize re-pagination.
         let scrollReportTimer = null;
         window.addEventListener('scroll', () => {
-            if (isPaginatedMode(state.effectiveMode)) return;
-            updateContinuousPageFromScroll();
+            if (!state.isRestoring) {
+                const scroller = document.scrollingElement || document.documentElement;
+                if (scroller) {
+                    const maxScroll = Math.max(1, scroller.scrollHeight - window.innerHeight);
+                    state.scrollRatio = Math.min(1, Math.max(0, window.scrollY / maxScroll));
+                }
+            }
             if (!scrollReportTimer) {
                 scrollReportTimer = setTimeout(() => {
                     scrollReportTimer = null;
-                    reportPageState(true);
+                    reportPosition(true);
                 }, 120);
             }
         }, { passive: true });
 
         window.addEventListener('resize', () => {
-            if (!state.cfg) return;
-            clearTimeout(state.resizeTimer);
-            state.resizeTimer = setTimeout(() => {
-                if (state.cfg) window.__ppApplyConfig(state.cfg);
-            }, 150);
+            const scroller = document.scrollingElement || document.documentElement;
+            if (!scroller || state.scrollRatio <= 0) return;
+            state.isRestoring = true;
+            requestAnimationFrame(() => {
+                const maxScroll = Math.max(0, scroller.scrollHeight - window.innerHeight);
+                window.scrollTo(0, Math.round(state.scrollRatio * maxScroll));
+                requestAnimationFrame(() => { state.isRestoring = false; });
+            });
         });
     })();
     """#

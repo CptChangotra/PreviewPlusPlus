@@ -254,7 +254,7 @@ public final class WorkspaceLinkIndex {
                 if name.hasPrefix(".") { continue }
                 let canonical = WorkspaceScopeGate.resolveCanonicalURL(item)
                 let values = try? canonical.resourceValues(forKeys: [.isDirectoryKey, .contentModificationDateKey, .fileResourceIdentifierKey])
-                if values?.isDirectory == true {
+                if values?.isDirectory == true && canonical.pathExtension.lowercased() != "epub" {
                     if let resID = values?.fileResourceIdentifier as? NSObject,
                        let data = try? NSKeyedArchiver.archivedData(withRootObject: resID, requiringSecureCoding: false) {
                         guard visitedDirectories.insert(data).inserted else { continue }

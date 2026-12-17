@@ -352,12 +352,22 @@ struct WorkspaceWindowView: View {
                     session.cycleActiveAnnotationColor(by: delta)
                 },
                 onNumberKeyPressed: { number in
-                    guard session.isWorkspaceAutoOpenActive,
-                          let ws = (session.workspaceOpenCandidates ?? coordinator.workspaces).first(where: { $0.number == number }) else {
+                    guard session.isWorkspaceAutoOpenActive else { return false }
+                    if session.isWorkspaceAutoOpenBooksMode {
+                        let books = coordinator.recentEPUBBooks
+                        let index = number - 1
+                        guard index >= 0, index < books.count else { return false }
+                        session.chooseStartupBook(books[index])
+                        return true
+                    }
+                    guard let ws = (session.workspaceOpenCandidates ?? coordinator.workspaces).first(where: { $0.number == number }) else {
                         return false
                     }
                     session.chooseStartupWorkspace(ws)
                     return true
+                },
+                onStartupBooksToggle: {
+                    session.toggleStartupBooksMode()
                 },
                 onCtrlTabPressed: { backward in
                     if coordinator.cycleWindows(backward: backward, from: session) { return true }

@@ -1,70 +1,119 @@
 import AppKit
-import Observation
 import PreviewCore
 import SwiftUI
 import WebKit
 
-/// Native WebKit-based EPUB reader with 4 display modes, KEY_MAP navigation, CFI position preservation,
-/// live chapter page estimation, Go-to-Page popover, and Apple Books-inspired appearance themes.
+/// Request sent to `EPUBReaderView` when a command or toolbar action wants to annotate the current selection
+/// or jump/edit an annotation cleanly.
+public struct EPUBAnnotationApplyRequest: Equatable, Sendable {
+    public let id: UUID
+    public let kind: EPUBAnnotationKind
+    public let color: EPUBAnnotationColor
+
+    public init(id: UUID = UUID(), kind: EPUBAnnotationKind, color: EPUBAnnotationColor) {
+        self.id = id
+        self.kind = kind
+        self.color = color
+    }
+}
+
+public struct EPUBAnnotationRevealRequest: Equatable, Sendable {
+    public let id: UUID
+    public let annotationID: UUID
+    public let openEditor: Bool
+
+    public init(id: UUID = UUID(), annotationID: UUID, openEditor: Bool = false) {
+        self.id = id
+        self.annotationID = annotationID
+        self.openEditor = openEditor
+    }
+}
+
+/// Native WebKit-based EPUB reader: displays one full chapter with vertical scrolling,
+/// Up/Down scroll navigation, Left/Right chapter switching, Aa themes, and persistent highlights/notes.
 public struct EPUBReaderView: View {
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.colorSchemeContrast) private var contrast
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     public let document: EPUBDocument
     @Binding public var chapterIndex: Int
-    public var displayMode: DefaultPDFDisplayMode
-    public var zoomMode: TabZoomMode
     private let externalZoomScale: Binding<Double>?
     private let externalAppearance: Binding<EPUBAppearanceSettings>?
     private let isFocused: Bool
     private let initialCFI: String?
+    private let initialScrollY: Double?
+    private let initialScrollRatio: Double?
+    private let annotations: [EPUBAnnotation]
+    private let activeAnnotationTool: EPUBAnnotationKind?
+    private let annotationColor: EPUBAnnotationColor
+    private let applySelectionRequest: EPUBAnnotationApplyRequest?
+    private let revealAnnotationRequest: EPUBAnnotationRevealRequest?
     private let onDocumentClick: (() -> Void)?
     private let revealRequest: EPUBTextRevealRequest?
-    private let onPositionChanged: ((Int, String?) -> Void)?
+    private let onPositionChanged: ((Int, String?, Double?, Double?) -> Void)?
     private let onResetAppearance: (() -> Void)?
+    private let onSelectionChanged: ((Bool) -> Void)?
+    private let onCreateAnnotation: ((EPUBAnnotation) -> Void)?
+    private let onUpdateAnnotation: ((EPUBAnnotation) -> Void)?
+    private let onDeleteAnnotation: ((EPUBAnnotation) -> Void)?
 
     @State private var localZoomScale: Double = 1.0
     @State private var localAppearance: EPUBAppearanceSettings = .default
     @State private var hoverPreviewTheme: EPUBTheme?
     @State private var isAppearancePopoverPresented = false
-    @State private var isGoToPagePresented = false
-    @State private var goToPageInput = ""
-    @State private var pendingLandAtEnd = false
     @State private var pendingTargetCFI: String?
-    @State private var pendingScrollToPageInChapter: Int?
-    @State private var currentPageInChapter = 1
-    @State private var currentChapterPageCount = 1
-    @State private var estimator = EPUBPageCountEstimator()
-    @State private var hoveredScrubberChapterIndex: Int?
+    @State private var pendingTargetScrollY: Double?
+    @State private var pendingTargetScrollRatio: Double?
+    @State private var editingAnnotationID: UUID?
+    @State private var editingNoteDraft: String = ""
 
     public init(
         document: EPUBDocument,
         chapterIndex: Binding<Int>,
-        displayMode: DefaultPDFDisplayMode = .singlePageContinuous,
         zoomScale: Binding<Double>? = nil,
-        zoomMode: TabZoomMode = .fitPage,
         appearance: Binding<EPUBAppearanceSettings>? = nil,
         initialCFI: String? = nil,
+        initialScrollY: Double? = nil,
+        initialScrollRatio: Double? = nil,
         isFocused: Bool = true,
+        annotations: [EPUBAnnotation] = [],
+        activeAnnotationTool: EPUBAnnotationKind? = nil,
+        annotationColor: EPUBAnnotationColor = .yellow,
+        applySelectionRequest: EPUBAnnotationApplyRequest? = nil,
+        revealAnnotationRequest: EPUBAnnotationRevealRequest? = nil,
         onDocumentClick: (() -> Void)? = nil,
         revealRequest: EPUBTextRevealRequest? = nil,
-        onPositionChanged: ((Int, String?) -> Void)? = nil,
-        onResetAppearance: (() -> Void)? = nil
+        onPositionChanged: ((Int, String?, Double?, Double?) -> Void)? = nil,
+        onResetAppearance: (() -> Void)? = nil,
+        onSelectionChanged: ((Bool) -> Void)? = nil,
+        onCreateAnnotation: ((EPUBAnnotation) -> Void)? = nil,
+        onUpdateAnnotation: ((EPUBAnnotation) -> Void)? = nil,
+        onDeleteAnnotation: ((EPUBAnnotation) -> Void)? = nil
     ) {
         self.document = document
         self._chapterIndex = chapterIndex
-        self.displayMode = displayMode
         self.externalZoomScale = zoomScale
-        self.zoomMode = zoomMode
         self.externalAppearance = appearance
         self.initialCFI = initialCFI
+        self.initialScrollY = initialScrollY
+        self.initialScrollRatio = initialScrollRatio
         self.isFocused = isFocused
+        self.annotations = annotations
+        self.activeAnnotationTool = activeAnnotationTool
+        self.annotationColor = annotationColor
+        self.applySelectionRequest = applySelectionRequest
+        self.revealAnnotationRequest = revealAnnotationRequest
         self.onDocumentClick = onDocumentClick
         self.revealRequest = revealRequest
         self.onPositionChanged = onPositionChanged
         self.onResetAppearance = onResetAppearance
+        self.onSelectionChanged = onSelectionChanged
+        self.onCreateAnnotation = onCreateAnnotation
+        self.onUpdateAnnotation = onUpdateAnnotation
+        self.onDeleteAnnotation = onDeleteAnnotation
         self._pendingTargetCFI = State(initialValue: initialCFI)
+        self._pendingTargetScrollY = State(initialValue: initialScrollY)
+        self._pendingTargetScrollRatio = State(initialValue: initialScrollRatio)
     }
 
     private var appearanceBinding: Binding<EPUBAppearanceSettings> {
@@ -98,49 +147,13 @@ public struct EPUBReaderView: View {
         return document.chapters[safeIndex]
     }
 
-    private var globalPageOffsetBeforeCurrentChapter: Int {
-        estimator.pagesBefore(chapterIndex: safeIndex)
+    private var chapterAnnotations: [EPUBAnnotation] {
+        annotations.filter { $0.chapterIndex == safeIndex }
     }
 
-    private var globalCurrentPage: Int {
-        globalPageOffsetBeforeCurrentChapter + max(1, currentPageInChapter)
-    }
-
-    private var globalTotalPages: Int {
-        max(1, estimator.totalEstimatedPages(chapterCount: document.chapters.count, currentChapterIndex: safeIndex, currentChapterPages: currentChapterPageCount))
-    }
-
-    private var isTwoUpMode: Bool {
-        displayMode == .twoUp || displayMode == .twoUpContinuous
-    }
-
-    public static func formattedPageIndicator(
-        globalPage: Int,
-        totalPages: Int,
-        isEstimate: Bool,
-        isTwoUp: Bool
-    ) -> String {
-        let prefixTotal = isEstimate ? "~\(max(1, totalPages))" : "\(max(1, totalPages))"
-        let clampedStart = min(max(1, globalPage), max(1, totalPages))
-        if isTwoUp, clampedStart < totalPages {
-            let rightPage = min(totalPages, clampedStart + 1)
-            return "Pages \(clampedStart)–\(rightPage) of \(prefixTotal)"
-        }
-        return "Page \(clampedStart) of \(prefixTotal)"
-    }
-
-    public static func parseGoToPageInput(_ raw: String, totalPages: Int) -> Int? {
-        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty, totalPages > 0 else { return nil }
-        if trimmed.hasSuffix("%") {
-            let numberPart = trimmed.dropLast().trimmingCharacters(in: .whitespaces)
-            guard let pct = Double(numberPart), pct.isFinite else { return nil }
-            let clampedPct = min(max(pct, 0), 100) / 100.0
-            let page = Int((clampedPct * Double(totalPages)).rounded())
-            return min(max(1, page), totalPages)
-        }
-        guard let page = Int(trimmed) else { return nil }
-        return min(max(1, page), totalPages)
+    private var editingAnnotation: EPUBAnnotation? {
+        guard let editingAnnotationID else { return nil }
+        return annotations.first { $0.id == editingAnnotationID }
     }
 
     public var body: some View {
@@ -150,86 +163,167 @@ public struct EPUBReaderView: View {
             Divider().opacity(0.45)
 
             if let chapter = currentChapter {
-                EPUBWebView(
-                    chapterURL: chapter.fileURL,
-                    rootDirectoryURL: document.rootDirectoryURL,
-                    fontScalePercent: fontScalePercent,
-                    appearance: effectiveAppearance,
-                    displayMode: displayMode,
-                    zoomMode: zoomMode,
-                    isSystemDark: colorScheme == .dark,
-                    isHighContrast: contrast == .increased,
-                    reduceMotion: reduceMotion,
-                    isRTL: document.progressionDirection == .rtl,
-                    isFixedLayout: document.isFixedLayout || chapter.properties.contains("rendition:layout-pre-paginated"),
-                    renditionSpread: document.renditionSpread,
-                    chapterIndex: safeIndex,
-                    chapterCount: document.chapters.count,
-                    landAtEnd: pendingLandAtEnd,
-                    targetCFI: pendingTargetCFI,
-                    scrollToPageInChapter: pendingScrollToPageInChapter,
-                    isFocused: isFocused,
-                    onDocumentClick: onDocumentClick,
-                    revealRequest: revealRequest,
-                    onPageState: { pageInChapter, pagesInChapter, cfi in
-                        pendingLandAtEnd = false
-                        pendingTargetCFI = nil
-                        pendingScrollToPageInChapter = nil
-                        currentPageInChapter = pageInChapter
-                        currentChapterPageCount = max(1, pagesInChapter)
-                        estimator.recordMeasuredPages(chapterIndex: safeIndex, pages: currentChapterPageCount, totalChapters: document.chapters.count)
-                        onPositionChanged?(safeIndex, cfi)
-                    },
-                    onChapterStep: { delta, landAtEnd in
-                        let next = safeIndex + delta
-                        guard document.chapters.indices.contains(next) else { return }
-                        pendingTargetCFI = nil
-                        pendingLandAtEnd = landAtEnd
-                        chapterIndex = next
-                        onPositionChanged?(next, nil)
-                    }
-                )
-                .task(id: estimationTaskKey) {
-                    estimator.scheduleBackgroundEstimation(
-                        chapters: document.chapters,
-                        currentChapterIndex: safeIndex,
-                        renderConfig: makeRenderConfiguration(chapterIndex: safeIndex)
+                ZStack(alignment: .bottomTrailing) {
+                    EPUBWebView(
+                        chapterURL: chapter.fileURL,
+                        rootDirectoryURL: document.rootDirectoryURL,
+                        fontScalePercent: fontScalePercent,
+                        appearance: effectiveAppearance,
+                        isSystemDark: colorScheme == .dark,
+                        isHighContrast: contrast == .increased,
+                        targetCFI: pendingTargetCFI,
+                        targetScrollY: pendingTargetScrollY,
+                        targetScrollRatio: pendingTargetScrollRatio,
+                        annotations: chapterAnnotations,
+                        activeTool: activeAnnotationTool,
+                        highlightColor: annotationColor,
+                        applySelectionRequest: applySelectionRequest,
+                        revealAnnotationRequest: revealAnnotationRequest,
+                        isFocused: isFocused,
+                        onDocumentClick: onDocumentClick,
+                        revealRequest: revealRequest,
+                        onPositionReported: { cfi, scrollY, scrollRatio in
+                            pendingTargetCFI = nil
+                            pendingTargetScrollY = nil
+                            pendingTargetScrollRatio = nil
+                            onPositionChanged?(safeIndex, cfi, scrollY, scrollRatio)
+                        },
+                        onChapterStep: { delta in
+                            moveChapter(by: delta)
+                        },
+                        onSelectionChanged: onSelectionChanged,
+                        onCreateAnnotation: { kind, color, startCFI, endCFI, quotedText in
+                            let created = EPUBAnnotation(
+                                filePath: document.sourceURL.standardizedFileURL.path,
+                                chapterIndex: safeIndex,
+                                startCFI: startCFI,
+                                endCFI: endCFI,
+                                quotedText: quotedText,
+                                kind: kind,
+                                color: color,
+                                noteText: nil
+                            )
+                            onCreateAnnotation?(created)
+                            if kind == .note {
+                                editingAnnotationID = created.id
+                                editingNoteDraft = ""
+                            }
+                        },
+                        onClickAnnotation: { clickedID in
+                            if let match = annotations.first(where: { $0.id == clickedID }) {
+                                editingAnnotationID = match.id
+                                editingNoteDraft = match.noteText ?? ""
+                            }
+                        }
                     )
+
+                    if let active = editingAnnotation {
+                        annotationEditorCard(active)
+                            .padding(16)
+                            .transition(.move(edge: .bottom).combined(with: .opacity))
+                    }
                 }
             } else {
                 ContentUnavailableView("Empty EPUB", systemImage: "book.closed")
             }
-
-            if document.chapters.count > 1 {
-                Divider().opacity(0.35)
-                chapterScrubberBar
+        }
+        .onChange(of: revealAnnotationRequest?.id) { _, _ in
+            if let req = revealAnnotationRequest, req.openEditor,
+               let match = annotations.first(where: { $0.id == req.annotationID }) {
+                editingAnnotationID = match.id
+                editingNoteDraft = match.noteText ?? ""
             }
+        }
+        .onChange(of: chapterIndex) { _, _ in
+            editingAnnotationID = nil
         }
     }
 
-    private var estimationTaskKey: String {
-        let app = effectiveAppearance
-        return "\(document.sourceURL.path):\(displayMode.rawValue):\(fontScalePercent):\(app.theme.rawValue):\(app.fontFamily.rawValue):\(Int(app.fontSizePoints)):\(app.marginPreset.rawValue):\(app.showCoverAlone)"
+    private func annotationEditorCard(_ ann: EPUBAnnotation) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                Image(systemName: ann.kind.symbolName)
+                    .font(.system(size: 12, weight: .semibold))
+                Text(ann.kind.displayName)
+                    .font(.caption.weight(.semibold))
+                Spacer()
+                if !ann.kind.usesFixedInkColor {
+                    HStack(spacing: 5) {
+                        ForEach(EPUBAnnotationColor.allCases) { color in
+                            Button {
+                                var updated = ann
+                                updated.color = color
+                                updated.updatedAt = Date()
+                                onUpdateAnnotation?(updated)
+                            } label: {
+                                Circle()
+                                    .fill(Color(nsColor: color.solidNSColor))
+                                    .frame(width: 12, height: 12)
+                                    .overlay(
+                                        Circle()
+                                            .strokeBorder(Color.primary.opacity(ann.color == color ? 0.9 : 0), lineWidth: 1.5)
+                                    )
+                            }
+                            .buttonStyle(.plain)
+                            .help(color.displayName)
+                        }
+                    }
+                }
+                Button {
+                    onDeleteAnnotation?(ann)
+                    editingAnnotationID = nil
+                } label: {
+                    Image(systemName: "trash")
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(.red)
+                }
+                .buttonStyle(.plain)
+                .help("Delete")
+            }
+
+            if !ann.quotedText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                Text("“\(ann.quotedText)”")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(2)
+            }
+
+            TextField("Add a note…", text: $editingNoteDraft, axis: .vertical)
+                .textFieldStyle(.roundedBorder)
+                .lineLimit(2...5)
+                .onSubmit {
+                    commitNoteDraft(for: ann)
+                }
+
+            HStack {
+                Spacer()
+                Button("Close") {
+                    commitNoteDraft(for: ann)
+                }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.small)
+            }
+        }
+        .padding(12)
+        .frame(width: 300)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .strokeBorder(Color.primary.opacity(0.12), lineWidth: 1)
+        )
+        .shadow(color: .black.opacity(0.18), radius: 14, y: 4)
     }
 
-    private func makeRenderConfiguration(chapterIndex idx: Int) -> EPUBPaginationScript.RenderConfiguration {
-        let ch = document.chapters.indices.contains(idx) ? document.chapters[idx] : nil
-        return EPUBPaginationScript.RenderConfiguration(
-            fontScalePercent: fontScalePercent,
-            appearance: effectiveAppearance,
-            displayMode: displayMode,
-            zoomMode: zoomMode,
-            isSystemDark: colorScheme == .dark,
-            isHighContrast: contrast == .increased,
-            reduceMotion: reduceMotion,
-            isRTL: document.progressionDirection == .rtl,
-            isFixedLayout: document.isFixedLayout || (ch?.properties.contains("rendition:layout-pre-paginated") ?? false),
-            renditionSpread: document.renditionSpread,
-            chapterIndex: idx,
-            chapterCount: document.chapters.count,
-            landAtEnd: false,
-            targetCFI: nil
-        )
+    private func commitNoteDraft(for ann: EPUBAnnotation) {
+        let trimmed = editingNoteDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+        let normalizedDraft: String? = trimmed.isEmpty ? nil : trimmed
+        if normalizedDraft != ann.noteText {
+            var updated = ann
+            updated.noteText = normalizedDraft
+            updated.updatedAt = Date()
+            onUpdateAnnotation?(updated)
+        }
+        editingAnnotationID = nil
     }
 
     private var readerToolbar: some View {
@@ -252,10 +346,11 @@ public struct EPUBReaderView: View {
                 Picker("Chapter", selection: Binding(
                     get: { chapterIndex },
                     set: { next in
-                        pendingLandAtEnd = false
                         pendingTargetCFI = nil
+                        pendingTargetScrollY = nil
+                        pendingTargetScrollRatio = nil
                         chapterIndex = next
-                        onPositionChanged?(next, nil)
+                        onPositionChanged?(next, nil, 0, 0)
                     }
                 )) {
                     ForEach(Array(document.chapters.enumerated()), id: \.element.id) { idx, ch in
@@ -263,7 +358,7 @@ public struct EPUBReaderView: View {
                     }
                 }
                 .labelsHidden()
-                .frame(maxWidth: 200)
+                .frame(maxWidth: 220)
 
                 HStack(spacing: 4) {
                     Button {
@@ -276,6 +371,7 @@ public struct EPUBReaderView: View {
                     .buttonStyle(.bordered)
                     .controlSize(.mini)
                     .disabled(safeIndex == 0)
+                    .help("Previous Chapter (←)")
 
                     Button {
                         moveChapter(by: 1)
@@ -287,43 +383,8 @@ public struct EPUBReaderView: View {
                     .buttonStyle(.bordered)
                     .controlSize(.mini)
                     .disabled(safeIndex + 1 >= document.chapters.count)
+                    .help("Next Chapter (→)")
                 }
-            }
-
-            Button {
-                goToPageInput = "\(globalCurrentPage)"
-                isGoToPagePresented = true
-            } label: {
-                Text(Self.formattedPageIndicator(
-                    globalPage: globalCurrentPage,
-                    totalPages: globalTotalPages,
-                    isEstimate: !estimator.isComplete,
-                    isTwoUp: isTwoUpMode
-                ))
-                .font(.system(size: 11, weight: .medium))
-                .monospacedDigit()
-            }
-            .buttonStyle(.bordered)
-            .controlSize(.mini)
-            .help("Go to Page or %")
-            .popover(isPresented: $isGoToPagePresented, arrowEdge: .bottom) {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("Go to Page or %")
-                        .font(.caption.weight(.semibold))
-                    HStack(spacing: 6) {
-                        TextField("e.g. 42 or 50%", text: $goToPageInput)
-                            .textFieldStyle(.roundedBorder)
-                            .frame(width: 130)
-                            .onSubmit { submitGoToPage() }
-                        Button("Go") { submitGoToPage() }
-                            .buttonStyle(.borderedProminent)
-                            .controlSize(.small)
-                    }
-                    Text("Estimated total: \(globalTotalPages) pages")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                }
-                .padding(12)
             }
 
             Divider().frame(height: 16)
@@ -377,79 +438,6 @@ public struct EPUBReaderView: View {
         .background(.bar)
     }
 
-    private var chapterScrubberBar: some View {
-        HStack(spacing: 10) {
-            GeometryReader { geo in
-                let count = max(1, document.chapters.count)
-                ZStack(alignment: .leading) {
-                    Capsule()
-                        .fill(Color.primary.opacity(0.12))
-                        .frame(height: 4)
-
-                    let progress = CGFloat(safeIndex + 1) / CGFloat(count)
-                    Capsule()
-                        .fill(Color.accentColor.opacity(0.85))
-                        .frame(width: max(6, geo.size.width * progress), height: 4)
-
-                    ForEach(Array(document.chapters.enumerated()), id: \.element.id) { idx, _ in
-                        let tickX = count > 1
-                            ? (geo.size.width * CGFloat(idx) / CGFloat(count - 1))
-                            : geo.size.width * 0.5
-                        Circle()
-                            .fill(idx <= safeIndex ? Color.accentColor : Color.secondary.opacity(0.45))
-                            .frame(width: idx == safeIndex ? 7 : 4, height: idx == safeIndex ? 7 : 4)
-                            .position(x: min(max(3, tickX), max(3, geo.size.width - 3)), y: geo.size.height / 2)
-                    }
-                }
-                .contentShape(Rectangle())
-                .onContinuousHover { phase in
-                    switch phase {
-                    case .active(let loc):
-                        let ratio = min(max(0, loc.x / max(1, geo.size.width)), 1)
-                        let idx = min(count - 1, Int((ratio * CGFloat(count - 1)).rounded()))
-                        hoveredScrubberChapterIndex = idx
-                    case .ended:
-                        hoveredScrubberChapterIndex = nil
-                    }
-                }
-                .onTapGesture { loc in
-                    let ratio = min(max(0, loc.x / max(1, geo.size.width)), 1)
-                    let idx = min(count - 1, Int((ratio * CGFloat(count - 1)).rounded()))
-                    pendingLandAtEnd = false
-                    pendingTargetCFI = nil
-                    chapterIndex = idx
-                    onPositionChanged?(idx, nil)
-                }
-            }
-            .frame(height: 16)
-
-            if let hovered = hoveredScrubberChapterIndex,
-               document.chapters.indices.contains(hovered) {
-                Text(document.chapters[hovered].title)
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                    .frame(maxWidth: 180, alignment: .trailing)
-            }
-        }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 4)
-        .background(.bar)
-    }
-
-    private func submitGoToPage() {
-        defer { isGoToPagePresented = false }
-        guard let targetGlobal = Self.parseGoToPageInput(goToPageInput, totalPages: globalTotalPages) else { return }
-        let target = estimator.location(forGlobalPage: targetGlobal, chapterCount: document.chapters.count, currentChapterIndex: safeIndex, currentChapterPages: currentChapterPageCount)
-        pendingTargetCFI = nil
-        pendingLandAtEnd = false
-        pendingScrollToPageInChapter = target.pageInChapterZeroBased
-        if target.chapterIndex != safeIndex {
-            chapterIndex = target.chapterIndex
-            onPositionChanged?(target.chapterIndex, nil)
-        }
-    }
-
     private func stepZoom(by delta: Double) {
         let next = min(max(effectiveZoomScale + delta, 0.5), 3.0)
         if let externalZoomScale {
@@ -462,10 +450,11 @@ public struct EPUBReaderView: View {
     private func moveChapter(by step: Int) {
         let next = safeIndex + step
         if document.chapters.indices.contains(next) {
-            pendingLandAtEnd = false
             pendingTargetCFI = nil
+            pendingTargetScrollY = nil
+            pendingTargetScrollRatio = nil
             chapterIndex = next
-            onPositionChanged?(next, nil)
+            onPositionChanged?(next, nil, 0, 0)
         }
     }
 }
@@ -475,24 +464,24 @@ struct EPUBWebView: NSViewRepresentable {
     let rootDirectoryURL: URL
     let fontScalePercent: Int
     var appearance: EPUBAppearanceSettings = .default
-    var displayMode: DefaultPDFDisplayMode = .singlePageContinuous
-    var zoomMode: TabZoomMode = .fitPage
     var isSystemDark = false
     var isHighContrast = false
-    var reduceMotion = false
-    var isRTL = false
-    var isFixedLayout = false
-    var renditionSpread: String? = nil
-    var chapterIndex = 0
-    var chapterCount = 1
-    var landAtEnd = false
     var targetCFI: String? = nil
-    var scrollToPageInChapter: Int? = nil
+    var targetScrollY: Double? = nil
+    var targetScrollRatio: Double? = nil
+    var annotations: [EPUBAnnotation] = []
+    var activeTool: EPUBAnnotationKind? = nil
+    var highlightColor: EPUBAnnotationColor = .yellow
+    var applySelectionRequest: EPUBAnnotationApplyRequest? = nil
+    var revealAnnotationRequest: EPUBAnnotationRevealRequest? = nil
     let isFocused: Bool
     var onDocumentClick: (() -> Void)? = nil
     var revealRequest: EPUBTextRevealRequest? = nil
-    var onPageState: ((Int, Int, String?) -> Void)? = nil
-    var onChapterStep: ((Int, Bool) -> Void)? = nil
+    var onPositionReported: ((String?, Double?, Double?) -> Void)? = nil
+    var onChapterStep: ((Int) -> Void)? = nil
+    var onSelectionChanged: ((Bool) -> Void)? = nil
+    var onCreateAnnotation: ((EPUBAnnotationKind, EPUBAnnotationColor, String, String, String) -> Void)? = nil
+    var onClickAnnotation: ((UUID) -> Void)? = nil
 
     func makeCoordinator() -> Coordinator {
         Coordinator()
@@ -512,48 +501,59 @@ struct EPUBWebView: NSViewRepresentable {
     func updateNSView(_ webView: WKWebView, context: Context) {
         let coordinator = context.coordinator
         coordinator.clickMonitor?.onClick = onDocumentClick
-        coordinator.onPageState = onPageState
+        coordinator.onPositionReported = onPositionReported
         coordinator.onChapterStep = onChapterStep
+        coordinator.onSelectionChanged = onSelectionChanged
+        coordinator.onCreateAnnotation = onCreateAnnotation
+        coordinator.onClickAnnotation = onClickAnnotation
         let becameFocused = isFocused && !coordinator.isFocused
         coordinator.isFocused = isFocused
         let revealChanged = coordinator.revealRequest != revealRequest
         coordinator.revealRequest = revealRequest
+        let applyChanged = applySelectionRequest != nil && coordinator.lastApplyRequestID != applySelectionRequest?.id
+        if let applySelectionRequest { coordinator.lastApplyRequestID = applySelectionRequest.id }
+        let revealAnnChanged = revealAnnotationRequest != nil && coordinator.lastRevealAnnotationID != revealAnnotationRequest?.id
+        if let revealAnnotationRequest { coordinator.lastRevealAnnotationID = revealAnnotationRequest.id }
 
         let configChanged = coordinator.fontScalePercent != fontScalePercent
-            || coordinator.displayMode != displayMode
-            || coordinator.zoomMode != zoomMode
             || coordinator.appearance != appearance
             || coordinator.isSystemDark != isSystemDark
             || coordinator.isHighContrast != isHighContrast
-            || coordinator.reduceMotion != reduceMotion
-            || coordinator.isRTL != isRTL
-            || coordinator.isFixedLayout != isFixedLayout
-            || coordinator.chapterIndex != chapterIndex
+            || coordinator.annotations != annotations
+            || coordinator.activeTool != activeTool
+            || coordinator.highlightColor != highlightColor
 
         coordinator.fontScalePercent = fontScalePercent
-        coordinator.displayMode = displayMode
-        coordinator.zoomMode = zoomMode
         coordinator.appearance = appearance
         coordinator.isSystemDark = isSystemDark
         coordinator.isHighContrast = isHighContrast
-        coordinator.reduceMotion = reduceMotion
-        coordinator.isRTL = isRTL
-        coordinator.isFixedLayout = isFixedLayout
-        coordinator.renditionSpread = renditionSpread
-        coordinator.chapterIndex = chapterIndex
-        coordinator.chapterCount = chapterCount
-        coordinator.landAtEnd = landAtEnd
+        coordinator.annotations = annotations
+        coordinator.activeTool = activeTool
+        coordinator.highlightColor = highlightColor
         if let targetCFI, !targetCFI.isEmpty {
             coordinator.targetCFI = targetCFI
+        }
+        if let targetScrollY {
+            coordinator.targetScrollY = targetScrollY
+        }
+        if let targetScrollRatio {
+            coordinator.targetScrollRatio = targetScrollRatio
+        }
+        if revealAnnChanged, let revealAnnotationRequest {
+            coordinator.pendingScrollToAnnotationID = revealAnnotationRequest.annotationID
         }
 
         if coordinator.lastLoadedURL != chapterURL {
             coordinator.lastLoadedURL = chapterURL
             coordinator.chapterNavigation = webView.loadFileURL(chapterURL, allowingReadAccessTo: rootDirectoryURL)
-        } else {
+        } else if coordinator.chapterNavigation == nil && !webView.isLoading {
             if configChanged { coordinator.applyTypographyCSS(to: webView) }
-            if let page = scrollToPageInChapter {
-                coordinator.scrollToPageInChapter(page, in: webView)
+            if applyChanged, let req = applySelectionRequest {
+                coordinator.applySelectionAnnotation(req.kind, color: req.color, in: webView)
+            }
+            if let pendingAnnID = coordinator.pendingScrollToAnnotationID {
+                coordinator.pendingScrollToAnnotationID = nil
+                coordinator.scrollToAnnotation(id: pendingAnnID, in: webView)
             }
             if revealChanged { coordinator.revealText(in: webView) }
         }
@@ -580,24 +580,26 @@ struct EPUBWebView: NSViewRepresentable {
         var lastLoadedURL: URL?
         var chapterNavigation: WKNavigation?
         var revealRequest: EPUBTextRevealRequest?
+        var lastApplyRequestID: UUID?
+        var lastRevealAnnotationID: UUID?
+        var pendingScrollToAnnotationID: UUID?
         var isFocused = false
         var fontScalePercent: Int = 100
         var appearance: EPUBAppearanceSettings = .default
-        var displayMode: DefaultPDFDisplayMode = .singlePageContinuous
-        var zoomMode: TabZoomMode = .fitPage
         var isSystemDark = false
         var isHighContrast = false
-        var reduceMotion = false
-        var isRTL = false
-        var isFixedLayout = false
-        var renditionSpread: String?
-        var chapterIndex = 0
-        var chapterCount = 1
-        var landAtEnd = false
         var targetCFI: String?
+        var targetScrollY: Double?
+        var targetScrollRatio: Double?
+        var annotations: [EPUBAnnotation] = []
+        var activeTool: EPUBAnnotationKind?
+        var highlightColor: EPUBAnnotationColor = .yellow
         var clickMonitor: DocumentClickMonitor?
-        var onPageState: ((Int, Int, String?) -> Void)?
-        var onChapterStep: ((Int, Bool) -> Void)?
+        var onPositionReported: ((String?, Double?, Double?) -> Void)?
+        var onChapterStep: ((Int) -> Void)?
+        var onSelectionChanged: ((Bool) -> Void)?
+        var onCreateAnnotation: ((EPUBAnnotationKind, EPUBAnnotationColor, String, String, String) -> Void)?
+        var onClickAnnotation: ((UUID) -> Void)?
 
         func configure(_ controller: WKUserContentController) {
             controller.add(self, contentWorld: Self.readerWorld, name: "epubBridge")
@@ -614,19 +616,33 @@ struct EPUBWebView: NSViewRepresentable {
                   let body = message.body as? [String: Any],
                   let type = body["type"] as? String else { return }
             switch type {
-            case "pageState":
-                let page = body["pageInChapter"] as? Int ?? 1
-                let total = body["pagesInChapter"] as? Int ?? 1
+            case "position":
                 let cfi = (body["cfi"] as? String).flatMap { $0.isEmpty ? nil : $0 }
-                onPageState?(page, total, cfi)
+                let scrollY = (body["scrollY"] as? NSNumber)?.doubleValue
+                let scrollRatio = (body["scrollRatio"] as? NSNumber)?.doubleValue
+                onPositionReported?(cfi, scrollY, scrollRatio)
             case "chapterStep":
                 let delta = body["delta"] as? Int ?? 0
-                let end = body["landAtEnd"] as? Bool ?? false
                 if delta != 0 {
-                    onChapterStep?(delta, end)
+                    onChapterStep?(delta)
                 }
-            case "boundaryBeep":
-                NSSound.beep()
+            case "selectionState":
+                let hasSelection = body["hasSelection"] as? Bool ?? false
+                onSelectionChanged?(hasSelection)
+            case "createAnnotation":
+                guard let kindRaw = body["kind"] as? String,
+                      let kind = EPUBAnnotationKind(rawValue: kindRaw),
+                      let colorRaw = body["color"] as? String,
+                      let color = EPUBAnnotationColor(rawValue: colorRaw),
+                      let startCFI = body["startCFI"] as? String,
+                      let endCFI = body["endCFI"] as? String,
+                      let quotedText = body["quotedText"] as? String,
+                      !startCFI.isEmpty, !endCFI.isEmpty else { return }
+                onCreateAnnotation?(kind, color, startCFI, endCFI, quotedText)
+            case "clickAnnotation":
+                if let idString = body["id"] as? String, let uuid = UUID(uuidString: idString) {
+                    onClickAnnotation?(uuid)
+                }
             default:
                 break
             }
@@ -651,12 +667,40 @@ struct EPUBWebView: NSViewRepresentable {
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
             applyTypographyCSS(to: webView)
             targetCFI = nil
-            landAtEnd = false
+            targetScrollY = nil
+            targetScrollRatio = nil
+            if let pendingScrollToAnnotationID {
+                self.pendingScrollToAnnotationID = nil
+                scrollToAnnotation(id: pendingScrollToAnnotationID, in: webView)
+            }
             revealText(in: webView)
             if let navigation, navigation === chapterNavigation {
                 chapterNavigation = nil
                 if isFocused { webView.window?.makeFirstResponder(webView) }
             }
+        }
+
+        func applySelectionAnnotation(_ kind: EPUBAnnotationKind, color: EPUBAnnotationColor, in webView: WKWebView) {
+            webView.callAsyncJavaScript(
+                "return window.__ppApplySelectionAnnotation ? window.__ppApplySelectionAnnotation(kind, color, bg, solid) : false;",
+                arguments: [
+                    "kind": kind.rawValue,
+                    "color": color.rawValue,
+                    "bg": color.highlightBackgroundRGBA,
+                    "solid": color.solidHex
+                ],
+                in: nil,
+                in: Self.readerWorld
+            ) { _ in }
+        }
+
+        func scrollToAnnotation(id: UUID, in webView: WKWebView) {
+            webView.callAsyncJavaScript(
+                "return window.__ppScrollToAnnotation ? window.__ppScrollToAnnotation(id) : false;",
+                arguments: ["id": id.uuidString],
+                in: nil,
+                in: Self.readerWorld
+            ) { _ in }
         }
 
         func revealText(in webView: WKWebView) {
@@ -691,70 +735,30 @@ struct EPUBWebView: NSViewRepresentable {
             const selection = window.getSelection();
             selection.removeAllRanges();
             selection.addRange(range);
-            start.node.parentElement.scrollIntoView({ block: 'center', inline: 'center' });
+            start.node.parentElement.scrollIntoView({ block: 'center' });
             return true;
             """#, arguments: ["text": revealRequest.text, "occurrence": revealRequest.occurrence],
             in: nil, in: Self.readerWorld) { _ in }
-        }
-
-        func scrollToPageInChapter(_ pageZeroBased: Int, in webView: WKWebView) {
-            webView.evaluateJavaScript(
-                "window.__ppScrollToPageInChapter && window.__ppScrollToPageInChapter(\(pageZeroBased));",
-                in: nil,
-                in: Self.readerWorld
-            )
         }
 
         func applyTypographyCSS(to webView: WKWebView) {
             let config = EPUBPaginationScript.RenderConfiguration(
                 fontScalePercent: fontScalePercent,
                 appearance: appearance,
-                displayMode: displayMode,
-                zoomMode: zoomMode,
                 isSystemDark: isSystemDark,
                 isHighContrast: isHighContrast,
-                reduceMotion: reduceMotion,
-                isRTL: isRTL,
-                isFixedLayout: isFixedLayout,
-                renditionSpread: renditionSpread,
-                chapterIndex: chapterIndex,
-                chapterCount: chapterCount,
-                landAtEnd: landAtEnd,
-                targetCFI: targetCFI
+                targetCFI: targetCFI,
+                targetScrollY: targetScrollY,
+                targetScrollRatio: targetScrollRatio,
+                annotations: annotations,
+                activeTool: activeTool,
+                highlightColor: highlightColor
             )
             webView.evaluateJavaScript(
                 Self.typographyScript(config),
                 in: nil,
                 in: Self.readerWorld
             )
-        }
-
-        static func typographyScript(
-            _ fontScalePercent: Int,
-            displayMode: DefaultPDFDisplayMode = .singlePageContinuous,
-            zoomMode: TabZoomMode = .fitPage,
-            appearance: EPUBAppearanceSettings = .default,
-            isRTL: Bool = false,
-            isFixedLayout: Bool = false,
-            reduceMotion: Bool = false
-        ) -> String {
-            let config = EPUBPaginationScript.RenderConfiguration(
-                fontScalePercent: fontScalePercent,
-                appearance: appearance,
-                displayMode: displayMode,
-                zoomMode: zoomMode,
-                isSystemDark: false,
-                isHighContrast: false,
-                reduceMotion: reduceMotion,
-                isRTL: isRTL,
-                isFixedLayout: isFixedLayout,
-                renditionSpread: nil,
-                chapterIndex: 0,
-                chapterCount: 1,
-                landAtEnd: false,
-                targetCFI: nil
-            )
-            return typographyScript(config)
         }
 
         static func typographyScript(_ config: EPUBPaginationScript.RenderConfiguration) -> String {
@@ -764,102 +768,6 @@ struct EPUBWebView: NSViewRepresentable {
             }
             """
             return ensureRuntime + "\n" + EPUBPaginationScript.configurationScript(config)
-        }
-    }
-}
-
-@MainActor
-@Observable
-final class EPUBPageCountEstimator {
-    private(set) var measuredPages: [Int: Int] = [:]
-    private(set) var estimatedPages: [Int: Int] = [:]
-    private(set) var isComplete = false
-    @ObservationIgnored private var estimationTask: Task<Void, Never>?
-
-    deinit {
-        estimationTask?.cancel()
-    }
-
-    func recordMeasuredPages(chapterIndex: Int, pages: Int, totalChapters: Int) {
-        measuredPages[chapterIndex] = max(1, pages)
-        isComplete = totalChapters > 0 && measuredPages.count >= totalChapters
-    }
-
-    func pagesBefore(chapterIndex: Int) -> Int {
-        var total = 0
-        for idx in 0..<chapterIndex {
-            total += measuredPages[idx] ?? estimatedPages[idx] ?? 1
-        }
-        return total
-    }
-
-    func totalEstimatedPages(chapterCount: Int, currentChapterIndex: Int, currentChapterPages: Int) -> Int {
-        guard chapterCount > 0 else { return 1 }
-        var total = 0
-        for idx in 0..<chapterCount {
-            if idx == currentChapterIndex {
-                total += max(1, currentChapterPages)
-            } else {
-                total += measuredPages[idx] ?? estimatedPages[idx] ?? 1
-            }
-        }
-        return max(1, total)
-    }
-
-    func location(
-        forGlobalPage globalPage: Int,
-        chapterCount: Int,
-        currentChapterIndex: Int,
-        currentChapterPages: Int
-    ) -> (chapterIndex: Int, pageInChapterZeroBased: Int) {
-        var remaining = max(1, globalPage)
-        for idx in 0..<chapterCount {
-            let count = idx == currentChapterIndex
-                ? max(1, currentChapterPages)
-                : (measuredPages[idx] ?? estimatedPages[idx] ?? 1)
-            if remaining <= count || idx + 1 == chapterCount {
-                return (idx, max(0, remaining - 1))
-            }
-            remaining -= count
-        }
-        return (0, 0)
-    }
-
-    func scheduleBackgroundEstimation(
-        chapters: [EPUBChapter],
-        currentChapterIndex: Int,
-        renderConfig: EPUBPaginationScript.RenderConfiguration
-    ) {
-        estimationTask?.cancel()
-        measuredPages.removeAll()
-        estimatedPages.removeAll()
-        isComplete = chapters.count <= 1
-
-        // Seed instant lightweight estimates by file size relative to typical ~3 KB per page.
-        for (idx, chapter) in chapters.enumerated() where idx != currentChapterIndex {
-            let bytes = (try? FileManager.default.attributesOfItem(atPath: chapter.fileURL.path)[.size] as? Int) ?? 3072
-            estimatedPages[idx] = max(1, Int((Double(bytes) / 3072.0).rounded(.up)))
-        }
-
-        guard chapters.count > 1 else {
-            measuredPages[0] = 1
-            isComplete = true
-            return
-        }
-
-        estimationTask = Task { @MainActor [weak self] in
-            // Delay slightly so active chapter render finishes uncontended.
-            try? await Task.sleep(for: .milliseconds(250))
-            guard !Task.isCancelled, let self else { return }
-
-            for (idx, chapter) in chapters.enumerated() {
-                if Task.isCancelled { return }
-                if self.measuredPages[idx] != nil { continue }
-                let bytes = (try? FileManager.default.attributesOfItem(atPath: chapter.fileURL.path)[.size] as? Int) ?? 3072
-                self.estimatedPages[idx] = max(1, Int((Double(bytes) / Double(max(1200, Int(2800 / max(0.5, Double(renderConfig.fontScalePercent) / 100.0))))).rounded(.up)))
-                await Task.yield()
-            }
-            self.isComplete = !chapters.isEmpty && (self.measuredPages.count >= chapters.count)
         }
     }
 }

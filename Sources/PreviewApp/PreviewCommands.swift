@@ -268,30 +268,30 @@ struct PreviewCommands: Commands {
 
         CommandMenu("PDF Tools") {
             Button("Highlight (Apply / Arm Selection)") {
-                activeSession?.triggerPDFMarkup(.highlight)
+                activeSession?.triggerAnnotationTool(.highlight)
             }
             .keyboardShortcut("h", modifiers: [.command, .shift])
-            .disabled(activeKind != .pdf)
+            .disabled(activeKind != .pdf && activeKind != .epub)
 
             Button("Underline (Apply / Arm Selection)") {
-                activeSession?.triggerPDFMarkup(.underline)
+                activeSession?.triggerAnnotationTool(.underline)
             }
             .keyboardShortcut("u", modifiers: [.command, .shift])
-            .disabled(activeKind != .pdf)
+            .disabled(activeKind != .pdf && activeKind != .epub)
 
             Button("Strikethrough (Apply / Arm Selection)") {
-                activeSession?.triggerPDFMarkup(.strikeOut)
+                activeSession?.triggerAnnotationTool(.strikeOut)
             }
             .keyboardShortcut("x", modifiers: [.command, .shift])
-            .disabled(activeKind != .pdf)
+            .disabled(activeKind != .pdf && activeKind != .epub)
 
             Divider()
 
             Button("Sticky Note") {
-                activeSession?.togglePDFInteractionMode(.stickyNote)
+                activeSession?.triggerAnnotationTool(.stickyNote)
             }
             .keyboardShortcut("m", modifiers: [.command, .shift])
-            .disabled(activeKind != .pdf)
+            .disabled(activeKind != .pdf && activeKind != .epub)
 
             Button("Text Box") {
                 activeSession?.togglePDFInteractionMode(.freeText)
@@ -461,8 +461,9 @@ struct PreviewCommands: Commands {
             .keyboardShortcut("-", modifiers: .command)
             .disabled(activeKind != .pdf && activeKind != .image && activeKind != .epub)
 
-            Button("Fit Width") {
-                activeSession?.zoomToFitWidth()
+            Button(activeKind == .epub ? "Actual Size (100%)" : "Fit Width") {
+                if activeKind == .epub { activeSession?.zoomActiveDocument(by: nil, reset: true) }
+                else { activeSession?.zoomToFitWidth() }
             }
             .keyboardShortcut("0", modifiers: .command)
             .disabled(activeKind != .pdf && activeKind != .image && activeKind != .epub)
@@ -471,7 +472,7 @@ struct PreviewCommands: Commands {
                 activeSession?.zoomToFitHeight()
             }
             .keyboardShortcut("0", modifiers: [.command, .option])
-            .disabled(activeKind != .pdf && activeKind != .image && activeKind != .epub)
+            .disabled(activeKind != .pdf && activeKind != .image)
 
             Button("Actual Size (100%)") {
                 activeSession?.zoomActiveDocument(by: nil, reset: true)
@@ -482,13 +483,13 @@ struct PreviewCommands: Commands {
                 activeSession?.zoomToFitWidth()
             }
             .keyboardShortcut("w", modifiers: [.command, .option])
-            .disabled(activeKind != .pdf && activeKind != .image && activeKind != .epub)
+            .disabled(activeKind != .pdf && activeKind != .image)
 
             Button("Fit Height (Alias)") {
                 activeSession?.zoomToFitHeight()
             }
             .keyboardShortcut("h", modifiers: [.command, .option])
-            .disabled(activeKind != .pdf && activeKind != .image && activeKind != .epub)
+            .disabled(activeKind != .pdf && activeKind != .image)
 
             Button(activeSession?.activeMarkdownContentWidth == .fullWidth ? "Readable Width" : "Full Width") {
                 activeSession?.toggleActiveMarkdownContentWidth()
@@ -503,34 +504,34 @@ struct PreviewCommands: Commands {
                 else { activeSession?.cyclePDFDisplayMode(by: -1) }
             }
             .keyboardShortcut(.leftArrow, modifiers: [.command, .option])
-            .disabled(activeKind != .pdf && activeKind != .epub && activeKind != .markdown)
+            .disabled(activeKind != .pdf && activeKind != .markdown)
 
             Button("Next View Mode") {
                 if activeKind == .markdown { activeSession?.cycleMarkdownViewMode(by: 1) }
                 else { activeSession?.cyclePDFDisplayMode(by: 1) }
             }
             .keyboardShortcut(.rightArrow, modifiers: [.command, .option])
-            .disabled(activeKind != .pdf && activeKind != .epub && activeKind != .markdown)
+            .disabled(activeKind != .pdf && activeKind != .markdown)
 
             Button("Single Page") {
                 activeSession?.setPDFDisplayMode(.singlePage)
             }
-            .disabled(activeKind != .pdf && activeKind != .epub)
+            .disabled(activeKind != .pdf)
 
             Button("Continuous Scroll") {
                 activeSession?.setPDFDisplayMode(.singlePageContinuous)
             }
-            .disabled(activeKind != .pdf && activeKind != .epub)
+            .disabled(activeKind != .pdf)
 
             Button("Two Pages") {
                 activeSession?.setPDFDisplayMode(.twoUp)
             }
-            .disabled(activeKind != .pdf && activeKind != .epub)
+            .disabled(activeKind != .pdf)
 
             Button("Two Pages Continuous") {
                 activeSession?.setPDFDisplayMode(.twoUpContinuous)
             }
-            .disabled(activeKind != .pdf && activeKind != .epub)
+            .disabled(activeKind != .pdf)
 
             Divider()
 

@@ -2,12 +2,16 @@ import Foundation
 import PreviewCore
 
 extension WorkspaceSessionController {
-    public func startWorkspaceAutoOpenCountdown(seconds: Int = 5) {
+    public func startWorkspaceAutoOpenCountdown(seconds: Int = 5, preserveBooksMode: Bool = false) {
         workspaceAutoOpenTask?.cancel()
         guard !isTemporaryWindow, tabs.isEmpty, (!coordinator.workspaces.isEmpty || !coordinator.independentGroups.isEmpty) else {
             isWorkspaceAutoOpenActive = false
+            isWorkspaceAutoOpenBooksMode = false
             workspaceAutoOpenStartedAt = nil
             return
+        }
+        if !preserveBooksMode {
+            isWorkspaceAutoOpenBooksMode = false
         }
         let clampedSeconds = max(1, seconds)
         let duration = TimeInterval(clampedSeconds)
@@ -61,6 +65,7 @@ extension WorkspaceSessionController {
     }
 
     public func completeWorkspaceAutoOpenTimeout() {
+        let wasBooksMode = isWorkspaceAutoOpenBooksMode
         guard isWorkspaceAutoOpenActive, tabs.isEmpty else {
             cancelWorkspaceAutoOpen()
             return
@@ -70,15 +75,39 @@ extension WorkspaceSessionController {
             stayIndependentWindow()
             return
         }
+        if wasBooksMode {
+            if let targetBook = coordinator.recentEPUBBooks.first {
+                chooseStartupBook(targetBook)
+            } else {
+                stayIndependentWindow()
+            }
+            return
+        }
         if let target = coordinator.previousUsedWorkspace {
             switchWorkspace(to: target)
         }
+    }
+
+    @discardableResult
+    public func toggleStartupBooksMode() -> Bool {
+        guard isWorkspaceAutoOpenActive, tabs.isEmpty, workspaceOpenCandidates == nil else {
+            return false
+        }
+        coordinator.refreshRecentWelcomeLists()
+        isWorkspaceAutoOpenBooksMode.toggle()
+        startWorkspaceAutoOpenCountdown(seconds: 5, preserveBooksMode: true)
+        return true
     }
 
     public func chooseStartupWorkspace(_ target: Workspace) {
         cancelWorkspaceAutoOpen()
         switchWorkspace(to: target)
         openPendingWorkspaceFiles()
+    }
+
+    public func chooseStartupBook(_ book: RecentEPUBBook) {
+        becomeIndependentWindow()
+        openFile(URL(fileURLWithPath: book.filePath), inNewTab: false, allowOutsideWorkspacePrompt: false)
     }
 
     public func chooseStartupGroup(_ group: WorkspaceGroup) {
@@ -91,6 +120,7 @@ extension WorkspaceSessionController {
         workspaceAutoOpenTask = nil
         workspaceAutoOpenStartedAt = nil
         isWorkspaceAutoOpenActive = false
+        isWorkspaceAutoOpenBooksMode = false
     }
 
     public func becomeIndependentWindow() {

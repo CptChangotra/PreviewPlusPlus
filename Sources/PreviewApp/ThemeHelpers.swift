@@ -224,7 +224,7 @@ struct KeycapShortcutView: View {
     }
 }
 
-private struct KeycapTokenChip: View {
+struct KeycapTokenChip: View {
     let token: String
     let isActive: Bool
 
@@ -237,7 +237,7 @@ private struct KeycapTokenChip: View {
             .foregroundStyle(fg)
             .frame(minWidth: 14)
             .frame(height: 15)
-            .padding(.horizontal, 2)
+            .padding(.horizontal, token.count > 1 ? 4 : 2)
             .background(RoundedRectangle(cornerRadius: 3.5, style: .continuous).fill(bg))
             .overlay(RoundedRectangle(cornerRadius: 3.5, style: .continuous).strokeBorder(border, lineWidth: 0.5))
     }
@@ -259,6 +259,9 @@ private struct KeycapTokenChip: View {
                 .font(.system(size: 8.5, weight: .medium))
         case "⌫":
             Image(systemName: "delete.left")
+                .font(.system(size: 8.5, weight: .medium))
+        case "cursor":
+            Image(systemName: "cursorarrow.click")
                 .font(.system(size: 8.5, weight: .medium))
         default:
             Text(token)
