@@ -82,6 +82,7 @@ public final class WorkspaceSessionController {
     public var isNewGroupSheetPresented = false
     public var isMarkdownPDFExportSheetPresented = false
     public var isQuickOpenPresented = false
+    var quickOpenFocusRequest = 0
     public var isWorkspaceSwitcherPresented = false
     public var workspacePillFrame: CGRect = .zero
 

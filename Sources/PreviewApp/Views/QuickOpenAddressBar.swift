@@ -12,7 +12,6 @@ struct QuickOpenAddressBar: View {
     @State private var selectedIndex: Int = 0
     @State private var isMacWideSearch: Bool = false
     @State private var macRunner = MacSpotlightSearchRunner()
-    @FocusState private var isSearchFocused: Bool
 
     private var hasWorkspaceScope: Bool {
         session.workspace.rootURL != nil || session.activeGroup != nil || !session.externalFilePaths.isEmpty
@@ -125,22 +124,20 @@ struct QuickOpenAddressBar: View {
                         .help("Press ⌫ on empty query or click to search files on this Mac")
                     }
 
-                    TextField(
-                        isMacWideSearch
+                    QuickOpenSearchField(
+                        text: $query,
+                        placeholder: isMacWideSearch
                             ? "Search files on this Mac…"
                             : (session.scopedSearchFolderURL.map { "Search in \($0.lastPathComponent) (⌫ for Workspace)…" }
                                 ?? "Search files in \(session.headerTitle) (⌫ for Mac)…"),
-                        text: $query
+                        focusRequest: session.quickOpenFocusRequest,
+                        isPresented: { session.isQuickOpenPresented },
+                        onStep: stepSelection,
+                        onSubmit: submit,
+                        onCancel: onDismiss,
+                        onBackspaceOnEmpty: handleBackspaceScopeStep
                     )
-                        .textFieldStyle(.plain)
-                        .font(.system(size: 14.5))
-                        .focused($isSearchFocused)
-                        .onSubmit {
-                            let shouldOpenInNewTab = session.panes.count > 1
-                                ? NSEvent.modifierFlags.contains(.command)
-                                : true
-                            openSelected(inSplit: false, inNewTab: shouldOpenInNewTab)
-                        }
+                    .frame(maxWidth: .infinity)
 
                     if !query.isEmpty {
                         Button {
@@ -278,18 +275,8 @@ struct QuickOpenAddressBar: View {
             .shadow(color: .black.opacity(0.24), radius: 28, y: 12)
             .padding(.top, 76)
         }
-        .background(
-            QuickOpenKeyMonitor(
-                canToggleMacSearch: { query.isEmpty },
-                onBackspaceOnEmpty: {
-                    handleBackspaceScopeStep()
-                }
-            )
-            .frame(width: 0, height: 0)
-        )
         .onAppear {
             selectedIndex = 0
-            isSearchFocused = true
             if !hasWorkspaceScope && session.scopedSearchFolderURL == nil {
                 isMacWideSearch = true
                 macRunner.search(query: query, kinds: searchKinds)
@@ -310,15 +297,11 @@ struct QuickOpenAddressBar: View {
             if isMacWideSearch { macRunner.search(query: query, kinds: searchKinds) }
         }
         .onKeyPress(.downArrow) {
-            if !results.isEmpty {
-                selectedIndex = (selectedIndex + 1) % results.count
-            }
+            stepSelection(1)
             return .handled
         }
         .onKeyPress(.upArrow) {
-            if !results.isEmpty {
-                selectedIndex = (selectedIndex - 1 + results.count) % results.count
-            }
+            stepSelection(-1)
             return .handled
         }
         .onKeyPress(.escape) {
@@ -326,12 +309,19 @@ struct QuickOpenAddressBar: View {
             return .handled
         }
         .onKeyPress(keys: [.return]) { press in
-            let shouldOpenInNewTab = session.panes.count > 1
-                ? press.modifiers.contains(.command)
-                : true
-            openSelected(inSplit: false, inNewTab: shouldOpenInNewTab)
+            submit(command: press.modifiers.contains(.command))
             return .handled
         }
+    }
+
+    private func stepSelection(_ delta: Int) {
+        let count = results.count
+        guard count > 0 else { return }
+        selectedIndex = (selectedIndex + delta + count) % count
+    }
+
+    private func submit(command: Bool) {
+        openSelected(inSplit: false, inNewTab: session.panes.count <= 1 || command)
     }
 
     private func resultRow(_ item: WorkspaceSearchResult, isSelected: Bool) -> some View {
@@ -419,74 +409,120 @@ struct QuickOpenAddressBar: View {
     }
 }
 
-/// Intercepts Backspace (`keyCode 51`) when the Quick Open text field is empty, before `NSTextView` consumes it.
-private struct QuickOpenKeyMonitor: NSViewRepresentable {
-    var canToggleMacSearch: () -> Bool
+/// Owns the AppKit field editor so Quick Open can take focus after the overlay joins the window.
+struct QuickOpenSearchField: NSViewRepresentable {
+    @Binding var text: String
+    var placeholder: String
+    var focusRequest: Int
+    var isPresented: () -> Bool
+    var onStep: (Int) -> Void
+    var onSubmit: (Bool) -> Void
+    var onCancel: () -> Void
     var onBackspaceOnEmpty: () -> Void
 
     func makeCoordinator() -> Coordinator {
-        Coordinator(canToggleMacSearch: canToggleMacSearch, onBackspaceOnEmpty: onBackspaceOnEmpty)
+        Coordinator(self)
     }
 
-    func makeNSView(context: Context) -> MonitorView {
-        let view = MonitorView()
-        view.coordinator = context.coordinator
-        return view
+    func makeNSView(context: Context) -> SearchTextField {
+        let field = SearchTextField()
+        field.isEditable = true
+        field.isBordered = false
+        field.drawsBackground = false
+        field.focusRingType = .none
+        field.font = .systemFont(ofSize: 14.5)
+        field.usesSingleLineMode = true
+        field.lineBreakMode = .byTruncatingTail
+        field.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        field.placeholderString = placeholder
+        field.stringValue = text
+        field.delegate = context.coordinator
+        field.isPresented = isPresented
+        field.requestFocus(focusRequest)
+        return field
     }
 
-    func updateNSView(_ nsView: MonitorView, context: Context) {
-        context.coordinator.canToggleMacSearch = canToggleMacSearch
-        context.coordinator.onBackspaceOnEmpty = onBackspaceOnEmpty
-        context.coordinator.attach(to: nsView.window)
+    func updateNSView(_ field: SearchTextField, context: Context) {
+        context.coordinator.parent = self
+        field.placeholderString = placeholder
+        if let editor = field.currentEditor() as? NSTextView {
+            if !editor.hasMarkedText(), editor.string != text {
+                editor.string = text
+            }
+        } else if field.stringValue != text {
+            field.stringValue = text
+        }
+        field.isPresented = isPresented
+        field.requestFocus(focusRequest)
     }
 
-    final class MonitorView: NSView {
-        weak var coordinator: Coordinator?
+    final class SearchTextField: NSTextField {
+        var isPresented: () -> Bool = { false }
+        private var focusRequest: Int?
 
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
-            coordinator?.attach(to: window)
+            scheduleFocus()
+        }
+
+        func requestFocus(_ request: Int) {
+            guard focusRequest != request else { return }
+            focusRequest = request
+            scheduleFocus()
+        }
+
+        private func scheduleFocus() {
+            guard let window, let focusRequest else { return }
+            DispatchQueue.main.async { [weak self, weak window] in
+                guard let self, let window else { return }
+                self.takeFocus(in: window, request: focusRequest)
+                // A document view can finish restoring its responder during the overlay update.
+                DispatchQueue.main.async { [weak self, weak window] in
+                    guard let self, let window else { return }
+                    self.takeFocus(in: window, request: focusRequest)
+                }
+            }
+        }
+
+        private func takeFocus(in window: NSWindow, request: Int) {
+            guard self.window === window, focusRequest == request, isPresented() else { return }
+            if window.firstResponder === self { return }
+            if let editor = currentEditor(), window.firstResponder === editor { return }
+            guard window.makeFirstResponder(self), let editor = currentEditor() else { return }
+            editor.selectedRange = NSRange(location: (editor.string as NSString).length, length: 0)
         }
     }
 
     @MainActor
-    final class Coordinator {
-        var canToggleMacSearch: () -> Bool
-        var onBackspaceOnEmpty: () -> Void
-        private weak var observedWindow: NSWindow?
-        nonisolated(unsafe) private var monitor: Any?
+    final class Coordinator: NSObject, NSTextFieldDelegate {
+        var parent: QuickOpenSearchField
 
-        init(canToggleMacSearch: @escaping () -> Bool, onBackspaceOnEmpty: @escaping () -> Void) {
-            self.canToggleMacSearch = canToggleMacSearch
-            self.onBackspaceOnEmpty = onBackspaceOnEmpty
+        init(_ parent: QuickOpenSearchField) {
+            self.parent = parent
         }
 
-        deinit {
-            if let monitor {
-                NSEvent.removeMonitor(monitor)
-            }
+        func controlTextDidChange(_ notification: Notification) {
+            guard let field = notification.object as? NSTextField else { return }
+            parent.text = field.currentEditor()?.string ?? field.stringValue
         }
 
-        func attach(to window: NSWindow?) {
-            guard let window, observedWindow !== window else { return }
-            observedWindow = window
-            if monitor == nil {
-                monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
-                    guard let self,
-                          let win = self.observedWindow,
-                          event.window === win else {
-                        return event
-                    }
-                    let modifiers = event.modifierFlags
-                        .intersection(.deviceIndependentFlagsMask)
-                        .intersection([.command, .option, .control, .shift])
-                    if event.keyCode == 51 && modifiers.isEmpty && self.canToggleMacSearch() {
-                        self.onBackspaceOnEmpty()
-                        return nil
-                    }
-                    return event
-                }
+        func control(_ control: NSControl, textView: NSTextView, doCommandBy command: Selector) -> Bool {
+            guard !textView.hasMarkedText() else { return false }
+            switch command {
+            case #selector(NSResponder.moveDown(_:)):
+                parent.onStep(1)
+            case #selector(NSResponder.moveUp(_:)):
+                parent.onStep(-1)
+            case #selector(NSResponder.insertNewline(_:)):
+                parent.onSubmit(NSEvent.modifierFlags.contains(.command))
+            case #selector(NSResponder.cancelOperation(_:)):
+                parent.onCancel()
+            case #selector(NSResponder.deleteBackward(_:)) where textView.string.isEmpty:
+                parent.onBackspaceOnEmpty()
+            default:
+                return false
             }
+            return true
         }
     }
 }

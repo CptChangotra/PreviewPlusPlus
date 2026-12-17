@@ -74,7 +74,12 @@ extension WorkspaceSessionController {
 
     public func openSearch(inFolder folderURL: URL? = nil) {
         scopedSearchFolderURL = folderURL?.standardizedFileURL
+        focusQuickOpen()
+    }
+
+    func focusQuickOpen() {
         isQuickOpenPresented = true
+        quickOpenFocusRequest += 1
     }
 
     public func openFind() {

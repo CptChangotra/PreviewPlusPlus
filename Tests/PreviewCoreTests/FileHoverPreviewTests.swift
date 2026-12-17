@@ -1,10 +1,19 @@
 import AppKit
 import PDFKit
-import PreviewCore
+@testable import PreviewCore
 import XCTest
 
 @MainActor
 final class FileHoverPreviewTests: XCTestCase {
+    func testHoverNameAndCommandPreviewAreExclusive() {
+        XCTAssertEqual(FileRowHoverPresentation(isHovering: true, modifiers: []), .fileName)
+        XCTAssertEqual(FileRowHoverPresentation(isHovering: true, modifiers: [.command]), .preview)
+        XCTAssertEqual(FileRowHoverPresentation(isHovering: true, modifiers: [.command, .shift]), .preview)
+        XCTAssertEqual(FileRowHoverPresentation(isHovering: true, modifiers: [.shift]), .fileName)
+        XCTAssertEqual(FileRowHoverPresentation(isHovering: false, modifiers: [.command]), .none)
+        XCTAssertEqual(FileRowHoverPresentation(isHovering: false, modifiers: []), .none)
+    }
+
     func testTrackingZoneDetectsAnchorBufferPreviewAndOutsideAcrossAllDirections() {
         let anchor = CGRect(x: 100, y: 500, width: 180, height: 26)
         let rightPreview = CGRect(x: 300, y: 350, width: 420, height: 330)

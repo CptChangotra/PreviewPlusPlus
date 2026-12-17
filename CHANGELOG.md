@@ -2,6 +2,12 @@
 
 All notable changes to **Preview++** are documented in this file.
 
+## [1.3.1] - 2026-12-17
+
+- **Reduced RAM consumption to half** in a before-and-after check. Reopening an unchanged note reuses its cached HTML.
+- **Quick Open focuses the search field** when you press ⌘T. Press ⌘T again to bring the cursor back without clearing your query.
+- **Sidebar file names appear after 0.7 seconds** of hovering, including the extension. Hold ⌘ to switch from the name to the file preview without moving the pointer.
+
 ## [1.3.0] - 2026-12-17
 
 ### Window & Pane Resizing, Performance & Persistence

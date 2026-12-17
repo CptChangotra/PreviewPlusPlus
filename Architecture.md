@@ -1,6 +1,6 @@
 # Preview++ Architecture
 
-**Preview++** (`v1.2.2`) is a native **macOS 26.0+ (Tahoe)** PDF annotator, Markdown/LaTeX workspace, EPUB reader, image viewer, and `ppp` CLI built as a **Swift 6.2** package ([Package.swift](Package.swift), `PreviewPlusPlusKit`) with **zero third-party Swift package dependencies**.
+**Preview++** is a native **macOS 26.0+ (Tahoe)** PDF annotator, Markdown/LaTeX workspace, EPUB reader, image viewer, and `ppp` CLI built as a **Swift 6.2** package ([Package.swift](Package.swift), `PreviewPlusPlusKit`) with **zero third-party Swift package dependencies**.
 
 The architecture enforces strict dependency boundaries:
 - **6 library targets** (`PreviewCore`, `PreviewPDF`, `PreviewMarkdown`, `PreviewEPUB`, `PreviewImage`, `PreviewAI`)

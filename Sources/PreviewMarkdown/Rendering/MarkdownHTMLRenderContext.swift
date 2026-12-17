@@ -20,6 +20,12 @@ public struct MarkdownHTMLRenderContext: Sendable {
     public let renderHTML: Bool
     public let resolveImageURL: (@Sendable (String, Bool) -> URL?)?
     public let resolveLinkMeta: (@Sendable (String, Bool) -> MarkdownResolvedLinkMeta)?
+    var onExternalDependency: (@Sendable () -> Void)?
+
+    func linkMeta(for target: String, isWikilink: Bool) -> MarkdownResolvedLinkMeta? {
+        onExternalDependency?()
+        return resolveLinkMeta?(target, isWikilink)
+    }
 
     public init(
         baseDirectoryURL: URL? = nil,

@@ -175,7 +175,7 @@ struct TopTabBarView: View {
 
                         HStack(alignment: .center, spacing: 5) {
                             Button {
-                                session.isQuickOpenPresented = true
+                                session.focusQuickOpen()
                             } label: {
                                 Image(systemName: "plus")
                                     .font(.system(size: 11.5, weight: .medium))

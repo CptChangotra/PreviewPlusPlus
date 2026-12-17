@@ -213,16 +213,19 @@ public struct MarkdownWebPreviewView: NSViewRepresentable {
                 do { try await Task.sleep(for: .milliseconds(80)) }
                 catch { return }
             }
+            let worker = Task.detached(priority: .userInitiated) {
+                MarkdownPreviewHTMLCache.shared.body(for: source, context: context) { renderContext in
+                    MarkdownHTMLRenderer(context: renderContext).renderBodyHTML(source)
+                }
+            }
+            let bodyHTML = await withTaskCancellationHandler {
+                await worker.value
+            } onCancel: {
+                worker.cancel()
+            }
+            guard !Task.isCancelled else { return }
+
             if canPatchIncremental, let webView {
-                let worker = Task.detached(priority: .userInitiated) {
-                    MarkdownHTMLRenderer(context: context).renderBodyHTML(source)
-                }
-                let bodyHTML = await withTaskCancellationHandler {
-                    await worker.value
-                } onCancel: {
-                    worker.cancel()
-                }
-                guard !Task.isCancelled else { return }
                 if let encoded = try? JSONEncoder().encode(bodyHTML),
                    let jsonString = String(data: encoded, encoding: .utf8) {
                     let patchScript = """
@@ -237,6 +240,7 @@ public struct MarkdownWebPreviewView: NSViewRepresentable {
                     })();
                     """
                     let patched = (try? await webView.evaluateJavaScript(patchScript) as? Bool) ?? false
+                    guard !Task.isCancelled else { return }
                     if patched {
                         coordinator.restoreDetailsOpenState(in: webView)
                         coordinator.pdfEmbeds.clear()
@@ -256,14 +260,10 @@ public struct MarkdownWebPreviewView: NSViewRepresentable {
                 }
             }
 
-            let worker = Task.detached(priority: .userInitiated) {
-                MarkdownHTMLRenderer(context: context).renderDocument(source, title: documentTitle)
+            let document = Task.detached(priority: .userInitiated) {
+                MarkdownHTMLRenderer(context: context).renderDocument(bodyHTML: bodyHTML, title: documentTitle)
             }
-            let html = await withTaskCancellationHandler {
-                await worker.value
-            } onCancel: {
-                worker.cancel()
-            }
+            let html = await document.value
             guard !Task.isCancelled else { return }
             coordinator.hasFinishedInitialLoad = false
             coordinator.pdfEmbeds.clear()
