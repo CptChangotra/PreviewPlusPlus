@@ -29,6 +29,8 @@ extension PDFCanvasView {
         }
         var lastRecognizedPages: [Int: [RecognizedTextLine]] = [:]
         var cachedSearchMatches: [SearchMatch] = []
+        weak var observedPDFView: InteractivePDFView?
+        var isLiveResizing = false
         var isApplyingAutoFit = false
         var skipNextAnnotationCacheRefresh = false
         var needsOpenZoom = false
@@ -61,6 +63,7 @@ extension PDFCanvasView {
 
         func makePDFView() -> InteractivePDFView {
             let pdfView = InteractivePDFView()
+            observedPDFView = pdfView
             let parent = self.parent
             clickMonitor = DocumentClickMonitor(view: pdfView, onClick: parent.onDocumentClick)
             pdfView.autoScales = false
@@ -104,6 +107,30 @@ extension PDFCanvasView {
                 name: NSView.frameDidChangeNotification,
                 object: pdfView
             )
+            NotificationCenter.default.addObserver(
+                self,
+                selector: #selector(handleLiveResizeWillStart(_:)),
+                name: NSWindow.willStartLiveResizeNotification,
+                object: nil
+            )
+            NotificationCenter.default.addObserver(
+                self,
+                selector: #selector(handleLiveResizeDidEnd(_:)),
+                name: NSWindow.didEndLiveResizeNotification,
+                object: nil
+            )
+            NotificationCenter.default.addObserver(
+                self,
+                selector: #selector(handleLiveResizeWillStart(_:)),
+                name: .previewPlusPlusDividerLiveResizeWillStart,
+                object: nil
+            )
+            NotificationCenter.default.addObserver(
+                self,
+                selector: #selector(handleLiveResizeDidEnd(_:)),
+                name: .previewPlusPlusDividerLiveResizeDidEnd,
+                object: nil
+            )
 
             return pdfView
         }
@@ -125,7 +152,13 @@ extension PDFCanvasView {
             CATransaction.setDisableActions(true)
             defer { CATransaction.commit() }
 
-            updatePageOverlays()
+            let liveResizeActive = isLiveResizing || pdfView.inLiveResize
+            let sameDocAndSearch = pdfView.document === configuration.document
+                && lastRevision == configuration.documentRevision
+                && lastSearchQuery == configuration.searchQuery
+            if !(liveResizeActive && sameDocAndSearch) {
+                updatePageOverlays()
+            }
             let previousMode = pdfView.interactionMode
             pdfView.interactionMode = configuration.interactionMode
             if previousMode != configuration.interactionMode {
@@ -154,7 +187,9 @@ extension PDFCanvasView {
 
             updateDocument(in: pdfView)
             updateZoom(in: pdfView, layoutChanged: layoutChanged)
-            updateSearch(in: pdfView)
+            if !(liveResizeActive && sameDocAndSearch) {
+                updateSearch(in: pdfView)
+            }
             pdfView.isActivePane = configuration.isFocused && configuration.document?.isLocked == false
             if configuration.imageObjectSession == nil && pdfView.activeImageInteraction == nil {
                 pdfView.endLiveImageTransformIfNeeded()

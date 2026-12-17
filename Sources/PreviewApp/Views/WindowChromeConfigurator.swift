@@ -20,6 +20,7 @@ struct WindowChromeConfigurator: NSViewRepresentable {
     var onControlReleased: () -> Void
     var onUndoStateChanged: () -> Void
     var onWindowAttached: (NSWindow) -> Void
+    var onWindowFrameChanged: (NSWindow) -> Void
     var onWindowClosed: () -> Void
 
     init(
@@ -39,6 +40,7 @@ struct WindowChromeConfigurator: NSViewRepresentable {
         onControlReleased: @escaping () -> Void = {},
         onUndoStateChanged: @escaping () -> Void = {},
         onWindowAttached: @escaping (NSWindow) -> Void = { _ in },
+        onWindowFrameChanged: @escaping (NSWindow) -> Void = { _ in },
         onWindowClosed: @escaping () -> Void = {}
     ) {
         self.titleBarHeight = titleBarHeight
@@ -57,6 +59,7 @@ struct WindowChromeConfigurator: NSViewRepresentable {
         self.onControlReleased = onControlReleased
         self.onUndoStateChanged = onUndoStateChanged
         self.onWindowAttached = onWindowAttached
+        self.onWindowFrameChanged = onWindowFrameChanged
         self.onWindowClosed = onWindowClosed
     }
 
@@ -78,6 +81,7 @@ struct WindowChromeConfigurator: NSViewRepresentable {
             onControlReleased: onControlReleased,
             onUndoStateChanged: onUndoStateChanged,
             onWindowAttached: onWindowAttached,
+            onWindowFrameChanged: onWindowFrameChanged,
             onWindowClosed: onWindowClosed
         )
     }
@@ -105,11 +109,14 @@ struct WindowChromeConfigurator: NSViewRepresentable {
         context.coordinator.onControlReleased = onControlReleased
         context.coordinator.onUndoStateChanged = onUndoStateChanged
         context.coordinator.onWindowAttached = onWindowAttached
+        context.coordinator.onWindowFrameChanged = onWindowFrameChanged
         context.coordinator.onWindowClosed = onWindowClosed
         if let window = nsView.window {
             context.coordinator.attach(to: window)
             context.coordinator.alignTrafficLights(in: window)
-            context.coordinator.scheduleTrafficLightAlignment(in: window)
+            if !window.inLiveResize {
+                context.coordinator.scheduleTrafficLightAlignment(in: window)
+            }
         }
     }
 
@@ -131,6 +138,7 @@ struct WindowChromeConfigurator: NSViewRepresentable {
         var onControlReleased: () -> Void
         var onUndoStateChanged: () -> Void
         var onWindowAttached: (NSWindow) -> Void
+        var onWindowFrameChanged: (NSWindow) -> Void
         var onWindowClosed: () -> Void
         private weak var observedWindow: NSWindow?
         private weak var observedTitlebarSuperview: NSView?
@@ -170,6 +178,7 @@ struct WindowChromeConfigurator: NSViewRepresentable {
             onControlReleased: @escaping () -> Void,
             onUndoStateChanged: @escaping () -> Void,
             onWindowAttached: @escaping (NSWindow) -> Void,
+            onWindowFrameChanged: @escaping (NSWindow) -> Void,
             onWindowClosed: @escaping () -> Void
         ) {
             self.titleBarHeight = titleBarHeight
@@ -188,6 +197,7 @@ struct WindowChromeConfigurator: NSViewRepresentable {
             self.onControlReleased = onControlReleased
             self.onUndoStateChanged = onUndoStateChanged
             self.onWindowAttached = onWindowAttached
+            self.onWindowFrameChanged = onWindowFrameChanged
             self.onWindowClosed = onWindowClosed
         }
 
@@ -241,6 +251,8 @@ struct WindowChromeConfigurator: NSViewRepresentable {
                 let center = NotificationCenter.default
                 let names: [Notification.Name] = [
                     NSWindow.didResizeNotification,
+                    NSWindow.didMoveNotification,
+                    NSWindow.didEndLiveResizeNotification,
                     NSWindow.didChangeScreenNotification,
                     NSWindow.willEnterFullScreenNotification,
                     NSWindow.willExitFullScreenNotification,
@@ -262,6 +274,7 @@ struct WindowChromeConfigurator: NSViewRepresentable {
                                 self.onBecomeKey()
                                 self.scheduleTrafficLightAlignment(in: window)
                             case NSWindow.willCloseNotification:
+                                self.onWindowFrameChanged(window)
                                 self.onWindowClosed()
                                 return
                             case NSWindow.willEnterFullScreenNotification, NSWindow.willExitFullScreenNotification:
@@ -276,10 +289,16 @@ struct WindowChromeConfigurator: NSViewRepresentable {
                                 self.installTrafficLightObservers(for: window)
                                 self.alignTrafficLights(in: window)
                                 self.scheduleTrafficLightAlignment(in: window)
-                            case NSWindow.didChangeScreenNotification, NSWindow.didResizeNotification:
+                            case NSWindow.didMoveNotification, NSWindow.didEndLiveResizeNotification:
+                                self.onWindowFrameChanged(window)
+                            case NSWindow.didChangeScreenNotification:
                                 self.notifyFullScreenState(for: window)
                                 self.alignTrafficLights(in: window)
                                 self.scheduleTrafficLightAlignment(in: window)
+                                self.onWindowFrameChanged(window)
+                            case NSWindow.didResizeNotification:
+                                self.notifyFullScreenState(for: window)
+                                self.alignTrafficLights(in: window)
                             default:
                                 break
                             }

@@ -357,6 +357,21 @@ extension WorkspaceStore {
                 try db.execute("INSERT INTO schema_version (version) VALUES (15);")
             }
         }
+
+        if currentVersion < 16 {
+            try db.inTransaction {
+                for table in ["workspace_ui_state", "group_ui_state"] {
+                    try addColumnIfMissing(table: table, column: "window_x", definition: "REAL")
+                    try addColumnIfMissing(table: table, column: "window_y", definition: "REAL")
+                    try addColumnIfMissing(table: table, column: "window_width", definition: "REAL")
+                    try addColumnIfMissing(table: table, column: "window_height", definition: "REAL")
+                    try addColumnIfMissing(table: table, column: "is_full_screen", definition: "INTEGER NOT NULL DEFAULT 0")
+                    try addColumnIfMissing(table: table, column: "left_sidebar_width", definition: "REAL NOT NULL DEFAULT 244")
+                    try addColumnIfMissing(table: table, column: "right_inspector_width", definition: "REAL NOT NULL DEFAULT 252")
+                }
+                try db.execute("INSERT INTO schema_version (version) VALUES (16);")
+            }
+        }
     }
 
     private func migrateLegacySplit(tabs: String, panes: String, scope: String) throws {

@@ -231,6 +231,13 @@ public struct SQLiteRow {
         sqlite3_column_double(statement, index)
     }
 
+    public func optionalDouble(at index: Int32) -> Double? {
+        guard sqlite3_column_type(statement, index) != SQLITE_NULL else {
+            return nil
+        }
+        return sqlite3_column_double(statement, index)
+    }
+
     public func bool(at index: Int32) -> Bool {
         sqlite3_column_int64(statement, index) != 0
     }

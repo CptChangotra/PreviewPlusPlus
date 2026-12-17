@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import PreviewCore
 
@@ -5,13 +6,49 @@ extension WorkspaceSessionController {
     func canDragWindow(at point: CGPoint) -> Bool {
         guard !isWorkspaceSwitcherPresented, !isQuickOpenPresented, !isTabSwitcherPresented,
               !(isWorkspaceAutoOpenActive && tabs.isEmpty) else { return false }
-        return TitleBarHitRegion.isEmptySpace(at: point, regions: titleBarHitRegions)
+        return TitleBarHitRegion.isEmptySpace(at: point, regions: titleBarRegionsBox.allRegions)
     }
 
     private func persistedUIState() -> WorkspaceUIState {
         var state = uiState
         state.focusedPaneID = state.activeTabID
         return state
+    }
+
+    func scheduleWindowGeometrySave(for window: NSWindow) {
+        guard !window.inLiveResize,
+              !window.styleMask.contains(.fullScreen),
+              !isFullScreen else { return }
+        let frame = window.frame
+        guard frame.width > 0, frame.height > 0 else { return }
+        windowFrameSaveTask?.cancel()
+        windowFrameSaveTask = Task { @MainActor [weak self, weak window] in
+            do {
+                try await Task.sleep(for: .milliseconds(300))
+            } catch {
+                return
+            }
+            guard !Task.isCancelled, let self else { return }
+            if let window, window.inLiveResize || window.styleMask.contains(.fullScreen) {
+                return
+            }
+            self.commitWindowFrame(frame)
+        }
+    }
+
+    func flushWindowGeometrySave(for window: NSWindow) {
+        windowFrameSaveTask?.cancel()
+        windowFrameSaveTask = nil
+        guard !window.styleMask.contains(.fullScreen), !isFullScreen else { return }
+        let frame = window.frame
+        guard frame.width > 0, frame.height > 0 else { return }
+        commitWindowFrame(frame)
+    }
+
+    private func commitWindowFrame(_ frame: CGRect) {
+        uiState.windowFrame = frame
+        try? coordinator.store.saveLastWindowFrame(frame)
+        saveUIState()
     }
 
     func persistTabsAndUI() {

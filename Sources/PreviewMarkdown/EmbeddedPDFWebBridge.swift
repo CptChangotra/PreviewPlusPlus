@@ -66,15 +66,20 @@ final class EmbeddedPDFWebBridge: NSObject, WKScriptMessageHandler {
                 window.webkit.messageHandlers.previewPDFEmbeds.postMessage(cards);
             };
             let pending = false;
+            let resizeTimer = null;
             const update = () => {
                 if (pending) return;
                 pending = true;
                 requestAnimationFrame(() => { pending = false; publish(); });
             };
+            const debouncedResize = () => {
+                clearTimeout(resizeTimer);
+                resizeTimer = setTimeout(update, 120);
+            };
             globalThis.previewPDFLayout = update;
             addEventListener('scroll', update, { passive: true });
-            addEventListener('resize', update, { passive: true });
-            new ResizeObserver(update).observe(document.body);
+            addEventListener('resize', debouncedResize, { passive: true });
+            new ResizeObserver(debouncedResize).observe(document.body);
             publish();
         })();
         """#, in: nil, in: Self.world) { _ in }

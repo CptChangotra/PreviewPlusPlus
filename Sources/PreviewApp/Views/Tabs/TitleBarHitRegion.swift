@@ -33,24 +33,48 @@ struct TitleBarHitRegion: Equatable, Sendable {
     }
 }
 
-struct TitleBarHitRegionKey: PreferenceKey {
-    static let defaultValue: [TitleBarHitRegion] = []
+/// Non-observable container for titlebar hit-test rectangles so geometry updates during
+/// window/divider resize never trigger SwiftUI preference reductions or view invalidations.
+@MainActor
+final class TitleBarRegionsBox {
+    var regionsByID: [UUID: TitleBarHitRegion] = [:]
 
-    static func reduce(value: inout [TitleBarHitRegion], nextValue: () -> [TitleBarHitRegion]) {
-        value.append(contentsOf: nextValue())
+    var allRegions: [TitleBarHitRegion] {
+        Array(regionsByID.values)
+    }
+}
+
+private struct TitleBarRegionsBoxKey: EnvironmentKey {
+    static let defaultValue: TitleBarRegionsBox? = nil
+}
+
+extension EnvironmentValues {
+    var titleBarRegionsBox: TitleBarRegionsBox? {
+        get { self[TitleBarRegionsBoxKey.self] }
+        set { self[TitleBarRegionsBoxKey.self] = newValue }
+    }
+}
+
+private struct TitleBarRegionRecorder: ViewModifier {
+    @Environment(\.titleBarRegionsBox) private var box
+    let kind: TitleBarHitRegion.Kind
+    @State private var regionID = UUID()
+
+    func body(content: Content) -> some View {
+        content
+            .onGeometryChange(for: CGRect.self) { proxy in
+                proxy.frame(in: .named("previewTitleBar"))
+            } action: { frame in
+                box?.regionsByID[regionID] = TitleBarHitRegion(kind: kind, frame: frame)
+            }
+            .onDisappear {
+                box?.regionsByID.removeValue(forKey: regionID)
+            }
     }
 }
 
 extension View {
     func registerTitleBarRegion(_ kind: TitleBarHitRegion.Kind) -> some View {
-        background {
-            GeometryReader { proxy in
-                Color.clear
-                    .preference(key: TitleBarHitRegionKey.self, value: [
-                        TitleBarHitRegion(kind: kind, frame: proxy.frame(in: .named("previewTitleBar")))
-                    ])
-                    .allowsHitTesting(false)
-            }
-        }
+        modifier(TitleBarRegionRecorder(kind: kind))
     }
 }

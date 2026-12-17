@@ -178,4 +178,62 @@ public struct WindowPlacementCalculator: Sendable {
             height: floor(height)
         )
     }
+
+    /// Clamps a saved window frame onto the nearest visible screen while enforcing `minimumSize`.
+    /// Prevents windows saved on a disconnected external monitor from opening off-screen.
+    public static func clampedFrame(
+        _ savedFrame: CGRect,
+        visibleScreens: [CGRect],
+        minimumSize: CGSize = defaultMinimumSize
+    ) -> CGRect {
+        let screens = visibleScreens.filter { $0.width > 0 && $0.height > 0 }
+        let safeWidth = savedFrame.width.isFinite ? max(savedFrame.width, minimumSize.width) : defaultPreferredSize.width
+        let safeHeight = savedFrame.height.isFinite ? max(savedFrame.height, minimumSize.height) : defaultPreferredSize.height
+
+        guard !screens.isEmpty else {
+            return CGRect(
+                x: savedFrame.origin.x.isFinite ? floor(savedFrame.origin.x) : 0,
+                y: savedFrame.origin.y.isFinite ? floor(savedFrame.origin.y) : 0,
+                width: floor(safeWidth),
+                height: floor(safeHeight)
+            )
+        }
+
+        let targetScreen = bestMatchingScreen(for: savedFrame, among: screens)
+        let clampedW = min(max(safeWidth, min(minimumSize.width, floor(targetScreen.width))), floor(targetScreen.width))
+        let clampedH = min(max(safeHeight, min(minimumSize.height, floor(targetScreen.height))), floor(targetScreen.height))
+        let origin = CGPoint(
+            x: savedFrame.origin.x.isFinite ? savedFrame.origin.x : targetScreen.minX,
+            y: savedFrame.origin.y.isFinite ? savedFrame.origin.y : targetScreen.minY
+        )
+        return clampedRect(size: CGSize(width: clampedW, height: clampedH), origin: origin, in: targetScreen)
+    }
+
+    private static func bestMatchingScreen(for frame: CGRect, among screens: [CGRect]) -> CGRect {
+        var bestIntersecting: (screen: CGRect, area: CGFloat)?
+        for screen in screens {
+            let intersection = screen.intersection(frame)
+            guard !intersection.isNull, intersection.width > 0, intersection.height > 0 else { continue }
+            let area = intersection.width * intersection.height
+            if bestIntersecting == nil || area > bestIntersecting!.area {
+                bestIntersecting = (screen, area)
+            }
+        }
+        if let bestIntersecting {
+            return bestIntersecting.screen
+        }
+
+        let centerX = frame.origin.x.isFinite && frame.size.width.isFinite ? frame.midX : screens[0].midX
+        let centerY = frame.origin.y.isFinite && frame.size.height.isFinite ? frame.midY : screens[0].midY
+        return screens.min { lhs, rhs in
+            let dL = hypot(lhs.midX - centerX, lhs.midY - centerY)
+            let dR = hypot(rhs.midX - centerX, rhs.midY - centerY)
+            return dL < dR
+        } ?? screens[0]
+    }
+}
+
+public extension Notification.Name {
+    static let previewPlusPlusDividerLiveResizeWillStart = Notification.Name("PreviewPlusPlus.DividerLiveResizeWillStart")
+    static let previewPlusPlusDividerLiveResizeDidEnd = Notification.Name("PreviewPlusPlus.DividerLiveResizeDidEnd")
 }

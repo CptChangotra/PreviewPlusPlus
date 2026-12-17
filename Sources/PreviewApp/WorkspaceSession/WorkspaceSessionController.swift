@@ -21,7 +21,7 @@ public final class WorkspaceSessionController {
     let tabDragController = TabStripDragController()
     var lastActiveSplitGroupID: UUID?
     var preferredLeadingPaneID: UUID?
-    public var availableCanvasWidth: CGFloat = 960
+    @ObservationIgnored public var availableCanvasWidth: CGFloat = 960
     public let minimumPaneWidth: CGFloat = SplitPaneLayoutCalculator.defaultMinimumPaneWidth
     public let layoutCalculator = SplitPaneLayoutCalculator()
     public var recentTabIDs: [UUID] = []
@@ -47,6 +47,7 @@ public final class WorkspaceSessionController {
     var workspaceChoiceFiles: [URL] = []
     @ObservationIgnored var workspaceAutoOpenTask: Task<Void, Never>?
     @ObservationIgnored var scrollSaveTask: Task<Void, Never>?
+    @ObservationIgnored nonisolated(unsafe) var windowFrameSaveTask: Task<Void, Never>?
 
     public var isTemporaryWindow: Bool
     public var isFullScreen = false {
@@ -60,7 +61,16 @@ public final class WorkspaceSessionController {
     var leftSidebarOverlay: SideIslandOverlay = .hidden
     var rightInspectorOverlay: SideIslandOverlay = .hidden
     public var permissionDeniedFolderURL: URL?
-    @ObservationIgnored var titleBarHitRegions: [TitleBarHitRegion] = []
+    @ObservationIgnored let titleBarRegionsBox = TitleBarRegionsBox()
+    var titleBarHitRegions: [TitleBarHitRegion] {
+        get { titleBarRegionsBox.allRegions }
+        set {
+            titleBarRegionsBox.regionsByID.removeAll()
+            for region in newValue {
+                titleBarRegionsBox.regionsByID[UUID()] = region
+            }
+        }
+    }
 
     public var isNewGroupSheetPresented = false
     public var isMarkdownPDFExportSheetPresented = false
@@ -334,6 +344,7 @@ public final class WorkspaceSessionController {
             NotificationCenter.default.removeObserver(appActiveObserver)
         }
         fileTreeRefreshTask?.cancel()
+        windowFrameSaveTask?.cancel()
         for task in epubLoadTasks.values { task.cancel() }
         for task in digestTasks.values { task.cancel() }
         for task in pdfSnapshotTasks.values { task.cancel() }

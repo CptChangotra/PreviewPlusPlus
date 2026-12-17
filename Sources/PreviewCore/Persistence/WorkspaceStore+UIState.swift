@@ -1,7 +1,17 @@
+import CoreGraphics
 import Foundation
 
 extension WorkspaceStore {
     // MARK: - Workspace UI State
+
+    static func decodeWindowFrame(x: Double?, y: Double?, width: Double?, height: Double?) -> CGRect? {
+        guard let x, let y, let width, let height,
+              x.isFinite, y.isFinite, width.isFinite, height.isFinite,
+              width > 0, height > 0 else {
+            return nil
+        }
+        return CGRect(x: x, y: y, width: width, height: height)
+    }
 
     public func fetchUIState(
         for workspaceID: UUID,
@@ -10,11 +20,21 @@ extension WorkspaceStore {
     ) throws -> WorkspaceUIState {
         let rows = try db.query("""
             SELECT active_tab_id, focused_pane_id, left_sidebar_visible, right_inspector_visible,
-                   active_tag_filter, left_scroll_offset, right_scroll_offset
+                   active_tag_filter, left_scroll_offset, right_scroll_offset,
+                   window_x, window_y, window_width, window_height,
+                   is_full_screen, left_sidebar_width, right_inspector_width
             FROM workspace_ui_state
             WHERE workspace_id = ?;
             """, bindings: [.text(workspaceID.uuidString)]) { row in
-            WorkspaceUIState(
+            let frame = Self.decodeWindowFrame(
+                x: row.optionalDouble(at: 7),
+                y: row.optionalDouble(at: 8),
+                width: row.optionalDouble(at: 9),
+                height: row.optionalDouble(at: 10)
+            )
+            let leftW = row.optionalDouble(at: 12) ?? WorkspaceUIState.defaultLeftSidebarWidth
+            let rightW = row.optionalDouble(at: 13) ?? WorkspaceUIState.defaultRightInspectorWidth
+            return WorkspaceUIState(
                 workspaceID: workspaceID,
                 activeTabID: row.string(at: 0).flatMap(UUID.init(uuidString:)),
                 focusedPaneID: row.string(at: 1).flatMap(UUID.init(uuidString:)),
@@ -22,7 +42,11 @@ extension WorkspaceStore {
                 isRightInspectorVisible: row.bool(at: 3),
                 activeTagFilter: row.string(at: 4).flatMap(DocumentTag.init(rawValue:)),
                 leftScrollOffsetY: row.double(at: 5),
-                rightScrollOffsetY: row.double(at: 6)
+                rightScrollOffsetY: row.double(at: 6),
+                windowFrame: frame,
+                isFullScreen: row.bool(at: 11),
+                leftSidebarWidth: leftW > 0 ? leftW : WorkspaceUIState.defaultLeftSidebarWidth,
+                rightInspectorWidth: rightW > 0 ? rightW : WorkspaceUIState.defaultRightInspectorWidth
             )
         }
         return rows.first ?? WorkspaceUIState(
@@ -36,8 +60,10 @@ extension WorkspaceStore {
         try db.execute("""
             INSERT INTO workspace_ui_state (
                 workspace_id, active_tab_id, focused_pane_id, left_sidebar_visible,
-                right_inspector_visible, active_tag_filter, left_scroll_offset, right_scroll_offset
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                right_inspector_visible, active_tag_filter, left_scroll_offset, right_scroll_offset,
+                window_x, window_y, window_width, window_height,
+                is_full_screen, left_sidebar_width, right_inspector_width
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(workspace_id) DO UPDATE SET
                 active_tab_id = excluded.active_tab_id,
                 focused_pane_id = excluded.focused_pane_id,
@@ -45,7 +71,14 @@ extension WorkspaceStore {
                 right_inspector_visible = excluded.right_inspector_visible,
                 active_tag_filter = excluded.active_tag_filter,
                 left_scroll_offset = excluded.left_scroll_offset,
-                right_scroll_offset = excluded.right_scroll_offset;
+                right_scroll_offset = excluded.right_scroll_offset,
+                window_x = excluded.window_x,
+                window_y = excluded.window_y,
+                window_width = excluded.window_width,
+                window_height = excluded.window_height,
+                is_full_screen = excluded.is_full_screen,
+                left_sidebar_width = excluded.left_sidebar_width,
+                right_inspector_width = excluded.right_inspector_width;
             """, bindings: [
                 .text(state.workspaceID.uuidString),
                 state.activeTabID.map { .text($0.uuidString) } ?? .null,
@@ -54,7 +87,14 @@ extension WorkspaceStore {
                 .integer(state.isRightInspectorVisible ? 1 : 0),
                 state.activeTagFilter.map { .text($0.rawValue) } ?? .null,
                 .real(state.leftScrollOffsetY),
-                .real(state.rightScrollOffsetY)
+                .real(state.rightScrollOffsetY),
+                state.windowFrame.map { .real(Double($0.origin.x)) } ?? .null,
+                state.windowFrame.map { .real(Double($0.origin.y)) } ?? .null,
+                state.windowFrame.map { .real(Double($0.size.width)) } ?? .null,
+                state.windowFrame.map { .real(Double($0.size.height)) } ?? .null,
+                .integer(state.isFullScreen ? 1 : 0),
+                .real(state.leftSidebarWidth),
+                .real(state.rightInspectorWidth)
             ])
     }
 

@@ -1,9 +1,13 @@
+import CoreGraphics
 import Foundation
 
 // MARK: - Workspace UI State
 
 /// Layout and session restoration state for a workspace window.
 public struct WorkspaceUIState: Codable, Hashable, Sendable {
+    public static let defaultLeftSidebarWidth: Double = 244
+    public static let defaultRightInspectorWidth: Double = 252
+
     public let workspaceID: UUID
     public var activeTabID: UUID?
     public var focusedPaneID: UUID?
@@ -12,6 +16,10 @@ public struct WorkspaceUIState: Codable, Hashable, Sendable {
     public var activeTagFilter: DocumentTag?
     public var leftScrollOffsetY: Double
     public var rightScrollOffsetY: Double
+    public var windowFrame: CGRect?
+    public var isFullScreen: Bool
+    public var leftSidebarWidth: Double
+    public var rightInspectorWidth: Double
 
     public init(
         workspaceID: UUID,
@@ -21,7 +29,11 @@ public struct WorkspaceUIState: Codable, Hashable, Sendable {
         isRightInspectorVisible: Bool = false,
         activeTagFilter: DocumentTag? = nil,
         leftScrollOffsetY: Double = 0,
-        rightScrollOffsetY: Double = 0
+        rightScrollOffsetY: Double = 0,
+        windowFrame: CGRect? = nil,
+        isFullScreen: Bool = false,
+        leftSidebarWidth: Double = WorkspaceUIState.defaultLeftSidebarWidth,
+        rightInspectorWidth: Double = WorkspaceUIState.defaultRightInspectorWidth
     ) {
         self.workspaceID = workspaceID
         self.activeTabID = activeTabID
@@ -31,6 +43,33 @@ public struct WorkspaceUIState: Codable, Hashable, Sendable {
         self.activeTagFilter = activeTagFilter
         self.leftScrollOffsetY = leftScrollOffsetY
         self.rightScrollOffsetY = rightScrollOffsetY
+        self.windowFrame = windowFrame
+        self.isFullScreen = isFullScreen
+        self.leftSidebarWidth = leftSidebarWidth
+        self.rightInspectorWidth = rightInspectorWidth
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(workspaceID)
+        hasher.combine(activeTabID)
+        hasher.combine(focusedPaneID)
+        hasher.combine(isLeftSidebarVisible)
+        hasher.combine(isRightInspectorVisible)
+        hasher.combine(activeTagFilter)
+        hasher.combine(leftScrollOffsetY)
+        hasher.combine(rightScrollOffsetY)
+        if let windowFrame {
+            hasher.combine(true)
+            hasher.combine(Double(windowFrame.origin.x))
+            hasher.combine(Double(windowFrame.origin.y))
+            hasher.combine(Double(windowFrame.size.width))
+            hasher.combine(Double(windowFrame.size.height))
+        } else {
+            hasher.combine(false)
+        }
+        hasher.combine(isFullScreen)
+        hasher.combine(leftSidebarWidth)
+        hasher.combine(rightInspectorWidth)
     }
 }
 
