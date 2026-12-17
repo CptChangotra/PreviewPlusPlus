@@ -8,6 +8,10 @@ extension WorkspaceSessionController {
         Self.mapPDFDisplayMode(tab.pdfLayout ?? defaultPDFDisplayMode)
     }
 
+    public func epubDisplayMode(for tab: TabState) -> DefaultPDFDisplayMode {
+        tab.pdfLayout ?? defaultPDFDisplayMode
+    }
+
     public static let pdfDisplayModes: [PDFDisplayMode] = [
         .singlePage,
         .singlePageContinuous,
@@ -16,7 +20,8 @@ extension WorkspaceSessionController {
     ]
 
     func setPDFDisplayMode(_ mode: PDFDisplayMode) {
-        guard let index = activeTabIndex, tabs[index].kind == .pdf,
+        guard let index = activeTabIndex,
+              tabs[index].kind == .pdf || tabs[index].kind == .epub,
               let layout = DefaultPDFDisplayMode.allCases.first(where: { Self.mapPDFDisplayMode($0) == mode }) else { return }
         tabs[index].pdfLayout = layout
         persistTabsAndUI()
@@ -63,9 +68,10 @@ extension WorkspaceSessionController {
     public func zoomToFitWidth() {
         guard let idx = activeTabIndex else { return }
         let tabID = tabs[idx].id
-        guard tabs[idx].kind == .pdf || tabs[idx].kind == .image else { return }
+        let kind = tabs[idx].kind
+        guard kind == .pdf || kind == .image || kind == .epub else { return }
         tabs[idx].zoomMode = .fitWidth
-        if tabs[idx].kind == .pdf {
+        if kind == .pdf {
             pdfFitWidthRevisions[tabID, default: 0] += 1
         }
         try? coordinator.store.updateTabPosition(
@@ -75,7 +81,7 @@ extension WorkspaceSessionController {
             zoomScale: tabs[idx].zoomScale,
             zoomMode: .fitWidth
         )
-        if let metrics = pdfFitMetricsByTab[tabID], tabs[idx].kind == .pdf {
+        if let metrics = pdfFitMetricsByTab[tabID], kind == .pdf {
             showStatus("Fit Width (\(Int((metrics.fitWidthScale * 100).rounded()))%)")
         } else {
             showStatus("Fit Width")
@@ -85,9 +91,10 @@ extension WorkspaceSessionController {
     public func zoomToFitHeight() {
         guard let idx = activeTabIndex else { return }
         let tabID = tabs[idx].id
-        guard tabs[idx].kind == .pdf || tabs[idx].kind == .image else { return }
+        let kind = tabs[idx].kind
+        guard kind == .pdf || kind == .image || kind == .epub else { return }
         tabs[idx].zoomMode = .fitPage
-        if tabs[idx].kind == .pdf {
+        if kind == .pdf {
             pdfFitHeightRevisions[tabID, default: 0] += 1
         }
         try? coordinator.store.updateTabPosition(
@@ -97,7 +104,7 @@ extension WorkspaceSessionController {
             zoomScale: tabs[idx].zoomScale,
             zoomMode: .fitPage
         )
-        if let metrics = pdfFitMetricsByTab[tabID], tabs[idx].kind == .pdf {
+        if let metrics = pdfFitMetricsByTab[tabID], kind == .pdf {
             showStatus("Fit Height (\(Int((metrics.fitHeightScale * 100).rounded()))%)")
         } else {
             showStatus("Fit Height")
@@ -154,14 +161,32 @@ extension WorkspaceSessionController {
                 zoomScale: tabs[idx].zoomScale,
                 zoomMode: tabs[idx].zoomMode
             )
-        case .markdown, .epub, .graph, .unsupported:
+        case .epub:
+            if fit {
+                tabs[idx].zoomMode = .fitPage
+            } else if reset {
+                tabs[idx].zoomMode = .custom
+                tabs[idx].zoomScale = 1.0
+            } else if let delta {
+                tabs[idx].zoomMode = .custom
+                let current = tab.zoomScale > 0.09 ? tab.zoomScale : 1.0
+                tabs[idx].zoomScale = min(max(current + delta, 0.5), 3.0)
+            }
+            try? coordinator.store.updateTabPosition(
+                tabID: tab.id,
+                pdfPageIndex: tabs[idx].pdfPageIndex,
+                scrollOffsetY: tabs[idx].scrollOffsetY,
+                zoomScale: tabs[idx].zoomScale,
+                zoomMode: tabs[idx].zoomMode
+            )
+        case .markdown, .graph, .unsupported:
             break
         }
     }
 
     public var canZoomActiveDocument: Bool {
         guard let kind = activeTab?.kind else { return false }
-        return kind == .pdf || kind == .image
+        return kind == .pdf || kind == .image || kind == .epub
     }
 
     public var activeZoomMode: TabZoomMode {

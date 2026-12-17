@@ -350,6 +350,7 @@ final class EmbeddedPDFBlockView: NSView {
                 let local = convert(event.locationInWindow, from: nil)
                 let point = pdfView.convert(event.locationInWindow, from: nil)
                 guard pdfView.bounds.contains(point),
+                      !pdfView.areaOfInterest(for: point).contains(.textArea),
                       !zoomPane.frame.contains(local),
                       !titleButton.frame.contains(local),
                       !grip.frame.contains(local) else {
@@ -737,8 +738,11 @@ final class EmbeddedPDFKitView: PDFView {
 
     override func mouseDown(with event: NSEvent) {
         if event.clickCount == 2, let block {
-            block.resetFit()
-            return
+            let point = convert(event.locationInWindow, from: nil)
+            if !areaOfInterest(for: point).contains(.textArea) {
+                block.resetFit()
+                return
+            }
         }
         super.mouseDown(with: event)
     }

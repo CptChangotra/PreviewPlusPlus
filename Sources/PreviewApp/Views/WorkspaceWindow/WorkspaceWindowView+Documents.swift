@@ -181,8 +181,28 @@ extension WorkspaceWindowView {
                     get: { session.epubChapterIndices[tab.id, default: 0] },
                     set: { session.setEPUBChapter($0, for: tab.id) }
                 )
+                let epubZoomBinding = Binding<Double>(
+                    get: { session.tabs.indices.contains(tabIndex) ? session.tabs[tabIndex].zoomScale : 1.0 },
+                    set: { newZoom in
+                        guard session.tabs.indices.contains(tabIndex) else { return }
+                        session.tabs[tabIndex].zoomScale = newZoom
+                        session.tabs[tabIndex].zoomMode = .custom
+                        try? session.coordinator.store.updateTabPosition(
+                            tabID: tab.id,
+                            pdfPageIndex: session.tabs[tabIndex].pdfPageIndex,
+                            scrollOffsetY: session.tabs[tabIndex].scrollOffsetY,
+                            zoomScale: newZoom,
+                            zoomMode: .custom
+                        )
+                    }
+                )
                 EPUBReaderView(
-                    document: epub, chapterIndex: chapterBinding, isFocused: isFocusedPane,
+                    document: epub,
+                    chapterIndex: chapterBinding,
+                    displayMode: session.epubDisplayMode(for: tab),
+                    zoomScale: epubZoomBinding,
+                    zoomMode: tab.zoomMode,
+                    isFocused: isFocusedPane,
                     onDocumentClick: { focusClickedPane(pane.id) },
                     revealRequest: session.epubSearchReveals[tab.id]
                 )

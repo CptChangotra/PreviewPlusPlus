@@ -27,8 +27,8 @@ struct WorkspaceWindowView: View {
     @State private var rightInspectorWidth: CGFloat = 252
     @State private var dragStartLeftWidth: CGFloat?
     @State private var dragStartRightWidth: CGFloat?
-    @State var leftSidebarFrame: CGRect = .zero
-    @State var paneFrames: [UUID: CGRect] = [:]
+    @State var dropTargetFrames = DropTargetFramesBox()
+    @State private var showDelayedIndexingBanner = false
 
     private var isShowingCountdownOverlay: Bool {
         session.isWorkspaceAutoOpenActive
@@ -113,9 +113,9 @@ struct WorkspaceWindowView: View {
                                     .onGeometryChange(for: CGRect.self) { proxy in
                                         proxy.frame(in: .named("workspaceWindow"))
                                     } action: { frame in
-                                        leftSidebarFrame = frame
+                                        dropTargetFrames.leftSidebarFrame = frame
                                     }
-                                    .onDisappear { leftSidebarFrame = .zero }
+                                    .onDisappear { dropTargetFrames.leftSidebarFrame = .zero }
                                     .transition(.move(edge: .leading).combined(with: .opacity))
                             } else {
                                 Color.clear
@@ -178,8 +178,7 @@ struct WorkspaceWindowView: View {
             of: [.fileURL],
             delegate: WorkspaceWindowFileDropDelegate(
                 session: session,
-                leftSidebarFrame: leftSidebarFrame,
-                paneFrames: paneFrames
+                dropTargetFrames: dropTargetFrames
             )
         )
         .coordinateSpace(name: "previewTitleBar")
@@ -187,16 +186,58 @@ struct WorkspaceWindowView: View {
         .animation(.easeOut(duration: 0.22), value: isShowingCountdownOverlay)
         .ignoresSafeArea(.container, edges: .top)
         .overlay(alignment: .bottom) {
-            if let message = session.statusMessage {
-                Text(message)
-                    .font(.caption.weight(.medium))
+            VStack(spacing: 8) {
+                if let index = session.activeLinkIndex,
+                   index.isIndexing,
+                   (index.didClearCacheRebuild || showDelayedIndexingBanner) {
+                    HStack(spacing: 8) {
+                        if index.totalFileCount > 0 {
+                            ProgressView(value: index.indexingProgress)
+                                .progressViewStyle(.linear)
+                                .frame(width: 96)
+                            Text("\(index.didClearCacheRebuild ? "Reindexing cache" : "Reindexing workspace")… \(index.indexedFileCount)/\(index.totalFileCount)")
+                                .font(.caption.weight(.medium))
+                                .monospacedDigit()
+                        } else {
+                            ProgressView()
+                                .controlSize(.small)
+                            Text(index.didClearCacheRebuild ? "Reindexing cache…" : "Reindexing workspace…")
+                                .font(.caption.weight(.medium))
+                        }
+                    }
                     .padding(.horizontal, 12)
                     .padding(.vertical, 6)
                     .glassEffect(.regular, in: Capsule())
                     .overlay(Capsule().strokeBorder(AppSurfaceColors.islandBorderStroke, lineWidth: 1))
                     .shadow(color: .black.opacity(0.1), radius: 8, y: 3)
-                    .padding(.bottom, 16)
                     .transition(.opacity.combined(with: .move(edge: .bottom)))
+                }
+
+                if let message = session.statusMessage {
+                    Text(message)
+                        .font(.caption.weight(.medium))
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 6)
+                        .glassEffect(.regular, in: Capsule())
+                        .overlay(Capsule().strokeBorder(AppSurfaceColors.islandBorderStroke, lineWidth: 1))
+                        .shadow(color: .black.opacity(0.1), radius: 8, y: 3)
+                        .transition(.opacity.combined(with: .move(edge: .bottom)))
+                }
+            }
+            .padding(.bottom, 16)
+            .task(id: session.activeLinkIndex?.isIndexing ?? false) {
+                guard session.activeLinkIndex?.isIndexing == true else {
+                    showDelayedIndexingBanner = false
+                    return
+                }
+                do {
+                    try await Task.sleep(for: .milliseconds(180))
+                } catch {
+                    return
+                }
+                if session.activeLinkIndex?.isIndexing == true {
+                    showDelayedIndexingBanner = true
+                }
             }
         }
         .overlay {
@@ -442,10 +483,15 @@ struct WorkspaceWindowView: View {
 }
 
 @MainActor
+final class DropTargetFramesBox {
+    var leftSidebarFrame: CGRect = .zero
+    var paneFrames: [UUID: CGRect] = [:]
+}
+
+@MainActor
 struct WorkspaceWindowFileDropDelegate: DropDelegate {
     let session: WorkspaceSessionController
-    let leftSidebarFrame: CGRect
-    var paneFrames: [UUID: CGRect] = [:]
+    let dropTargetFrames: DropTargetFramesBox
 
     static func shouldMergeInLeftSidebar(
         location: CGPoint,
@@ -495,7 +541,7 @@ struct WorkspaceWindowFileDropDelegate: DropDelegate {
         guard !providers.isEmpty else { return false }
         if let target = Self.shouldMergeInLeftSidebar(
             location: info.location,
-            leftSidebarFrame: leftSidebarFrame,
+            leftSidebarFrame: dropTargetFrames.leftSidebarFrame,
             session: session
         ) {
             return PDFPageDropSupport.handleExternalFileDrop(
@@ -507,7 +553,7 @@ struct WorkspaceWindowFileDropDelegate: DropDelegate {
         }
         let targetPaneID = Self.targetPaneID(
             at: info.location,
-            paneFrames: paneFrames,
+            paneFrames: dropTargetFrames.paneFrames,
             session: session
         )
         return WorkspaceFileDrop.accept(

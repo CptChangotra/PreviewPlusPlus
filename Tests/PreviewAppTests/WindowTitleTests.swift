@@ -1,3 +1,4 @@
+import AppKit
 import PreviewCore
 @testable import PreviewApp
 import XCTest
@@ -29,5 +30,48 @@ final class WindowTitleTests: XCTestCase {
 
         session.tabs[0].splitGroupID = UUID()
         XCTAssertEqual(session.dockWindowTitle, "Notes.md")
+    }
+
+    @MainActor
+    func testTrafficLightsStayAlignedAfterTitleChange() throws {
+        let window = WorkspaceWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 900, height: 600),
+            styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
+            backing: .buffered,
+            defer: false
+        )
+        window.isReleasedWhenClosed = false
+        window.title = "FirstDocument.pdf"
+        window.titleVisibility = .hidden
+        window.titlebarAppearsTransparent = true
+        window.layoutIfNeeded()
+
+        let configurator = WindowChromeConfigurator(
+            titleBarHeight: AppGlassLayout.headerHeight,
+            titleBarOrigin: CGPoint(x: AppGlassLayout.windowPadding, y: AppGlassLayout.windowPadding)
+        )
+        let coordinator = configurator.makeCoordinator()
+        coordinator.attach(to: window)
+
+        let closeButton = try XCTUnwrap(window.standardWindowButton(.closeButton))
+        let miniaturizeButton = try XCTUnwrap(window.standardWindowButton(.miniaturizeButton))
+        let zoomButton = try XCTUnwrap(window.standardWindowButton(.zoomButton))
+
+        let expectedCloseOrigin = closeButton.frame.origin
+        let expectedMiniaturizeOrigin = miniaturizeButton.frame.origin
+        let expectedZoomOrigin = zoomButton.frame.origin
+
+        window.title = "SecondDocument.pdf"
+        window.layoutIfNeeded()
+        XCTAssertEqual(closeButton.frame.origin, expectedCloseOrigin)
+        XCTAssertEqual(miniaturizeButton.frame.origin, expectedMiniaturizeOrigin)
+        XCTAssertEqual(zoomButton.frame.origin, expectedZoomOrigin)
+
+        closeButton.setFrameOrigin(.zero)
+        zoomButton.setFrameOrigin(NSPoint(x: 42, y: 0))
+        window.layoutIfNeeded()
+        XCTAssertEqual(closeButton.frame.origin, expectedCloseOrigin)
+        XCTAssertEqual(miniaturizeButton.frame.origin, expectedMiniaturizeOrigin)
+        XCTAssertEqual(zoomButton.frame.origin, expectedZoomOrigin)
     }
 }

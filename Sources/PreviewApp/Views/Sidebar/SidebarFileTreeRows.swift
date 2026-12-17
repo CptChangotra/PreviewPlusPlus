@@ -89,12 +89,16 @@ struct SidebarInlineDraftRow: View {
     }
 }
 
+private final class RowFrameBox {
+    var rect: CGRect = .zero
+}
+
 struct FileTreeRow: View {
     @Environment(AppCoordinator.self) var coordinator
     @State var isHovered = false
     @State private var renameText = ""
     @State private var renameError: String?
-    @State private var rowWindowFrame: CGRect = .zero
+    @State private var frameBox = RowFrameBox()
     let node: FileTreeNode
     let depth: Int
     @Bindable var session: WorkspaceSessionController
@@ -143,12 +147,12 @@ struct FileTreeRow: View {
                     .onGeometryChange(for: CGRect.self) { proxy in
                         proxy.frame(in: .named("workspaceWindow"))
                     } action: { frame in
-                        rowWindowFrame = frame
+                        frameBox.rect = frame
                     }
                     .onHover(perform: updateHover)
                     .modifier(FolderDropTarget(session: session, folder: node.url))
                     .contextMenu {
-                        FolderContextMenu(session: session, folderURL: node.url, anchorWindowRect: rowWindowFrame)
+                        FolderContextMenu(session: session, folderURL: node.url, anchorWindowRect: frameBox.rect)
                     }
                 }
 
@@ -202,20 +206,22 @@ struct FileTreeRow: View {
                 .onGeometryChange(for: CGRect.self) { proxy in
                     proxy.frame(in: .named("workspaceWindow"))
                 } action: { frame in
-                    rowWindowFrame = frame
+                    frameBox.rect = frame
                 }
                 .accessibilityLabel(node.name)
                 .modifier(CommandFileHoverPreview(url: node.url))
-                .background(
-                    MiddleClickAction {
-                        session.isSidebarInteractionActive = true
-                        session.openFile(node.url, inNewTab: true)
+                .background {
+                    if isHovered {
+                        MiddleClickAction {
+                            session.isSidebarInteractionActive = true
+                            session.openFile(node.url, inNewTab: true)
+                        }
                     }
-                )
+                }
                 .onHover(perform: updateHover)
                 .onDrag { NSItemProvider(object: node.url as NSURL) }
                 .contextMenu {
-                    FileContextMenu(session: session, fileURL: node.url, anchorWindowRect: rowWindowFrame)
+                    FileContextMenu(session: session, fileURL: node.url, anchorWindowRect: frameBox.rect)
                 }
             }
         }

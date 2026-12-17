@@ -25,7 +25,17 @@ public struct DocumentFileVersion: Equatable, Sendable {
         return false
     }
 
-    public static func read(at url: URL) throws -> Self? {
+    public var hasContentDigest: Bool { contentDigest != nil }
+
+    private static let eagerDigestByteLimit: off_t = 256 * 1024
+
+    public static func read(at url: URL, includeDigest: Bool = true) throws -> Self? {
+        guard let base = try readStat(at: url) else { return nil }
+        guard includeDigest else { return base }
+        return base.withComputedDigest(at: url)
+    }
+
+    private static func readStat(at url: URL) throws -> Self? {
         var metadata = stat()
         guard stat(url.path, &metadata) == 0 else {
             let code = errno
@@ -35,10 +45,19 @@ public struct DocumentFileVersion: Equatable, Sendable {
         guard metadata.st_mode & S_IFMT == S_IFREG else {
             throw CocoaError(.fileReadUnknown, userInfo: [NSURLErrorKey: url])
         }
-        let digest = computeSHA256(at: url)
         return Self(
             device: metadata.st_dev, inode: metadata.st_ino, size: metadata.st_size,
             modifiedSeconds: metadata.st_mtimespec.tv_sec, modifiedNanoseconds: metadata.st_mtimespec.tv_nsec,
+            contentDigest: nil
+        )
+    }
+
+    public func withComputedDigest(at url: URL) -> Self {
+        guard contentDigest == nil else { return self }
+        let digest = Self.computeSHA256(at: url)
+        return Self(
+            device: device, inode: inode, size: size,
+            modifiedSeconds: modifiedSeconds, modifiedNanoseconds: modifiedNanoseconds,
             contentDigest: digest
         )
     }
@@ -57,23 +76,35 @@ public struct DocumentFileVersion: Equatable, Sendable {
     }
 
     public static func checkedRead<Value>(at url: URL, read: () throws -> Value) throws -> (Value, Self) {
-        guard let version = try Self.read(at: url) else { throw DocumentFileError.missing }
+        guard let before = try Self.readStat(at: url) else { throw DocumentFileError.missing }
         let value = try read()
-        guard try Self.read(at: url) == version else { throw DocumentFileError.changed }
-        return (value, version)
+        guard let after = try Self.readStat(at: url) else { throw DocumentFileError.missing }
+        if after == before {
+            let version = before.size <= eagerDigestByteLimit ? before.withComputedDigest(at: url) : before
+            return (value, version)
+        }
+        let beforeHashed = before.withComputedDigest(at: url)
+        let afterHashed = after.withComputedDigest(at: url)
+        guard afterHashed == beforeHashed else { throw DocumentFileError.changed }
+        return (value, afterHashed)
     }
 
     /// Serialize Preview++ saves across processes on the parent directory, whose inode
     /// remains stable when a document is replaced atomically.
     public func replacing<Value>(at url: URL, write: (URL) throws -> Value) throws -> (Value, Self) {
         try Self.withDirectoryLock(around: url) { target in
-            guard let current = try Self.read(at: target) else { throw DocumentFileError.missing }
-            guard current == self else { throw DocumentFileError.changed }
+            guard let currentStat = try Self.readStat(at: target) else { throw DocumentFileError.missing }
+            if currentStat != self {
+                guard self.contentDigest != nil else { throw DocumentFileError.changed }
+                let currentHashed = currentStat.withComputedDigest(at: target)
+                guard currentHashed == self else { throw DocumentFileError.changed }
+            }
             guard FileManager.default.isWritableFile(atPath: target.path) else {
                 throw CocoaError(.fileWriteNoPermission, userInfo: [NSURLErrorKey: target])
             }
             let value = try write(target)
-            guard let saved = try Self.read(at: target) else { throw DocumentFileError.missing }
+            guard let savedStat = try Self.readStat(at: target) else { throw DocumentFileError.missing }
+            let saved = savedStat.size <= Self.eagerDigestByteLimit ? savedStat.withComputedDigest(at: target) : savedStat
             return (value, saved)
         }
     }
@@ -81,13 +112,14 @@ public struct DocumentFileVersion: Equatable, Sendable {
     /// Force-writes over the file on disk regardless of external edits.
     public static func overwrite<Value>(at url: URL, write: (URL) throws -> Value) throws -> (Value, Self) {
         try withDirectoryLock(around: url) { target in
-            if try Self.read(at: target) != nil {
+            if try Self.readStat(at: target) != nil {
                 guard FileManager.default.isWritableFile(atPath: target.path) else {
                     throw CocoaError(.fileWriteNoPermission, userInfo: [NSURLErrorKey: target])
                 }
             }
             let value = try write(target)
-            guard let saved = try Self.read(at: target) else { throw DocumentFileError.missing }
+            guard let savedStat = try Self.readStat(at: target) else { throw DocumentFileError.missing }
+            let saved = savedStat.size <= eagerDigestByteLimit ? savedStat.withComputedDigest(at: target) : savedStat
             return (value, saved)
         }
     }

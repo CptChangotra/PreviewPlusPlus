@@ -951,4 +951,33 @@ final class PreviewCoreTests: XCTestCase {
         XCTAssertEqual(fetched.first?.zoomMode, .custom)
         XCTAssertEqual(fetched.first?.zoomScale ?? 0, 1.42, accuracy: 0.001)
     }
+
+    func testDocumentFileVersionDefersDigestForLargeFilesAndDetectsRealModifications() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("dfv-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let largeURL = dir.appendingPathComponent("large.bin")
+        let initialData = Data(repeating: 0x41, count: 300 * 1024)
+        try initialData.write(to: largeURL)
+
+        let (readLen, version) = try DocumentFileVersion.checkedRead(at: largeURL) {
+            try Data(contentsOf: largeURL).count
+        }
+        XCTAssertEqual(readLen, initialData.count)
+        XCTAssertFalse(version.hasContentDigest)
+
+        let hashed = version.withComputedDigest(at: largeURL)
+        XCTAssertTrue(hashed.hasContentDigest)
+        XCTAssertEqual(hashed, version)
+
+        // Modifying bytes on disk must reject a stale save via replacing(at:write:)
+        var modified = initialData
+        modified[0] = 0x42
+        try modified.write(to: largeURL)
+
+        XCTAssertThrowsError(try hashed.replacing(at: largeURL) { target in
+            try Data(repeating: 0x43, count: 16).write(to: target)
+        })
+    }
 }

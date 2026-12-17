@@ -12,6 +12,7 @@ struct VerticalTabsSpaceView: View {
     private static let listPadding: CGFloat = 6
     private static let footerHeight: CGFloat = 32
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Bindable var session: WorkspaceSessionController
     let availableHeight: CGFloat
     @State private var hoveredTabID: UUID?
@@ -72,8 +73,15 @@ struct VerticalTabsSpaceView: View {
                 VStack(alignment: .leading, spacing: Self.rowSpacing) {
                     ForEach(Array(zip(start..<end, session.tabs[start..<end])), id: \.1.id) { index, tab in
                         verticalTabRow(tab: tab, index: index)
+                            .transition(
+                                .asymmetric(
+                                    insertion: .opacity,
+                                    removal: .opacity.combined(with: .scale(scale: 0.96, anchor: .top))
+                                )
+                            )
                     }
                 }
+                .animation(reduceMotion ? nil : .snappy(duration: 0.20), value: session.tabs.map(\.id))
                 .padding(Self.listPadding)
                 .frame(height: pageCount > 1 ? fullPageHeight : nil, alignment: .top)
 

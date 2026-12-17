@@ -37,7 +37,9 @@ struct RightInspectorView: View {
                         imageSection(for: tab)
                     case .graph:
                         graphSection
-                    case .epub, .unsupported:
+                    case .epub:
+                        epubLayoutSection(for: tab)
+                    case .unsupported:
                         EmptyView()
                     }
                 } else {
@@ -135,6 +137,8 @@ struct RightInspectorView: View {
                 ) {
                     session.isPDFThumbnailsVisible.toggle()
                 }
+            }
+            if tab.kind == .pdf || tab.kind == .epub {
                 compactActionRow(icon: "plus.magnifyingglass", title: "Zoom In", shortcut: "⌘+") {
                     session.zoomActiveDocument(by: 0.25)
                 }
@@ -569,6 +573,38 @@ struct RightInspectorView: View {
                         }
                     }
                 }
+            }
+        }
+    }
+
+    private func epubLayoutSection(for tab: TabState) -> some View {
+        let activeMode = session.epubDisplayMode(for: tab)
+        let layouts: [(mode: DefaultPDFDisplayMode, pdfMode: PDFDisplayMode, title: String, icon: String)] = [
+            (.singlePage, .singlePage, "Single Page", "doc"),
+            (.singlePageContinuous, .singlePageContinuous, "Continuous Scroll", "doc.text"),
+            (.twoUp, .twoUp, "Two Pages", "book.pages"),
+            (.twoUpContinuous, .twoUpContinuous, "Two Pages Continuous", "books.vertical")
+        ]
+        return VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                sectionHeader("EPUB Layout")
+                Spacer()
+                KeycapShortcutView(shortcut: "⌘⌥←/→", isActive: false)
+            }
+            ForEach(layouts, id: \.mode) { entry in
+                compactActionRow(
+                    icon: entry.icon,
+                    title: entry.title,
+                    isActive: activeMode == entry.mode
+                ) {
+                    session.setPDFDisplayMode(entry.pdfMode)
+                }
+            }
+            compactActionRow(icon: "chevron.up", title: "Previous Chapter", shortcut: "⌘↑") {
+                session.stepEPUBChapter(by: -1)
+            }
+            compactActionRow(icon: "chevron.down", title: "Next Chapter", shortcut: "⌘↓") {
+                session.stepEPUBChapter(by: 1)
             }
         }
     }

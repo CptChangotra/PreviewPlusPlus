@@ -451,6 +451,26 @@ extension WorkspaceSessionController {
         refreshPDFDirtyBySnapshot(tabID)
     }
 
+    func scheduleCleanPDFSnapshot(for tabID: UUID) {
+        pdfSnapshotTasks.removeValue(forKey: tabID)?.cancel()
+        guard let doc = pdfDocuments[tabID] else {
+            cleanPDFSnapshots.removeValue(forKey: tabID)
+            return
+        }
+        if !coordinator.usesPersistentAppServices || doc.pageCount <= 20 {
+            captureCleanPDFSnapshot(for: tabID)
+            return
+        }
+        pdfSnapshotTasks[tabID] = Task { @MainActor [weak self] in
+            do { try await Task.sleep(for: .milliseconds(600)) }
+            catch { return }
+            guard let self, !Task.isCancelled else { return }
+            self.pdfSnapshotTasks.removeValue(forKey: tabID)
+            guard self.activeTab?.id == tabID, !self.pdfDirtyTabs.contains(tabID) else { return }
+            self.captureCleanPDFSnapshot(for: tabID)
+        }
+    }
+
     func captureCleanPDFSnapshot(for tabID: UUID) {
         guard let doc = pdfDocuments[tabID] else {
             cleanPDFSnapshots.removeValue(forKey: tabID)

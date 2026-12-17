@@ -18,6 +18,7 @@ struct TopTabBarView: View {
     }
 
     @Environment(AppCoordinator.self) var coordinator
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Bindable var session: WorkspaceSessionController
 
     var showHorizontalTabs = true
@@ -132,24 +133,12 @@ struct TopTabBarView: View {
                                                 width: tabWidth,
                                                 isDragged: isDraggedEntry
                                             )
-                                            .transition(
-                                                .asymmetric(
-                                                    insertion: .opacity.combined(with: .scale(scale: 0.94, anchor: .leading)),
-                                                    removal: .opacity.combined(with: .scale(scale: 0.85, anchor: .leading))
-                                                )
-                                            )
                                         case .splitCluster(let groupID, let members):
                                             splitClusterTabItem(
                                                 groupID: groupID,
                                                 members: members,
                                                 width: entry.width(tabWidth: tabWidth),
                                                 isClusterDragged: isDraggedEntry
-                                            )
-                                            .transition(
-                                                .asymmetric(
-                                                    insertion: .opacity.combined(with: .scale(scale: 0.94, anchor: .leading)),
-                                                    removal: .opacity.combined(with: .scale(scale: 0.85, anchor: .leading))
-                                                )
                                             )
                                         }
                                     }
@@ -167,8 +156,16 @@ struct TopTabBarView: View {
                                     .animation(disableEntryOffsetAnimation ? nil : .snappy(duration: 0.20), value: entryOffsetX)
                                     .animation(.easeOut(duration: 0.14), value: isDraggedEntry)
                                     .zIndex(isDraggedEntry ? 100 : (entryZIndex(entry)))
+                                    .transition(
+                                        .asymmetric(
+                                            insertion: .opacity.combined(with: .scale(scale: 0.94, anchor: .leading)),
+                                            removal: .opacity.combined(with: .scale(scale: 0.86, anchor: .leading))
+                                        )
+                                    )
                                 }
                             }
+                            .animation((isDraggingOrSettling || reduceMotion) ? nil : .snappy(duration: 0.22), value: displayedEntries.map(\.id))
+                            .animation((isDraggingOrSettling || reduceMotion) ? nil : .snappy(duration: 0.22), value: tabWidth)
                             .registerTitleBarRegion(.tabStrip)
                             .onGeometryChange(for: CGRect.self) { proxy in
                                 proxy.frame(in: .named("previewTitleBar"))
@@ -216,8 +213,8 @@ struct TopTabBarView: View {
                         .offset(y: session.tabs.isEmpty ? 0 : -1.5)
                         .padding(.leading, session.tabs.isEmpty ? 4 : 0)
                     }
-                    .animation(isDraggingOrSettling ? nil : .easeInOut(duration: 0.18), value: session.tabs.map(\.id))
-                    .animation(isDraggingOrSettling ? nil : .easeInOut(duration: 0.18), value: displayedEntries.map(\.id))
+                    .animation((isDraggingOrSettling || reduceMotion) ? nil : .snappy(duration: 0.22), value: session.tabs.map(\.id))
+                    .animation((isDraggingOrSettling || reduceMotion) ? nil : .snappy(duration: 0.22), value: displayedEntries.map(\.id))
                     .padding(.leading, showLeftSidebarControls ? 4 : 8)
                     .padding(.trailing, 4)
                     .frame(height: Self.barHeight, alignment: .bottom)
