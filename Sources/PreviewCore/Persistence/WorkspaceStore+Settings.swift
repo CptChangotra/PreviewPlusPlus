@@ -223,6 +223,43 @@ extension WorkspaceStore {
         ON CONFLICT(key) DO UPDATE SET value = excluded.value;
         """
 
+    // MARK: - Window Frame & Session List Restoration
+
+    public func fetchLastWindowFrame() throws -> CGRect? {
+        let rows = try db.query("SELECT value FROM app_settings WHERE key = 'last_window_frame';") { row in
+            row.string(at: 0) ?? ""
+        }
+        guard let raw = rows.first, !raw.isEmpty else { return nil }
+        let parts = raw.split(separator: ",").compactMap { Double($0) }
+        guard parts.count == 4 else { return nil }
+        return Self.decodeWindowFrame(x: parts[0], y: parts[1], width: parts[2], height: parts[3])
+    }
+
+    public func saveLastWindowFrame(_ frame: CGRect) throws {
+        guard frame.width > 0, frame.height > 0,
+              frame.origin.x.isFinite, frame.origin.y.isFinite,
+              frame.size.width.isFinite, frame.size.height.isFinite else { return }
+        let encoded = "\(Double(frame.origin.x)),\(Double(frame.origin.y)),\(Double(frame.size.width)),\(Double(frame.size.height))"
+        try upsertSetting(key: "last_window_frame", value: encoded)
+    }
+
+    public func fetchOpenWorkspaceWindowIDs() throws -> [UUID] {
+        let rows = try db.query("SELECT value FROM app_settings WHERE key = 'open_workspace_window_ids';") { row in
+            row.string(at: 0) ?? ""
+        }
+        guard let raw = rows.first, !raw.isEmpty else { return [] }
+        return raw.split(separator: ",").compactMap { UUID(uuidString: String($0)) }
+    }
+
+    public func saveOpenWorkspaceWindowIDs(_ ids: [UUID]) throws {
+        if ids.isEmpty {
+            try db.execute("DELETE FROM app_settings WHERE key = 'open_workspace_window_ids';")
+            return
+        }
+        let encoded = ids.map(\.uuidString).joined(separator: ",")
+        try upsertSetting(key: "open_workspace_window_ids", value: encoded)
+    }
+
     // MARK: - EPUB Appearance & Per-Book State
 
     public func fetchEPUBGlobalAppearance() throws -> EPUBAppearanceSettings {

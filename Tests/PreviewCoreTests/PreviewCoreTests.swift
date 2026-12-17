@@ -1155,4 +1155,71 @@ final class PreviewCoreTests: XCTestCase {
         let reopenedAgain = try WorkspaceStore(databaseURL: dbURL)
         XCTAssertEqual(try reopenedAgain.fetchEPUBBookState(forFilePath: bookA)?.chapterIndex, 5)
     }
+
+    func testWorkspaceUIStateFrameWidthsFullScreenAndScreenClamping() throws {
+        let dbURL = tempDir.appendingPathComponent("layout-state.sqlite")
+        let wsID = UUID()
+        let groupID = UUID()
+        let savedFrame = CGRect(x: 140, y: 90, width: 1280, height: 820)
+        let groupFrame = CGRect(x: 240, y: 120, width: 960, height: 700)
+
+        do {
+            let store = try WorkspaceStore(databaseURL: dbURL)
+            try store.saveWorkspace(Workspace(id: wsID, name: "Layout"))
+            try store.saveGroup(WorkspaceGroup(id: groupID, name: "Reading"))
+
+            try store.saveUIState(WorkspaceUIState(
+                workspaceID: wsID,
+                isLeftSidebarVisible: true,
+                isRightInspectorVisible: true,
+                windowFrame: savedFrame,
+                isFullScreen: true,
+                leftSidebarWidth: 310,
+                rightInspectorWidth: 290
+            ))
+            try store.saveGroupUIState(WorkspaceUIState(
+                workspaceID: groupID,
+                windowFrame: groupFrame,
+                isFullScreen: false,
+                leftSidebarWidth: 215,
+                rightInspectorWidth: 265
+            ), for: groupID)
+            try store.saveLastWindowFrame(savedFrame)
+            try store.saveOpenWorkspaceWindowIDs([wsID])
+
+            let versions = try store.db.query("SELECT MAX(version) FROM schema_version;") { $0.int(at: 0) }
+            XCTAssertGreaterThanOrEqual(versions.first ?? 0, 16)
+        }
+
+        let reopened = try WorkspaceStore(databaseURL: dbURL)
+        let ui = try reopened.fetchUIState(for: wsID)
+        XCTAssertEqual(ui.windowFrame, savedFrame)
+        XCTAssertTrue(ui.isFullScreen)
+        XCTAssertEqual(ui.leftSidebarWidth, 310, accuracy: 0.1)
+        XCTAssertEqual(ui.rightInspectorWidth, 290, accuracy: 0.1)
+
+        let groupUI = try reopened.fetchGroupUIState(for: groupID)
+        XCTAssertEqual(groupUI.windowFrame, groupFrame)
+        XCTAssertFalse(groupUI.isFullScreen)
+        XCTAssertEqual(groupUI.leftSidebarWidth, 215, accuracy: 0.1)
+        XCTAssertEqual(groupUI.rightInspectorWidth, 265, accuracy: 0.1)
+
+        XCTAssertEqual(try reopened.fetchLastWindowFrame(), savedFrame)
+        XCTAssertEqual(try reopened.fetchOpenWorkspaceWindowIDs(), [wsID])
+
+        // Disconnected external monitor frame (off-screen) clamps onto nearest laptop screen and respects minimum size.
+        let laptop = CGRect(x: 0, y: 39, width: 1512, height: 906)
+        let disconnectedExternal = CGRect(x: 2600, y: 300, width: 1800, height: 1100)
+        let clamped = WindowPlacementCalculator.clampedFrame(disconnectedExternal, visibleScreens: [laptop])
+        XCTAssertTrue(laptop.contains(clamped))
+        XCTAssertEqual(clamped.width, laptop.width)
+        XCTAssertEqual(clamped.height, laptop.height)
+
+        // Sub-minimum saved dimensions clamp up to defaultMinimumSize when screen permits.
+        let tinySaved = CGRect(x: -500, y: -200, width: 200, height: 150)
+        let clampedTiny = WindowPlacementCalculator.clampedFrame(tinySaved, visibleScreens: [laptop])
+        XCTAssertTrue(laptop.contains(clampedTiny))
+        XCTAssertGreaterThanOrEqual(clampedTiny.width, WindowPlacementCalculator.defaultMinimumSize.width)
+        XCTAssertGreaterThanOrEqual(clampedTiny.height, WindowPlacementCalculator.defaultMinimumSize.height)
+    }
 }

@@ -23,10 +23,6 @@ struct WorkspaceWindowView: View {
     @State var fullScreenPointerRegion: CGRect?
     @State var removeFullScreenPointerMonitors: (() -> Void)?
     @State var closeFullScreenTabsTask: Task<Void, Never>?
-    @State private var leftSidebarWidth: CGFloat = 244
-    @State private var rightInspectorWidth: CGFloat = 252
-    @State private var dragStartLeftWidth: CGFloat?
-    @State private var dragStartRightWidth: CGFloat?
     @State var dropTargetFrames = DropTargetFramesBox()
     @State private var showDelayedIndexingBanner = false
 
@@ -54,120 +50,19 @@ struct WorkspaceWindowView: View {
             Color(nsColor: AppSurfaceColors.windowCanvasBackground)
                 .ignoresSafeArea()
 
-            GeometryReader { windowGeo in
-                let maxPaneWidth = max(220, floor(windowGeo.size.width / 3.0))
-                let effectiveLeftWidth = min(max(180, leftSidebarWidth), maxPaneWidth)
-                let effectiveRightWidth = min(max(180, rightInspectorWidth), maxPaneWidth)
-
-                GlassEffectContainer(spacing: AppGlassLayout.islandGap) {
-                    HStack(spacing: 0) {
-                        if !session.isFullScreen && session.uiState.isLeftSidebarVisible {
-                            HStack(spacing: 0) {
-                                leftIsland(width: effectiveLeftWidth, shape: islandShape)
-
-                                PaneResizeDivider(width: AppGlassLayout.islandGap, isLeading: true) { delta in
-                                    if dragStartLeftWidth == nil {
-                                        dragStartLeftWidth = effectiveLeftWidth
-                                    }
-                                    let base = dragStartLeftWidth ?? effectiveLeftWidth
-                                    leftSidebarWidth = min(max(180, base + delta), maxPaneWidth)
-                                } onEnded: {
-                                    dragStartLeftWidth = nil
-                                }
-                            }
-                            .transition(.move(edge: .leading).combined(with: .opacity))
-                        }
-
-                        contentSurface(shape: islandShape)
-
-                        if !session.isFullScreen && session.uiState.isRightInspectorVisible {
-                            HStack(spacing: 0) {
-                                PaneResizeDivider(width: AppGlassLayout.islandGap, isLeading: false) { delta in
-                                    if dragStartRightWidth == nil {
-                                        dragStartRightWidth = effectiveRightWidth
-                                    }
-                                    let base = dragStartRightWidth ?? effectiveRightWidth
-                                    rightInspectorWidth = min(max(180, base - delta), maxPaneWidth)
-                                } onEnded: {
-                                    dragStartRightWidth = nil
-                                }
-
-                                rightIsland(width: effectiveRightWidth, shape: islandShape)
-                            }
-                            .transition(.move(edge: .trailing).combined(with: .opacity))
-                        }
-                    }
-                    .padding(session.isFullScreen ? 0 : edgePad)
-                }
-                .overlay(alignment: .leading) {
-                    if session.isFullScreen || !session.uiState.isLeftSidebarVisible {
-                        HStack(spacing: 0) {
-                            if session.leftSidebarOverlay.isVisible {
-                                LeftSidebarView(session: session)
-                                    .padding(.top, session.isFullScreen ? 0 : AppGlassLayout.headerHeight)
-                                    .frame(width: effectiveLeftWidth)
-                                    .modifier(SidePanelSurface(shape: islandShape))
-                                    .shadow(color: .black.opacity(0.12), radius: 8, y: 3)
-                                    .padding(.vertical, edgePad)
-                                    .padding(.leading, edgePad)
-                                    .onGeometryChange(for: CGRect.self) { proxy in
-                                        proxy.frame(in: .named("workspaceWindow"))
-                                    } action: { frame in
-                                        dropTargetFrames.leftSidebarFrame = frame
-                                    }
-                                    .onDisappear { dropTargetFrames.leftSidebarFrame = .zero }
-                                    .transition(.move(edge: .leading).combined(with: .opacity))
-                            } else {
-                                Color.clear
-                                    .frame(width: 14)
-                                    .contentShape(Rectangle())
-                            }
-                        }
-                        .frame(maxHeight: .infinity)
-                        .contentShape(Rectangle())
-                        .onHover { hovering in
-                            session.leftSidebarOverlay.setHovering(hovering)
-                        }
-                        .animation(.easeOut(duration: 0.16), value: session.leftSidebarOverlay.isVisible)
-                        .padding(.top, sideHoverTopInset)
-                    }
-                }
-                .overlay(alignment: .trailing) {
-                    if session.isFullScreen || !session.uiState.isRightInspectorVisible {
-                        HStack(spacing: 0) {
-                            if session.rightInspectorOverlay.isVisible {
-                                RightInspectorView(
-                                    session: session,
-                                    onRequestSlideInSheet: { session.isSlideInSheetPresented = true },
-                                    onRequestSignaturePad: { session.isSignaturePadPresented = true }
-                                )
-                                .frame(width: effectiveRightWidth)
-                                .modifier(SidePanelSurface(shape: islandShape))
-                                .shadow(color: .black.opacity(0.12), radius: 8, y: 3)
-                                .padding(.vertical, edgePad)
-                                .padding(.trailing, edgePad)
-                                .transition(.move(edge: .trailing).combined(with: .opacity))
-                            } else {
-                                Color.clear
-                                    .frame(width: 14)
-                                    .contentShape(Rectangle())
-                            }
-                        }
-                        .frame(maxHeight: .infinity)
-                        .contentShape(Rectangle())
-                        .onHover { hovering in
-                            session.rightInspectorOverlay.setHovering(hovering)
-                        }
-                        .animation(.easeOut(duration: 0.16), value: session.rightInspectorOverlay.isVisible)
-                        .padding(.top, sideHoverTopInset)
-                    }
-                }
-                .overlay(alignment: .top) {
-                    if session.isFullScreen {
-                        fullScreenNavigation(availableHeight: windowGeo.size.height)
-                    }
-                }
-            }
+            WorkspaceIslandsStage(
+                session: session,
+                islandShape: islandShape,
+                edgePad: edgePad,
+                sideHoverTopInset: sideHoverTopInset,
+                dropTargetFrames: dropTargetFrames,
+                leftIslandBuilder: { width in leftIsland(width: width, shape: islandShape) },
+                contentSurfaceBuilder: { contentSurface(shape: islandShape) },
+                rightIslandBuilder: { width in rightIsland(width: width, shape: islandShape) },
+                requestSlideInSheet: { session.isSlideInSheetPresented = true },
+                requestSignaturePad: { session.isSignaturePadPresented = true },
+                fullScreenNavigationBuilder: { height in fullScreenNavigation(availableHeight: height) }
+            )
         }
         .onChange(of: isPointerInFullScreenNavigation) { _, hovering in
             updateFullScreenTabsHover(hovering)
@@ -411,6 +306,8 @@ struct WorkspaceWindowView: View {
                         session.fullScreenTopInset = topInset
                     }
                     guard session.isFullScreen != isFS else { return }
+                    session.uiState.isFullScreen = isFS
+                    session.saveUIState()
                     withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.25)) {
                         closeFullScreenTabsTask?.cancel()
                         isHoveringFullScreenTop = false
@@ -492,12 +389,16 @@ struct WorkspaceWindowView: View {
                 onWindowAttached: { window in
                     coordinator.registerWindow(window, forSession: session)
                 },
+                onWindowFrameChanged: { window in
+                    session.scheduleWindowGeometrySave(for: window)
+                },
                 onWindowClosed: {
                     stopFullScreenPointerTracking()
                     coordinator.unregisterWindow(forSession: session)
                 }
             )
         )
+        .environment(\.titleBarRegionsBox, session.titleBarRegionsBox)
         .onExitCommand {
             if session.isWorkspaceSwitcherPresented {
                 session.isWorkspaceSwitcherPresented = false
@@ -511,6 +412,166 @@ struct WorkspaceWindowView: View {
             coordinator.updateWindowTitle(for: session)
         }
         .focusedSceneValue(\.activeWorkspaceSession, session)
+    }
+}
+
+@MainActor
+private struct WorkspaceIslandsStage<
+    LeftIsland: View,
+    ContentSurface: View,
+    RightIsland: View,
+    FullScreenNav: View
+>: View {
+    @Bindable var session: WorkspaceSessionController
+    let islandShape: RoundedRectangle
+    let edgePad: CGFloat
+    let sideHoverTopInset: CGFloat
+    let dropTargetFrames: DropTargetFramesBox
+    let leftIslandBuilder: (CGFloat) -> LeftIsland
+    let contentSurfaceBuilder: () -> ContentSurface
+    let rightIslandBuilder: (CGFloat) -> RightIsland
+    let requestSlideInSheet: () -> Void
+    let requestSignaturePad: () -> Void
+    let fullScreenNavigationBuilder: (CGFloat) -> FullScreenNav
+
+    @State private var leftSidebarWidth: CGFloat?
+    @State private var rightInspectorWidth: CGFloat?
+    @State private var dragStartLeftWidth: CGFloat?
+    @State private var dragStartRightWidth: CGFloat?
+
+    var body: some View {
+        GeometryReader { windowGeo in
+            let safeLeft = session.uiState.leftSidebarWidth > 0
+                ? session.uiState.leftSidebarWidth
+                : WorkspaceUIState.defaultLeftSidebarWidth
+            let safeRight = session.uiState.rightInspectorWidth > 0
+                ? session.uiState.rightInspectorWidth
+                : WorkspaceUIState.defaultRightInspectorWidth
+            let maxPaneWidth = max(220, floor(windowGeo.size.width / 3.0))
+            let effectiveLeftWidth = min(max(180, leftSidebarWidth ?? CGFloat(safeLeft)), maxPaneWidth)
+            let effectiveRightWidth = min(max(180, rightInspectorWidth ?? CGFloat(safeRight)), maxPaneWidth)
+
+            GlassEffectContainer(spacing: AppGlassLayout.islandGap) {
+                HStack(spacing: 0) {
+                    if !session.isFullScreen && session.uiState.isLeftSidebarVisible {
+                        HStack(spacing: 0) {
+                            leftIslandBuilder(effectiveLeftWidth)
+
+                            PaneResizeDivider(width: AppGlassLayout.islandGap, isLeading: true) { delta in
+                                if dragStartLeftWidth == nil {
+                                    dragStartLeftWidth = effectiveLeftWidth
+                                }
+                                let base = dragStartLeftWidth ?? effectiveLeftWidth
+                                leftSidebarWidth = min(max(180, base + delta), maxPaneWidth)
+                            } onEnded: {
+                                if let leftSidebarWidth {
+                                    session.uiState.leftSidebarWidth = Double(leftSidebarWidth)
+                                    session.saveUIState()
+                                }
+                                dragStartLeftWidth = nil
+                            }
+                        }
+                        .transition(.move(edge: .leading).combined(with: .opacity))
+                    }
+
+                    contentSurfaceBuilder()
+
+                    if !session.isFullScreen && session.uiState.isRightInspectorVisible {
+                        HStack(spacing: 0) {
+                            PaneResizeDivider(width: AppGlassLayout.islandGap, isLeading: false) { delta in
+                                if dragStartRightWidth == nil {
+                                    dragStartRightWidth = effectiveRightWidth
+                                }
+                                let base = dragStartRightWidth ?? effectiveRightWidth
+                                rightInspectorWidth = min(max(180, base - delta), maxPaneWidth)
+                            } onEnded: {
+                                if let rightInspectorWidth {
+                                    session.uiState.rightInspectorWidth = Double(rightInspectorWidth)
+                                    session.saveUIState()
+                                }
+                                dragStartRightWidth = nil
+                            }
+
+                            rightIslandBuilder(effectiveRightWidth)
+                        }
+                        .transition(.move(edge: .trailing).combined(with: .opacity))
+                    }
+                }
+                .padding(session.isFullScreen ? 0 : edgePad)
+            }
+            .overlay(alignment: .leading) {
+                if session.isFullScreen || !session.uiState.isLeftSidebarVisible {
+                    HStack(spacing: 0) {
+                        if session.leftSidebarOverlay.isVisible {
+                            LeftSidebarView(session: session)
+                                .padding(.top, session.isFullScreen ? 0 : AppGlassLayout.headerHeight)
+                                .frame(width: effectiveLeftWidth)
+                                .modifier(SidePanelSurface(shape: islandShape))
+                                .shadow(color: .black.opacity(0.12), radius: 8, y: 3)
+                                .padding(.vertical, edgePad)
+                                .padding(.leading, edgePad)
+                                .onGeometryChange(for: CGRect.self) { proxy in
+                                    proxy.frame(in: .named("workspaceWindow"))
+                                } action: { frame in
+                                    dropTargetFrames.leftSidebarFrame = frame
+                                }
+                                .onDisappear { dropTargetFrames.leftSidebarFrame = .zero }
+                                .transition(.move(edge: .leading).combined(with: .opacity))
+                        } else {
+                            Color.clear
+                                .frame(width: 14)
+                                .contentShape(Rectangle())
+                        }
+                    }
+                    .frame(maxHeight: .infinity)
+                    .contentShape(Rectangle())
+                    .onHover { hovering in
+                        session.leftSidebarOverlay.setHovering(hovering)
+                    }
+                    .animation(.easeOut(duration: 0.16), value: session.leftSidebarOverlay.isVisible)
+                    .padding(.top, sideHoverTopInset)
+                }
+            }
+            .overlay(alignment: .trailing) {
+                if session.isFullScreen || !session.uiState.isRightInspectorVisible {
+                    HStack(spacing: 0) {
+                        if session.rightInspectorOverlay.isVisible {
+                            RightInspectorView(
+                                session: session,
+                                onRequestSlideInSheet: requestSlideInSheet,
+                                onRequestSignaturePad: requestSignaturePad
+                            )
+                            .frame(width: effectiveRightWidth)
+                            .modifier(SidePanelSurface(shape: islandShape))
+                            .shadow(color: .black.opacity(0.12), radius: 8, y: 3)
+                            .padding(.vertical, edgePad)
+                            .padding(.trailing, edgePad)
+                            .transition(.move(edge: .trailing).combined(with: .opacity))
+                        } else {
+                            Color.clear
+                                .frame(width: 14)
+                                .contentShape(Rectangle())
+                        }
+                    }
+                    .frame(maxHeight: .infinity)
+                    .contentShape(Rectangle())
+                    .onHover { hovering in
+                        session.rightInspectorOverlay.setHovering(hovering)
+                    }
+                    .animation(.easeOut(duration: 0.16), value: session.rightInspectorOverlay.isVisible)
+                    .padding(.top, sideHoverTopInset)
+                }
+            }
+            .overlay(alignment: .top) {
+                if session.isFullScreen {
+                    fullScreenNavigationBuilder(windowGeo.size.height)
+                }
+            }
+        }
+        .onChange(of: session.uiState.workspaceID) { _, _ in
+            leftSidebarWidth = CGFloat(session.uiState.leftSidebarWidth > 0 ? session.uiState.leftSidebarWidth : WorkspaceUIState.defaultLeftSidebarWidth)
+            rightInspectorWidth = CGFloat(session.uiState.rightInspectorWidth > 0 ? session.uiState.rightInspectorWidth : WorkspaceUIState.defaultRightInspectorWidth)
+        }
     }
 }
 

@@ -11,6 +11,7 @@ import UniformTypeIdentifiers
 
 struct SplitPaneResizeDivider: View {
     var onDragDelta: (CGFloat) -> Void
+    var onEnded: () -> Void = {}
 
     @State var isActive = false
     @State private var lastTranslationX: CGFloat = 0
@@ -30,6 +31,7 @@ struct SplitPaneResizeDivider: View {
                 },
                 onEnded: {
                     lastTranslationX = 0
+                    onEnded()
                 }
             )
             .frame(width: 6)
@@ -90,7 +92,6 @@ private struct ResizeCursorDragHandle: NSViewRepresentable {
         nsView.onActiveChanged = onActiveChanged
         nsView.onDrag = onDrag
         nsView.onEnded = onEnded
-        nsView.window?.invalidateCursorRects(for: nsView)
     }
 
     final class ResizeDragNSView: NSView {
@@ -144,6 +145,7 @@ private struct ResizeCursorDragHandle: NSViewRepresentable {
             guard let window else { return }
             let startX = NSEvent.mouseLocation.x
             onActiveChanged?(true)
+            NotificationCenter.default.post(name: .previewPlusPlusDividerLiveResizeWillStart, object: window)
             window.disableCursorRects()
             NSCursor.resizeLeftRight.push()
             NSCursor.resizeLeftRight.set()
@@ -164,6 +166,7 @@ private struct ResizeCursorDragHandle: NSViewRepresentable {
             window.resetCursorRects()
             onActiveChanged?(false)
             onEnded?()
+            NotificationCenter.default.post(name: .previewPlusPlusDividerLiveResizeDidEnd, object: window)
         }
     }
 }

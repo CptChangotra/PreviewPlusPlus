@@ -35,9 +35,6 @@ struct TopTabBarView: View {
         }
         .frame(height: Self.barHeight)
         .registerTitleBarRegion(.bar)
-        .onPreferenceChange(TitleBarHitRegionKey.self) { regions in
-            session.titleBarHitRegions = regions
-        }
     }
 
     func bar(availableWidth: CGFloat) -> some View {

@@ -215,9 +215,14 @@ extension WorkspaceWindowView {
                                 focusClickedPane(resolved.id)
                             })
                         if index + 1 < layout.visiblePanes.count {
-                            SplitPaneResizeDivider { deltaX in
-                                session.updatePaneWeightsAfterDrag(leftIndex: index, deltaX: deltaX)
-                            }
+                            SplitPaneResizeDivider(
+                                onDragDelta: { deltaX in
+                                    session.updatePaneWeightsAfterDrag(leftIndex: index, deltaX: deltaX, commit: false)
+                                },
+                                onEnded: {
+                                    session.commitSplitPaneDrag()
+                                }
+                            )
                         }
                     }
                 }

@@ -47,6 +47,7 @@ public final class AppCoordinator {
         for session in Array(sessions.values) where session.hasDirtyDocuments {
             guard session.flushAutosaves() else { return false }
         }
+        prepareForTermination()
         return true
     }
 
@@ -156,4 +157,35 @@ public final class AppCoordinator {
     @ObservationIgnored var recentWindowIDs: [UUID] = []
     @ObservationIgnored var windowCycleOrder: [UUID] = []
     @ObservationIgnored var windowCycleIndex = 0
+    @ObservationIgnored var isTerminating = false
+
+    func persistOpenWorkspaceWindows() {
+        guard usesPersistentAppServices, !isTerminating else { return }
+        let orderedKeys = NSApp.orderedWindows.compactMap { win in
+            openWindowsBySessionID.first(where: { $0.value.window === win })?.key
+        }
+        let allKeys = orderedKeys + openWindowsBySessionID.keys.filter { !orderedKeys.contains($0) }
+        var seen = Set<UUID>()
+        let persistedWorkspaceIDs = allKeys.compactMap { key -> UUID? in
+            guard let session = sessions[key],
+                  !session.isTemporaryWindow,
+                  session.activeGroup == nil,
+                  isPersistedWorkspace(session.workspace.id),
+                  seen.insert(session.workspace.id).inserted else {
+                return nil
+            }
+            return session.workspace.id
+        }
+        try? store.saveOpenWorkspaceWindowIDs(persistedWorkspaceIDs)
+    }
+
+    func prepareForTermination() {
+        for (key, box) in openWindowsBySessionID {
+            if let win = box.window, let sess = sessions[key] {
+                sess.flushWindowGeometrySave(for: win)
+            }
+        }
+        persistOpenWorkspaceWindows()
+        isTerminating = true
+    }
 }

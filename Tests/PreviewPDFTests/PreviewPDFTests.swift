@@ -3,6 +3,7 @@ import CoreText
 import PDFKit
 import PreviewCore
 @testable import PreviewPDF
+import SwiftUI
 import XCTest
 
 final class PreviewPDFTests: XCTestCase {
@@ -400,5 +401,52 @@ final class PreviewPDFTests: XCTestCase {
         XCTAssertFalse(page0.annotations.contains(note))
         XCTAssertTrue(page1.annotations.contains(note))
         XCTAssertEqual(note.bounds, targetBounds)
+    }
+
+    @MainActor
+    func testLiveResizeGatesScaleUpdatesAndCommitsOnDidEnd() throws {
+        let doc = PDFDocument()
+        try engine.addPage(style: .blank, size: CGSize(width: 600, height: 800), at: 0, in: doc)
+
+        var currentPage = 0
+        var zoomScale = 1.0
+        var zoomMode = TabZoomMode.fitWidth
+        var fitMetricsCallbacks = 0
+
+        let canvas = PDFCanvasView(
+            document: doc,
+            currentPageIndex: Binding(get: { currentPage }, set: { currentPage = $0 }),
+            zoomScale: Binding(get: { zoomScale }, set: { zoomScale = $0 }),
+            zoomMode: Binding(get: { zoomMode }, set: { zoomMode = $0 }),
+            onFitMetricsChanged: { _ in fitMetricsCallbacks += 1 }
+        )
+        let coordinator = canvas.makeCoordinator()
+        let pdfView = coordinator.makePDFView()
+        let hostWindow = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 700, height: 800),
+            styleMask: [.titled, .resizable],
+            backing: .buffered,
+            defer: false
+        )
+        hostWindow.isReleasedWhenClosed = false
+        hostWindow.contentView = pdfView
+        pdfView.frame = NSRect(x: 0, y: 0, width: 700, height: 800)
+        coordinator.update(pdfView, from: canvas)
+        let initialScale = pdfView.scaleFactor
+
+        // Start divider/window live resize
+        NotificationCenter.default.post(name: .previewPlusPlusDividerLiveResizeWillStart, object: hostWindow)
+        XCTAssertTrue(coordinator.isLiveResizing)
+
+        fitMetricsCallbacks = 0
+        pdfView.setFrameSize(NSSize(width: 900, height: 800))
+        NotificationCenter.default.post(name: NSView.frameDidChangeNotification, object: pdfView)
+        XCTAssertEqual(Double(pdfView.scaleFactor), Double(initialScale), accuracy: 0.001)
+        XCTAssertEqual(fitMetricsCallbacks, 0)
+
+        // End live resize commits crisp new scale
+        NotificationCenter.default.post(name: .previewPlusPlusDividerLiveResizeDidEnd, object: hostWindow)
+        XCTAssertFalse(coordinator.isLiveResizing)
+        XCTAssertGreaterThan(pdfView.scaleFactor, initialScale)
     }
 }

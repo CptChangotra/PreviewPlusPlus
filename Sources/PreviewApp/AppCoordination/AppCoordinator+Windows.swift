@@ -39,8 +39,30 @@ extension AppCoordinator {
         return id
     }
 
+    /// Reopens previously open workspace windows in z-order on cold launch.
+    @discardableResult
+    public func restoreOpenWindowsOnColdLaunchIfAvailable() -> [UUID] {
+        guard usesPersistentAppServices else { return [] }
+        let savedIDs = ((try? store.fetchOpenWorkspaceWindowIDs()) ?? []).filter { isPersistedWorkspace($0) }
+        guard !savedIDs.isEmpty else { return [] }
+        var openedSessionKeys: [UUID] = []
+        // Reopen back-to-front so index 0 ends up frontmost.
+        for wsID in savedIDs.reversed() {
+            openWorkspaceByID(wsID, newWindow: true)
+            if let key = sessions.first(where: { !$0.value.isTemporaryWindow && $0.value.workspace.id == wsID })?.key {
+                openedSessionKeys.append(key)
+            }
+        }
+        return openedSessionKeys
+    }
+
     public func registerWindow(_ window: NSWindow, for sessionID: UUID) {
         openWindowsBySessionID[sessionID] = WeakWindowBox(window)
+        if let targetSession = sessions[sessionID],
+           !targetSession.isTemporaryWindow,
+           isPersistedWorkspace(targetSession.workspace.id) {
+            persistOpenWorkspaceWindows()
+        }
         if pendingFrontWindowID == sessionID {
             pendingFrontWindowID = nil
             window.makeKeyAndOrderFront(nil)
@@ -76,6 +98,7 @@ extension AppCoordinator {
         if pendingFrontWindowID == sessionID {
             pendingFrontWindowID = nil
         }
+        persistOpenWorkspaceWindows()
     }
 
     public func unregisterWindow(forSession targetSession: WorkspaceSessionController) {
@@ -174,14 +197,43 @@ extension AppCoordinator {
         for screen in NSScreen.screens where !orderedScreens.contains(screen) {
             orderedScreens.append(screen)
         }
+        let visibleScreenFrames = orderedScreens.map(\.visibleFrame)
+        let existingFrames = orderedActiveWindows.map(\.frame)
 
-        let nextFrame = WindowPlacementCalculator.nextFrame(
-            existingFrames: orderedActiveWindows.map(\.frame),
-            anchorFrame: anchorWindow?.frame,
-            visibleScreens: orderedScreens.map(\.visibleFrame),
-            preferredSize: preferredSize
-        )
-        window.setFrame(nextFrame, display: false)
+        let savedWorkspaceFrame: CGRect? = (!winSession.isTemporaryWindow && isPersistedWorkspace(winSession.workspace.id))
+            ? winSession.uiState.windowFrame
+            : nil
+        let fallbackLastFrame: CGRect? = existingFrames.isEmpty ? (try? store.fetchLastWindowFrame()) : nil
+
+        let targetFrame: CGRect
+        if let candidate = savedWorkspaceFrame ?? fallbackLastFrame {
+            let clamped = WindowPlacementCalculator.clampedFrame(candidate, visibleScreens: visibleScreenFrames)
+            let overlapsExisting = existingFrames.contains { existing in
+                abs(existing.minX - clamped.minX) < 12 && abs(existing.maxY - clamped.maxY) < 12
+            }
+            if overlapsExisting {
+                targetFrame = WindowPlacementCalculator.nextFrame(
+                    existingFrames: existingFrames,
+                    anchorFrame: anchorWindow?.frame,
+                    visibleScreens: visibleScreenFrames,
+                    preferredSize: clamped.size
+                )
+            } else {
+                targetFrame = clamped
+            }
+        } else {
+            targetFrame = WindowPlacementCalculator.nextFrame(
+                existingFrames: existingFrames,
+                anchorFrame: anchorWindow?.frame,
+                visibleScreens: visibleScreenFrames,
+                preferredSize: preferredSize
+            )
+        }
+        window.setFrame(targetFrame, display: false)
+
+        let shouldRestoreFullScreen = usesPersistentAppServices
+            && !winSession.isTemporaryWindow
+            && winSession.uiState.isFullScreen
 
         openWindowsBySessionID[sessionID] = WeakWindowBox(window)
         pendingFrontWindowID = nil
@@ -189,6 +241,13 @@ extension AppCoordinator {
         window.makeKeyAndOrderFront(nil)
         window.orderFrontRegardless()
         NSRunningApplication.current.activate(options: [])
+        persistOpenWorkspaceWindows()
+        if shouldRestoreFullScreen {
+            DispatchQueue.main.async { [weak window] in
+                guard let window, !window.styleMask.contains(.fullScreen) else { return }
+                window.toggleFullScreen(nil)
+            }
+        }
     }
 
     public func showAboutWindow() {

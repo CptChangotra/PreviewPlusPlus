@@ -210,7 +210,7 @@ extension WorkspaceSessionController {
         }
     }
 
-    public func updatePaneWeightsAfterDrag(leftIndex: Int, deltaX: CGFloat) {
+    public func updatePaneWeightsAfterDrag(leftIndex: Int, deltaX: CGFloat, commit: Bool = true) {
         let visiblePanes = resolvedSplitLayout.visiblePanes
         let updated = layoutCalculator.updatedWeightsAfterDrag(
             visiblePanes: visiblePanes,
@@ -225,6 +225,12 @@ extension WorkspaceSessionController {
                 tabs[index].splitWeight = weight * visibleWeight
             }
         }
+        if commit {
+            persistTabsAndUI()
+        }
+    }
+
+    public func commitSplitPaneDrag() {
         persistTabsAndUI()
     }
 

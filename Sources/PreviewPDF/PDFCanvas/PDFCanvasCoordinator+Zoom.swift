@@ -5,9 +5,12 @@ import SwiftUI
 
 extension PDFCanvasView.Coordinator {
     func updateZoom(in pdfView: PDFView, layoutChanged: Bool) {
+        let liveResizeActive = isLiveResizing || pdfView.inLiveResize
         let wasWaitingForOpenZoom = needsOpenZoom
         applyOpenZoomIfNeeded(to: pdfView)
-        reportFitMetricsIfNeeded(from: pdfView)
+        if !liveResizeActive {
+            reportFitMetricsIfNeeded(from: pdfView)
+        }
 
         if lastFitRevision != parent.fitRevision {
             lastFitRevision = parent.fitRevision
@@ -41,7 +44,7 @@ extension PDFCanvasView.Coordinator {
                 isApplyingAutoFit = false
             }
             lastObservedZoomMode = .custom
-        } else if !wasWaitingForOpenZoom {
+        } else if !wasWaitingForOpenZoom && !liveResizeActive {
             let modeChanged = lastObservedZoomMode != parent.zoomMode
             lastObservedZoomMode = parent.zoomMode
             if parent.zoomMode.isFitMode && (modeChanged || viewportNeedsRefit(for: pdfView)) {
@@ -341,8 +344,31 @@ extension PDFCanvasView.Coordinator {
         }
     }
 
+    @objc func handleLiveResizeWillStart(_ notification: Notification) {
+        guard let pdfView = observedPDFView,
+              let window = pdfView.window,
+              notification.object as AnyObject? === window else { return }
+        isLiveResizing = true
+        crispSettleTask?.cancel()
+    }
+
+    @objc func handleLiveResizeDidEnd(_ notification: Notification) {
+        guard let pdfView = observedPDFView,
+              let window = pdfView.window,
+              notification.object as AnyObject? === window else { return }
+        isLiveResizing = false
+        guard !needsOpenZoom, pdfView.bounds.width > 40, pdfView.bounds.height > 40 else { return }
+        reportFitMetricsIfNeeded(from: pdfView)
+        if parent.zoomMode.isFitMode && viewportNeedsRefit(for: pdfView) {
+            applyAutoFitIfNeeded(to: pdfView, animated: false, restoreAnchor: true)
+        }
+        updatePageOverlays()
+        pdfView.layoutDocumentView()
+    }
+
     @objc func handleFrameChange(_ notification: Notification) {
         guard !isApplyingAutoFit, let pdfView = notification.object as? PDFView else { return }
+        guard !(isLiveResizing || pdfView.inLiveResize) else { return }
         let newSize = pdfView.bounds.size
         guard newSize.width > 40, newSize.height > 40 else { return }
         if needsOpenZoom {
@@ -357,7 +383,9 @@ extension PDFCanvasView.Coordinator {
     }
 
     @objc func handleScaleChange(_ notification: Notification) {
-        guard !isApplyingAutoFit, !needsOpenZoom, let pdfView = notification.object as? PDFView else { return }
+        guard !isApplyingAutoFit, !needsOpenZoom,
+              let pdfView = notification.object as? PDFView,
+              !(isLiveResizing || pdfView.inLiveResize) else { return }
         let actualScale = Double(pdfView.scaleFactor)
         if let lastProg = lastProgrammaticScale, abs(actualScale - lastProg) < 0.01 {
             return
