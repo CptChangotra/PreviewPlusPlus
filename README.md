@@ -1,16 +1,24 @@
-# Preview++
+<p align="center">
+  <img src="resources/icon/dark/AppIcon-dark.iconset/icon_128x128@2x.png" alt="Preview++ dark-mode app icon" width="128" height="128" />
+</p>
 
-What if Apple Preview and Obsidian had a kid together? **Preview++**  
-Native PDF annotator, Markdown/LaTeX workspace, EPUB reader, and image viewer — built in **Swift 6** with **zero dependencies**.  
-Annotate lecture slides on the left, write `.md` / LaTeX / Mermaid notes on the right - **no context/app switching!**  
-Preview++ knows the multiple courses you do and remembers what files you work with - **time saver!**  
-Techie and love **Agents**? Comes with `ppp-CLI`!  
-More **focused** study!
+<h1 align="center">Preview++</h1>
 
-[![CI](https://github.com/CptChangotra/PreviewPlusPlus/actions/workflows/ci.yml/badge.svg)](https://github.com/CptChangotra/PreviewPlusPlus/actions/workflows/ci.yml)
-[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
-![macOS 26+](https://img.shields.io/badge/macOS-26%2B-lightgrey)
-![Swift 6](https://img.shields.io/badge/Swift-6.2-orange)
+<p align="center">
+  What if Apple Preview and Obsidian had a kid together? <strong>Preview++</strong><br />
+  Native PDF annotator, Markdown/LaTeX workspace, EPUB reader, and image viewer — built in <strong>Swift 6</strong> with <strong>zero dependencies</strong>.<br />
+  Annotate lecture slides on the left, write <code>.md</code> / LaTeX / Mermaid notes on the right - <strong>no context/app switching!</strong><br />
+  Preview++ knows the multiple courses you do and remembers what files you work with - <strong>time saver!</strong><br />
+  Techie and love <strong>Agents</strong>? Comes with <code>ppp-CLI</code>!<br />
+  More <strong>focused</strong> study!
+</p>
+
+<p align="center">
+  <a href="https://github.com/CptChangotra/PreviewPlusPlus/actions/workflows/ci.yml"><img src="https://github.com/CptChangotra/PreviewPlusPlus/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="License: MIT" /></a>
+  <img src="https://img.shields.io/badge/macOS-26%2B-lightgrey" alt="macOS 26+" />
+  <img src="https://img.shields.io/badge/Swift-6.2-orange" alt="Swift 6" />
+</p>
 
 ## Quick Install
 
