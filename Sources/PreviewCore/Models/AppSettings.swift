@@ -135,6 +135,7 @@ public struct AppSettings: Codable, Hashable, Sendable {
     public var loadRemoteMarkdownImages: Bool
     public var livePreviewImagesInEditMode: Bool
     public var defaultMarkdownContentWidth: MarkdownContentWidth
+    public var renderHTMLInMarkdown: Bool
 
     public init(
         isAIEnabled: Bool = false,
@@ -157,7 +158,8 @@ public struct AppSettings: Codable, Hashable, Sendable {
         markdownLinkFormat: MarkdownAttachmentLinkFormat = .wikilink,
         loadRemoteMarkdownImages: Bool = false,
         livePreviewImagesInEditMode: Bool = true,
-        defaultMarkdownContentWidth: MarkdownContentWidth = .readable
+        defaultMarkdownContentWidth: MarkdownContentWidth = .readable,
+        renderHTMLInMarkdown: Bool = true
     ) {
         self.isAIEnabled = isAIEnabled
         self.defaultMarkdownViewMode = defaultMarkdownViewMode
@@ -180,6 +182,7 @@ public struct AppSettings: Codable, Hashable, Sendable {
         self.loadRemoteMarkdownImages = loadRemoteMarkdownImages
         self.livePreviewImagesInEditMode = livePreviewImagesInEditMode
         self.defaultMarkdownContentWidth = defaultMarkdownContentWidth
+        self.renderHTMLInMarkdown = renderHTMLInMarkdown
     }
 
     public var visibleSidebarSpaces: [SidebarSpace] {

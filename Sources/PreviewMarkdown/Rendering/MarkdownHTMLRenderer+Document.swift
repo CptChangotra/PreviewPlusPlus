@@ -12,7 +12,7 @@ extension MarkdownHTMLRenderer {
         <head>
         <meta charset="utf-8">
         <meta name="viewport" content="width=device-width, initial-scale=1">
-        <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'none'; style-src 'unsafe-inline'; img-src \(imgSrcPolicy)">
+        <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'none'; style-src 'unsafe-inline'; img-src \(imgSrcPolicy); media-src \(imgSrcPolicy)">
         <title>\(escapeHTML(title))</title>
         <style>
         :root {
@@ -230,6 +230,82 @@ extension MarkdownHTMLRenderer {
         }
         @media print {
             .table-scroll { overflow: hidden; }
+            .remote-load-button { display: none; }
+        }
+        details {
+            margin: 1em 0;
+            padding: 10px 14px;
+            border: 1px solid var(--border);
+            border-radius: 8px;
+            background: var(--surface);
+        }
+        details > summary {
+            cursor: pointer;
+            font-weight: 600;
+            outline: none;
+        }
+        details[open] > summary {
+            margin-bottom: 10px;
+        }
+        kbd {
+            font-family: "SF Mono", ui-monospace, Menlo, monospace;
+            font-size: 0.84em;
+            padding: 0.14em 0.42em;
+            border: 1px solid var(--border);
+            border-bottom-width: 2px;
+            border-radius: 5px;
+            background: var(--surface);
+            color: var(--text);
+        }
+        abbr[title] {
+            text-decoration: underline dotted;
+            cursor: help;
+        }
+        figure {
+            margin: 1.1em 0;
+        }
+        figcaption {
+            font-size: 0.88em;
+            color: var(--muted);
+            margin-top: 6px;
+        }
+        dl { margin: 0.9em 0; }
+        dt { font-weight: 600; margin-top: 0.6em; }
+        dd { margin-left: 1.5em; margin-top: 0.25em; }
+        video, audio {
+            max-width: 100%;
+            display: block;
+            margin: 0.6em 0;
+            border-radius: 8px;
+        }
+        [align="center"] { text-align: center; }
+        [align="center"] img { margin-left: auto; margin-right: auto; }
+        [align="center"] > img,
+        [align="center"] > a > img,
+        [align="center"] > p > img,
+        [align="center"] > p > a > img {
+            display: inline-block;
+            vertical-align: middle;
+            margin: 0.45em 4px;
+        }
+        [align="right"] { text-align: right; }
+        [align="right"] img { margin-left: auto; margin-right: 0; }
+        [align="left"] { text-align: left; }
+        .remote-load-button {
+            display: inline-block;
+            padding: 2px 8px;
+            margin-left: 4px;
+            border-radius: 999px;
+            border: 1px solid var(--border);
+            background: var(--bg);
+            color: var(--accent);
+            font-weight: 600;
+            font-size: 0.92em;
+            text-decoration: none;
+        }
+        .remote-load-button:hover {
+            text-decoration: none;
+            background: var(--code-bg);
         }
         .mermaid { overflow-x: auto; }
         figure.mermaid { margin: 1em 0; padding: 1em; background: white; border-radius: 6px; }

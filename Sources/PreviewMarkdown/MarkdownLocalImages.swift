@@ -9,9 +9,15 @@ import WebKit
 final class MarkdownLocalImages: NSObject, WKURLSchemeHandler {
     nonisolated static let scheme = "previewpp-image"
 
+    private let originalResolution: Bool
     private let allowedRootsLock = OSAllocatedUnfairLock<[URL]?>(initialState: nil)
     /// Accessed exclusively on the main queue (`WKURLSchemeHandler` callbacks + `DispatchQueue.main.async`).
     nonisolated(unsafe) private var activeTasks: [ObjectIdentifier: any WKURLSchemeTask] = [:]
+
+    init(originalResolution: Bool = false) {
+        self.originalResolution = originalResolution
+        super.init()
+    }
 
     func setAllowedRoots(_ roots: [URL]?) {
         let canonical = roots?.map { WorkspaceScopeGate.resolveCanonicalURL($0) }
@@ -38,18 +44,21 @@ final class MarkdownLocalImages: NSObject, WKURLSchemeHandler {
         let taskID = ObjectIdentifier(task as AnyObject)
         activeTasks[taskID] = task
         let reduceMotion = UserDefaults(suiteName: "com.apple.universalaccess")?.bool(forKey: "reduceMotion") ?? false
+        let originalResolution = self.originalResolution
 
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             do {
                 let values = try file.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey])
                 guard values.isRegularFile == true, let size = values.fileSize, size <= 128 * 1024 * 1024,
                       let type = UTType(filenameExtension: file.pathExtension),
-                      (type.conforms(to: .image) || file.pathExtension.lowercased() == "svg") else {
+                      (type.conforms(to: .image) || type.conforms(to: .audiovisualContent) || file.pathExtension.lowercased() == "svg") else {
                     throw URLError(.cannotDecodeContentData)
                 }
                 let payloadData: Data
                 let mimeType: String
-                if let rendered = MarkdownImageCache.downsampledDataForWebPreview(
+                if !originalResolution,
+                   type.conforms(to: .image),
+                   let rendered = MarkdownImageCache.downsampledDataForWebPreview(
                     at: file,
                     maxPixelDimension: 2400,
                     reduceMotion: reduceMotion

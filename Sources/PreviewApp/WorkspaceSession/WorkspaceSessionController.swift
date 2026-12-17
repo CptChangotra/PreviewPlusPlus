@@ -169,6 +169,7 @@ public final class WorkspaceSessionController {
 
     public var armedMarkdownFormat: MarkdownArmedFormat?
     public var markdownAssetRevision = 0
+    public var remoteContentApprovedTabs: Set<UUID> = []
     public var independentFileNotice: IndependentFileNotice?
     var shownWikilinkNoticePaths: Set<String> = []
     @ObservationIgnored var pendingUploadTokens: [String: UUID] = [:]

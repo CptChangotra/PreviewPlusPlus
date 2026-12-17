@@ -42,6 +42,7 @@ final class PreviewAppDelegate: NSObject, NSApplicationDelegate {
                 WorkspaceScopeGate.isInsideWorkspace(fileURL: url, workspaceRootURL: root)
             }
             let loadRemote = coordinator?.appSettings.loadRemoteMarkdownImages ?? false
+            let renderHTML = coordinator?.appSettings.renderHTMLInMarkdown ?? true
             let hosting = NSHostingView(
                 rootView: MarkdownWebPreviewView(
                     markdown: excerpt,
@@ -49,7 +50,8 @@ final class PreviewAppDelegate: NSObject, NSApplicationDelegate {
                     baseDirectoryURL: url.deletingLastPathComponent(),
                     workspaceRootURL: matchedRoot,
                     isInsideWorkspace: matchedRoot != nil,
-                    loadRemoteImages: loadRemote
+                    loadRemoteImages: loadRemote,
+                    renderHTML: renderHTML
                 )
             )
             hosting.frame = frame

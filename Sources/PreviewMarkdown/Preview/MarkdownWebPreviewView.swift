@@ -14,6 +14,7 @@ public struct MarkdownWebPreviewView: NSViewRepresentable {
     public var isInsideWorkspace: Bool
     public var loadRemoteImages: Bool
     public var contentWidth: MarkdownContentWidth
+    public var renderHTML: Bool
     public var assetRevision: Int
     public var controller: MarkdownEditorController?
     public var resolveImageURL: (@Sendable (String, Bool) -> URL?)?
@@ -21,6 +22,7 @@ public struct MarkdownWebPreviewView: NSViewRepresentable {
     public var onWikiLink: ((String) -> Void)?
     public var onLinkClick: ((MarkdownRenderedLinkClick) -> Void)?
     public var onSelectMissingImageSyntax: ((String) -> Void)?
+    public var onEnableRemoteContent: (() -> Void)?
     var onOpenPDFEmbed: ((URL) -> Void)?
     var onResizePDFEmbed: ((MarkdownPDFEmbed, Int) -> Void)?
     var onEditPDFEmbed: ((MarkdownPDFEmbed) -> Void)?
@@ -35,6 +37,7 @@ public struct MarkdownWebPreviewView: NSViewRepresentable {
         isInsideWorkspace: Bool = true,
         loadRemoteImages: Bool = false,
         contentWidth: MarkdownContentWidth = .readable,
+        renderHTML: Bool = true,
         assetRevision: Int = 0,
         controller: MarkdownEditorController? = nil,
         resolveImageURL: (@Sendable (String, Bool) -> URL?)? = nil,
@@ -42,6 +45,7 @@ public struct MarkdownWebPreviewView: NSViewRepresentable {
         onWikiLink: ((String) -> Void)? = nil,
         onLinkClick: ((MarkdownRenderedLinkClick) -> Void)? = nil,
         onSelectMissingImageSyntax: ((String) -> Void)? = nil,
+        onEnableRemoteContent: (() -> Void)? = nil,
         onDocumentClick: (() -> Void)? = nil
     ) {
         self.markdown = markdown
@@ -52,6 +56,7 @@ public struct MarkdownWebPreviewView: NSViewRepresentable {
         self.isInsideWorkspace = isInsideWorkspace
         self.loadRemoteImages = loadRemoteImages
         self.contentWidth = contentWidth
+        self.renderHTML = renderHTML
         self.assetRevision = assetRevision
         self.controller = controller
         self.resolveImageURL = resolveImageURL
@@ -59,6 +64,7 @@ public struct MarkdownWebPreviewView: NSViewRepresentable {
         self.onWikiLink = onWikiLink
         self.onLinkClick = onLinkClick
         self.onSelectMissingImageSyntax = onSelectMissingImageSyntax
+        self.onEnableRemoteContent = onEnableRemoteContent
         self.onDocumentClick = onDocumentClick
     }
 
@@ -94,6 +100,8 @@ public struct MarkdownWebPreviewView: NSViewRepresentable {
         context.coordinator.imageHandler = imageHandler
         config.setURLSchemeHandler(imageHandler, forURLScheme: MarkdownLocalImages.scheme)
         MarkdownCodeCopy().install(in: config.userContentController)
+        context.coordinator.installDetailsStateHandler(in: config.userContentController)
+        context.coordinator.controller = controller
         let webView = WKWebView(frame: .zero, configuration: config)
         context.coordinator.clickMonitor = DocumentClickMonitor(view: webView, onClick: onDocumentClick)
         webView.setValue(false, forKey: "drawsBackground")
@@ -114,10 +122,12 @@ public struct MarkdownWebPreviewView: NSViewRepresentable {
     public func updateNSView(_ webView: WKWebView, context: Context) {
         context.coordinator.clickMonitor?.onClick = onDocumentClick
         controller?.webView = webView
+        context.coordinator.controller = controller
         context.coordinator.imageHandler?.setAllowedRoots(effectiveAllowedRoots)
         context.coordinator.onWikiLink = onWikiLink
         context.coordinator.onLinkClick = onLinkClick
         context.coordinator.onSelectMissingImageSyntax = onSelectMissingImageSyntax
+        context.coordinator.onEnableRemoteContent = onEnableRemoteContent
 
         if let scrollReq = controller?.headingScrollRequest,
            context.coordinator.lastHeadingScrollID != scrollReq.id {
@@ -158,6 +168,7 @@ public struct MarkdownWebPreviewView: NSViewRepresentable {
                 || context.coordinator.lastBaseURL != baseDirectoryURL
                 || context.coordinator.lastIsInsideWorkspace != isInsideWorkspace
                 || context.coordinator.lastLoadRemoteImages != loadRemoteImages
+                || context.coordinator.lastRenderHTML != renderHTML
                 || assetChanged else {
             return
         }
@@ -170,6 +181,7 @@ public struct MarkdownWebPreviewView: NSViewRepresentable {
             && coordinator.lastBaseURL == baseDirectoryURL
             && coordinator.lastIsInsideWorkspace == isInsideWorkspace
             && coordinator.lastLoadRemoteImages == loadRemoteImages
+            && coordinator.lastRenderHTML == renderHTML
 
         coordinator.lastMarkdown = markdown
         coordinator.lastTitle = title
@@ -177,10 +189,12 @@ public struct MarkdownWebPreviewView: NSViewRepresentable {
         coordinator.lastIsInsideWorkspace = isInsideWorkspace
         coordinator.lastLoadRemoteImages = loadRemoteImages
         coordinator.lastContentWidth = contentWidth
+        coordinator.lastRenderHTML = renderHTML
         coordinator.lastAssetRevision = assetRevision
         coordinator.onWikiLink = onWikiLink
         coordinator.onLinkClick = onLinkClick
         coordinator.onSelectMissingImageSyntax = onSelectMissingImageSyntax
+        coordinator.onEnableRemoteContent = onEnableRemoteContent
         coordinator.renderTask?.cancel()
         coordinator.diagramTask?.cancel()
 
@@ -190,6 +204,7 @@ public struct MarkdownWebPreviewView: NSViewRepresentable {
             isInsideWorkspace: isInsideWorkspace,
             loadRemoteImages: loadRemoteImages,
             contentWidth: contentWidth,
+            renderHTML: renderHTML,
             resolveImageURL: resolveImageURL,
             resolveLinkMeta: resolveLinkMeta
         )
@@ -224,6 +239,7 @@ public struct MarkdownWebPreviewView: NSViewRepresentable {
                     """
                     let patched = (try? await webView.evaluateJavaScript(patchScript) as? Bool) ?? false
                     if patched {
+                        coordinator.restoreDetailsOpenState(in: webView)
                         coordinator.pdfEmbeds.clear()
                         coordinator.pdfEmbeds.install()
                         if MathJaxPreview.hasMath(bodyHTML) {
@@ -270,6 +286,10 @@ public struct MarkdownWebPreviewView: NSViewRepresentable {
             forName: "copyCode",
             contentWorld: MarkdownCodeCopy.world
         )
+        nsView.configuration.userContentController.removeScriptMessageHandler(
+            forName: "detailsToggle",
+            contentWorld: Coordinator.detailsWorld
+        )
         nsView.navigationDelegate = nil
         coordinator.clickMonitor = nil
         coordinator.renderTask?.cancel()
@@ -277,8 +297,10 @@ public struct MarkdownWebPreviewView: NSViewRepresentable {
     }
 
     @MainActor
-    public final class Coordinator: NSObject, WKNavigationDelegate {
+    public final class Coordinator: NSObject, WKNavigationDelegate, WKScriptMessageHandler {
+        static let detailsWorld = WKContentWorld.world(name: "PreviewPlusPlus.DetailsState")
         let pdfEmbeds = EmbeddedPDFWebBridge()
+        weak var controller: MarkdownEditorController?
         var imageHandler: MarkdownLocalImages?
         var hasFinishedInitialLoad = false
         var lastMarkdown: String = ""
@@ -287,6 +309,7 @@ public struct MarkdownWebPreviewView: NSViewRepresentable {
         var lastIsInsideWorkspace: Bool = true
         var lastLoadRemoteImages: Bool = false
         var lastContentWidth: MarkdownContentWidth = .readable
+        var lastRenderHTML: Bool = true
         var lastAssetRevision: Int = 0
         var lastHeadingScrollID: UUID?
         var pendingHeadingSlug: String?
@@ -299,7 +322,61 @@ public struct MarkdownWebPreviewView: NSViewRepresentable {
         var onWikiLink: ((String) -> Void)?
         var onLinkClick: ((MarkdownRenderedLinkClick) -> Void)?
         var onSelectMissingImageSyntax: ((String) -> Void)?
+        var onEnableRemoteContent: (() -> Void)?
+        var fallbackDetailsOpenState: [Int: Bool] = [:]
         var clickMonitor: DocumentClickMonitor?
+
+        func installDetailsStateHandler(in userContentController: WKUserContentController) {
+            userContentController.add(self, contentWorld: Self.detailsWorld, name: "detailsToggle")
+            let script = """
+            document.addEventListener('toggle', (event) => {
+              const details = event.target;
+              if (!(details instanceof HTMLDetailsElement)) return;
+              const idx = Number(details.dataset.detailsIndex);
+              if (!Number.isInteger(idx)) return;
+              window.webkit.messageHandlers.detailsToggle.postMessage({ index: idx, open: details.open });
+            }, true);
+            """
+            userContentController.addUserScript(WKUserScript(
+                source: script,
+                injectionTime: .atDocumentEnd,
+                forMainFrameOnly: true,
+                in: Self.detailsWorld
+            ))
+        }
+
+        public func userContentController(
+            _ userContentController: WKUserContentController,
+            didReceive message: WKScriptMessage
+        ) {
+            guard message.frameInfo.isMainFrame,
+                  let dict = message.body as? [String: Any],
+                  let idx = dict["index"] as? Int,
+                  let isOpen = dict["open"] as? Bool else { return }
+            if let controller {
+                controller.detailsOpenState[idx] = isOpen
+            } else {
+                fallbackDetailsOpenState[idx] = isOpen
+            }
+        }
+
+        func restoreDetailsOpenState(in webView: WKWebView) {
+            let state = controller?.detailsOpenState ?? fallbackDetailsOpenState
+            guard !state.isEmpty else { return }
+            let stringKeyed = Dictionary(uniqueKeysWithValues: state.map { (String($0.key), $0.value) })
+            guard let data = try? JSONSerialization.data(withJSONObject: stringKeyed),
+                  let json = String(data: data, encoding: .utf8) else { return }
+            let script = """
+            (() => {
+              const state = \(json);
+              for (const el of document.querySelectorAll('details[data-details-index]')) {
+                const key = el.dataset.detailsIndex;
+                if (Object.hasOwn(state, key)) el.open = Boolean(state[key]);
+              }
+            })();
+            """
+            webView.evaluateJavaScript(script, in: nil, in: Self.detailsWorld, completionHandler: nil)
+        }
 
         func scrollToHeadingIfLoaded(slug: String, in webView: WKWebView) {
             guard let encoded = try? JSONEncoder().encode(slug),
@@ -356,6 +433,7 @@ public struct MarkdownWebPreviewView: NSViewRepresentable {
         public func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
             hasFinishedInitialLoad = true
             applyContentWidth(lastContentWidth, in: webView)
+            restoreDetailsOpenState(in: webView)
             pdfEmbeds.install()
             if let slug = pendingHeadingSlug, !slug.isEmpty {
                 pendingHeadingSlug = nil
@@ -429,6 +507,8 @@ public struct MarkdownWebPreviewView: NSViewRepresentable {
                 if let decoded = rawSyntax.removingPercentEncoding {
                     onSelectMissingImageSyntax?(decoded)
                 }
+            case "previewpp-load-remote":
+                onEnableRemoteContent?()
             default:
                 break
             }

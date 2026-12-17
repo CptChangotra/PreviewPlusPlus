@@ -465,6 +465,10 @@ extension WorkspaceSessionController {
         showStatus(next == .fullWidth ? "Full width" : "Readable width")
     }
 
+    public func shouldLoadRemoteMarkdownContent(for tabID: UUID) -> Bool {
+        coordinator.appSettings.loadRemoteMarkdownImages || remoteContentApprovedTabs.contains(tabID)
+    }
+
     public func triggerMarkdownFormat(_ format: MarkdownArmedFormat) {
         guard let markdownController = activeMarkdownController else { return }
         if markdownController.hasSelection {

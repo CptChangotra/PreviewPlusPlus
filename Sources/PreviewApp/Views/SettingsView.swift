@@ -130,6 +130,15 @@ private struct MarkdownSettingsTab: View {
                     }
                 }
                 Toggle(
+                    "Render HTML in Markdown",
+                    isOn: Binding(
+                        get: { coordinator.appSettings.renderHTMLInMarkdown },
+                        set: { enabled in
+                            coordinator.updateAppSettings { $0.renderHTMLInMarkdown = enabled }
+                        }
+                    )
+                )
+                Toggle(
                     "Live preview in edit mode",
                     isOn: Binding(
                         get: { coordinator.appSettings.livePreviewImagesInEditMode },
@@ -139,7 +148,7 @@ private struct MarkdownSettingsTab: View {
                     )
                 )
                 Toggle(
-                    "Load remote images (https://)",
+                    "Load remote content (images & media)",
                     isOn: Binding(
                         get: { coordinator.appSettings.loadRemoteMarkdownImages },
                         set: { enabled in
@@ -147,7 +156,7 @@ private struct MarkdownSettingsTab: View {
                         }
                     )
                 )
-                Text("Remote images are disabled by default to prevent tracking pixels in notes.")
+                Text("Remote images and media are disabled by default to prevent tracking pixels in notes.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }

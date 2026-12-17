@@ -59,6 +59,7 @@ public final class MarkdownEditorController: ObservableObject {
     public var onUndoStateChanged: (() -> Void)?
     public var onEditingEnded: (() -> Void)?
     @Published public var headingScrollRequest: MarkdownHeadingScrollRequest?
+    public var detailsOpenState: [Int: Bool] = [:]
     private let autocompleteEngine = MarkdownAutocompleteEngine()
     let highlighter = MarkdownSyntaxHighlighter()
     private let fallbackUndoManager = UndoManager()

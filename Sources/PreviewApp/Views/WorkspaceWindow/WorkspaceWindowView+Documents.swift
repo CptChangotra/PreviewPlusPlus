@@ -104,8 +104,9 @@ extension WorkspaceWindowView {
                 armedFormat: isFocusedPane ? $session.armedMarkdownFormat : .constant(nil),
                 isInsideWorkspace: isInsideWS,
                 livePreviewImages: settings.livePreviewImagesInEditMode,
-                loadRemoteImages: settings.loadRemoteMarkdownImages,
+                loadRemoteImages: session.shouldLoadRemoteMarkdownContent(for: tab.id),
                 contentWidth: session.markdownContentWidth(for: tab.id),
+                renderHTML: settings.renderHTMLInMarkdown,
                 assetRevision: session.markdownAssetRevision + (session.activeLinkIndex?.indexRevision ?? 0),
                 resolveImageURL: session.makeMarkdownImageResolver(for: tab.id),
                 resolveLinkMeta: session.makeMarkdownLinkMetaResolver(for: tab.id),
@@ -129,6 +130,9 @@ extension WorkspaceWindowView {
                 },
                 onBlockedImageDropOrPaste: {
                     session.presentIndependentFileNotice(for: tab.fileURL)
+                },
+                onEnableRemoteContent: {
+                    session.remoteContentApprovedTabs.insert(tab.id)
                 },
                 onDocumentClick: { focusClickedPane(pane.id) }
             )

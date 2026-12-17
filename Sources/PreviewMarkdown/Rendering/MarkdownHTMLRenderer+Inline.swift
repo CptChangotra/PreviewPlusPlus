@@ -14,10 +14,14 @@ extension MarkdownHTMLRenderer {
     }
 
     public func renderInline(_ text: String) -> String {
-        renderInline(text, references: [:])
+        renderInline(text, references: [:], detailsCounter: MarkdownHTMLSanitizer.DetailsCounter())
     }
 
-    func renderInline(_ text: String, references: [String: String]) -> String {
+    func renderInline(
+        _ text: String,
+        references: [String: String],
+        detailsCounter: MarkdownHTMLSanitizer.DetailsCounter = MarkdownHTMLSanitizer.DetailsCounter()
+    ) -> String {
         let source = text.replacingOccurrences(of: "\u{0007}", with: "\u{fffd}")
         guard text.utf8.count <= 100_000,
               text.utf8.contains(where: Self.inlineMarkers.contains) else { return escapeHTML(source) }
@@ -36,19 +40,44 @@ extension MarkdownHTMLRenderer {
             let html = "<span data-preview-pdf-embed=\"\(syntax)\" style=\"height: \(embed.height)px\">\(label)</span>"
             withEmbedPlaceholders.replaceCharacters(in: embed.range, with: protect(html))
         }
-        var result = escapeHTML(withEmbedPlaceholders as String)
 
-        result = replacingRegex(#"(\\[[:punct:]])|(?<!`)(`+)(?!`)(.+?)(?<!`)\2(?!`)|\$([^\s\$][^$\n]*?[^\s\$]|[^\s\$])\$"#, in: result) { groups in
-            if !groups[1].isEmpty { return protect(String(groups[1].dropFirst())) }
-            if !groups[4].isEmpty {
-                let tex = unescapeHTML(groups[4])
-                return protect(renderMath(tex, display: false))
+        var result: String
+        if context.renderHTML {
+            let protectedFirst = replacingRegex(
+                #"(\\[[:punct:]])|(?<!`)(`+)(?!`)(.+?)(?<!`)\2(?!`)|\$([^\s\$][^$\n]*?[^\s\$]|[^\s\$])\$"#,
+                in: withEmbedPlaceholders as String
+            ) { groups in
+                if !groups[1].isEmpty { return protect(escapeHTML(String(groups[1].dropFirst()))) }
+                if !groups[4].isEmpty {
+                    return protect(renderMath(groups[4], display: false))
+                }
+                var code = groups[3]
+                if code.hasPrefix(" "), code.hasSuffix(" "), !code.allSatisfy(\.isWhitespace) {
+                    code = String(code.dropFirst().dropLast())
+                }
+                return protect("<code>\(escapeHTML(code))</code>")
             }
-            var code = groups[3]
-            if code.hasPrefix(" "), code.hasSuffix(" "), !code.allSatisfy(\.isWhitespace) {
-                code = String(code.dropFirst().dropLast())
+            result = MarkdownHTMLSanitizer.sanitizeInlineHTML(
+                protectedFirst,
+                context: context,
+                detailsCounter: detailsCounter,
+                protect: protect,
+                transformText: MarkdownHTMLSanitizer.escapeTextPreservingEntities
+            )
+        } else {
+            let escaped = escapeHTML(withEmbedPlaceholders as String)
+            result = replacingRegex(#"(\\[[:punct:]])|(?<!`)(`+)(?!`)(.+?)(?<!`)\2(?!`)|\$([^\s\$][^$\n]*?[^\s\$]|[^\s\$])\$"#, in: escaped) { groups in
+                if !groups[1].isEmpty { return protect(String(groups[1].dropFirst())) }
+                if !groups[4].isEmpty {
+                    let tex = unescapeHTML(groups[4])
+                    return protect(renderMath(tex, display: false))
+                }
+                var code = groups[3]
+                if code.hasPrefix(" "), code.hasSuffix(" "), !code.allSatisfy(\.isWhitespace) {
+                    code = String(code.dropFirst().dropLast())
+                }
+                return protect("<code>\(code)</code>")
             }
-            return protect("<code>\(code)</code>")
         }
         result = replacingRegex(#"!\[\[([^\[\]\n]+)\]\]"#, in: result) { groups in
             let rawInner = unescapeHTML(groups[1])
@@ -167,7 +196,7 @@ extension MarkdownHTMLRenderer {
         let isRemote = lower.hasPrefix("https://") || lower.hasPrefix("http://")
         if isRemote {
             guard context.loadRemoteImages else {
-                return "<span class=\"image-placeholder\" title=\"Remote images are disabled in Markdown preferences\">🖼 Remote image blocked</span>"
+                return MarkdownHTMLSanitizer.remoteContentPlaceholderHTML
             }
             let widthStyle = widthPt.map { " style=\"width: min(100%, \(Int($0))px);\"" } ?? ""
             return "<img src=\"\(escapeHTML(destination))\" alt=\"\(alt)\"\(widthStyle)>"
@@ -184,7 +213,10 @@ extension MarkdownHTMLRenderer {
             resolvedFile = customResolver(destination, isWikilink)
         } else if let baseDirectoryURL {
             let decoded = destination.removingPercentEncoding ?? destination
-            let candidate = URL(fileURLWithPath: decoded, relativeTo: baseDirectoryURL).standardizedFileURL
+            let baseDir = baseDirectoryURL.hasDirectoryPath
+                ? baseDirectoryURL
+                : URL(fileURLWithPath: baseDirectoryURL.path, isDirectory: true)
+            let candidate = URL(fileURLWithPath: decoded, relativeTo: baseDir).standardizedFileURL
             if let wsRoot = context.workspaceRootURL,
                !WorkspaceScopeGate.isInsideWorkspace(fileURL: candidate, workspaceRootURL: wsRoot) {
                 resolvedFile = nil

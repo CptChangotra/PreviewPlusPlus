@@ -19,6 +19,7 @@ public struct MarkdownWorkspaceView: View {
     public var livePreviewImages: Bool
     public var loadRemoteImages: Bool
     public var contentWidth: MarkdownContentWidth
+    public var renderHTML: Bool
     public var assetRevision: Int
     public var resolveImageURL: (@Sendable (String, Bool) -> URL?)?
     public var resolveLinkMeta: (@Sendable (String, Bool) -> MarkdownResolvedLinkMeta)?
@@ -31,6 +32,7 @@ public struct MarkdownWorkspaceView: View {
     public var onImagePasteError: ((String) -> Void)?
     public var onRenderedImageDrop: (([URL], Data?) -> Void)?
     public var onBlockedImageDropOrPaste: (() -> Void)?
+    public var onEnableRemoteContent: (() -> Void)?
     public var onDocumentClick: (() -> Void)?
 
     @State private var activeCompletions: MarkdownCompletionMatch?
@@ -49,6 +51,7 @@ public struct MarkdownWorkspaceView: View {
         livePreviewImages: Bool = true,
         loadRemoteImages: Bool = false,
         contentWidth: MarkdownContentWidth = .readable,
+        renderHTML: Bool = true,
         assetRevision: Int = 0,
         resolveImageURL: (@Sendable (String, Bool) -> URL?)? = nil,
         resolveLinkMeta: (@Sendable (String, Bool) -> MarkdownResolvedLinkMeta)? = nil,
@@ -61,6 +64,7 @@ public struct MarkdownWorkspaceView: View {
         onImagePasteError: ((String) -> Void)? = nil,
         onRenderedImageDrop: (([URL], Data?) -> Void)? = nil,
         onBlockedImageDropOrPaste: (() -> Void)? = nil,
+        onEnableRemoteContent: (() -> Void)? = nil,
         onDocumentClick: (() -> Void)? = nil
     ) {
         self._text = text
@@ -76,6 +80,7 @@ public struct MarkdownWorkspaceView: View {
         self.livePreviewImages = livePreviewImages
         self.loadRemoteImages = loadRemoteImages
         self.contentWidth = contentWidth
+        self.renderHTML = renderHTML
         self.assetRevision = assetRevision
         self.resolveImageURL = resolveImageURL
         self.resolveLinkMeta = resolveLinkMeta
@@ -88,6 +93,7 @@ public struct MarkdownWorkspaceView: View {
         self.onImagePasteError = onImagePasteError
         self.onRenderedImageDrop = onRenderedImageDrop
         self.onBlockedImageDropOrPaste = onBlockedImageDropOrPaste
+        self.onEnableRemoteContent = onEnableRemoteContent
         self.onDocumentClick = onDocumentClick
     }
 
@@ -159,6 +165,7 @@ public struct MarkdownWorkspaceView: View {
                         isInsideWorkspace: isInsideWorkspace,
                         loadRemoteImages: loadRemoteImages,
                         contentWidth: contentWidth,
+                        renderHTML: renderHTML,
                         assetRevision: assetRevision,
                         controller: controller,
                         resolveImageURL: resolveImageURL,
@@ -179,6 +186,7 @@ public struct MarkdownWorkspaceView: View {
                                 }
                             }
                         },
+                        onEnableRemoteContent: onEnableRemoteContent,
                         onDocumentClick: onDocumentClick
                     )
                     .pdfEmbedCallbacks(

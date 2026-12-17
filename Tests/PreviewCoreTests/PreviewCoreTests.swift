@@ -1007,5 +1007,13 @@ final class PreviewCoreTests: XCTestCase {
 
         try reopened.saveMarkdownContentWidth(nil, forFilePath: fileA)
         XCTAssertNil(try reopened.fetchMarkdownContentWidth(forFilePath: fileA))
+
+        var updated = try reopened.fetchSettings()
+        XCTAssertTrue(updated.renderHTMLInMarkdown)
+        updated.renderHTMLInMarkdown = false
+        try reopened.saveSettings(updated)
+
+        let reopenedAgain = try WorkspaceStore(databaseURL: dbURL)
+        XCTAssertFalse(try reopenedAgain.fetchSettings().renderHTMLInMarkdown)
     }
 }
