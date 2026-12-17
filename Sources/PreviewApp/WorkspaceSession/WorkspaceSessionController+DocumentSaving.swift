@@ -242,6 +242,9 @@ extension WorkspaceSessionController {
             tabs[index].filePath = destination.path
             tabs[index].title = destination.lastPathComponent
             tabs[index].isOpenedFromMissingOriginalCache = false
+            if let untitledWidth = untitledMarkdownContentWidths.removeValue(forKey: tab.id) {
+                setMarkdownContentWidth(untitledWidth, for: tab.id)
+            }
             finishSave(tab.id, version: version)
             markdownAssetRevision += 1
             refreshFileTree()

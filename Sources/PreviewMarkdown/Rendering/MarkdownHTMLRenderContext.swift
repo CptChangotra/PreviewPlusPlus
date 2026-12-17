@@ -1,4 +1,5 @@
 import Foundation
+import PreviewCore
 
 public struct MarkdownResolvedLinkMeta: Equatable, Sendable {
     public let isResolved: Bool
@@ -15,6 +16,7 @@ public struct MarkdownHTMLRenderContext: Sendable {
     public let workspaceRootURL: URL?
     public let isInsideWorkspace: Bool
     public let loadRemoteImages: Bool
+    public let contentWidth: MarkdownContentWidth
     public let resolveImageURL: (@Sendable (String, Bool) -> URL?)?
     public let resolveLinkMeta: (@Sendable (String, Bool) -> MarkdownResolvedLinkMeta)?
 
@@ -23,6 +25,7 @@ public struct MarkdownHTMLRenderContext: Sendable {
         workspaceRootURL: URL? = nil,
         isInsideWorkspace: Bool = true,
         loadRemoteImages: Bool = false,
+        contentWidth: MarkdownContentWidth = .readable,
         resolveImageURL: (@Sendable (String, Bool) -> URL?)? = nil,
         resolveLinkMeta: (@Sendable (String, Bool) -> MarkdownResolvedLinkMeta)? = nil
     ) {
@@ -30,6 +33,7 @@ public struct MarkdownHTMLRenderContext: Sendable {
         self.workspaceRootURL = workspaceRootURL
         self.isInsideWorkspace = isInsideWorkspace
         self.loadRemoteImages = loadRemoteImages
+        self.contentWidth = contentWidth
         self.resolveImageURL = resolveImageURL
         self.resolveLinkMeta = resolveLinkMeta
     }

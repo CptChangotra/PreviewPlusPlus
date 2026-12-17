@@ -426,6 +426,45 @@ extension WorkspaceSessionController {
         setMarkdownViewMode(order[nextIndex], for: tab.id)
     }
 
+    public var activeMarkdownContentWidth: MarkdownContentWidth {
+        guard let tab = activeTab, tab.kind == .markdown else {
+            return coordinator.appSettings.defaultMarkdownContentWidth
+        }
+        return markdownContentWidth(for: tab.id)
+    }
+
+    public func markdownContentWidth(for tabID: UUID) -> MarkdownContentWidth {
+        guard let tab = tabs.first(where: { $0.id == tabID }) else {
+            return coordinator.appSettings.defaultMarkdownContentWidth
+        }
+        if tab.isUntitled {
+            return untitledMarkdownContentWidths[tabID] ?? coordinator.appSettings.defaultMarkdownContentWidth
+        }
+        let normalized = tab.fileURL.standardizedFileURL.path
+        return markdownContentWidthOverridesByPath[normalized] ?? coordinator.appSettings.defaultMarkdownContentWidth
+    }
+
+    public func setMarkdownContentWidth(_ width: MarkdownContentWidth, for tabID: UUID) {
+        guard let tab = tabs.first(where: { $0.id == tabID }), tab.kind == .markdown else { return }
+        if tab.isUntitled {
+            untitledMarkdownContentWidths[tabID] = width
+            return
+        }
+        let normalized = tab.fileURL.standardizedFileURL.path
+        markdownContentWidthOverridesByPath[normalized] = width
+        try? coordinator.store.saveMarkdownContentWidth(width, forFilePath: normalized)
+        for session in coordinator.sessions.values where session !== self {
+            session.markdownContentWidthOverridesByPath[normalized] = width
+        }
+    }
+
+    public func toggleActiveMarkdownContentWidth() {
+        guard let tab = activeTab, tab.kind == .markdown else { return }
+        let next: MarkdownContentWidth = markdownContentWidth(for: tab.id) == .fullWidth ? .readable : .fullWidth
+        setMarkdownContentWidth(next, for: tab.id)
+        showStatus(next == .fullWidth ? "Full width" : "Readable width")
+    }
+
     public func triggerMarkdownFormat(_ format: MarkdownArmedFormat) {
         guard let markdownController = activeMarkdownController else { return }
         if markdownController.hasSelection {

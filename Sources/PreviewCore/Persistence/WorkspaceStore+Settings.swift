@@ -68,7 +68,8 @@ extension WorkspaceStore {
             imagePasteFolderMode: dict["image_paste_folder_mode"].flatMap(AttachmentFolderMode.init(rawValue:)) ?? .documentAssets,
             markdownLinkFormat: dict["md_link_format"].flatMap(MarkdownAttachmentLinkFormat.init(rawValue:)) ?? .wikilink,
             loadRemoteMarkdownImages: dict["load_remote_md_images"] == "1",
-            livePreviewImagesInEditMode: dict["live_preview_images_in_edit"].map { $0 == "1" } ?? true
+            livePreviewImagesInEditMode: dict["live_preview_images_in_edit"].map { $0 == "1" } ?? true,
+            defaultMarkdownContentWidth: dict["default_md_content_width"].flatMap(MarkdownContentWidth.init(rawValue:)) ?? .readable
         )
     }
 
@@ -93,7 +94,8 @@ extension WorkspaceStore {
             ("image_paste_folder_mode", settings.imagePasteFolderMode.rawValue),
             ("md_link_format", settings.markdownLinkFormat.rawValue),
             ("load_remote_md_images", settings.loadRemoteMarkdownImages ? "1" : "0"),
-            ("live_preview_images_in_edit", settings.livePreviewImagesInEditMode ? "1" : "0")
+            ("live_preview_images_in_edit", settings.livePreviewImagesInEditMode ? "1" : "0"),
+            ("default_md_content_width", settings.defaultMarkdownContentWidth.rawValue)
         ]
         let activeIDs = [("last_workspace_id", settings.lastActiveWorkspaceID), ("last_group_id", settings.lastActiveGroupID)]
         try db.inTransaction {
@@ -127,6 +129,58 @@ extension WorkspaceStore {
         let data = try JSONEncoder().encode(capped)
         guard let json = String(data: data, encoding: .utf8) else { return }
         try upsertSetting(key: "closed_restore_history", value: json)
+    }
+
+    // MARK: - Per-File Markdown Content Width Overrides
+
+    private static func normalizedMarkdownPath(_ path: String) -> String {
+        URL(fileURLWithPath: path).standardizedFileURL.path
+    }
+
+    public func fetchMarkdownContentWidth(forFilePath path: String) throws -> MarkdownContentWidth? {
+        let normalized = Self.normalizedMarkdownPath(path)
+        let rows = try db.query(
+            "SELECT content_width FROM markdown_file_preferences WHERE file_path = ?;",
+            bindings: [.text(normalized)]
+        ) { row in
+            row.string(at: 0).flatMap(MarkdownContentWidth.init(rawValue:))
+        }
+        return rows.first ?? nil
+    }
+
+    public func fetchAllMarkdownContentWidths() throws -> [String: MarkdownContentWidth] {
+        let rows = try db.query(
+            "SELECT file_path, content_width FROM markdown_file_preferences WHERE content_width IS NOT NULL;"
+        ) { row -> (String, MarkdownContentWidth)? in
+            guard let path = row.string(at: 0),
+                  let width = row.string(at: 1).flatMap(MarkdownContentWidth.init(rawValue:)) else {
+                return nil
+            }
+            return (path, width)
+        }
+        return Dictionary(uniqueKeysWithValues: rows.compactMap { $0 })
+    }
+
+    public func saveMarkdownContentWidth(_ width: MarkdownContentWidth?, forFilePath path: String) throws {
+        let normalized = Self.normalizedMarkdownPath(path)
+        if let width {
+            try db.execute("""
+                INSERT INTO markdown_file_preferences (file_path, content_width, updated_at)
+                VALUES (?, ?, ?)
+                ON CONFLICT(file_path) DO UPDATE SET
+                    content_width = excluded.content_width,
+                    updated_at = excluded.updated_at;
+                """, bindings: [
+                    .text(normalized),
+                    .text(width.rawValue),
+                    .real(Date().timeIntervalSince1970)
+                ])
+        } else {
+            try db.execute(
+                "DELETE FROM markdown_file_preferences WHERE file_path = ?;",
+                bindings: [.text(normalized)]
+            )
+        }
     }
 
     private static let upsertSettingSQL = """

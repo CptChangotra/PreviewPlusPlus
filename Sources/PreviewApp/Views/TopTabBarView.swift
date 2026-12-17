@@ -270,6 +270,23 @@ struct TopTabBarView: View {
 
     private var trailingControls: some View {
         HStack(spacing: 4) {
+            if session.isFullScreen,
+               let tab = session.activeTab,
+               tab.kind == .markdown,
+               session.markdownViewMode(for: tab.id) != .edit {
+                let isFull = session.markdownContentWidth(for: tab.id) == .fullWidth
+                Button {
+                    session.toggleActiveMarkdownContentWidth()
+                } label: {
+                    Image(systemName: isFull ? "arrow.right.and.line.vertical.and.arrow.left" : "arrow.left.and.right")
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(isFull ? Color.accentColor : .secondary)
+                        .frame(width: 26, height: 26)
+                }
+                .buttonStyle(.borderless)
+                .help("Toggle Content Width (⌃⌘W)")
+            }
+
             if session.activeTab?.kind == .pdf {
                 Button {
                     if session.isFindPresented { session.isFindPresented = false } else { session.openFind() }

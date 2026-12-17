@@ -490,6 +490,12 @@ struct PreviewCommands: Commands {
             .keyboardShortcut("h", modifiers: [.command, .option])
             .disabled(activeKind != .pdf && activeKind != .image && activeKind != .epub)
 
+            Button(activeSession?.activeMarkdownContentWidth == .fullWidth ? "Readable Width" : "Full Width") {
+                activeSession?.toggleActiveMarkdownContentWidth()
+            }
+            .keyboardShortcut("w", modifiers: [.control, .command])
+            .disabled(activeKind != .markdown)
+
             Divider()
 
             Button("Previous View Mode") {

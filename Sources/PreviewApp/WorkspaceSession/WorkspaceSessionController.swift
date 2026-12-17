@@ -154,6 +154,8 @@ public final class WorkspaceSessionController {
     public internal(set) var documentSaveErrors: [UUID: String] = [:]
     public internal(set) var documentConflicts: Set<UUID> = []
     var defaultMarkdownViewMode: MarkdownViewMode
+    public var markdownContentWidthOverridesByPath: [String: MarkdownContentWidth] = [:]
+    public var untitledMarkdownContentWidths: [UUID: MarkdownContentWidth] = [:]
     @ObservationIgnored var markdownControllers: [UUID: MarkdownEditorController] = [:]
 
     public struct IndependentFileNotice: Identifiable, Equatable {
@@ -298,6 +300,7 @@ public final class WorkspaceSessionController {
         self.sidebarSpace = (isTemporaryWindow || !isPersistedWS)
             ? settings.defaultIndependentSidebarSpace
             : settings.defaultWorkspaceSidebarSpace
+        self.markdownContentWidthOverridesByPath = (try? coordinator.store.fetchAllMarkdownContentWidths()) ?? [:]
 
         restoreTabSelection()
         refreshFileTree()
