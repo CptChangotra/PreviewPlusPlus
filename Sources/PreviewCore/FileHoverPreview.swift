@@ -600,14 +600,7 @@ public struct CommandFileHoverPreview: ViewModifier {
         guard fileNamePopover?.isShown != true, !preview.isShown else { return }
         // Use an anchored AppKit popover so the name can extend beyond the sidebar
         // and close immediately on Command, independent of the system help-tag delay.
-        let label = NSTextField(wrappingLabelWithString: url.lastPathComponent)
-        label.font = .systemFont(ofSize: 12)
-        label.lineBreakMode = .byCharWrapping
-        label.preferredMaxLayoutWidth = 360
-        let size = label.intrinsicContentSize
-        label.frame = CGRect(x: 10, y: 6, width: ceil(size.width), height: ceil(size.height))
-        let content = NSView(frame: CGRect(x: 0, y: 0, width: label.frame.width + 20, height: label.frame.height + 12))
-        content.addSubview(label)
+        let content = Self.makeFileNamePopoverContent(for: url.lastPathComponent)
 
         let controller = NSViewController()
         controller.view = content
@@ -618,6 +611,20 @@ public struct CommandFileHoverPreview: ViewModifier {
         popover.contentSize = content.frame.size
         popover.show(relativeTo: anchor.bounds, of: anchor, preferredEdge: .maxX)
         fileNamePopover = popover
+    }
+
+    static func makeFileNamePopoverContent(for fileName: String, maxWidth: CGFloat = 360) -> NSView {
+        let label = NSTextField(wrappingLabelWithString: fileName)
+        label.font = .systemFont(ofSize: 12)
+        label.lineBreakMode = .byCharWrapping
+        label.preferredMaxLayoutWidth = maxWidth
+        // sizeThatFits includes NSTextFieldCell's horizontal padding, whereas
+        // intrinsicContentSize omits it and wraps the final character onto a clipped line.
+        let size = label.sizeThatFits(NSSize(width: maxWidth, height: .greatestFiniteMagnitude))
+        label.frame = CGRect(x: 10, y: 6, width: ceil(size.width), height: ceil(size.height))
+        let content = NSView(frame: CGRect(x: 0, y: 0, width: label.frame.width + 20, height: label.frame.height + 12))
+        content.addSubview(label)
+        return content
     }
 
     private func closeFileName() {
