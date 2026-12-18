@@ -1,5 +1,4 @@
 import PreviewCore
-import PreviewPDF
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -18,9 +17,12 @@ struct TopTabBarView: View {
         return max(44, (slotWidth - totalBuffer) / n)
     }
 
+    nonisolated static func tabSlotCapacity(availableWidth: CGFloat, showLeftSidebarControls: Bool) -> CGFloat {
+        let reservedWidth: CGFloat = showLeftSidebarControls ? 320 : 110
+        return max(0, availableWidth - reservedWidth)
+    }
+
     @Environment(AppCoordinator.self) var coordinator
-    @Environment(\.colorScheme) private var colorScheme
-    @AppStorage(PDFPageAppearance.defaultsKey) private var pdfPageAppearance = PDFPageAppearance.defaultAppearance
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Bindable var session: WorkspaceSessionController
 
@@ -45,9 +47,7 @@ struct TopTabBarView: View {
         let liveEntries = showHorizontalTabs ? TabBarEntry.build(from: session.tabs) : []
         let isDraggingOrSettling = dragController.isDragging || dragController.isSettling
         let displayedEntries = isDraggingOrSettling ? (dragController.frozenEntries ?? liveEntries) : liveEntries
-        let pdfAppearanceButtonWidth: CGFloat = session.activeTab?.kind == .pdf ? 30 : 0
-        let reservedWidth: CGFloat = (showLeftSidebarControls ? 350 : 140) + pdfAppearanceButtonWidth
-        let slotCapacity = max(0, availableWidth - reservedWidth)
+        let slotCapacity = Self.tabSlotCapacity(availableWidth: availableWidth, showLeftSidebarControls: showLeftSidebarControls)
         let gaps = Self.tabSpacing * CGFloat(max(0, displayedEntries.count - 1))
         let liveTabWidth = max(104, min(Self.standardTabWidth, (slotCapacity - gaps) / CGFloat(max(1, displayedEntries.count))))
         let tabWidth = isDraggingOrSettling ? dragController.frozenTabWidth : liveTabWidth
@@ -255,12 +255,13 @@ struct TopTabBarView: View {
                         .registerTitleBarRegion(.control)
                 }
 
-                // Trailing utility controls vertically centered in the titlebar
-                trailingControls
-                    .registerTitleBarRegion(.control)
-                    .frame(maxHeight: .infinity, alignment: .center)
-                    .padding(.trailing, 10)
+                if session.isFullScreen || !session.uiState.isRightInspectorVisible {
+                    trailingControls
+                        .registerTitleBarRegion(.control)
+                        .frame(maxHeight: .infinity, alignment: .center)
+                }
             }
+            .padding(.trailing, 10)
             .frame(height: Self.barHeight)
         }
         .frame(height: Self.barHeight)
@@ -288,47 +289,9 @@ struct TopTabBarView: View {
                 .help("Toggle Content Width (⌃⌘W)")
             }
 
-            if session.activeTab?.kind == .pdf {
-                let dark = pdfPageAppearance.usesDarkPages(systemIsDark: colorScheme == .dark)
-                let appearanceAction = dark ? "Use Light PDF Pages" : "Use Dark PDF Pages"
-                Button {
-                    pdfPageAppearance = dark ? .alwaysLight : .alwaysDark
-                } label: {
-                    Image(systemName: dark ? "sun.max" : "moon")
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(.secondary)
-                        .frame(width: 26, height: 26)
-                }
-                .buttonStyle(.borderless)
-                .accessibilityLabel(appearanceAction)
-                .help("\(appearanceAction) (⌃⌘⇧D)")
-
-                Button {
-                    if session.isFindPresented { session.isFindPresented = false } else { session.openFind() }
-                } label: {
-                    Image(systemName: "magnifyingglass")
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(session.isFindPresented ? Color.accentColor : .secondary)
-                        .frame(width: 26, height: 26)
-                }
-                .buttonStyle(.borderless)
-                .help("Find in PDF (⌘F)")
-            }
-
-            Button {
-                session.splitFocusedPane()
-            } label: {
-                Image(systemName: "rectangle.split.2x1")
-                    .font(.system(size: 12.5))
-                    .foregroundStyle(session.panes.count > 1 ? .primary : .secondary)
-                    .frame(width: 26, height: 26)
-            }
-            .buttonStyle(.borderless)
-            .disabled(!session.canSplitFocusedPane)
-            .accessibilityLabel("Split Pane")
-            .help(Text(verbatim: "Split Pane with Another Open Tab (⌘\\)"))
-
-            if !session.isFullScreen && !session.uiState.isRightInspectorVisible {
+            if session.isFullScreen {
+                WorkspaceDocumentControls(session: session)
+            } else {
                 Button {
                     session.toggleRightInspector()
                 } label: {

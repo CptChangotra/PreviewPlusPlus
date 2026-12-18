@@ -299,9 +299,31 @@ extension WorkspaceSessionController {
     public var inspectorTextBoxStyle: TextBoxStyle? {
         if let editing = activeFreeTextSession { return editing.draft.style }
         if let tabID = activeTab?.id, let last = selectedTextBoxes(in: tabID).last {
+            _ = pdfAnnotationRevisions[tabID, default: 0]
             return TextBoxStyle(annotation: last)
         }
         return nil
+    }
+
+    var currentTextBoxTextColor: NSColor {
+        (inspectorTextBoxStyle ?? toolTextBoxStyle ?? TextBoxPreferences.load()).textColor
+    }
+
+    func cycleTextBoxTextColor(by delta: Int, defaults: UserDefaults = .standard) -> Bool {
+        guard delta != 0, !isActivePDFReadOnly else { return false }
+        var colors: [NSColor] = []
+        for color in TextBoxPreferences.loadTextPalette(defaults: defaults) {
+            if !colors.contains(where: { TextBoxColorMath.colorsEqual($0, color) }) {
+                colors.append(color)
+            }
+        }
+        let current = currentTextBoxTextColor
+        let index = colors.firstIndex { TextBoxColorMath.colorsEqual($0, current) } ?? (delta > 0 ? -1 : 0)
+        let count = colors.count
+        guard count > 0 else { return false }
+        let next = ((index + delta % count) % count + count) % count
+        applyTextBoxTextColor(colors[next], defaults: defaults)
+        return true
     }
 
     func updateInspectorTextBoxStyle(_ style: TextBoxStyle) {

@@ -132,11 +132,19 @@ public final class PDFFreeTextBoxAnnotation: PDFAnnotation {
     public var preservedAlignment: (observed: NSTextAlignment, exact: NSTextAlignment)?
     public var preservedFont: (observed: NSFont?, exact: NSFont)?
 
+    var drawsDashedBorderInPageCoordinates: Bool { !dashPattern.isEmpty }
+
+    private var dashPattern: [CGFloat] {
+        guard let border, border.style == .dashed, border.lineWidth > 0 else { return [] }
+        return border.dashPattern?.compactMap { value in
+            guard let length = (value as? NSNumber)?.doubleValue, length > 0 else { return nil }
+            return CGFloat(length)
+        } ?? []
+    }
+
     public override func draw(with box: PDFDisplayBox, in context: CGContext) {
-        let border = self.border
-        let lineWidth = border?.lineWidth ?? 0
-        let pattern = border?.dashPattern?.compactMap { ($0 as? NSNumber)?.doubleValue }.filter { $0 > 0 } ?? []
-        guard border?.style == .dashed, lineWidth > 0, !pattern.isEmpty else {
+        let pattern = dashPattern
+        guard !pattern.isEmpty, let lineWidth = border?.lineWidth else {
             super.draw(with: box, in: context)
             return
         }
@@ -155,7 +163,7 @@ public final class PDFFreeTextBoxAnnotation: PDFAnnotation {
             let strokeColor = strokeBorderColor ?? fontColor ?? .black
             context.setStrokeColor(strokeColor.cgColor)
             context.setLineWidth(lineWidth)
-            context.setLineDash(phase: 0, lengths: pattern.map { CGFloat($0) })
+            context.setLineDash(phase: 0, lengths: pattern)
             context.stroke(strokeRect)
         }
 

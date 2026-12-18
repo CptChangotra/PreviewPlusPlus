@@ -13,6 +13,62 @@ struct ActiveWorkspaceSessionKey: FocusedValueKey {
     typealias Value = WorkspaceSessionController
 }
 
+struct WorkspaceDocumentControls: View {
+    @Environment(\.colorScheme) private var colorScheme
+    @AppStorage(PDFPageAppearance.defaultsKey) private var pdfPageAppearance = PDFPageAppearance.defaultAppearance
+
+    let session: WorkspaceSessionController
+
+    var body: some View {
+        HStack(spacing: 4) {
+            if session.activeTab?.kind == .pdf {
+                let dark = pdfPageAppearance.usesDarkPages(systemIsDark: colorScheme == .dark)
+                let appearanceAction = dark ? "Use Light PDF Pages" : "Use Dark PDF Pages"
+                Button {
+                    pdfPageAppearance = dark ? .alwaysLight : .alwaysDark
+                } label: {
+                    Image(systemName: dark ? "sun.max" : "moon")
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 26, height: 26)
+                }
+                .buttonStyle(.borderless)
+                .accessibilityLabel(appearanceAction)
+                .help("\(appearanceAction) (⌃⌘⇧D)")
+
+                Button {
+                    if session.isFindPresented {
+                        session.isFindPresented = false
+                    } else {
+                        session.openFind()
+                    }
+                } label: {
+                    Image(systemName: "magnifyingglass")
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(session.isFindPresented ? Color.accentColor : .secondary)
+                        .frame(width: 26, height: 26)
+                }
+                .buttonStyle(.borderless)
+                .accessibilityLabel("Find in PDF")
+                .help("Find in PDF (⌘F)")
+            }
+
+            Button {
+                session.splitFocusedPane()
+            } label: {
+                Image(systemName: "rectangle.split.2x1")
+                    .font(.system(size: 12.5))
+                    .foregroundStyle(session.panes.count > 1 ? .primary : .secondary)
+                    .frame(width: 26, height: 26)
+            }
+            .buttonStyle(.borderless)
+            .disabled(!session.canSplitFocusedPane)
+            .accessibilityLabel("Split Pane")
+            .help(Text(verbatim: "Split Pane with Another Open Tab (⌘\\)"))
+        }
+    }
+}
+
 struct PDFThumbnailImage: View {
     @Environment(AppCoordinator.self) private var coordinator
     @Environment(\.colorScheme) private var colorScheme

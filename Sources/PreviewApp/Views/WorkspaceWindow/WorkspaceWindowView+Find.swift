@@ -81,7 +81,7 @@ extension WorkspaceWindowView {
         .shadow(color: .black.opacity(0.08), radius: 8, y: 2)
     }
 
-    func pdfPagePill(currentPage: Int, totalPages: Int, zoomScale: Double) -> some View {
+    func pdfPagePill(currentPage: Int, totalPages: Int, zoomScale: Double, usesDarkPages: Bool) -> some View {
         HStack(spacing: 8) {
             Button {
                 session.stepPDFPage(by: -1)
@@ -111,9 +111,9 @@ extension WorkspaceWindowView {
 
             if session.pdfInteractionMode != .browse {
                 Circle()
-                    .fill(Color(nsColor: session.activeAnnotationCursorColor))
+                    .fill(Color(nsColor: session.annotationIndicatorColor(usesDarkPages: usesDarkPages)))
                     .frame(width: 8, height: 8)
-                    .overlay(Circle().strokeBorder(Color.white.opacity(0.65), lineWidth: 0.75))
+                    .overlay(Circle().strokeBorder(Color.primary.opacity(0.45), lineWidth: 0.75))
                 Text("• \(session.pdfInteractionMode.displayLabel)")
                     .font(.caption.weight(.medium))
                     .foregroundStyle(Color.accentColor)

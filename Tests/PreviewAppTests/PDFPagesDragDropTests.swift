@@ -1,5 +1,6 @@
 import AppKit
 import PDFKit
+import UniformTypeIdentifiers
 @testable import PreviewApp
 @testable import PreviewCore
 @testable import PreviewPDF
@@ -150,8 +151,8 @@ final class PDFPagesDragDropTests: XCTestCase {
         XCTAssertEqual(markers(in: doc), ["B-1", "OUT-1"])
         XCTAssertEqual(env.session.tabs.count, 1)
 
-        // Case 2: Another left sidebar space open (directory) -> left sidebar drop opens new tab
-        env.session.selectSidebarSpace(.directory)
+        // A drop in Notes opens the PDF in a tab.
+        env.session.selectSidebarSpace(.notes)
         let acceptedOpen = PDFPageDropSupport.acceptLeftSidebarDrop(
             providers: [NSItemProvider(object: extraInWorkspace as NSURL)],
             session: env.session
@@ -160,6 +161,48 @@ final class PDFPagesDragDropTests: XCTestCase {
         RunLoop.main.run(until: Date().addingTimeInterval(0.1))
         XCTAssertEqual(env.session.tabs.count, 2)
         XCTAssertEqual(markers(in: doc), ["B-1", "OUT-1"])
+    }
+
+    func testFinderPDFDropOnDirectoryCopiesIntoWorkspaceAndKeepsSource() throws {
+        let env = try makeSession()
+        defer { try? FileManager.default.removeItem(at: env.cleanupURL) }
+        env.session.selectSidebarSpace(.directory)
+        let source = env.outside.appendingPathComponent("Lecture notes.pdf")
+        let destination = env.root.appendingPathComponent(source.lastPathComponent)
+        try makePDF(at: source, marker: "SOURCE", pageCount: 1)
+        let original = try Data(contentsOf: source)
+
+        XCTAssertTrue(PDFPageDropSupport.acceptLeftSidebarDrop(
+            providers: [NSItemProvider(object: source as NSURL)], session: env.session
+        ))
+        RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+
+        XCTAssertEqual(try Data(contentsOf: source), original)
+        XCTAssertEqual(try Data(contentsOf: destination), original)
+        XCTAssertTrue(env.session.fileTree.contains { $0.url.path == destination.path })
+        XCTAssertTrue(env.session.tabs.isEmpty)
+    }
+
+    func testDroppingWorkspacePDFOnFolderMovesItAndKeepsTheOpenTab() throws {
+        let env = try makeSession()
+        defer { try? FileManager.default.removeItem(at: env.cleanupURL) }
+        env.session.selectSidebarSpace(.directory)
+        let folder = env.root.appendingPathComponent("Reading", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+        let source = env.root.appendingPathComponent("Lecture.pdf")
+        let destination = folder.appendingPathComponent(source.lastPathComponent)
+        try makePDF(at: source, marker: "PDF", pageCount: 1)
+        env.session.openFile(source)
+        let tabID = try XCTUnwrap(env.session.activeTab?.id)
+
+        XCTAssertTrue(WorkspaceFileDrop.acceptInDirectory([NSItemProvider(object: source as NSURL)], in: env.session, folder: folder))
+        RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+
+        XCTAssertFalse(FileManager.default.fileExists(atPath: source.path))
+        XCTAssertEqual(markers(in: try XCTUnwrap(PDFDocument(url: destination))), ["PDF-1"])
+        XCTAssertEqual(env.session.activeTab?.id, tabID)
+        XCTAssertEqual(env.session.activeTab?.filePath, destination.path)
+        XCTAssertTrue(env.session.isFolderExpanded(folder))
     }
 
     func testNativePasteboardExtractionHandlesFileURLsAndDeduplicates() throws {
@@ -205,43 +248,38 @@ final class PDFPagesDragDropTests: XCTestCase {
         XCTAssertEqual(PDFPageDropSupport.insertionIndex(for: CGPoint(x: 60, y: 0), cardFrames: frames, pageCount: 3), 0)
     }
 
-    func testWindowDropDelegateRoutesLeftSidebarPDFPagesToMergeAndElsewhereToNewTab() throws {
+    func testWindowFallbackMergesFinderFileReferenceOverPDFPagesAndOpensOtherDrops() throws {
         let env = try makeSession()
         defer { try? FileManager.default.removeItem(at: env.cleanupURL) }
 
         let targetURL = env.root.appendingPathComponent("Base.pdf")
+        let source = env.outside.appendingPathComponent("Finder Source.pdf")
+        let openOutside = env.root.appendingPathComponent("Open.pdf")
         try makePDF(at: targetURL, marker: "B", pageCount: 2)
+        try makePDF(at: source, marker: "SOURCE", pageCount: 1)
+        try makePDF(at: openOutside, marker: "OPEN", pageCount: 1)
         env.session.openFile(targetURL)
         let tabID = try XCTUnwrap(env.session.activeTab?.id)
-        let leftFrame = CGRect(x: 10, y: 10, width: 244, height: 700)
+        let frames = DropTargetFramesBox()
+        frames.leftSidebarFrame = CGRect(x: 10, y: 10, width: 244, height: 700)
+        let delegate = WorkspaceWindowFileDropDelegate(session: env.session, dropTargetFrames: frames)
+        let reference = try XCTUnwrap((source as NSURL).fileReferenceURL())
+        let finderProvider = NSItemProvider(item: Data(reference.absoluteString.utf8) as NSData, typeIdentifier: UTType.fileURL.identifier)
+        let original = try Data(contentsOf: source)
 
         env.session.selectSidebarSpace(.pdfPages)
-        let insideHit = WorkspaceWindowFileDropDelegate.shouldMergeInLeftSidebar(
-            location: CGPoint(x: 120, y: 300),
-            leftSidebarFrame: leftFrame,
-            session: env.session
-        )
-        XCTAssertEqual(insideHit?.tabID, tabID)
-        XCTAssertEqual(insideHit?.pageCount, 2)
+        XCTAssertTrue(delegate.accept([finderProvider], at: CGPoint(x: 120, y: 300)))
+        RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+        let doc = try XCTUnwrap(env.session.pdfDocuments[tabID])
+        XCTAssertEqual(markers(in: doc), ["B-1", "B-2", "SOURCE-1"])
+        XCTAssertEqual(env.session.tabs.count, 1)
+        XCTAssertEqual(try Data(contentsOf: source), original)
 
-        // Outside left sidebar -> opens new tab instead of merging
-        XCTAssertNil(
-            WorkspaceWindowFileDropDelegate.shouldMergeInLeftSidebar(
-                location: CGPoint(x: 420, y: 300),
-                leftSidebarFrame: leftFrame,
-                session: env.session
-            )
-        )
-
-        // Different left sidebar space (.directory) -> opens new tab instead of merging
-        env.session.selectSidebarSpace(.directory)
-        XCTAssertNil(
-            WorkspaceWindowFileDropDelegate.shouldMergeInLeftSidebar(
-                location: CGPoint(x: 120, y: 300),
-                leftSidebarFrame: leftFrame,
-                session: env.session
-            )
-        )
+        XCTAssertTrue(delegate.accept([NSItemProvider(object: openOutside as NSURL)], at: CGPoint(x: 420, y: 300)))
+        RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+        XCTAssertEqual(env.session.tabs.count, 2)
+        XCTAssertEqual(env.session.activeTab?.filePath, openOutside.path)
+        XCTAssertEqual(markers(in: doc), ["B-1", "B-2", "SOURCE-1"])
     }
 
     func testDirectGestureReorderMovesPagesAndSupportsUndoRedo() throws {

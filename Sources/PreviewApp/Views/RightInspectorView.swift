@@ -8,6 +8,8 @@ import SwiftUI
 /// and armed selection support (trigger tool -> select any text to apply).
 struct RightInspectorView: View {
     @Environment(AppCoordinator.self) private var coordinator
+    @Environment(\.colorScheme) private var colorScheme
+    @AppStorage(PDFPageAppearance.defaultsKey) private var pdfPageAppearance: PDFPageAppearance = .defaultAppearance
     @Bindable var session: WorkspaceSessionController
 
     var onRequestSlideInSheet: () -> Void
@@ -542,13 +544,27 @@ struct RightInspectorView: View {
     }
 
     private func sharedMarkupHeaderAndColorPicker() -> some View {
-        HStack {
+        let usesDarkPages = session.activeTab?.kind == .pdf
+            && pdfPageAppearance.usesDarkPages(systemIsDark: colorScheme == .dark)
+        return HStack {
             sectionHeader("Annotate")
             Spacer()
             if session.pdfInteractionMode.usesFixedBlackMarkup {
                 Label("Black", systemImage: "circle.fill")
                     .font(.caption)
                     .foregroundStyle(.secondary)
+            } else if session.pdfInteractionMode == .freeText {
+                let displayColor = Color(nsColor: session.annotationIndicatorColor(usesDarkPages: usesDarkPages))
+                HStack(spacing: 5) {
+                    Circle()
+                        .fill(displayColor)
+                        .frame(width: 11, height: 11)
+                        .overlay(Circle().strokeBorder(Color.primary.opacity(0.45), lineWidth: 0.75))
+                    Text("Text")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                .accessibilityLabel("Active Text Box Color")
             } else {
                 HStack(spacing: 4) {
                     ForEach(PDFHighlightColor.allCases) { color in

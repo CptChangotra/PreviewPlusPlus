@@ -289,6 +289,7 @@ extension WorkspaceWindowView {
                 session.updateTabZoomMode(newMode, for: tab.id)
             }
         )
+        let usesDarkPages = pdfPageAppearance.usesDarkPages(systemIsDark: colorScheme == .dark)
 
         return HStack(spacing: 0) {
             if isFocusedPane && session.isPDFThumbnailsVisible,
@@ -310,12 +311,12 @@ extension WorkspaceWindowView {
                     }()
                         ? session.pdfInteractionMode : .browse,
                     inkColor: session.pdfHighlightColor.solidNSColor,
-                    cursorColor: isFocusedPane ? session.activeAnnotationCursorColor : .clear,
+                    cursorColor: isFocusedPane ? session.annotationIndicatorColor(usesDarkPages: usesDarkPages) : .clear,
                     brushSize: session.pdfBrushSize,
                     eraserMode: session.pdfEraserMode,
                     eraserSize: session.pdfEraserSize,
                     canvasBackgroundColor: AppSurfaceColors.contentIslandBackground,
-                    usesDarkPages: pdfPageAppearance.usesDarkPages(systemIsDark: colorScheme == .dark),
+                    usesDarkPages: usesDarkPages,
                     searchQuery: isFocusedPane && session.isFindPresented ? session.findQuery : "",
                     searchOptions: session.findOptions,
                     recognizedPages: session.pdfRecognizedPages[tab.id] ?? [:],
@@ -516,7 +517,8 @@ extension WorkspaceWindowView {
                     pdfPagePill(
                         currentPage: pageBinding.wrappedValue,
                         totalPages: doc.pageCount,
-                        zoomScale: zoomBinding.wrappedValue
+                        zoomScale: zoomBinding.wrappedValue,
+                        usesDarkPages: usesDarkPages
                     )
                     .padding(14)
                 }

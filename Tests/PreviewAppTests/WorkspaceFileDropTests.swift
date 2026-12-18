@@ -1,9 +1,130 @@
-import Foundation
+import AppKit
 import PreviewCore
+import SwiftUI
 @testable import PreviewApp
 import XCTest
 
 final class WorkspaceFileDropTests: XCTestCase {
+    @MainActor
+    func testWindowDropOnTrailingEdgeOfMountedFolderTileMovesIntoThatFolder() async throws {
+        try await withAsyncWorkspace { session, coordinator, _ in
+            session.selectSidebarSpace(.directory)
+            let root = try XCTUnwrap(session.workspace.rootURL)
+            let sourceFolder = root.appendingPathComponent("Source", isDirectory: true)
+            let targetFolder = root.appendingPathComponent("Destination", isDirectory: true)
+            for folder in [sourceFolder, targetFolder] {
+                try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+            }
+            let source = sourceFolder.appendingPathComponent("Note.md")
+            let destination = targetFolder.appendingPathComponent(source.lastPathComponent)
+            let bytes = Data("# Move me".utf8)
+            try bytes.write(to: source)
+            session.refreshFileTree()
+
+            let frames = DropTargetFramesBox()
+            let window = mountSidebar(session, coordinator: coordinator, frames: frames)
+            defer { window.contentView = nil; window.close() }
+            let tile = try XCTUnwrap(frames.sidebarRegions.allObjects.first {
+                $0.kind == .folder(targetFolder, inScrollView: true)
+            })
+            XCTAssertGreaterThan(tile.bounds.width, 200)
+            let edgeInWindow = tile.convert(CGPoint(x: tile.bounds.maxX - 2, y: tile.bounds.midY), to: nil)
+            let overlappingRoot = SidebarDropRegionView(frame: tile.convert(tile.bounds, to: window.contentView))
+            overlappingRoot.kind = .folder(root, inScrollView: false)
+            window.contentView?.addSubview(overlappingRoot)
+            frames.sidebarRegions.add(overlappingRoot)
+            XCTAssertTrue(overlappingRoot.contains(edgeInWindow, in: window))
+            let target = frames.directoryTarget(atScreenPoint: window.convertPoint(toScreen: edgeInWindow))
+            XCTAssertEqual(target, .folder(targetFolder))
+
+            let delegate = WorkspaceWindowFileDropDelegate(session: session, dropTargetFrames: frames)
+            frames.enterDirectoryDrag(on: .window, target: target)
+            frames.enterDirectoryDrag(on: .sidebar, target: target)
+            XCTAssertEqual(frames.highlightedDirectoryTarget, .folder(targetFolder))
+            frames.exitDirectoryDrag(on: .window)
+            frames.exitDirectoryDrag(on: .sidebar)
+            XCTAssertNil(frames.highlightedDirectoryTarget)
+            frames.enterDirectoryDrag(on: .sidebar, target: target)
+            // The window and sidebar may deliver different local coordinates for the same drop.
+            XCTAssertTrue(delegate.accept([NSItemProvider(object: source as NSURL)], at: .zero, directoryTarget: target))
+            frames.updateDirectoryDrag(on: .sidebar, target: target)
+            XCTAssertNil(frames.highlightedDirectoryTarget)
+            try await waitForFile(destination, in: session)
+
+            XCTAssertEqual(try Data(contentsOf: destination), bytes)
+            XCTAssertFalse(FileManager.default.fileExists(atPath: source.path))
+            XCTAssertFalse(FileManager.default.fileExists(atPath: root.appendingPathComponent(source.lastPathComponent).path))
+            XCTAssertTrue(session.isFolderExpanded(targetFolder))
+        }
+    }
+
+    @MainActor
+    func testSidebarDropRejectsMissingNativeTargetAndCopiesFinderFileIntoMountedTile() async throws {
+        try await withAsyncWorkspace { session, coordinator, directory in
+            session.selectSidebarSpace(.directory)
+            let root = try XCTUnwrap(session.workspace.rootURL)
+            let target = root.appendingPathComponent("Destination", isDirectory: true)
+            try FileManager.default.createDirectory(at: target, withIntermediateDirectories: false)
+            let source = directory.appendingPathComponent("Outside.md")
+            let bytes = Data("# Copy me".utf8)
+            try bytes.write(to: source)
+            session.refreshFileTree()
+
+            let frames = DropTargetFramesBox()
+            let window = mountSidebar(session, coordinator: coordinator, frames: frames)
+            defer { window.contentView = nil; window.close() }
+            let tile = try XCTUnwrap(frames.sidebarRegions.allObjects.first {
+                $0.kind == .folder(target, inScrollView: true)
+            })
+            let delegate = WorkspaceWindowFileDropDelegate(
+                session: session, dropTargetFrames: frames, surface: .sidebar
+            )
+            let providers = [NSItemProvider(object: source as NSURL)]
+            XCTAssertFalse(delegate.accept(providers, at: CGPoint(x: 40, y: 40)))
+            let windowPoint = tile.convert(CGPoint(x: tile.bounds.midX, y: tile.bounds.midY), to: nil)
+            let directoryTarget = frames.directoryTarget(atScreenPoint: window.convertPoint(toScreen: windowPoint))
+            XCTAssertEqual(directoryTarget, .folder(target))
+            XCTAssertTrue(delegate.accept(providers, at: .zero, directoryTarget: directoryTarget))
+            let destination = target.appendingPathComponent(source.lastPathComponent)
+            try await waitForFile(destination, in: session)
+
+            XCTAssertEqual(try Data(contentsOf: source), bytes)
+            XCTAssertEqual(try Data(contentsOf: destination), bytes)
+        }
+    }
+
+    @MainActor
+    private func mountSidebar(_ session: WorkspaceSessionController, coordinator: AppCoordinator,
+                              frames: DropTargetFramesBox) -> NSWindow {
+        let window = NSWindow(contentRect: CGRect(x: 80, y: 100, width: 350, height: 500),
+                              styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        let host = NSHostingView(rootView: HStack(spacing: 0) {
+            Color.clear.frame(width: 100)
+            LeftSidebarView(session: session, dropTargetFrames: frames)
+                .modifier(LeftSidebarFileDropTarget(session: session, frames: frames))
+        }
+        .coordinateSpace(name: "workspaceWindow")
+        .environment(coordinator))
+        let container = NSView(frame: CGRect(x: 0, y: 0, width: 350, height: 500))
+        host.frame = container.bounds
+        host.autoresizingMask = [.width, .height]
+        container.addSubview(host)
+        window.contentView = container
+        container.layoutSubtreeIfNeeded()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+        return window
+    }
+
+    @MainActor
+    private func waitForFile(_ url: URL, in session: WorkspaceSessionController) async throws {
+        let deadline = ContinuousClock.now + .seconds(3)
+        while !FileManager.default.fileExists(atPath: url.path), ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        XCTAssertTrue(FileManager.default.fileExists(atPath: url.path), session.statusMessage ?? "Drop did not finish")
+    }
+
     @MainActor
     func testFinderDropMovesFileIntoTheSelectedFolderAndClearsLegacyExternalLink() throws {
         try withWorkspace { session, coordinator, directory in
@@ -107,14 +228,27 @@ final class WorkspaceFileDropTests: XCTestCase {
 
     @MainActor
     private func withWorkspace(_ test: (WorkspaceSessionController, AppCoordinator, URL) throws -> Void) throws {
-        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let (session, coordinator, directory) = try makeWorkspace()
         defer { try? FileManager.default.removeItem(at: directory) }
+        try test(session, coordinator, directory)
+    }
+
+    @MainActor
+    private func withAsyncWorkspace(_ test: (WorkspaceSessionController, AppCoordinator, URL) async throws -> Void) async throws {
+        let (session, coordinator, directory) = try makeWorkspace()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        try await test(session, coordinator, directory)
+    }
+
+    @MainActor
+    private func makeWorkspace() throws -> (WorkspaceSessionController, AppCoordinator, URL) {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         let root = directory.appendingPathComponent("Workspace")
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         let store = try WorkspaceStore(inMemory: true)
         let workspace = Workspace(name: "Test", rootPath: root.path)
         try store.saveWorkspace(workspace)
         let coordinator = AppCoordinator(store: store)
-        try test(coordinator.session(for: workspace.id), coordinator, directory)
+        return (coordinator.session(for: workspace.id), coordinator, directory)
     }
 }

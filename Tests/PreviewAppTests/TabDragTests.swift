@@ -4,6 +4,20 @@ import PreviewCore
 import XCTest
 
 final class TabDragTests: XCTestCase {
+    @MainActor
+    func testTabStripFitsTwoStandardTabsAtNarrowWindowWidthWithFolderPaneOpen() {
+        let twoTabsWidth = 2 * TopTabBarView.standardTabWidth + TopTabBarView.tabSpacing
+        XCTAssertGreaterThanOrEqual(
+            TopTabBarView.tabSlotCapacity(availableWidth: 546, showLeftSidebarControls: false),
+            twoTabsWidth
+        )
+        XCTAssertLessThan(
+            TopTabBarView.tabSlotCapacity(availableWidth: 546, showLeftSidebarControls: true),
+            twoTabsWidth
+        )
+        XCTAssertEqual(TopTabBarView.tabSlotCapacity(availableWidth: 300, showLeftSidebarControls: true), 0)
+    }
+
     func testMidpointSwapLogicHasZeroOscillationAcrossEqualAndUnequalWidths() {
         let slots = TabStripDragMath.buildSlots(
             widths: [("a", 120), ("split", 260), ("c", 120)],

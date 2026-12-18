@@ -62,7 +62,10 @@ enum PDFPageDropSupport {
 
         group.notify(queue: .main) {
             let ordered = collected.ordered(count: fileProviders.count)
-            guard !ordered.isEmpty else { return }
+            guard !ordered.isEmpty else {
+                session.showStatus("Could not read the dropped files.")
+                return
+            }
             routeResolvedURLs(ordered, insertAt: insertAt, tabID: tabID, session: session)
         }
         return true
@@ -185,12 +188,13 @@ enum PDFPageDropSupport {
         return true
     }
 
-    /// Routes a left-sidebar file drop: merges PDFs when the PDF Pages space is open with an active PDF;
-    /// opens files normally everywhere else.
     static func acceptLeftSidebarDrop(
         providers: [NSItemProvider],
         session: WorkspaceSessionController
     ) -> Bool {
+        if session.visibleSidebarSpace == .directory {
+            return WorkspaceFileDrop.acceptInDirectory(providers, in: session)
+        }
         if session.visibleSidebarSpace == .pdfPages,
            let (tab, doc) = session.activePDFDocument() {
             return handleExternalFileDrop(providers: providers, insertAt: doc.pageCount, tabID: tab.id, session: session)
@@ -427,6 +431,7 @@ struct PDFPagesGridSpaceView: View {
     @Bindable var session: WorkspaceSessionController
 
     @State private var dropState = PDFPagesDropState()
+    @State private var isAppendDropTargeted = false
 
     var body: some View {
         PDFPagesNativeFileDropContainer(session: session, dropState: dropState) {
@@ -508,7 +513,7 @@ struct PDFPagesGridSpaceView: View {
             .foregroundStyle(AppSurfaceColors.sidebarLabel)
             .overlay {
                 if dropState.isFileDropTargeted {
-                    SidebarDropBorder()
+                    SidebarDropHighlight()
                 }
             }
             .coordinateSpace(name: "pdfPagesDropSpace")
@@ -517,8 +522,9 @@ struct PDFPagesGridSpaceView: View {
     }
 
     private func dropAppendZone(doc: PDFDocument, tabID: UUID) -> some View {
-        let highlighted = (dropState.isFileDropTargeted || dropState.reorderingSourceIndex != nil)
-            && dropState.dropGapIndex == doc.pageCount
+        let highlighted = isAppendDropTargeted
+            || ((dropState.isFileDropTargeted || dropState.reorderingSourceIndex != nil)
+                && dropState.dropGapIndex == doc.pageCount)
         return VStack(spacing: 4) {
             Image(systemName: "plus.rectangle.on.rectangle")
                 .font(.system(size: 15, weight: .light))
@@ -532,12 +538,18 @@ struct PDFPagesGridSpaceView: View {
         .padding(.vertical, 12)
         .background(
             RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .strokeBorder(
-                    style: StrokeStyle(lineWidth: highlighted ? 2 : 1, dash: [4, 3])
-                )
+                .strokeBorder(style: StrokeStyle(lineWidth: highlighted ? 2 : 1, dash: [4, 3]))
                 .foregroundStyle(highlighted ? Color.accentColor : Color.secondary.opacity(0.35))
         )
         .contentShape(Rectangle())
+        .onDrop(of: [.fileURL], isTargeted: $isAppendDropTargeted) { providers in
+            isAppendDropTargeted = false
+            dropState.isFileDropTargeted = false
+            dropState.dropGapIndex = nil
+            return PDFPageDropSupport.handleExternalFileDrop(
+                providers: providers, insertAt: doc.pageCount, tabID: tabID, session: session
+            )
+        }
     }
 }
 

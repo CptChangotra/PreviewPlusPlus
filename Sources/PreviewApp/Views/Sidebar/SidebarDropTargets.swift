@@ -1,4 +1,4 @@
-import PDFKit
+import AppKit
 import PreviewCore
 import PreviewMarkdown
 import PreviewPDF
@@ -18,7 +18,7 @@ enum WorkspaceFileDrop {
         } else {
             rawURL = nil
         }
-        guard let rawURL else { return nil }
+        guard let rawURL, rawURL.isFileURL else { return nil }
         return ((rawURL as NSURL).filePathURL ?? rawURL).standardizedFileURL
     }
 
@@ -26,21 +26,6 @@ enum WorkspaceFileDrop {
         from provider: NSItemProvider,
         completion: @escaping @Sendable (URL?, String?) -> Void
     ) {
-        if provider.canLoadObject(ofClass: URL.self) {
-            nonisolated(unsafe) let fallbackProvider = provider
-            _ = provider.loadObject(ofClass: URL.self) { url, error in
-                if let url {
-                    let normalized = ((url as NSURL).filePathURL ?? url).standardizedFileURL
-                    completion(normalized, nil)
-                } else {
-                    fallbackProvider.loadItem(forTypeIdentifier: UTType.fileURL.identifier, options: nil) { item, itemError in
-                        let resolved = resolveDroppedFileURL(from: item)
-                        completion(resolved, itemError?.localizedDescription ?? error?.localizedDescription)
-                    }
-                }
-            }
-            return
-        }
         provider.loadItem(forTypeIdentifier: UTType.fileURL.identifier, options: nil) { item, error in
             completion(resolveDroppedFileURL(from: item), error?.localizedDescription)
         }
@@ -48,7 +33,24 @@ enum WorkspaceFileDrop {
 
     static func accept(
         _ providers: [NSItemProvider], in session: WorkspaceSessionController,
-        folder: URL? = nil, openInTab: Bool = false, targetPaneID: UUID? = nil
+        openInTab: Bool = false, targetPaneID: UUID? = nil
+    ) -> Bool {
+        accept(providers, in: session) { url in
+            session.receiveDroppedFile(url, openInTab: openInTab, targetPaneID: targetPaneID)
+        }
+    }
+
+    static func acceptInDirectory(
+        _ providers: [NSItemProvider], in session: WorkspaceSessionController, folder: URL? = nil
+    ) -> Bool {
+        accept(providers, in: session) { url in
+            await session.receiveDirectoryDrop(url, into: folder)
+        }
+    }
+
+    private static func accept(
+        _ providers: [NSItemProvider], in session: WorkspaceSessionController,
+        receive: @escaping @MainActor (URL) async -> Void
     ) -> Bool {
         let workspaceID = session.workspace.id
         let workspaceRoot = session.workspace.rootURL
@@ -62,7 +64,7 @@ enum WorkspaceFileDrop {
                           session.workspace.rootURL == workspaceRoot,
                           session.activeGroup?.id == groupID else { return }
                     if let url {
-                        session.receiveDroppedFile(url, into: folder, openInTab: openInTab, targetPaneID: targetPaneID)
+                        await receive(url)
                     } else {
                         session.showStatus(errorDescription ?? "Could not read the dropped file.", duration: 6)
                     }
@@ -73,20 +75,20 @@ enum WorkspaceFileDrop {
     }
 }
 
-struct FolderDropTarget: ViewModifier {
-    let session: WorkspaceSessionController
+struct SidebarFolderDropTile: ViewModifier {
     let folder: URL?
-    @State var targeted = false
-
+    let frames: DropTargetFramesBox
+    let isInScrollView: Bool
     func body(content: Content) -> some View {
-        if let folder, session.workspace.rootURL != nil, session.activeGroup == nil {
+        if let folder {
             content
-                .contentShape(Rectangle())
-                .onDrop(of: [.fileURL], isTargeted: $targeted) {
-                    WorkspaceFileDrop.accept($0, in: session, folder: folder)
+                .background {
+                    SidebarDropRegion(frames: frames, kind: .folder(folder, inScrollView: isInScrollView))
                 }
                 .overlay {
-                    if targeted { SidebarDropBorder() }
+                    if frames.highlightedDirectoryTarget == .folder(folder) {
+                        SidebarDropHighlight()
+                    }
                 }
         } else {
             content
@@ -94,13 +96,95 @@ struct FolderDropTarget: ViewModifier {
     }
 }
 
-struct SidebarDropBorder: View {
+struct LeftSidebarFileDropTarget: ViewModifier {
+    let session: WorkspaceSessionController
+    let frames: DropTargetFramesBox
+    @State private var targeted = false
+
+    func body(content: Content) -> some View {
+        if session.visibleSidebarSpace == .directory {
+            content
+                .background {
+                    SidebarDropRegion(frames: frames, kind: .island)
+                }
+                .overlay {
+                    if frames.highlightedDirectoryTarget == .workspace {
+                        SidebarDropHighlight(cornerRadius: 12)
+                    }
+                }
+                .contentShape(Rectangle())
+                .onDrop(of: [.fileURL], delegate: WorkspaceWindowFileDropDelegate(
+                    session: session, dropTargetFrames: frames, surface: .sidebar
+                ))
+                .onDisappear { frames.endDirectoryDrag() }
+        } else {
+            content
+                .contentShape(Rectangle())
+                .onDrop(of: [.fileURL], isTargeted: $targeted) { providers in
+                    targeted = false
+                    return PDFPageDropSupport.acceptLeftSidebarDrop(providers: providers, session: session)
+                }
+                .overlay {
+                    if targeted { SidebarDropHighlight(cornerRadius: 12) }
+                }
+        }
+    }
+}
+
+// DropInfo points belong to whichever SwiftUI drop target received the event. Use
+// native window coordinates for the sidebar, its scroll viewport, and its folder tiles.
+struct SidebarDropRegion: NSViewRepresentable {
+    let frames: DropTargetFramesBox
+    let kind: SidebarDropRegionView.Kind
+
+    func makeNSView(context: Context) -> SidebarDropRegionView {
+        let view = SidebarDropRegionView(frame: .zero)
+        updateNSView(view, context: context)
+        return view
+    }
+
+    func updateNSView(_ view: SidebarDropRegionView, context: Context) {
+        view.kind = kind
+        if view.frames !== frames {
+            view.frames?.sidebarRegions.remove(view)
+            view.frames = frames
+            frames.sidebarRegions.add(view)
+        }
+    }
+
+    static func dismantleNSView(_ view: SidebarDropRegionView, coordinator: ()) {
+        view.frames?.sidebarRegions.remove(view)
+    }
+}
+
+final class SidebarDropRegionView: NSView {
+    enum Kind: Equatable {
+        case island
+        case viewport
+        case folder(URL, inScrollView: Bool)
+    }
+
+    var kind = Kind.island
+    weak var frames: DropTargetFramesBox?
+
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    func contains(_ point: CGPoint, in window: NSWindow) -> Bool {
+        guard self.window === window, !isHiddenOrHasHiddenAncestor else { return false }
+        let local = convert(point, from: nil)
+        return bounds.contains(local) && visibleRect.contains(local)
+    }
+}
+
+struct SidebarDropHighlight: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorSchemeContrast) private var contrast
+    var cornerRadius: CGFloat = 5
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 0.35)) { timeline in
-            RoundedRectangle(cornerRadius: 5)
-                .strokeBorder(Color.accentColor, lineWidth: 2)
+            RoundedRectangle(cornerRadius: cornerRadius)
+                .strokeBorder(Color.accentColor, lineWidth: contrast == .increased ? 3 : 2)
                 .opacity(reduceMotion || Int(timeline.date.timeIntervalSinceReferenceDate / 0.35).isMultiple(of: 2) ? 1 : 0.28)
         }
         .allowsHitTesting(false)

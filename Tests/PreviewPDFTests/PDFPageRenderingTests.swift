@@ -2,6 +2,7 @@ import AppKit
 import CoreText
 import PDFKit
 @testable import PreviewPDF
+import SwiftUI
 import XCTest
 
 final class PDFPageRenderingTests: XCTestCase {
@@ -14,6 +15,208 @@ final class PDFPageRenderingTests: XCTestCase {
             XCTAssertEqual(PDFPageAppearance.followSystem.usesDarkPages(systemIsDark: systemIsDark), systemIsDark)
             XCTAssertFalse(PDFPageAppearance.alwaysLight.usesDarkPages(systemIsDark: systemIsDark))
             XCTAssertTrue(PDFPageAppearance.alwaysDark.usesDarkPages(systemIsDark: systemIsDark))
+        }
+    }
+
+    @MainActor
+    func testDisplayPaletteMatchesRenderedMarksAndKeepsColorAlpha() throws {
+        let doc = try XCTUnwrap(PDFDocument(data: makePDFData()))
+        let page = try XCTUnwrap(doc.page(at: 0))
+        let dark = try render(scale: 1) { PDFPageRendering(isDark: true).draw(page, to: $0) }
+
+        for (x, gray) in [(5, 1.0), (9, 0.5), (15, 0.0)] {
+            let original = NSColor(srgbRed: gray, green: gray, blue: gray, alpha: 0.6)
+            let shown = PDFPageAppearance.displayColor(original, usesDarkPages: true)
+            let channels = [shown.redComponent, shown.greenComponent, shown.blueComponent]
+            for (channel, sample) in zip(channels, pixel(in: dark, x: x, y: 30)) {
+                XCTAssertEqual(channel * 255, CGFloat(sample), accuracy: 1)
+            }
+            XCTAssertEqual(shown.alphaComponent, 0.6, accuracy: 0.001)
+            XCTAssertEqual(PDFPageAppearance.displayColor(original, usesDarkPages: false), original)
+        }
+    }
+
+    @MainActor
+    func testRedTextBoxKeepsItsHueOnDarkPaper() throws {
+        let document = try XCTUnwrap(PDFDocument(data: makePDFData()))
+        let page = try XCTUnwrap(document.page(at: 0))
+        let bounds = CGRect(x: 18, y: 36, width: 22, height: 24)
+        let annotation = PDFAnnotation(bounds: bounds, forType: .freeText, withProperties: nil)
+        annotation.contents = "M"
+        annotation.font = .boldSystemFont(ofSize: 18)
+        annotation.fontColor = NSColor(srgbRed: 0.72, green: 0.14, blue: 0.18, alpha: 1)
+        annotation.color = .clear
+        page.addAnnotation(annotation)
+
+        func redTextPixels(_ image: CGImage) -> Set<Int> {
+            var positions = Set<Int>()
+            for y in 0..<image.height {
+                for x in 0..<image.width {
+                    let channels = pixel(in: image, x: x, y: y)
+                    if Int(channels[0]) > Int(channels[1]) + 60 && Int(channels[0]) > Int(channels[2]) + 60 {
+                        positions.insert(y * image.width + x)
+                    }
+                }
+            }
+            return positions
+        }
+
+        let light = try render(scale: 1) { PDFPageRendering(isDark: false).draw(page, to: $0) }
+        let dark = try render(scale: 1) { PDFPageRendering(isDark: true).draw(page, to: $0) }
+        XCTAssertFalse(redTextPixels(light).isEmpty)
+        XCTAssertFalse(redTextPixels(dark).isEmpty)
+        XCTAssertEqual(pixel(in: dark, x: 5, y: 30), [30, 30, 30])
+        XCTAssertEqual(pixel(in: dark, x: 15, y: 30), [255, 255, 255])
+
+        let reopened = try XCTUnwrap(PDFDocument(data: XCTUnwrap(document.dataRepresentation())))
+        let rotatedPage = try XCTUnwrap(reopened.page(at: 0))
+        rotatedPage.setBounds(CGRect(x: 2, y: 17, width: 36, height: 40), for: .cropBox)
+        rotatedPage.rotation = 90
+        let rotatedLight = try render(scale: 1) { PDFPageRendering(isDark: false).draw(rotatedPage, to: $0) }
+        let rotatedDark = try render(scale: 1) { PDFPageRendering(isDark: true).draw(rotatedPage, to: $0) }
+        let lightPixels = redTextPixels(rotatedLight)
+        XCTAssertFalse(lightPixels.isEmpty)
+        XCTAssertGreaterThan(lightPixels.intersection(redTextPixels(rotatedDark)).count, lightPixels.count / 2)
+    }
+
+    @MainActor
+    func testTextBoxDisplayColorMatchesRenderedPDFGlyphPixelsInDarkAndLightMode() throws {
+        let colors: [NSColor] = [
+            .black,
+            NSColor(srgbRed: 0.72, green: 0.14, blue: 0.18, alpha: 1),
+            NSColor(srgbRed: 0.13, green: 0.33, blue: 0.70, alpha: 1)
+        ]
+
+        for storedColor in colors {
+            for usesDarkPages in [false, true] {
+                let data = NSMutableData()
+                let consumer = try XCTUnwrap(CGDataConsumer(data: data))
+                var mediaBox = CGRect(x: 0, y: 0, width: 40, height: 60)
+                let pdfContext = try XCTUnwrap(CGContext(consumer: consumer, mediaBox: &mediaBox, nil))
+                pdfContext.beginPDFPage(nil)
+                pdfContext.endPDFPage()
+                pdfContext.closePDF()
+
+                let doc = try XCTUnwrap(PDFDocument(data: data as Data))
+                let page = try XCTUnwrap(doc.page(at: 0))
+                let annotation = PDFAnnotation(bounds: CGRect(x: 8, y: 20, width: 24, height: 24), forType: .freeText, withProperties: nil)
+                annotation.contents = "M"
+                annotation.font = .boldSystemFont(ofSize: 20)
+                annotation.fontColor = storedColor
+                annotation.color = .clear
+                page.addAnnotation(annotation)
+
+                let rendered = try render(scale: 1) { PDFPageRendering(isDark: usesDarkPages).draw(page, to: $0) }
+                let expected = PDFPageAppearance.textBoxDisplayColor(storedColor, usesDarkPages: usesDarkPages)
+                    .usingColorSpace(.sRGB)!
+                let expectedRGB = (expected.redComponent * 255, expected.greenComponent * 255, expected.blueComponent * 255)
+
+                // Find rendered pixel closest to expected text color inside annotation area
+                var bestDistance = Double.greatestFiniteMagnitude
+                for y in 0..<rendered.height {
+                    for x in 0..<rendered.width {
+                        let px = pixel(in: rendered, x: x, y: y)
+                        let dist = hypot(hypot(Double(px[0]) - expectedRGB.0, Double(px[1]) - expectedRGB.1),
+                                         Double(px[2]) - expectedRGB.2)
+                        bestDistance = min(bestDistance, dist)
+                    }
+                }
+                XCTAssertLessThan(bestDistance, 18.0, "Expected \(expectedRGB) to match rendered PDF pixels (usesDarkPages=\(usesDarkPages))")
+            }
+        }
+    }
+
+    @MainActor
+    func testAddingFreeTextAnnotationDoesNotResetDocumentOrTriggerDarkLightFlicker() throws {
+        let doc = try XCTUnwrap(PDFDocument(data: makePDFData()))
+        let view = PDFCanvasView(
+            document: doc,
+            currentPageIndex: .constant(0),
+            zoomScale: .constant(1.0),
+            usesDarkPages: true
+        )
+        let coordinator = PDFCanvasView.Coordinator(parent: view)
+        let pdfView = coordinator.makePDFView()
+        pdfView.setFrameSize(CGSize(width: 240, height: 320))
+        coordinator.update(pdfView, from: view)
+        XCTAssertTrue(pdfView.document === doc)
+
+        final class DocResetObserver: NSObject {
+            var didChangeDocument = false
+            @objc func documentChanged(_: Notification) { didChangeDocument = true }
+        }
+        let observer = DocResetObserver()
+        NotificationCenter.default.addObserver(
+            observer,
+            selector: #selector(DocResetObserver.documentChanged(_:)),
+            name: .PDFViewDocumentChanged,
+            object: pdfView
+        )
+        defer { NotificationCenter.default.removeObserver(observer) }
+
+        let page = try XCTUnwrap(doc.page(at: 0))
+        let annotation = PDFAnnotation(bounds: CGRect(x: 8, y: 20, width: 24, height: 24), forType: .freeText, withProperties: nil)
+        annotation.contents = "Hi"
+        annotation.fontColor = NSColor(srgbRed: 0.72, green: 0.14, blue: 0.18, alpha: 1)
+        page.addAnnotation(annotation)
+
+        let updatedView = PDFCanvasView(
+            document: doc,
+            currentPageIndex: .constant(0),
+            zoomScale: .constant(1.0),
+            usesDarkPages: true,
+            annotationRevision: 1
+        )
+        coordinator.update(pdfView, from: updatedView)
+        XCTAssertFalse(observer.didChangeDocument, "Adding FreeText must refresh via annotationsChanged without tearing down pdfView.document")
+    }
+
+    @MainActor
+    func testDarkPagePaperBackingLayerPreventsWhiteFlashOnAnnotationsChanged() throws {
+        let doc = try XCTUnwrap(PDFDocument(data: makePDFData()))
+        let window = NSWindow(
+            contentRect: CGRect(x: 0, y: 0, width: 240, height: 320),
+            styleMask: [.titled],
+            backing: .buffered,
+            defer: false
+        )
+        let pdfView = InteractivePDFView(frame: CGRect(x: 0, y: 0, width: 240, height: 320))
+        pdfView.wantsLayer = true
+        window.contentView = pdfView
+        pdfView.document = doc
+        pdfView.setDarkPages(true, refreshExistingTiles: false)
+        pdfView.layoutDocumentView()
+        window.displayIfNeeded()
+
+        let page = try XCTUnwrap(doc.page(at: 0))
+        let annotation = PDFAnnotation(bounds: CGRect(x: 8, y: 20, width: 24, height: 24), forType: .freeText, withProperties: nil)
+        annotation.contents = "Hi"
+        page.addAnnotation(annotation)
+        pdfView.annotationsChanged(on: page)
+        window.displayIfNeeded()
+
+        func findShieldLayers(in layer: CALayer) -> [CALayer] {
+            var matches: [CALayer] = []
+            if layer.name == "PreviewPlusPlusDarkPaperBacking" {
+                matches.append(layer)
+            }
+            for sub in layer.sublayers ?? [] {
+                matches.append(contentsOf: findShieldLayers(in: sub))
+            }
+            return matches
+        }
+
+        let shields = findShieldLayers(in: try XCTUnwrap(pdfView.layer))
+        XCTAssertFalse(shields.isEmpty)
+        for shield in shields {
+            XCTAssertFalse(shield.isHidden)
+            XCTAssertEqual(shield.zPosition, -850)
+            XCTAssertEqual(shield.backgroundColor, PDFPageRendering.darkPaperColor)
+        }
+
+        pdfView.setDarkPages(false, refreshExistingTiles: false)
+        for shield in findShieldLayers(in: try XCTUnwrap(pdfView.layer)) {
+            XCTAssertTrue(shield.isHidden)
         }
     }
 
@@ -66,6 +269,32 @@ final class PDFPageRenderingTests: XCTestCase {
             XCTAssertEqual(pixel(in: dark, x: x, y: 30), [30, 30, 30])
         }
         XCTAssertEqual(pixel(in: dark, x: 38, y: 30), [255, 255, 255])
+    }
+
+    @MainActor
+    func testDarkTextBoxEditorBackdropUsesDarkPaperAndPreservesEmbeddedImages() throws {
+        let document = try makeImageFixture()
+        let page = try XCTUnwrap(document.page(at: 0))
+        let bounds = CGRect(x: 2, y: 24, width: 34, height: 12)
+        let annotation = PDFAnnotation(bounds: bounds, forType: .freeText, withProperties: nil)
+        annotation.contents = "Edit me"
+        page.addAnnotation(annotation)
+        let textBoxes = TextBoxController()
+        XCTAssertTrue(textBoxes.begin(
+            tabID: UUID(), document: document, pageIndex: 0, displayBox: .cropBox, annotation: annotation
+        ))
+        let editor = TextBoxEditorView(session: try XCTUnwrap(textBoxes.editing), delegate: nil, usesDarkPages: true)
+        editor.setFrameSize(bounds.size)
+
+        let backing = try render(scale: 1) { context in
+            NSGraphicsContext.saveGraphicsState()
+            defer { NSGraphicsContext.restoreGraphicsState() }
+            NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: false)
+            editor.draw(editor.bounds)
+        }
+
+        XCTAssertEqual(pixel(in: backing, x: 3, y: 53), [30, 30, 30])
+        XCTAssertEqual(pixel(in: backing, x: 13, y: 53), [255, 0, 0])
     }
 
     @MainActor

@@ -173,6 +173,17 @@ struct WindowChromeConfigurator: NSViewRepresentable {
             }
         }
 
+        func handleOptionArrow(keyCode: UInt16, firstResponder: NSResponder?) -> Bool {
+            if firstResponder is NSTextView && !InteractivePDFView.isTextBoxEditorResponder(firstResponder) {
+                return false
+            }
+            switch Self.arrowDirection(for: keyCode) {
+            case .up: return onOptionArrowStep(-1)
+            case .down: return onOptionArrowStep(1)
+            default: return false
+            }
+        }
+
         init(
             titleBarHeight: CGFloat,
             titleBarTopInset: CGFloat,
@@ -424,14 +435,9 @@ struct WindowChromeConfigurator: NSViewRepresentable {
                         }
 
                         // Option + Up (126) / Option + Down (125): cycle annotation tool color
-                        if modifiers == .option && (event.keyCode == 126 || event.keyCode == 125) {
-                            if win.firstResponder is NSTextView {
-                                return event
-                            }
-                            let delta = event.keyCode == 126 ? -1 : 1
-                            if self.onOptionArrowStep(delta) {
-                                return nil
-                            }
+                        if modifiers == .option,
+                           self.handleOptionArrow(keyCode: event.keyCode, firstResponder: win.firstResponder) {
+                            return nil
                         }
 
                         // Ctrl + Shift + Left (123) / Right (124): reorder active tab left/right

@@ -16,6 +16,13 @@ extension InteractivePDFView {
 
     public var handlesTextBoxKeyboardEvents: Bool { selectedTextBox != nil && inlineTextEditor == nil }
 
+    public static func isTextBoxEditorResponder(_ responder: NSResponder?) -> Bool {
+        guard let textView = responder as? NSTextView, let editor = textView.superview as? TextBoxEditorView else {
+            return false
+        }
+        return textView === editor.textView
+    }
+
     private var editableTextBox: (annotation: PDFAnnotation?, page: PDFPage, bounds: CGRect)? {
         if let editing = coordinator?.parent.textBoxEditing, editing.page.document === document {
             return (editing.annotation, editing.page, editing.draft.fitted(to: editing.page.bounds(for: displayBox)))
@@ -110,19 +117,19 @@ extension InteractivePDFView {
         if editor.textView.frame != editor.bounds { editor.textView.frame = editor.bounds }
     }
 
-    func syncTextBoxEditor(_ session: TextBoxController.EditingSession?) {
+    func syncTextBoxEditor(_ session: TextBoxController.EditingSession?, usesDarkPages: Bool) {
         guard let session, session.page.document === document else {
             clearInlineTextEditor()
             return
         }
         if let editor = inlineTextEditor, editor.id == session.id {
-            editor.applyStyle(session.draft.style)
+            editor.applyStyle(session.draft.style, usesDarkPages: usesDarkPages)
             updateInlineTextGeometry()
             return
         }
 
         clearInlineTextEditor()
-        let editor = TextBoxEditorView(session: session, delegate: coordinator)
+        let editor = TextBoxEditorView(session: session, delegate: coordinator, usesDarkPages: usesDarkPages)
         editor.displayBox = displayBox
         inlineTextEditor = editor
         updateInlineTextGeometry()
@@ -145,8 +152,15 @@ extension InteractivePDFView {
     }
 
     func dismissTextBoxEditor() {
+        let editedPage = inlineTextEditor?.page
         coordinator?.parent.onFreeTextEditingEnded?()
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        if let editedPage {
+            annotationsChanged(on: editedPage)
+        }
         dismissTextBoxInput()
+        CATransaction.commit()
     }
 
     /// Clears the native editor and selection while the session update propagates through SwiftUI.
