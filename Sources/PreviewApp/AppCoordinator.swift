@@ -96,14 +96,8 @@ public final class AppCoordinator {
             self.savedSignatures = signatures
             self.defaultWorkspaceID = resolvedDefaultID
             self.closedRestoreHistory = (try? loadedStore.fetchClosedRestoreHistory()) ?? []
-            self.recentIndependentFiles = Self.filteringExisting(
-                (try? loadedStore.fetchRecentIndependentFiles()) ?? [],
-                path: \.filePath
-            )
-            self.recentEPUBBooks = Self.filteringExisting(
-                (try? loadedStore.fetchRecentEPUBBooks()) ?? [],
-                path: \.filePath
-            )
+            self.recentIndependentFiles = (try? loadedStore.fetchRecentIndependentFiles()) ?? []
+            self.recentEPUBBooks = (try? loadedStore.fetchRecentEPUBBooks()) ?? []
         } catch {
             // Fallback to in-memory store if disk Application Support is unavailable
             let fallbackStore = try! WorkspaceStore(inMemory: true)
@@ -201,20 +195,9 @@ public final class AppCoordinator {
         isTerminating = true
     }
 
-    private static func filteringExisting<T>(_ items: [T], path: KeyPath<T, String>) -> [T] {
-        let fm = FileManager.default
-        return items.filter { fm.fileExists(atPath: $0[keyPath: path]) }
-    }
-
     public func refreshRecentWelcomeLists() {
-        recentIndependentFiles = Self.filteringExisting(
-            (try? store.fetchRecentIndependentFiles()) ?? [],
-            path: \.filePath
-        )
-        recentEPUBBooks = Self.filteringExisting(
-            (try? store.fetchRecentEPUBBooks()) ?? [],
-            path: \.filePath
-        )
+        recentIndependentFiles = (try? store.fetchRecentIndependentFiles()) ?? []
+        recentEPUBBooks = (try? store.fetchRecentEPUBBooks()) ?? []
     }
 
     public func recordRecentIndependentFile(at url: URL, kind: DocumentKind) {

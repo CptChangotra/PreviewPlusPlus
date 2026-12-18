@@ -39,23 +39,6 @@ extension AppCoordinator {
         return id
     }
 
-    /// Reopens previously open workspace windows in z-order on cold launch.
-    @discardableResult
-    public func restoreOpenWindowsOnColdLaunchIfAvailable() -> [UUID] {
-        guard usesPersistentAppServices else { return [] }
-        let savedIDs = ((try? store.fetchOpenWorkspaceWindowIDs()) ?? []).filter { isPersistedWorkspace($0) }
-        guard !savedIDs.isEmpty else { return [] }
-        var openedSessionKeys: [UUID] = []
-        // Reopen back-to-front so index 0 ends up frontmost.
-        for wsID in savedIDs.reversed() {
-            openWorkspaceByID(wsID, newWindow: true)
-            if let key = sessions.first(where: { !$0.value.isTemporaryWindow && $0.value.workspace.id == wsID })?.key {
-                openedSessionKeys.append(key)
-            }
-        }
-        return openedSessionKeys
-    }
-
     public func registerWindow(_ window: NSWindow, for sessionID: UUID) {
         openWindowsBySessionID[sessionID] = WeakWindowBox(window)
         if let targetSession = sessions[sessionID],

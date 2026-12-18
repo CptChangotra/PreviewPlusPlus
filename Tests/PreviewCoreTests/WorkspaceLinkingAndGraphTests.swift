@@ -235,6 +235,17 @@ final class WorkspaceLinkingAndGraphTests: XCTestCase {
         XCTAssertTrue(FileManager.default.fileExists(atPath: cacheFile.path))
         XCTAssertEqual(index.entriesByPath.count, 2)
 
+        let restoredIndex = WorkspaceLinkIndex(workspaceID: workspaceID, rootURL: root, cacheDirectoryURL: cacheDir)
+        XCTAssertTrue(restoredIndex.entriesByPath.isEmpty)
+        restoredIndex.scheduleRebuild()
+        for _ in 0..<100 {
+            if !restoredIndex.isIndexing { break }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertFalse(restoredIndex.isIndexing)
+        XCTAssertEqual(restoredIndex.entriesByPath.count, 2)
+        restoredIndex.stop()
+
         // Delete the stale note on disk AND simulate user clearing the cache directory
         try FileManager.default.removeItem(at: staleNote)
         try FileManager.default.removeItem(at: cacheFile)

@@ -4,7 +4,7 @@ This repository implements **Preview++**, a native macOS **26.0+ (Tahoe)** PDF a
 
 Our job is to **make the user's life simpler**—that is one of our highest priorities alongside **staying all-native** and **staying fast**. All coding agents and human contributors should follow the same engineering model described here.
 
-> **Start here**: Before exploring or editing code, read [Architecture.md](Architecture.md) to get a clear high-level outlook of the repository—package boundaries, module layout, end-to-end data flow, and persistence/UI invariants. Do it once to get a clear understanding of the project. You don't need to do it again and again (unless you really need to).
+> The file [Architecture.md](Architecture.md) explains the overall architecture of the project, in case you wanna see how everything integrates with each other.
 
 ---
 

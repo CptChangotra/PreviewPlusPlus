@@ -19,6 +19,41 @@ final class DocumentPersistenceTests: XCTestCase {
         XCTAssertThrowsError(try HomebrewUpdateService.hasOutdatedCask(in: Data(#"{"formulae":[]}"#.utf8)))
     }
 
+    @MainActor
+    func testColdStartupKeepsCountdownAndRestoresOnlyItsSelectedWorkspace() throws {
+        let store = try WorkspaceStore(inMemory: true)
+        let coordinator = AppCoordinator(store: store)
+        let workspace = try XCTUnwrap(coordinator.workspaces.first)
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: folder) }
+
+        let noteURL = folder.appendingPathComponent("Restored.md")
+        try Data("# Restored\n".utf8).write(to: noteURL)
+        let tab = TabState(workspaceID: workspace.id, filePath: noteURL.path, kind: .markdown)
+        try store.saveTabs(
+            [tab],
+            for: workspace.id,
+            uiState: WorkspaceUIState(workspaceID: workspace.id, activeTabID: tab.id)
+        )
+        try store.saveOpenWorkspaceWindowIDs([workspace.id])
+
+        let startupID = coordinator.startupDefaultWindowID()
+        let startupSession = coordinator.session(for: startupID)
+        XCTAssertNotEqual(startupSession.workspace.id, workspace.id)
+        XCTAssertTrue(startupSession.tabs.isEmpty)
+        XCTAssertTrue(startupSession.markdownTexts.isEmpty)
+        XCTAssertTrue(startupSession.isWorkspaceAutoOpenActive)
+
+        for _ in 0..<5 {
+            startupSession.stepWorkspaceAutoOpenCountdownTick()
+        }
+        XCTAssertFalse(startupSession.isWorkspaceAutoOpenActive)
+        XCTAssertEqual(startupSession.workspace.id, workspace.id)
+        XCTAssertEqual(startupSession.tabs.map(\.id), [tab.id])
+        XCTAssertEqual(startupSession.markdownTexts[tab.id], "# Restored\n")
+    }
+
     func testTitleBarDragSpaceExcludesTabsControlsAndTabGaps() {
         let regions: [TitleBarHitRegion] = [
             .init(kind: .bar, frame: CGRect(x: 0, y: 0, width: 400, height: 42)),
