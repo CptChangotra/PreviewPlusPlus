@@ -16,11 +16,12 @@ extension WorkspaceWindowView {
         VStack(spacing: 0) {
             leftIslandHeader
             Divider().opacity(0.35)
-            LeftSidebarView(session: session)
+            LeftSidebarView(session: session, dropTargetFrames: dropTargetFrames)
         }
         .frame(width: width)
         .frame(maxHeight: .infinity)
         .modifier(SidePanelSurface(shape: shape))
+        .modifier(LeftSidebarFileDropTarget(session: session, frames: dropTargetFrames))
         .onGeometryChange(for: CGRect.self) { proxy in
             proxy.frame(in: .named("workspaceWindow"))
         } action: { frame in
@@ -142,6 +143,7 @@ extension WorkspaceWindowView {
                 .accessibilityLabel("Toggle Full Width")
                 .help("Toggle Content Width: Readable / Full width (⌃⌘W)")
             }
+            WorkspaceDocumentControls(session: session)
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 6)

@@ -30,7 +30,7 @@ enum PDFImageRegions {
         return regions
     }
 
-    private static func embeddedImages(on page: PDFPage) -> CGPath? {
+    static func embeddedImages(on page: PDFPage) -> CGPath? {
         guard let pageRef = page.pageRef else { return nil }
         let key = NSNumber(value: UInt(bitPattern: ObjectIdentifier(page)))
         if let entry = cache.object(forKey: key), entry.page === page {

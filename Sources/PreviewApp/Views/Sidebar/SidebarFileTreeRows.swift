@@ -102,6 +102,7 @@ struct FileTreeRow: View {
     let node: FileTreeNode
     let depth: Int
     @Bindable var session: WorkspaceSessionController
+    let dropTargetFrames: DropTargetFramesBox
 
     private var stdPath: String { node.url.standardizedFileURL.path }
     var isSelected: Bool { session.selectedSidebarPaths.contains(stdPath) }
@@ -139,6 +140,7 @@ struct FileTreeRow: View {
                         .padding(.leading, CGFloat(depth) * 14 + 6)
                         .padding(.trailing, 6)
                         .padding(.vertical, 4)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                         .background(rowBackground)
                         .contentShape(Rectangle())
                     }
@@ -150,7 +152,11 @@ struct FileTreeRow: View {
                         frameBox.rect = frame
                     }
                     .onHover(perform: updateHover)
-                    .modifier(FolderDropTarget(session: session, folder: node.url))
+                    .modifier(SidebarFolderDropTile(
+                        folder: session.activeGroup == nil ? node.url : nil,
+                        frames: dropTargetFrames,
+                        isInScrollView: true
+                    ))
                     .contextMenu {
                         FolderContextMenu(session: session, folderURL: node.url, anchorWindowRect: frameBox.rect)
                     }
@@ -162,7 +168,7 @@ struct FileTreeRow: View {
                             .id(draft.id)
                     }
                     ForEach(node.children) { child in
-                        FileTreeRow(node: child, depth: depth + 1, session: session)
+                        FileTreeRow(node: child, depth: depth + 1, session: session, dropTargetFrames: dropTargetFrames)
                     }
                 }
             }

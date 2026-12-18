@@ -6,6 +6,53 @@ import PreviewMarkdown
 extension WorkspaceSessionController {
     // MARK: - Workspace File Changes
 
+    func receiveDirectoryDrop(_ url: URL, into folder: URL?) async {
+        let file = url.standardizedFileURL
+        let kind = DocumentKind.detect(for: file)
+        guard file.isFileURL, kind != .unsupported, kind != .graph else {
+            showStatus("This file type cannot be added to the workspace.")
+            return
+        }
+        guard activeGroup == nil, let root = workspace.rootURL else {
+            if activeGroup != nil || coordinator.isPersistedWorkspace(workspace.id) {
+                addDroppedFileReference(file)
+            } else {
+                receiveDroppedFile(file, openInTab: true)
+            }
+            return
+        }
+
+        let target = folder ?? root
+        let isWorkspaceFile = isURLInsideWorkspaceFolder(file, rootURL: root)
+        let workspaceID = workspace.id
+        do {
+            let destination: URL
+            if isWorkspaceFile {
+                destination = try coordinator.moveWorkspaceFile(file, into: target, root: root)
+            } else {
+                let fileSystem = coordinator.fileSystem
+                destination = try await Task.detached(priority: .userInitiated) {
+                    let destination = try fileSystem.workspaceMoveDestination(
+                        for: file, into: target, root: root, allowExternalSource: true
+                    )
+                    try FileManager.default.copyItem(at: file, to: destination)
+                    return destination
+                }.value
+                coordinator.rememberWorkspaceFile(destination)
+            }
+            guard workspace.id == workspaceID, workspace.rootURL == root, activeGroup == nil else { return }
+            expandAncestors(of: destination)
+            refreshFileTree()
+            if destination != file {
+                let action = isWorkspaceFile ? "Moved" : "Copied"
+                showStatus("\(action) \(file.lastPathComponent) to \(target.lastPathComponent)")
+            }
+        } catch {
+            guard workspace.id == workspaceID, workspace.rootURL == root, activeGroup == nil else { return }
+            showStatus("Could not add \(file.lastPathComponent). \(error.localizedDescription)", duration: 6)
+        }
+    }
+
     func receiveDroppedFile(
         _ url: URL,
         into folder: URL? = nil,
@@ -66,6 +113,10 @@ extension WorkspaceSessionController {
             )
             return
         }
+        addDroppedFileReference(file)
+    }
+
+    private func addDroppedFileReference(_ file: URL) {
         if activeGroup != nil {
             addFileToActiveGroup(file)
         } else if coordinator.isPersistedWorkspace(workspace.id) {

@@ -9,7 +9,7 @@ import UniformTypeIdentifiers
 struct LeftSidebarView: View {
     @Environment(AppCoordinator.self) var coordinator
     @Bindable var session: WorkspaceSessionController
-    @State private var isDropTargeted = false
+    let dropTargetFrames: DropTargetFramesBox
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -44,12 +44,6 @@ struct LeftSidebarView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .scrollContentBackground(.hidden)
-        .onDrop(of: [.fileURL], isTargeted: $isDropTargeted) { providers in
-            PDFPageDropSupport.acceptLeftSidebarDrop(providers: providers, session: session)
-        }
-        .overlay {
-            if isDropTargeted { SidebarDropBorder() }
-        }
         .onChange(of: session.workspace.rootURL) { _, _ in
             session.pendingSidebarDraft = nil
             session.renamingSidebarPath = nil
@@ -98,7 +92,11 @@ struct LeftSidebarView: View {
     private var directorySpaceView: some View {
         VStack(alignment: .leading, spacing: 0) {
             directoryHeaderBar
-                .modifier(FolderDropTarget(session: session, folder: session.workspace.rootURL))
+                .modifier(SidebarFolderDropTile(
+                    folder: session.activeGroup == nil ? session.workspace.rootURL : nil,
+                    frames: dropTargetFrames,
+                    isInScrollView: false
+                ))
 
             tagFilterStrip
                 .padding(.horizontal, 10)
@@ -169,10 +167,10 @@ struct LeftSidebarView: View {
                             .id(draft.id)
                     }
                     ForEach(session.fileTree.filter(\.isDirectory)) { node in
-                        FileTreeRow(node: node, depth: 0, session: session)
+                        FileTreeRow(node: node, depth: 0, session: session, dropTargetFrames: dropTargetFrames)
                     }
                     ForEach(session.fileTree.filter { !$0.isDirectory }) { node in
-                        FileTreeRow(node: node, depth: 0, session: session)
+                        FileTreeRow(node: node, depth: 0, session: session, dropTargetFrames: dropTargetFrames)
                     }
                 }
                 .padding(.vertical, 8)
@@ -183,6 +181,9 @@ struct LeftSidebarView: View {
                     storedOffsetY: session.uiState.leftScrollOffsetY,
                     onScrollOffsetChanged: { session.updateLeftSidebarScrollOffset($0) }
                 )
+            }
+            .background {
+                SidebarDropRegion(frames: dropTargetFrames, kind: .viewport)
             }
             .background(
                 Color.clear

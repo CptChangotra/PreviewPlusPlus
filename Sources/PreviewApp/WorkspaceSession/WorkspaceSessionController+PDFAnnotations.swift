@@ -131,13 +131,18 @@ extension WorkspaceSessionController {
     /// Cycles the active annotation tool's color when Option+Up / Option+Down is pressed.
     @discardableResult
     public func cycleActiveAnnotationColor(by delta: Int) -> Bool {
-        guard let kind = activeTab?.kind, (kind == .pdf || kind == .epub), pdfInteractionMode != .browse else { return false }
+        guard let kind = activeTab?.kind, kind == .pdf || kind == .epub else { return false }
         if kind == .epub && Self.epubKind(for: pdfInteractionMode) == nil {
             return false
         }
         switch pdfInteractionMode {
-        case .browse, .placeSignature, .placeImage, .eraseInk, .redact, .freeText, .underline, .strikeOut:
+        case .placeSignature, .placeImage, .eraseInk, .redact, .underline, .strikeOut:
             return false
+        case .browse:
+            guard inspectorTextBoxStyle != nil else { return false }
+            return cycleTextBoxTextColor(by: delta)
+        case .freeText:
+            return cycleTextBoxTextColor(by: delta)
         case .highlight, .ink, .stickyNote, .rectangle, .ellipse, .line, .arrow:
             pdfHighlightColor = pdfHighlightColor.stepped(by: delta)
             showStatus("\(pdfInteractionMode.displayLabel) • Color: \(pdfHighlightColor.displayName)")
@@ -156,10 +161,16 @@ extension WorkspaceSessionController {
         case .highlight, .ink, .stickyNote, .rectangle, .ellipse, .line, .arrow:
             return pdfHighlightColor.solidNSColor
         case .freeText:
-            return activeFreeTextSession?.draft.style.textColor ?? .labelColor
+            return currentTextBoxTextColor
         case .placeSignature, .placeImage:
             return .systemBlue
         }
+    }
+
+    func annotationIndicatorColor(usesDarkPages: Bool) -> NSColor {
+        let color = activeAnnotationCursorColor
+        guard pdfInteractionMode == .freeText else { return color }
+        return PDFPageAppearance.textBoxDisplayColor(color, usesDarkPages: usesDarkPages)
     }
 
     public func activePDFAnnotations() -> [PDFAnnotationEntry] {

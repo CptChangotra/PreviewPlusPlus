@@ -10,12 +10,14 @@ final class TextBoxEditorView: NSView {
     weak var page: PDFPage?
     var displayBox: PDFDisplayBox = .cropBox
     private var style: TextBoxStyle
+    private var usesDarkPages: Bool
 
-    init(session: TextBoxController.EditingSession, delegate: NSTextViewDelegate?) {
+    init(session: TextBoxController.EditingSession, delegate: NSTextViewDelegate?, usesDarkPages: Bool) {
         id = session.id
         page = session.page
         originalBounds = session.annotation?.bounds
         style = session.draft.style
+        self.usesDarkPages = usesDarkPages
         super.init(frame: .zero)
 
         textView.isRichText = false
@@ -32,19 +34,21 @@ final class TextBoxEditorView: NSView {
         textView.textContainer?.lineBreakMode = .byWordWrapping
         textView.setAccessibilityLabel("PDF text box")
         textView.string = session.annotation == nil ? "Text" : session.draft.text
-        applyStyle(session.draft.style)
+        applyStyle(session.draft.style, usesDarkPages: usesDarkPages)
         textView.delegate = delegate
         addSubview(textView)
     }
 
     required init?(coder: NSCoder) { nil }
 
-    func applyStyle(_ style: TextBoxStyle) {
+    func applyStyle(_ style: TextBoxStyle, usesDarkPages: Bool) {
         self.style = style
+        self.usesDarkPages = usesDarkPages
+        let textColor = PDFPageAppearance.textBoxDisplayColor(style.textColor, usesDarkPages: usesDarkPages)
         if textView.font != style.font { textView.font = style.font }
-        if textView.textColor != style.textColor { textView.textColor = style.textColor }
+        if textView.textColor != textColor { textView.textColor = textColor }
         if textView.alignment != style.alignment { textView.alignment = style.alignment }
-        textView.insertionPointColor = style.textColor
+        textView.insertionPointColor = textColor
         needsDisplay = true
     }
 
@@ -59,17 +63,27 @@ final class TextBoxEditorView: NSView {
             let transform = pageRef.getDrawingTransform(pdfBox, rect: CGRect(origin: .zero, size: pageBounds.size),
                                                         rotate: 0, preserveAspectRatio: true)
             let origin = originalBounds.applying(transform).origin
+            let pageToEditor = transform.concatenating(CGAffineTransform(translationX: -origin.x, y: -origin.y))
             context.saveGState()
             context.clip(to: backingBounds)
             context.setFillColor(NSColor.white.cgColor)
             context.fill(backingBounds)
-            context.translateBy(x: -origin.x, y: -origin.y)
-            context.concatenate(transform)
+            context.saveGState()
+            context.concatenate(pageToEditor)
             context.drawPDFPage(pageRef)
             context.restoreGState()
+            if usesDarkPages {
+                PDFPageRendering.applyDarkAppearance(
+                    to: context, in: backingBounds, preserving: PDFImageRegions.embeddedImages(on: page), transform: pageToEditor
+                )
+            }
+            context.restoreGState()
         }
-        style.fill?.setFill()
-        if style.fill != nil { bounds.fill(using: .sourceOver) }
+        if let fill = style.fill {
+            let darkFill = usesDarkPages && !PDFPageAppearance.preservesTextHue(style.textColor)
+            PDFPageAppearance.displayColor(fill, usesDarkPages: darkFill).setFill()
+            bounds.fill(using: .sourceOver)
+        }
         NSColor.controlAccentColor.setStroke()
         let outline = NSBezierPath(rect: bounds.insetBy(dx: 0.5, dy: 0.5))
         outline.lineWidth = 1

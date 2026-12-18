@@ -59,6 +59,173 @@ final class TextBoxPanelTests: XCTestCase {
         return try XCTUnwrap(session.textBoxController.commit(document: doc, undoManager: undo) {})
     }
 
+    func testTextBoxIndicatorFollowsPDFDarkModeWhileDraftKeepsItsOriginalColor() throws {
+        let (session, coordinator, _, _, _, dir) = try makeSessionWithPDF()
+        defer { _ = coordinator; try? FileManager.default.removeItem(at: dir) }
+        session.toolTextBoxStyle = TextBoxStyle()
+        session.armPDFInteractionMode(.freeText)
+
+        let darkAppearance = try XCTUnwrap(NSAppearance(named: .darkAqua))
+        darkAppearance.performAsCurrentDrawingAppearance {
+            XCTAssertTrue(TextBoxColorMath.colorsEqual(session.activeAnnotationCursorColor, .black))
+            XCTAssertTrue(TextBoxColorMath.colorsEqual(session.annotationIndicatorColor(usesDarkPages: false), .black))
+            XCTAssertTrue(TextBoxColorMath.colorsEqual(session.annotationIndicatorColor(usesDarkPages: true), .white))
+        }
+
+        session.startFreeTextBox(at: CGPoint(x: 120, y: 200), onPageAt: 0)
+        let draft = try XCTUnwrap(session.activeFreeTextSession?.draft)
+        XCTAssertTrue(TextBoxColorMath.colorsEqual(draft.style.textColor, .black))
+        XCTAssertTrue(TextBoxColorMath.colorsEqual(session.annotationIndicatorColor(usesDarkPages: true), .white))
+    }
+
+    func testCyclingTextBoxColorUpdatesArmedStyleLiveDraftAndAnnotation() throws {
+        let (session, coordinator, tabID, _, page, dir) = try makeSessionWithPDF()
+        defer { _ = coordinator; try? FileManager.default.removeItem(at: dir) }
+        let undo = session.undoManager(for: tabID)
+        undo.groupsByEvent = false
+        let palette = TextBoxPreferences.loadTextPalette()
+        let first = try XCTUnwrap(palette.first)
+        let next = try XCTUnwrap(palette.first { !TextBoxColorMath.colorsEqual($0, first) })
+        var tool = TextBoxStyle()
+        tool.textColor = first
+        session.toolTextBoxStyle = tool
+        session.armPDFInteractionMode(.freeText)
+
+        XCTAssertTrue(session.cycleActiveAnnotationColor(by: 1))
+        XCTAssertTrue(TextBoxColorMath.colorsEqual(session.activeAnnotationCursorColor, next))
+
+        session.startFreeTextBox(at: CGPoint(x: 120, y: 200), onPageAt: 0)
+        session.updateActiveFreeText(text: "Keep typing")
+        XCTAssertTrue(session.cycleActiveAnnotationColor(by: -1))
+        let draft = try XCTUnwrap(session.activeFreeTextSession?.draft)
+        XCTAssertEqual(draft.text, "Keep typing")
+        XCTAssertTrue(TextBoxColorMath.colorsEqual(draft.style.textColor, first))
+        XCTAssertTrue(TextBoxColorMath.colorsEqual(session.activeAnnotationCursorColor, first))
+
+        session.finishFreeTextEditing()
+        let annotation = try XCTUnwrap(page.annotations.first { $0.type == "FreeText" })
+        XCTAssertTrue(TextBoxColorMath.colorsEqual(try XCTUnwrap(annotation.fontColor), first))
+        XCTAssertTrue(session.cycleActiveAnnotationColor(by: 1))
+        XCTAssertTrue(TextBoxColorMath.colorsEqual(try XCTUnwrap(annotation.fontColor), next))
+        XCTAssertTrue(TextBoxColorMath.colorsEqual(session.activeAnnotationCursorColor, next))
+
+        undo.undo()
+        XCTAssertTrue(TextBoxColorMath.colorsEqual(session.activeAnnotationCursorColor, first))
+
+        session.deactivateCurrentPDFTool()
+        session.textBoxController.clearSelection()
+        XCTAssertFalse(session.cycleActiveAnnotationColor(by: 1))
+        session.textBoxController.select(annotation, in: tabID)
+        XCTAssertTrue(session.cycleActiveAnnotationColor(by: 1))
+        XCTAssertTrue(TextBoxColorMath.colorsEqual(try XCTUnwrap(annotation.fontColor), next))
+    }
+
+    func testOptionArrowRecolorsNativeTextBoxEditorAndLeavesOtherTextViewsAlone() throws {
+        let (session, coordinator, tabID, document, _, dir) = try makeSessionWithPDF()
+        defer { _ = coordinator; try? FileManager.default.removeItem(at: dir) }
+        let palette = TextBoxPreferences.loadTextPalette()
+        let first = try XCTUnwrap(palette.first)
+        let next = try XCTUnwrap(palette.first { !TextBoxColorMath.colorsEqual($0, first) })
+        var style = TextBoxStyle()
+        style.textColor = first
+        let annotation = try addTextBox(session: session, tabID: tabID, text: "Text to keep", style: style)
+        session.editExistingFreeText(annotation, onPageAt: 0)
+        let canvas = InteractivePDFView(frame: CGRect(x: 0, y: 0, width: 400, height: 500))
+        canvas.document = document
+        canvas.syncTextBoxEditor(session.activeFreeTextSession, usesDarkPages: false)
+        let editor = try XCTUnwrap(canvas.inlineTextEditor?.textView)
+        let windowChrome = WindowChromeConfigurator(onOptionArrowStep: { session.cycleActiveAnnotationColor(by: $0) })
+            .makeCoordinator()
+
+        XCTAssertFalse(windowChrome.handleOptionArrow(keyCode: 125, firstResponder: NSTextView(frame: .zero)))
+        XCTAssertTrue(TextBoxColorMath.colorsEqual(session.activeAnnotationCursorColor, first))
+        XCTAssertTrue(windowChrome.handleOptionArrow(keyCode: 125, firstResponder: editor))
+        canvas.syncTextBoxEditor(session.activeFreeTextSession, usesDarkPages: false)
+
+        XCTAssertTrue(canvas.inlineTextEditor?.textView === editor)
+        XCTAssertEqual(editor.string, "Text to keep")
+        let shownColor = try XCTUnwrap(editor.textStorage?.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor)
+        XCTAssertTrue(TextBoxColorMath.colorsEqual(shownColor, next))
+        XCTAssertTrue(TextBoxColorMath.colorsEqual(session.activeAnnotationCursorColor, next))
+
+        XCTAssertTrue(windowChrome.handleOptionArrow(keyCode: 126, firstResponder: editor))
+        XCTAssertTrue(TextBoxColorMath.colorsEqual(session.activeAnnotationCursorColor, first))
+    }
+
+    func testDarkTextBoxEditorKeepsBlackInTheSavedPDFWhenAppearanceChanges() throws {
+        let (session, coordinator, tabID, document, _, dir) = try makeSessionWithPDF()
+        defer { _ = coordinator; try? FileManager.default.removeItem(at: dir) }
+        let annotation = try addTextBox(session: session, tabID: tabID, text: "Black on export", style: TextBoxStyle())
+        session.editExistingFreeText(annotation, onPageAt: 0)
+        let canvas = InteractivePDFView(frame: CGRect(x: 0, y: 0, width: 400, height: 500))
+        canvas.document = document
+        canvas.syncTextBoxEditor(session.activeFreeTextSession, usesDarkPages: true)
+        let editor = try XCTUnwrap(canvas.inlineTextEditor?.textView)
+
+        XCTAssertTrue(TextBoxColorMath.colorsEqual(try XCTUnwrap(editor.textColor), .white))
+        XCTAssertTrue(TextBoxColorMath.colorsEqual(editor.insertionPointColor, .white))
+        XCTAssertTrue(TextBoxColorMath.colorsEqual(session.annotationIndicatorColor(usesDarkPages: true), .white))
+        editor.setSelectedRange(NSRange(location: 3, length: 0))
+
+        canvas.syncTextBoxEditor(session.activeFreeTextSession, usesDarkPages: false)
+        XCTAssertTrue(canvas.inlineTextEditor?.textView === editor)
+        XCTAssertEqual(editor.selectedRange(), NSRange(location: 3, length: 0))
+        XCTAssertTrue(TextBoxColorMath.colorsEqual(try XCTUnwrap(editor.textColor), .black))
+
+        canvas.syncTextBoxEditor(session.activeFreeTextSession, usesDarkPages: true)
+        session.updateActiveFreeText(text: "Still black on export")
+        session.finishFreeTextEditing()
+        let saved = try XCTUnwrap(PDFDocument(data: XCTUnwrap(document.dataRepresentation())))
+        let savedBox = try XCTUnwrap(saved.page(at: 0)?.annotations.first { $0.type == "FreeText" })
+        XCTAssertEqual(savedBox.contents, "Still black on export")
+        XCTAssertTrue(TextBoxColorMath.colorsEqual(try XCTUnwrap(savedBox.fontColor), .black))
+    }
+
+    func testRedTextBoxSwatchMatchesTypingInBothPageAppearances() throws {
+        let (session, coordinator, _, document, _, dir) = try makeSessionWithPDF()
+        defer { _ = coordinator; try? FileManager.default.removeItem(at: dir) }
+        let red = NSColor(srgbRed: 0.72, green: 0.14, blue: 0.18, alpha: 1)
+        session.armPDFInteractionMode(.freeText)
+        session.applyTextBoxTextColor(red)
+        XCTAssertTrue(TextBoxColorMath.colorsEqual(session.annotationIndicatorColor(usesDarkPages: true), red))
+        session.startFreeTextBox(at: CGPoint(x: 120, y: 200), onPageAt: 0)
+        let canvas = InteractivePDFView()
+        canvas.document = document
+
+        for usesDarkPages in [true, false] {
+            canvas.syncTextBoxEditor(session.activeFreeTextSession, usesDarkPages: usesDarkPages)
+            let editorColor = try XCTUnwrap(canvas.inlineTextEditor?.textView.textColor)
+            let indicator = session.annotationIndicatorColor(usesDarkPages: usesDarkPages)
+            XCTAssertTrue(TextBoxColorMath.colorsEqual(editorColor, indicator))
+            XCTAssertTrue(TextBoxColorMath.colorsEqual(indicator, red))
+        }
+
+        session.updateActiveFreeText(text: "Red text")
+        session.finishFreeTextEditing()
+        let reopened = try XCTUnwrap(PDFDocument(data: XCTUnwrap(document.dataRepresentation())))
+        let savedColor = try XCTUnwrap(reopened.page(at: 0)?.annotations.first { $0.type == "FreeText" }?.fontColor)
+        XCTAssertTrue(TextBoxColorMath.colorsEqual(savedColor, red))
+    }
+
+    func testTextBoxShortcutWrapsCustomPaletteAndSkipsDuplicateColors() throws {
+        let (session, coordinator, _, _, _, dir) = try makeSessionWithPDF()
+        defer { _ = coordinator; try? FileManager.default.removeItem(at: dir) }
+        let suite = "TextBoxPalette-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let custom = NSColor(srgbRed: 0.2, green: 0.4, blue: 0.8, alpha: 0.7)
+        TextBoxPreferences.saveTextPalette([.black, .black, custom], defaults: defaults)
+        session.toolTextBoxStyle = TextBoxStyle()
+        session.armPDFInteractionMode(.freeText)
+
+        XCTAssertTrue(session.cycleTextBoxTextColor(by: 1, defaults: defaults))
+        XCTAssertTrue(TextBoxColorMath.colorsEqual(session.activeAnnotationCursorColor, custom))
+        XCTAssertTrue(session.cycleTextBoxTextColor(by: 1, defaults: defaults))
+        XCTAssertTrue(TextBoxColorMath.colorsEqual(session.activeAnnotationCursorColor, .black))
+        XCTAssertTrue(session.cycleTextBoxTextColor(by: -1, defaults: defaults))
+        XCTAssertTrue(TextBoxColorMath.colorsEqual(session.activeAnnotationCursorColor, custom))
+    }
+
     func test_textpanel_1_fontChangeKeepsSizeColorRefitsUndoRestoresAndMixedSelection() throws {
         let (session, coordinator, tabID, _, _, dir) = try makeSessionWithPDF()
         defer { _ = coordinator; try? FileManager.default.removeItem(at: dir) }

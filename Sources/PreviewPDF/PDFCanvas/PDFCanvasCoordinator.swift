@@ -34,6 +34,14 @@ extension PDFCanvasView {
         var isLiveResizing = false
         var isApplyingAutoFit = false
         var skipNextAnnotationCacheRefresh = false
+        private struct StampSnapshot: Equatable {
+            let id: ObjectIdentifier
+            let bounds: CGRect
+            let shouldDisplay: Bool
+            let modificationDate: Date?
+            let contents: String?
+        }
+        private var lastVisibleStampSignature: [StampSnapshot] = []
         var needsOpenZoom = false
         nonisolated(unsafe) var crispSettleTask: Task<Void, Never>?
 
@@ -194,7 +202,7 @@ extension PDFCanvasView {
             if configuration.imageObjectSession == nil && pdfView.activeImageInteraction == nil {
                 pdfView.endLiveImageTransformIfNeeded()
             }
-            pdfView.syncTextBoxEditor(configuration.textBoxEditing)
+            pdfView.syncTextBoxEditor(configuration.textBoxEditing, usesDarkPages: configuration.usesDarkPages)
             if editorHadFocus { pdfView.focusTextBoxEditor() }
             pdfView.positionTextBoxGrips()
             if pdfView.isHidden {
@@ -244,6 +252,7 @@ extension PDFCanvasView {
                     lastFittedPageSize = .zero
                     lastProgrammaticScale = nil
                 }
+                lastVisibleStampSignature = visibleStampSignature(in: pdfView)
             } else if let doc = parent.document,
                       let currentPage = pdfView.currentPage,
                       doc.index(for: currentPage) != parent.currentPageIndex,
@@ -260,12 +269,17 @@ extension PDFCanvasView {
         }
 
         func invalidateAnnotationsDisplay(in pdfView: PDFView) {
+            let currentStampSignature = visibleStampSignature(in: pdfView)
+            let stampChanged = currentStampSignature != lastVisibleStampSignature
+            lastVisibleStampSignature = currentStampSignature
+
             if skipNextAnnotationCacheRefresh {
                 skipNextAnnotationCacheRefresh = false
                 updatePageOverlays()
                 return
             }
-            if let interactive = pdfView as? InteractivePDFView,
+            if stampChanged,
+               let interactive = pdfView as? InteractivePDFView,
                interactive.inlineTextEditor == nil,
                interactive.activeImageInteraction == nil,
                interactive.activeAnnotationDrag == nil,
@@ -290,6 +304,23 @@ extension PDFCanvasView {
             updatePageOverlays()
         }
 
+        private func visibleStampSignature(in pdfView: PDFView) -> [StampSnapshot] {
+            guard pdfView.document != nil else { return [] }
+            let pages = Array(Set(pdfView.visiblePages + (pdfView.currentPage.map { [$0] } ?? [])))
+            return pages
+                .flatMap(\.annotations)
+                .filter { $0.type == "Stamp" }
+                .map {
+                    StampSnapshot(
+                        id: ObjectIdentifier($0),
+                        bounds: $0.bounds,
+                        shouldDisplay: $0.shouldDisplay,
+                        modificationDate: $0.modificationDate,
+                        contents: $0.contents
+                    )
+                }
+        }
+
         private let pageOverlays = NSMapTable<PDFPage, PDFPageOverlayView>.weakToWeakObjects()
 
         public func pdfView(_ view: PDFView, overlayViewFor page: PDFPage) -> NSView? {
@@ -307,6 +338,7 @@ extension PDFCanvasView {
         }
 
         func updatePageOverlays() {
+            (observedPDFView)?.syncDarkPaperBackingLayers()
             for overlay in pageOverlayViews {
                 overlay.updateTextInteraction()
                 overlay.needsDisplay = true

@@ -60,6 +60,7 @@ public final class InteractivePDFView: PDFView, NSMenuItemValidation {
             // in-memory document so the tile pool renders using the new appearance.
             refreshPDFKitPageCachePreservingViewport(preservingSelection: true)
         }
+        syncDarkPaperBackingLayers()
     }
 
     public nonisolated override func draw(_ page: PDFPage, to context: CGContext) {
@@ -67,10 +68,72 @@ public final class InteractivePDFView: PDFView, NSMenuItemValidation {
         PDFPageRendering(isDark: isDark).draw(page, to: context)
     }
 
+    public override func annotationsChanged(on page: PDFPage) {
+        super.annotationsChanged(on: page)
+        syncDarkPaperBackingLayers()
+    }
+
     public override func layout() {
         super.layout()
+        syncDarkPaperBackingLayers()
         updateInlineTextGeometry()
         positionTextBoxGrips()
+    }
+
+    /// PDFKit keeps an internal white backing sublayer (`zPosition = -900`) inside each `PDFPageLayer`
+    /// and resets it to white on `annotationsChanged(on:)` / layout, which briefly flashes light paper
+    /// while a tile re-renders. Keeping a dark shield layer at `zPosition = -850` (between the -900
+    /// backing and -801 tile layer) prevents the white flash in dark mode.
+    func syncDarkPaperBackingLayers() {
+        let isDark = usesDarkPages.withLock { $0 }
+        guard let rootLayer = layer else { return }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        Self.applyDarkPaperBacking(in: rootLayer, isDark: isDark)
+        CATransaction.commit()
+    }
+
+    private static let darkBackingLayerName = "PreviewPlusPlusDarkPaperBacking"
+
+    private static func applyDarkPaperBacking(in layer: CALayer, isDark: Bool) {
+        let sublayers = layer.sublayers ?? []
+        let isPageLayer = NSStringFromClass(type(of: layer)) == "PDFPageLayer"
+            || (sublayers.contains { $0.zPosition == -900 } && sublayers.contains { $0.zPosition == -801 })
+        if isPageLayer {
+            let existing = sublayers.first { $0.name == darkBackingLayerName }
+            if isDark {
+                let shield: CALayer
+                if let existing {
+                    shield = existing
+                } else {
+                    let created = CALayer()
+                    created.name = darkBackingLayerName
+                    created.zPosition = -850
+                    created.autoresizingMask = [.layerWidthSizable, .layerHeightSizable]
+                    created.actions = [
+                        "bounds": NSNull(),
+                        "position": NSNull(),
+                        "frame": NSNull(),
+                        "hidden": NSNull(),
+                        "backgroundColor": NSNull()
+                    ]
+                    layer.addSublayer(created)
+                    shield = created
+                }
+                if shield.frame != layer.bounds { shield.frame = layer.bounds }
+                shield.backgroundColor = PDFPageRendering.darkPaperColor
+                shield.isHidden = false
+                for sub in sublayers where sub.zPosition == -900 {
+                    sub.backgroundColor = PDFPageRendering.darkPaperColor
+                }
+            } else {
+                existing?.isHidden = true
+            }
+            return
+        }
+        for sub in sublayers {
+            applyDarkPaperBacking(in: sub, isDark: isDark)
+        }
     }
 
     public override func viewDidMoveToWindow() {

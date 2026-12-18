@@ -534,19 +534,20 @@ private struct WorkspaceIslandsStage<
                 if session.isFullScreen || !session.uiState.isLeftSidebarVisible {
                     HStack(spacing: 0) {
                         if session.leftSidebarOverlay.isVisible {
-                            LeftSidebarView(session: session)
+                            LeftSidebarView(session: session, dropTargetFrames: dropTargetFrames)
                                 .padding(.top, session.isFullScreen ? 0 : AppGlassLayout.headerHeight)
                                 .frame(width: effectiveLeftWidth)
                                 .modifier(SidePanelSurface(shape: islandShape))
-                                .shadow(color: .black.opacity(0.12), radius: 8, y: 3)
-                                .padding(.vertical, edgePad)
-                                .padding(.leading, edgePad)
+                                .modifier(LeftSidebarFileDropTarget(session: session, frames: dropTargetFrames))
                                 .onGeometryChange(for: CGRect.self) { proxy in
                                     proxy.frame(in: .named("workspaceWindow"))
                                 } action: { frame in
                                     dropTargetFrames.leftSidebarFrame = frame
                                 }
                                 .onDisappear { dropTargetFrames.leftSidebarFrame = .zero }
+                                .shadow(color: .black.opacity(0.12), radius: 8, y: 3)
+                                .padding(.vertical, edgePad)
+                                .padding(.leading, edgePad)
                                 .transition(.move(edge: .leading).combined(with: .opacity))
                         } else {
                             Color.clear
@@ -607,30 +608,68 @@ private struct WorkspaceIslandsStage<
 }
 
 @MainActor
+@Observable
 final class DropTargetFramesBox {
-    var leftSidebarFrame: CGRect = .zero
-    var paneFrames: [UUID: CGRect] = [:]
+    enum DirectoryTarget: Equatable {
+        case workspace
+        case folder(URL)
+    }
+
+    @ObservationIgnored var leftSidebarFrame: CGRect = .zero
+    @ObservationIgnored var paneFrames: [UUID: CGRect] = [:]
+    @ObservationIgnored let sidebarRegions = NSHashTable<SidebarDropRegionView>.weakObjects()
+    @ObservationIgnored private var directoryDragSurfaces: Set<WorkspaceWindowFileDropDelegate.Surface> = []
+    var highlightedDirectoryTarget: DirectoryTarget?
+
+    func directoryTarget(at location: CGPoint, in window: NSWindow) -> DirectoryTarget? {
+        let hits = sidebarRegions.allObjects.filter { $0.contains(location, in: window) }
+        guard hits.contains(where: { $0.kind == .island }) else { return nil }
+        let insideScrollView = hits.contains { $0.kind == .viewport }
+        for view in hits {
+            // Inside the scroll viewport the folder row owns the drop, even if the native root region overlaps it.
+            if case .folder(let url, let inScrollView) = view.kind, insideScrollView == inScrollView {
+                return .folder(url)
+            }
+        }
+        return .workspace
+    }
+
+    func directoryTarget(atScreenPoint point: CGPoint) -> DirectoryTarget? {
+        guard let window = sidebarRegions.allObjects.first(where: { $0.kind == .island && $0.window != nil })?.window else {
+            return nil
+        }
+        return directoryTarget(at: window.convertPoint(fromScreen: point), in: window)
+    }
+
+    func enterDirectoryDrag(on surface: WorkspaceWindowFileDropDelegate.Surface, target: DirectoryTarget?) {
+        directoryDragSurfaces.insert(surface)
+        updateDirectoryDrag(on: surface, target: target)
+    }
+
+    func updateDirectoryDrag(on surface: WorkspaceWindowFileDropDelegate.Surface, target: DirectoryTarget?) {
+        if directoryDragSurfaces.contains(surface), highlightedDirectoryTarget != target {
+            highlightedDirectoryTarget = target
+        }
+    }
+
+    func exitDirectoryDrag(on surface: WorkspaceWindowFileDropDelegate.Surface) {
+        directoryDragSurfaces.remove(surface)
+        if directoryDragSurfaces.isEmpty { endDirectoryDrag() }
+    }
+
+    func endDirectoryDrag() {
+        directoryDragSurfaces.removeAll()
+        highlightedDirectoryTarget = nil
+    }
 }
 
 @MainActor
 struct WorkspaceWindowFileDropDelegate: DropDelegate {
+    enum Surface: Hashable { case window, sidebar }
+
     let session: WorkspaceSessionController
     let dropTargetFrames: DropTargetFramesBox
-
-    static func shouldMergeInLeftSidebar(
-        location: CGPoint,
-        leftSidebarFrame: CGRect,
-        session: WorkspaceSessionController
-    ) -> (tabID: UUID, pageCount: Int)? {
-        guard session.visibleSidebarSpace == .pdfPages,
-              leftSidebarFrame.width > 0,
-              leftSidebarFrame.height > 0,
-              leftSidebarFrame.contains(location),
-              let (tab, doc) = session.activePDFDocument() else {
-            return nil
-        }
-        return (tab.id, doc.pageCount)
-    }
+    var surface: Surface = .window
 
     static func targetPaneID(
         at location: CGPoint,
@@ -657,26 +696,46 @@ struct WorkspaceWindowFileDropDelegate: DropDelegate {
     }
 
     func dropUpdated(info: DropInfo) -> DropProposal? {
-        DropProposal(operation: .copy)
+        dropTargetFrames.updateDirectoryDrag(on: surface, target: directoryTargetAtPointer)
+        return DropProposal(operation: .copy)
+    }
+
+    func dropEntered(info: DropInfo) {
+        dropTargetFrames.enterDirectoryDrag(on: surface, target: directoryTargetAtPointer)
+    }
+
+    func dropExited(info: DropInfo) {
+        dropTargetFrames.exitDirectoryDrag(on: surface)
     }
 
     func performDrop(info: DropInfo) -> Bool {
-        let providers = info.itemProviders(for: [.fileURL])
-        guard !providers.isEmpty else { return false }
-        if let target = Self.shouldMergeInLeftSidebar(
-            location: info.location,
-            leftSidebarFrame: dropTargetFrames.leftSidebarFrame,
-            session: session
-        ) {
-            return PDFPageDropSupport.handleExternalFileDrop(
-                providers: providers,
-                insertAt: target.pageCount,
-                tabID: target.tabID,
-                session: session
-            )
+        accept(info.itemProviders(for: [.fileURL]), at: info.location, directoryTarget: directoryTargetAtPointer)
+    }
+
+    private var directoryTargetAtPointer: DropTargetFramesBox.DirectoryTarget? {
+        guard session.visibleSidebarSpace == .directory,
+              let target = dropTargetFrames.directoryTarget(atScreenPoint: NSEvent.mouseLocation) else { return nil }
+        return session.activeGroup == nil ? target : .workspace
+    }
+
+    func accept(_ providers: [NSItemProvider], at location: CGPoint,
+                directoryTarget: DropTargetFramesBox.DirectoryTarget? = nil) -> Bool {
+        defer { dropTargetFrames.endDirectoryDrag() }
+        if let target = directoryTarget {
+            switch target {
+            case .workspace:
+                return WorkspaceFileDrop.acceptInDirectory(providers, in: session)
+            case .folder(let url):
+                return WorkspaceFileDrop.acceptInDirectory(providers, in: session, folder: url)
+            }
+        }
+        guard surface == .window else { return false }
+        if dropTargetFrames.leftSidebarFrame.contains(location) {
+            guard session.visibleSidebarSpace != .directory else { return false }
+            return PDFPageDropSupport.acceptLeftSidebarDrop(providers: providers, session: session)
         }
         let targetPaneID = Self.targetPaneID(
-            at: info.location,
+            at: location,
             paneFrames: dropTargetFrames.paneFrames,
             session: session
         )
