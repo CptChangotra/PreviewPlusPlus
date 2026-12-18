@@ -127,4 +127,33 @@ final class FileHoverPreviewTests: XCTestCase {
         let mdPreview = FileHoverPreview.makePreviewContentView(for: mdURL, frame: frame)
         XCTAssertTrue(mdPreview is NSScrollView)
     }
+
+    func testFileNamePopoverContentFitsLastCharacterWithoutWrappingOrClipping() throws {
+        let samples = [
+            "README.md",
+            "Document.pdf",
+            "a.md",
+            "b.pdf",
+            "Lecture 1 - Introduction.pdf",
+            "Very Long File Name That Wraps Across Multiple Lines In Popover.md",
+            "A_Very_Long_File_Name_Without_Spaces_To_See_Wrapping_Behavior.pdf"
+        ]
+
+        for name in samples {
+            let content = CommandFileHoverPreview.makeFileNamePopoverContent(for: name)
+            let label = try XCTUnwrap(content.subviews.first as? NSTextField)
+            XCTAssertEqual(label.stringValue, name)
+            let cell = try XCTUnwrap(label.cell)
+            let measured = cell.cellSize(
+                forBounds: CGRect(x: 0, y: 0, width: label.frame.width, height: .greatestFiniteMagnitude)
+            )
+            XCTAssertLessThanOrEqual(
+                ceil(measured.height),
+                label.frame.height,
+                "Label frame \(label.frame.size) should fit '\(name)' without wrapping/clipping extra lines (measured \(measured))"
+            )
+            XCTAssertGreaterThanOrEqual(content.frame.width, label.frame.width + 20)
+            XCTAssertGreaterThanOrEqual(content.frame.height, label.frame.height + 12)
+        }
+    }
 }
