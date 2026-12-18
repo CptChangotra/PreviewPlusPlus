@@ -94,11 +94,7 @@ extension WorkspaceWindowView {
             ForEach(coordinator.recentIndependentFiles) { item in
                 HStack(spacing: 4) {
                     Button {
-                        session.openFile(
-                            URL(fileURLWithPath: item.filePath),
-                            inNewTab: false,
-                            allowOutsideWorkspacePrompt: false
-                        )
+                        session.openRecentIndependentFile(item)
                     } label: {
                         HStack(spacing: 9) {
                             Image(systemName: welcomeIcon(for: item.kind))
@@ -149,10 +145,10 @@ extension WorkspaceWindowView {
                 )
                 .contextMenu {
                     Button("Open in New Window") {
-                        coordinator.openInNewIndependentWindow(URL(fileURLWithPath: item.filePath), from: session)
+                        session.openRecentIndependentFile(item, inNewWindow: true)
                     }
                     Button("Reveal in Finder") {
-                        NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: item.filePath)])
+                        session.revealRecentIndependentFile(item)
                     }
                     Divider()
                     Button("Remove from Recent Files") {
@@ -173,11 +169,7 @@ extension WorkspaceWindowView {
             ForEach(coordinator.recentEPUBBooks) { book in
                 HStack(spacing: 4) {
                     Button {
-                        session.openFile(
-                            URL(fileURLWithPath: book.filePath),
-                            inNewTab: false,
-                            allowOutsideWorkspacePrompt: false
-                        )
+                        session.chooseStartupBook(book)
                     } label: {
                         HStack(spacing: 9) {
                             Image(systemName: "book.closed.fill")
@@ -228,14 +220,10 @@ extension WorkspaceWindowView {
                 )
                 .contextMenu {
                     Button("Open Book") {
-                        session.openFile(
-                            URL(fileURLWithPath: book.filePath),
-                            inNewTab: false,
-                            allowOutsideWorkspacePrompt: false
-                        )
+                        session.chooseStartupBook(book)
                     }
                     Button("Reveal in Finder") {
-                        NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: book.filePath)])
+                        session.revealRecentEPUBBook(book)
                     }
                     Divider()
                     Button("Remove from Books") {

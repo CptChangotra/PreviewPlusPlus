@@ -2,7 +2,7 @@
 
 All notable changes to **Preview++** are documented in this file.
 
-## [1.3.1] - 2026-12-17
+## [1.3.1] - 2026-12-17 (Build 5)
 
 - **Reduced RAM consumption to half** in a before-and-after check. Reopening an unchanged note reuses its cached HTML.
 - **Quick Open focuses the search field** when you press ⌘T. Press ⌘T again to bring the cursor back without clearing your query.
@@ -12,8 +12,10 @@ All notable changes to **Preview++** are documented in this file.
 
 ### Window & Pane Resizing, Performance & Persistence
 - **Smooth 60/120 Hz window & divider resizing**: Gated PDFKit tile re-rasterization and zoom write-backs during live window/divider drags, eliminated per-pixel `TitleBarHitRegion` preference storms and redundant cursor-rect invalidations, isolated sidebar width drag state, and debounced WebKit/embedded-PDF resize reflows.
-- **Persistent window frames, startup switcher & recents tables**: Remembers each workspace/group window's frame (clamped onto visible displays when external monitors disconnect), full-screen state, sidebar/inspector widths, and previously open workspace windows across relaunches. Independent empty windows display disjoint **Recent files** and **Books** tables with muted remove buttons (`×`)—kept hidden inside workspace windows—and the 5-second startup countdown lets you press `B` (or click the keycap hint) to switch to **Books** and reset the timer.
-- **Faster responsiveness & cache-clear recovery**: Moved heavy file-tree scanning, EPUB unpacking, hover-preview decoding, and large-file SHA-256 hashing off the main thread; filtered missing/cloud-evicted entries on activation; added cache-clear reindexing progress and status feedback; restored smooth tab-close animations; and eliminated window traffic-light flicker on tab switches.
+- **Persistent window frames, on-demand workspace restore & recents tables**: Remembers each workspace/group window's frame (clamped onto visible displays when external monitors disconnect), full-screen state, and sidebar/inspector widths. Cold launch opens a lightweight independent window; selecting a workspace or letting the existing 5-second countdown expire restores that workspace's saved tabs and visible documents.
+- Independent empty windows display disjoint **Recent files** and **Books** tables with muted remove buttons (`×`)—kept hidden inside workspace windows—and pressing `B` (or clicking the keycap hint) switches the countdown to **Books** and resets the timer.
+- **Faster responsiveness & cache-clear recovery**: Moved heavy file-tree scanning, EPUB unpacking, hover-preview decoding, and large-file SHA-256 hashing off the main thread; added cache-clear reindexing progress and status feedback; restored smooth tab-close animations; and eliminated window traffic-light flicker on tab switches.
+- Recent files and books are no longer checked during startup or refresh. If a saved item is missing when opened or revealed, Preview++ reports it and removes it from its recent list.
 
 ### Markdown Previews & PDF Export
 - **Cmd+P paginated Export as PDF**: Opens an offline export sheet with live paginated preview, paper sizes, orientation, margins, title/H1 deduplication, table scaling, code line wrapping, Light/Match App/Print-friendly themes, page numbers/headers, metadata, URL footnotes, and per-workspace remembered options.

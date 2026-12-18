@@ -1,7 +1,58 @@
+import AppKit
 import Foundation
 import PreviewCore
 
 extension WorkspaceSessionController {
+    private func availableRecentURL(
+        filePath: String,
+        title: String,
+        listName: String,
+        removeFromRecents: () -> Void
+    ) -> URL? {
+        let url = URL(fileURLWithPath: filePath)
+        guard FileManager.default.fileExists(atPath: url.path) else {
+            removeFromRecents()
+            showStatus("\"\(title)\" is no longer available and was removed from \(listName).", duration: 6)
+            return nil
+        }
+        return url
+    }
+
+    public func openRecentIndependentFile(_ item: RecentIndependentFile, inNewWindow: Bool = false) {
+        guard let url = availableRecentURL(
+            filePath: item.filePath,
+            title: item.title,
+            listName: "Recent Files",
+            removeFromRecents: { coordinator.removeRecentIndependentFile(item) }
+        ) else { return }
+
+        if inNewWindow {
+            coordinator.openInNewIndependentWindow(url, from: self)
+        } else {
+            openFile(url, inNewTab: false, allowOutsideWorkspacePrompt: false)
+        }
+    }
+
+    public func revealRecentIndependentFile(_ item: RecentIndependentFile) {
+        guard let url = availableRecentURL(
+            filePath: item.filePath,
+            title: item.title,
+            listName: "Recent Files",
+            removeFromRecents: { coordinator.removeRecentIndependentFile(item) }
+        ) else { return }
+        NSWorkspace.shared.activateFileViewerSelecting([url])
+    }
+
+    public func revealRecentEPUBBook(_ book: RecentEPUBBook) {
+        guard let url = availableRecentURL(
+            filePath: book.filePath,
+            title: book.title,
+            listName: "Books",
+            removeFromRecents: { coordinator.removeRecentEPUBBook(book) }
+        ) else { return }
+        NSWorkspace.shared.activateFileViewerSelecting([url])
+    }
+
     public func startWorkspaceAutoOpenCountdown(seconds: Int = 5, preserveBooksMode: Bool = false) {
         workspaceAutoOpenTask?.cancel()
         guard !isTemporaryWindow, tabs.isEmpty, (!coordinator.workspaces.isEmpty || !coordinator.independentGroups.isEmpty) else {
@@ -106,8 +157,14 @@ extension WorkspaceSessionController {
     }
 
     public func chooseStartupBook(_ book: RecentEPUBBook) {
+        guard let url = availableRecentURL(
+            filePath: book.filePath,
+            title: book.title,
+            listName: "Books",
+            removeFromRecents: { coordinator.removeRecentEPUBBook(book) }
+        ) else { return }
         becomeIndependentWindow()
-        openFile(URL(fileURLWithPath: book.filePath), inNewTab: false, allowOutsideWorkspacePrompt: false)
+        openFile(url, inNewTab: false, allowOutsideWorkspacePrompt: false)
     }
 
     public func chooseStartupGroup(_ group: WorkspaceGroup) {

@@ -1,13 +1,38 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+# Build Preview++.app + ppp CLI in Release mode and optionally install locally.
+#
+# Usage:
+#   [ENV...] ./scripts/install.sh [OPTIONS]
+#
+# Options:
+#   --build-only               Build into ./build/ without installing into /Applications or launching
+#   --no-launch                Install app, ppp CLI symlink, and zsh completion without opening the app
+#   --universal                Build universal binary (--arch arm64 --arch x86_64)
+#   --lg                       Build/install as "Preview++ LG" (com.previewplusplus.app.lg)
+#   --disable-swiftpm-sandbox  Pass --disable-sandbox to swift build
+#
+# Environment:
+#   PREVIEW_VERSION            CFBundleShortVersionString (default: 1.3.1)
+#   PREVIEW_BUILD_NUMBER       CFBundleVersion (default: 5)
+#   PREVIEW_APP_NAME           Bundle/display name (default: Preview++)
+#   PREVIEW_BUNDLE_ID          CFBundleIdentifier (default: com.previewplusplus.app)
+#   PREVIEW_SCRATCH_PATH       Custom SwiftPM --scratch-path directory
+#   DEVELOPER_DIR              Xcode Developer path (auto-uses /Applications/Xcode.app/Contents/Developer)
+#
+# Examples:
+#   ./scripts/install.sh --build-only
+#   PREVIEW_VERSION=1.3.1 PREVIEW_BUILD_NUMBER=5 ./scripts/install.sh --build-only --universal
+#   ./scripts/install.sh --no-launch
+
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 APP_NAME="${PREVIEW_APP_NAME:-Preview++}"
 EXECUTABLE_NAME="Preview++"
 BUNDLE_ID="${PREVIEW_BUNDLE_ID:-com.previewplusplus.app}"
 MIN_MACOS="26.0"
 APP_VERSION="${PREVIEW_VERSION:-1.3.1}"
-BUILD_NUMBER="${PREVIEW_BUILD_NUMBER:-1}"
+BUILD_NUMBER="${PREVIEW_BUILD_NUMBER:-5}"
 
 BUILD_ONLY=false
 LAUNCH=true

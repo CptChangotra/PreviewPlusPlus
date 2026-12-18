@@ -27,6 +27,7 @@ public final class WorkspaceLinkIndex {
     private let cacheFileURL: URL
     @ObservationIgnored private var cachedResolver: WorkspaceLinkResolverSnapshot?
     @ObservationIgnored private var buildTask: Task<Void, Never>?
+    @ObservationIgnored private var cacheLoadTask: Task<[String: IndexedFileEntry], Never>?
 
     public init(workspaceID: UUID, rootURL: URL, cacheDirectoryURL: URL? = nil) {
         let canonicalRoot = WorkspaceScopeGate.resolveCanonicalURL(rootURL)
@@ -34,12 +35,18 @@ public final class WorkspaceLinkIndex {
         let baseCache = cacheDirectoryURL
             ?? WorkspaceStore.defaultDatabaseURL().deletingLastPathComponent().appendingPathComponent("LinkIndex", isDirectory: true)
         self.cacheFileURL = baseCache.appendingPathComponent("\(workspaceID.uuidString).json")
-        loadCacheIfMatching()
+        let cacheURL = self.cacheFileURL
+        let rootPath = canonicalRoot.path
+        self.cacheLoadTask = Task.detached(priority: .utility) {
+            Self.loadCache(at: cacheURL, matchingRootPath: rootPath)
+        }
     }
 
     public func stop() {
         buildTask?.cancel()
         buildTask = nil
+        cacheLoadTask?.cancel()
+        cacheLoadTask = nil
     }
 
     /// Rebuilds/verifies the workspace index off the main thread without blocking UI.
@@ -50,7 +57,6 @@ public final class WorkspaceLinkIndex {
         totalFileCount = 0
         didClearCacheRebuild = ignoreExistingCache
         let root = rootURL
-        let existing = ignoreExistingCache ? [:] : entriesByPath
         let cacheURL = cacheFileURL
         let onProgress: @Sendable (Int, Int) -> Void = { [weak self] completed, total in
             Task { @MainActor in
@@ -60,10 +66,22 @@ public final class WorkspaceLinkIndex {
             }
         }
         buildTask = Task { @MainActor [weak self] in
+            guard let self else { return }
+            if let cacheLoadTask = self.cacheLoadTask {
+                let cachedEntries = await cacheLoadTask.value
+                guard !Task.isCancelled else { return }
+                self.cacheLoadTask = nil
+                if !ignoreExistingCache, self.indexRevision == 0, self.entriesByPath.isEmpty {
+                    self.entriesByPath = cachedEntries
+                    self.recomputeAmbiguityLog()
+                }
+            }
+            guard !Task.isCancelled else { return }
+            let existing = ignoreExistingCache ? [:] : self.entriesByPath
             let rebuilt = await Task.detached(priority: .utility) {
                 Self.scanWorkspace(root: root, existingCache: existing, cacheURL: cacheURL, onProgress: onProgress)
             }.value
-            guard !Task.isCancelled, let self else { return }
+            guard !Task.isCancelled else { return }
             self.entriesByPath = rebuilt
             self.recomputeAmbiguityLog()
             self.indexedFileCount = rebuilt.count
@@ -93,6 +111,10 @@ public final class WorkspaceLinkIndex {
 
     /// Synchronously builds the workspace index (useful for deterministic unit tests).
     public func rebuildSynchronously() {
+        buildTask?.cancel()
+        buildTask = nil
+        cacheLoadTask?.cancel()
+        cacheLoadTask = nil
         let rebuilt = Self.scanWorkspace(root: rootURL, existingCache: entriesByPath, cacheURL: cacheFileURL)
         entriesByPath = rebuilt
         recomputeAmbiguityLog()
@@ -204,14 +226,16 @@ public final class WorkspaceLinkIndex {
         ambiguousLog = buckets.filter { $0.value.count > 1 }
     }
 
-    private func loadCacheIfMatching() {
+    nonisolated private static func loadCache(
+        at cacheFileURL: URL,
+        matchingRootPath rootPath: String
+    ) -> [String: IndexedFileEntry] {
         guard let data = try? Data(contentsOf: cacheFileURL),
               let snapshot = try? JSONDecoder().decode(PersistedLinkIndexSnapshot.self, from: data),
-              snapshot.rootPath == rootURL.path else {
-            return
+              snapshot.rootPath == rootPath else {
+            return [:]
         }
-        self.entriesByPath = snapshot.entriesByPath
-        recomputeAmbiguityLog()
+        return snapshot.entriesByPath
     }
 
     private func saveCacheAsync() {

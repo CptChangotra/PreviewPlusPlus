@@ -382,6 +382,43 @@ final class EPUBCommandTests: XCTestCase {
     }
 
     @MainActor
+    func testMissingRecentsRemainStoredUntilSelectedThenAreRemovedAndReported() throws {
+        let store = try WorkspaceStore(inMemory: true)
+        let missingFileURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("missing-recent-\(UUID().uuidString).md")
+        let missingBookURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("missing-book-\(UUID().uuidString).epub")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: missingFileURL.path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: missingBookURL.path))
+
+        try store.recordRecentIndependentFile(at: missingFileURL, kind: .markdown)
+        try store.saveEPUBBookState(
+            EPUBBookState(bookTitle: "Missing Book", lastOpenedAt: Date()),
+            forFilePath: missingBookURL.path
+        )
+
+        let coordinator = AppCoordinator(store: store)
+        XCTAssertEqual(coordinator.recentIndependentFiles.map(\.filePath), [missingFileURL.path])
+        XCTAssertEqual(coordinator.recentEPUBBooks.map(\.filePath), [missingBookURL.path])
+
+        coordinator.refreshRecentWelcomeLists()
+        XCTAssertEqual(coordinator.recentIndependentFiles.map(\.filePath), [missingFileURL.path])
+        XCTAssertEqual(coordinator.recentEPUBBooks.map(\.filePath), [missingBookURL.path])
+
+        let workspace = try XCTUnwrap(coordinator.workspaces.first)
+        let session = WorkspaceSessionController(workspace: workspace, coordinator: coordinator, isTemporaryWindow: true)
+        let recentFile = try XCTUnwrap(coordinator.recentIndependentFiles.first)
+        session.openRecentIndependentFile(recentFile)
+        XCTAssertTrue(coordinator.recentIndependentFiles.isEmpty)
+        XCTAssertTrue(session.statusMessage?.contains("removed from Recent Files") == true)
+
+        let recentBook = try XCTUnwrap(coordinator.recentEPUBBooks.first)
+        session.chooseStartupBook(recentBook)
+        XCTAssertTrue(coordinator.recentEPUBBooks.isEmpty)
+        XCTAssertTrue(session.statusMessage?.contains("removed from Books") == true)
+    }
+
+    @MainActor
     func test_startupCountdownPressingB_switchesToBooksResetsTimerAndOpensMostRecentBookOnTimeout() throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("epub-startup-b-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)

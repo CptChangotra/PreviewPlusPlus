@@ -104,16 +104,13 @@ final class PreviewAppDelegate: NSObject, NSApplicationDelegate {
             coordinator.processPendingCLICommands()
         }
 
-        // Open previously open workspace windows, or initial startup/countdown window,
-        // only if cold launch had no Finder Open With or CLI window.
+        // Keep cold launch lightweight; the startup countdown restores one workspace if it expires.
         DispatchQueue.main.async {
             guard let coordinator = Self.coordinator else { return }
             coordinator.processPendingCLICommands()
             if !coordinator.hasOpenWorkspaceWindows && !Self.didHandleExternalOpen {
-                if coordinator.restoreOpenWindowsOnColdLaunchIfAvailable().isEmpty {
-                    let id = coordinator.startupDefaultWindowID()
-                    coordinator.presentWindow(for: id)
-                }
+                let id = coordinator.startupDefaultWindowID()
+                coordinator.presentWindow(for: id)
             }
         }
     }
