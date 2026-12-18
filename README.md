@@ -6,7 +6,8 @@
 
 <p align="center">
   What if Apple Preview and Obsidian had a kid together? <strong>Preview++</strong><br />
-  Native PDF annotator, Markdown/LaTeX workspace, EPUB reader, and image viewer — built in <strong>Swift 6</strong> with <strong>zero dependencies</strong>.<br />
+  Built in <strong>Swift 6</strong> with <strong>zero dependencies</strong>.<br />
+  Native PDF annotator, Markdown/LaTeX workspace, EPUB reader, and image viewer</strong>.<br />
   Annotate lecture slides on the left, write <code>.md</code> / LaTeX / Mermaid notes on the right - <strong>no context/app switching!</strong><br />
   Preview++ knows the multiple courses you do and remembers what files you work with - <strong>time saver!</strong><br />
   Techie and love <strong>Agents</strong>? Comes with <code>ppp-CLI</code>!<br />
