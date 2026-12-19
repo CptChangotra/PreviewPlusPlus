@@ -97,13 +97,17 @@ enum WorkspaceContentSearch {
             }
         }
         publish()
-        for kind in [DocumentKind.markdown, .text, .json, .epub, .pdf, .image] {
+        for kind in [DocumentKind.markdown, .text, .rtf, .json, .epub, .pdf, .image] {
             for file in files where file.kind == kind {
                 try Task.checkCancellation()
                 guard results.count < limit else { break }
                 switch kind {
                 case .markdown, .text, .json:
                     if let text = openMarkdown[file.url] ?? (try? String(contentsOf: file.url, encoding: .utf8)) {
+                        appendMatches(in: text, file: file, pattern: pattern, results: &results) { range in .markdown(range) }
+                    }
+                case .rtf:
+                    if let text = openMarkdown[file.url] ?? (try? RTFDocument(contentsOf: file.url).storage.string) {
                         appendMatches(in: text, file: file, pattern: pattern, results: &results) { range in .markdown(range) }
                     }
                 case .pdf:

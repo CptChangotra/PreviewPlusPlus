@@ -168,7 +168,7 @@ extension WorkspaceSessionController {
             return NavigationLocation(filePath: filePath, pageIndex: tab.pdfPageIndex)
         case .epub:
             return NavigationLocation(filePath: filePath, chapterIndex: epubChapterIndices[tabID, default: 0])
-        case .markdown, .text, .json:
+        case .markdown, .text, .rtf, .json:
             let loc = markdownController(for: tabID).textView?.selectedRange().location ?? 0
             return NavigationLocation(filePath: filePath, cursorLocation: loc)
         case .image, .unsupported:
@@ -200,7 +200,6 @@ extension WorkspaceSessionController {
             tabs[idx].filePath = targetURL.path
             tabs[idx].title = targetURL.lastPathComponent
             tabs[idx].kind = targetKind
-            markdownController(for: tabID).resetUndoHistory()
             if targetKind == .pdf { newPDFTabIDs.insert(tabID) }
             loadDocumentIfNeeded(for: tabID)
             persistTabsAndUI()
@@ -224,7 +223,7 @@ extension WorkspaceSessionController {
             epubChapterIndices[tabID] = clamped
         } else if let anchor = location.headingAnchor, tabs[idx].kind == .markdown {
             scrollTabToHeading(tabID, anchor: anchor)
-        } else if let cursorLocation = location.cursorLocation, tabs[idx].kind == .markdown,
+        } else if let cursorLocation = location.cursorLocation, tabs[idx].kind.isEditableText,
                   let textView = markdownController(for: tabID).textView {
             let maxLen = (textView.string as NSString).length
             let safeRange = NSRange(location: min(max(0, cursorLocation), maxLen), length: 0)

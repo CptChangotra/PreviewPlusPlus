@@ -206,7 +206,7 @@ struct FileTypeIconView: View {
 
     private var symbolName: String {
         switch kind {
-        case .pdf:
+        case .pdf, .rtf:
             return "doc.richtext.fill"
         case .markdown:
             return "doc.text.fill"
@@ -229,7 +229,7 @@ struct FileTypeIconView: View {
             case "swift": return "swift"
             case "json", "yaml", "yml", "xml": return "curlybraces"
             case "csv", "tsv": return "tablecells.fill"
-            case "txt", "rtf": return "doc.plaintext.fill"
+            case "txt": return "doc.plaintext.fill"
             default: return "doc.fill"
             }
         }

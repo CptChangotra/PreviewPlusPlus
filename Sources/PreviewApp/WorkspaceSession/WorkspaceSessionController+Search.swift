@@ -39,7 +39,7 @@ extension WorkspaceSessionController {
         let additional = (group?.filePaths ?? externalFilePaths).map { URL(fileURLWithPath: $0) }
         var buffers: [URL: String] = [:]
         for tab in tabs where tab.kind.isEditableText {
-            buffers[tab.fileURL] = markdownTexts[tab.id]
+            buffers[tab.fileURL] = rtfDocuments[tab.id]?.text ?? markdownTexts[tab.id]
         }
         return (root, tabs.map(\.fileURL) + additional, buffers)
     }
@@ -88,7 +88,7 @@ extension WorkspaceSessionController {
     }
 
     public func openFind() {
-        guard let tab = activeTab, [.pdf, .markdown, .text, .json, .image].contains(tab.kind) else { return }
+        guard let tab = activeTab, [.pdf, .markdown, .text, .rtf, .json, .image].contains(tab.kind) else { return }
         if tab.kind == .markdown, markdownViewMode(for: tab.id) == .preview {
             setMarkdownViewMode(.split, for: tab.id)
         }

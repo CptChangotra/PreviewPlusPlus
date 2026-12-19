@@ -50,6 +50,7 @@
 		AA0001010000000000000041 /* WorkspaceSessionController+DocumentExport.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0001010000000000000041 /* WorkspaceSessionController+DocumentExport.swift */; };
 		AA0001010000000000000055 /* WorkspaceSessionController+EPUBAnnotations.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0001010000000000000055 /* WorkspaceSessionController+EPUBAnnotations.swift */; };
 		AA0001010000000000000042 /* WorkspaceSessionController+DocumentSaving.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0001010000000000000042 /* WorkspaceSessionController+DocumentSaving.swift */; };
+		AA00010100000000000000F1 /* WorkspaceSessionController+RTF.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB00010100000000000000F1 /* WorkspaceSessionController+RTF.swift */; };
 		AA0001010000000000000043 /* WorkspaceSessionController+Documents.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0001010000000000000043 /* WorkspaceSessionController+Documents.swift */; };
 		AA0001010000000000000044 /* WorkspaceSessionController+Markdown.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0001010000000000000044 /* WorkspaceSessionController+Markdown.swift */; };
 		AA0001010000000000000045 /* WorkspaceSessionController+MarkdownLinks.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0001010000000000000045 /* WorkspaceSessionController+MarkdownLinks.swift */; };
@@ -139,6 +140,7 @@
 		BB0001010000000000000041 /* WorkspaceSessionController+DocumentExport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "WorkspaceSessionController+DocumentExport.swift"; sourceTree = "<group>"; };
 		BB0001010000000000000055 /* WorkspaceSessionController+EPUBAnnotations.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "WorkspaceSessionController+EPUBAnnotations.swift"; sourceTree = "<group>"; };
 		BB0001010000000000000042 /* WorkspaceSessionController+DocumentSaving.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "WorkspaceSessionController+DocumentSaving.swift"; sourceTree = "<group>"; };
+		BB00010100000000000000F1 /* WorkspaceSessionController+RTF.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "WorkspaceSessionController+RTF.swift"; sourceTree = "<group>"; };
 		BB0001010000000000000043 /* WorkspaceSessionController+Documents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "WorkspaceSessionController+Documents.swift"; sourceTree = "<group>"; };
 		BB0001010000000000000044 /* WorkspaceSessionController+Markdown.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "WorkspaceSessionController+Markdown.swift"; sourceTree = "<group>"; };
 		BB0001010000000000000045 /* WorkspaceSessionController+MarkdownLinks.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "WorkspaceSessionController+MarkdownLinks.swift"; sourceTree = "<group>"; };
@@ -298,6 +300,7 @@
 				BB0001010000000000000041 /* WorkspaceSessionController+DocumentExport.swift */,
 				BB0001010000000000000055 /* WorkspaceSessionController+EPUBAnnotations.swift */,
 				BB0001010000000000000042 /* WorkspaceSessionController+DocumentSaving.swift */,
+				BB00010100000000000000F1 /* WorkspaceSessionController+RTF.swift */,
 				BB0001010000000000000043 /* WorkspaceSessionController+Documents.swift */,
 				BB0001010000000000000044 /* WorkspaceSessionController+Markdown.swift */,
 				BB0001010000000000000045 /* WorkspaceSessionController+MarkdownLinks.swift */,
@@ -486,6 +489,7 @@
 				AA0001010000000000000041 /* WorkspaceSessionController+DocumentExport.swift in Sources */,
 				AA0001010000000000000055 /* WorkspaceSessionController+EPUBAnnotations.swift in Sources */,
 				AA0001010000000000000042 /* WorkspaceSessionController+DocumentSaving.swift in Sources */,
+				AA00010100000000000000F1 /* WorkspaceSessionController+RTF.swift in Sources */,
 				AA0001010000000000000043 /* WorkspaceSessionController+Documents.swift in Sources */,
 				AA0001010000000000000044 /* WorkspaceSessionController+Markdown.swift in Sources */,
 				AA0001010000000000000045 /* WorkspaceSessionController+MarkdownLinks.swift in Sources */,
@@ -593,7 +597,7 @@
 			buildSettings = {
 				CODE_SIGN_IDENTITY = "-";
 				CODE_SIGN_STYLE = Manual;
-				CURRENT_PROJECT_VERSION = 3;
+				CURRENT_PROJECT_VERSION = 4;
 				DEVELOPMENT_TEAM = "";
 				ENABLE_HARDENED_RUNTIME = NO;
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
@@ -614,7 +618,7 @@
 			buildSettings = {
 				CODE_SIGN_IDENTITY = "-";
 				CODE_SIGN_STYLE = Manual;
-				CURRENT_PROJECT_VERSION = 3;
+				CURRENT_PROJECT_VERSION = 4;
 				DEVELOPMENT_TEAM = "";
 				ENABLE_HARDENED_RUNTIME = NO;
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;

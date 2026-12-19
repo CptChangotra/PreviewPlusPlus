@@ -291,6 +291,7 @@ extension WorkspaceWindowView {
         case .pdf: "doc.richtext"
         case .markdown: "doc.text"
         case .text: "doc.plaintext"
+        case .rtf: "doc.richtext"
         case .json: "curlybraces"
         case .epub: "book.closed"
         case .image: "photo"

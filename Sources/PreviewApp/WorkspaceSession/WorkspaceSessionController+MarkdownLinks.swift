@@ -328,7 +328,7 @@ extension WorkspaceSessionController {
             documentLoadErrors.removeValue(forKey: sourceTab.id)
             documentSaveErrors.removeValue(forKey: sourceTab.id)
             documentConflicts.remove(sourceTab.id)
-            markdownController(for: sourceTab.id).resetUndoHistory()
+            forgetMarkdownView(for: sourceTab.id)
             loadDocumentIfNeeded(for: sourceTab.id)
 
             let targetLocation = resolvedHeadingLocation(anchor: headingAnchor, in: canonical, tabID: sourceTab.id)

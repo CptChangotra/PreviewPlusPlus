@@ -29,9 +29,11 @@ public enum JSONDocumentFormatter {
     }
 }
 
-/// Native plain-text / JSON editor backed by `NSTextView` with optional `CodeSyntaxHighlighter` JSON coloring.
+/// Native text editor backed by `NSTextView` with optional `CodeSyntaxHighlighter` JSON coloring.
 public struct PlainTextEditorView: NSViewRepresentable {
     @Binding public var text: String
+    private var richDocument: RTFDocument?
+    private var onRichTextChange: (() -> Void)?
     public var isJSON: Bool
     public var isEditable: Bool
     public var controller: MarkdownEditorController?
@@ -51,6 +53,16 @@ public struct PlainTextEditorView: NSViewRepresentable {
         self.onDocumentClick = onDocumentClick
     }
 
+    public init(
+        richDocument: RTFDocument, controller: MarkdownEditorController,
+        onChange: @escaping () -> Void, onDocumentClick: (() -> Void)? = nil
+    ) {
+        self.init(text: .constant(""), isJSON: false, isEditable: richDocument.readOnlyReason == nil,
+                  controller: controller, onDocumentClick: onDocumentClick)
+        self.richDocument = richDocument
+        self.onRichTextChange = onChange
+    }
+
     public func makeCoordinator() -> Coordinator {
         Coordinator(parent: self)
     }
@@ -64,7 +76,8 @@ public struct PlainTextEditorView: NSViewRepresentable {
         scrollView.backgroundColor = NSColor.textBackgroundColor
 
         let textView = PlainTextNSTextView()
-        textView.isRichText = false
+        textView.isRichText = richDocument != nil
+        textView.importsGraphics = false
         textView.isEditable = isEditable
         textView.isSelectable = true
         textView.allowsUndo = true
@@ -83,14 +96,27 @@ public struct PlainTextEditorView: NSViewRepresentable {
         textView.isHorizontallyResizable = false
         textView.textContainer?.widthTracksTextView = true
 
+        if let controller, isEditable || richDocument != nil {
+            textView.isolatedUndoManager = controller.documentUndoManager
+            controller.attachEditor(textView, text: text, richStorage: richDocument?.storage)
+        } else {
+            textView.string = text
+        }
+        if let richDocument {
+            textView.usesFontPanel = true
+            textView.usesAdaptiveColorMappingForDarkAppearance = true
+            if richDocument.storage.length == 0 {
+                textView.typingAttributes = [.font: NSFont.systemFont(ofSize: 14), .foregroundColor: NSColor.textColor]
+            }
+        } else {
+            context.coordinator.applyStyling(to: textView)
+        }
         textView.delegate = context.coordinator
-        textView.string = text
         scrollView.documentView = textView
         context.coordinator.textView = textView
-        context.coordinator.applyStyling(to: textView)
 
-        if isEditable {
-            controller?.textView = textView
+        if isEditable || richDocument != nil {
+            controller?.editorDidMount()
             context.coordinator.observeUndoManager(textView.isolatedUndoManager)
         }
         return scrollView
@@ -105,16 +131,22 @@ public struct PlainTextEditorView: NSViewRepresentable {
         if textView.isEditable != isEditable {
             textView.isEditable = isEditable
         }
-        if isEditable {
+        if isEditable || richDocument != nil {
             controller?.textView = textView
         }
+        // The RTF buffer is the text view’s live storage. Reapplying syntax styling would erase its runs.
+        if richDocument != nil { return }
         let currentIsDark = textView.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
         let appearanceChanged = context.coordinator.lastIsDarkAppearance != currentIsDark
         let textChanged = !textView.string.utf16.elementsEqual(text.utf16)
 
         if textChanged {
             let selected = textView.selectedRange()
-            textView.string = text
+            if let controller, textView.isEditable {
+                controller.replaceTextFromModel(in: textView, with: text)
+            } else {
+                textView.string = text
+            }
             context.coordinator.applyStyling(to: textView)
             let clamped = min(selected.location, (text as NSString).length)
             textView.setSelectedRange(NSRange(location: clamped, length: 0))
@@ -176,11 +208,10 @@ public struct PlainTextEditorView: NSViewRepresentable {
                 NotificationCenter.default.removeObserver(token)
             }
             undoObservers.removeAll()
-            (scrollView.documentView as? NSTextView)?.delegate = nil
-        }
-
-        public func undoManager(for view: NSTextView) -> UndoManager? {
-            (view as? PlainTextNSTextView)?.isolatedUndoManager
+            textView?.delegate = nil
+            if let textView, parent.isEditable || parent.richDocument != nil {
+                parent.controller?.detachEditor(textView)
+            }
         }
 
         public func textDidEndEditing(_ notification: Notification) {
@@ -191,6 +222,11 @@ public struct PlainTextEditorView: NSViewRepresentable {
 
         public func textDidChange(_ notification: Notification) {
             guard let textView, parent.isEditable else { return }
+            if let onChange = parent.onRichTextChange {
+                onChange()
+                parent.controller?.onUndoStateChanged?()
+                return
+            }
             let updated = textView.string
             if !parent.text.utf16.elementsEqual(updated.utf16) {
                 parent.text = updated
@@ -231,7 +267,8 @@ public struct PlainTextEditorView: NSViewRepresentable {
 }
 
 final class PlainTextNSTextView: NSTextView {
-    let isolatedUndoManager = UndoManager()
+    var isolatedUndoManager = UndoManager()
+    override var undoManager: UndoManager? { isolatedUndoManager }
 
     override func setFrameSize(_ newSize: NSSize) {
         super.setFrameSize(newSize)
@@ -325,6 +362,7 @@ public struct PlainTextWorkspaceView: View {
                     controller: controller,
                     onDocumentClick: onDocumentClick
                 )
+                .id(displayingFormatted)
             }
         } else {
             PlainTextEditorView(

@@ -54,6 +54,9 @@ extension WorkspaceSessionController {
                     }
                     cancelFreeTextEditing(for: tabID)
                     cancelImageObjectEditing(for: tabID)
+                    if let previous = pdfDocuments[tabID] {
+                        recordPDFReload(for: tabID, replacing: previous)
+                    }
                     pdfDocuments[tabID] = document
                     documentVersions[tabID] = verified
                     captureCleanPDFSnapshot(for: tabID)
@@ -62,13 +65,18 @@ extension WorkspaceSessionController {
                     documentSaveErrors.removeValue(forKey: tabID)
                     showStatus("Reloaded “\(tab.title)” from disk")
                     return
+                case .rtf:
+                    loadRTF(tab, replacing: true)
+                    return
                 case .markdown, .text, .json:
                     let (content, verified) = try DocumentFileVersion.checkedRead(at: tab.fileURL) {
                         try coordinator.fileSystem.readMarkdown(at: tab.fileURL)
                     }
+                    if let old = markdownTexts[tabID] {
+                        markdownControllers[tabID]?.recordDetachedEdit(from: old, to: content)
+                    }
                     markdownTexts[tabID] = content
                     documentVersions[tabID] = verified
-                    markdownController(for: tabID).resetUndoHistory()
                     documentConflicts.remove(tabID)
                     documentSaveErrors.removeValue(forKey: tabID)
                     showStatus("Reloaded “\(tab.title)” from disk")
@@ -154,6 +162,9 @@ extension WorkspaceSessionController {
                     throw DocumentFileError.changed
                 }
             }
+        case .rtf:
+            guard let document = rtfDocuments[tab.id] else { throw CocoaError(.fileWriteUnknown) }
+            try document.data().write(to: url, options: .atomic)
         case .markdown, .text, .json:
             guard let content = markdownTexts[tab.id] else { throw CocoaError(.fileWriteUnknown) }
             try content.write(to: url, atomically: true, encoding: .utf8)
@@ -202,6 +213,9 @@ extension WorkspaceSessionController {
         case .pdf:
             guard pdfDocuments[tab.id]?.isLocked == false else { return false }
             panel.allowedContentTypes = [.pdf]
+        case .rtf:
+            guard rtfDocuments[tab.id] != nil else { return false }
+            panel.allowedContentTypes = [.rtf]
         case .markdown, .text, .json:
             guard markdownTexts[tab.id] != nil else { return false }
             let ext = tab.kind == .json ? "json" : (tab.kind == .text ? "txt" : "md")
@@ -297,10 +311,10 @@ extension WorkspaceSessionController {
 
         // Write Markdown file atomically in the same save flow.
         try content.write(to: destination, atomically: true, encoding: .utf8)
-        markdownTexts[tabID] = content
-        if let tv = markdownController(for: tabID).textView, !tv.string.utf16.elementsEqual(content.utf16) {
-            tv.string = content
+        if let old = markdownTexts[tabID] {
+            markdownControllers[tabID]?.recordDetachedEdit(from: old, to: content)
         }
+        markdownTexts[tabID] = content
         untitledPastedImages.removeValue(forKey: tabID)
         if let tempFolder = untitledAssetFolders.removeValue(forKey: tabID) {
             try? FileManager.default.removeItem(at: tempFolder)

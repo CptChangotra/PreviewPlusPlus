@@ -17,7 +17,8 @@ final class MarkdownNSTextView: NSTextView {
     var onQuickLookSelectedImage: (() -> Bool)?
     var isInsideWorkspace = true
     var ignoredSpellCheckRanges: [NSRange] = []
-    let isolatedUndoManager = UndoManager()
+    var isolatedUndoManager = UndoManager()
+    override var undoManager: UndoManager? { isolatedUndoManager }
 
     var onPDFLinkHover: ((CGPoint, Bool) -> Void)?
     private var inlineTitleLabel: NSTextField?
@@ -126,13 +127,19 @@ final class MarkdownNSTextView: NSTextView {
         NSGraphicsContext.saveGraphicsState()
         defer { NSGraphicsContext.restoreGraphicsState() }
         NSBezierPath(rect: rect).addClip()
-        // TextKit's backgroundColor draws square corners. Use its visible glyph
-        // geometry so wrapping, selections and the insertion point stay native.
+        // TextKit's backgroundColor draws square corners. Resolve each block's full
+        // attribute run so partial repaints never clip corners or drop background fills mid-block.
+        let entireDocument = NSRange(location: 0, length: storage.length)
         func drawBlocks(_ key: NSAttributedString.Key, fill: NSColor) {
             fill.setFill()
+            var lastBlockEnd = -1
             storage.enumerateAttribute(key, in: characters) { value, range, _ in
-                guard value != nil else { return }
-                let blockGlyphs = layout.glyphRange(forCharacterRange: range, actualCharacterRange: nil)
+                guard value != nil, range.location >= lastBlockEnd else { return }
+                var fullRange = NSRange(location: 0, length: 0)
+                _ = storage.attribute(key, at: range.location, longestEffectiveRange: &fullRange, in: entireDocument)
+                guard fullRange.length > 0 else { return }
+                lastBlockEnd = fullRange.upperBound
+                let blockGlyphs = layout.glyphRange(forCharacterRange: fullRange, actualCharacterRange: nil)
                 guard blockGlyphs.length > 0 else { return }
                 let first = layout.lineFragmentRect(forGlyphAt: blockGlyphs.location, effectiveRange: nil)
                 let last = layout.lineFragmentRect(forGlyphAt: blockGlyphs.upperBound - 1, effectiveRange: nil)
@@ -144,6 +151,29 @@ final class MarkdownNSTextView: NSTextView {
         }
         drawBlocks(.markdownCodeBlock, fill: CodeSyntaxHighlighter.codeBlockBackgroundNSColor(isDarkAppearance: isDark))
         drawBlocks(.markdownMathBlock, fill: MarkdownSyntaxHighlighter.mathBackground(isDarkAppearance: isDark))
+
+        let quoteFill = MarkdownSyntaxHighlighter.blockquoteBackground(isDarkAppearance: isDark)
+        let quoteBar = MarkdownSyntaxHighlighter.blockquoteAccentBar(isDarkAppearance: isDark)
+        var lastQuoteEnd = -1
+        storage.enumerateAttribute(.markdownBlockquote, in: characters) { value, range, _ in
+            guard value != nil, range.location >= lastQuoteEnd else { return }
+            var fullRange = NSRange(location: 0, length: 0)
+            _ = storage.attribute(.markdownBlockquote, at: range.location, longestEffectiveRange: &fullRange, in: entireDocument)
+            guard fullRange.length > 0 else { return }
+            lastQuoteEnd = fullRange.upperBound
+            let blockGlyphs = layout.glyphRange(forCharacterRange: fullRange, actualCharacterRange: nil)
+            guard blockGlyphs.length > 0 else { return }
+            let first = layout.lineFragmentRect(forGlyphAt: blockGlyphs.location, effectiveRange: nil)
+            let last = layout.lineFragmentRect(forGlyphAt: blockGlyphs.upperBound - 1, effectiveRange: nil)
+            let block = CGRect(x: origin.x, y: origin.y + first.minY,
+                               width: container.size.width, height: last.maxY - first.minY)
+                .insetBy(dx: -3, dy: 1)
+            quoteFill.setFill()
+            NSBezierPath(roundedRect: block, xRadius: 8, yRadius: 8).fill()
+            quoteBar.setFill()
+            let bar = CGRect(x: block.minX, y: block.minY, width: 3.5, height: block.height)
+            NSBezierPath(roundedRect: bar, xRadius: 1.75, yRadius: 1.75).fill()
+        }
 
         storage.enumerateAttribute(.markdownInlineBackground, in: characters) { value, range, _ in
             guard let fill = value as? NSColor else { return }

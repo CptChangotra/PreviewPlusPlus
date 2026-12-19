@@ -71,7 +71,7 @@ _ppp_arguments() {
         '(-g --group -w --workspace -n --new --workspace-id --group-id)'{-g,--group}'[Open files as a group]' \
         '(-g --group -w --workspace -n --new --workspace-id --group-id)'{-w,--workspace}'[Open a folder as a workspace]' \
         '(-t --temp --temporary)'{-t,--temp,--temporary}'[Open a temporary group or workspace]' \
-        '(-g --group -w --workspace -n --new --workspace-id --group-id)'{-n,--new}'[Create a document]:document type:(pdf md markdown)' \
+        '(-g --group -w --workspace -n --new --workspace-id --group-id)'{-n,--new}'[Create a document]:document type:(pdf md markdown rtf)' \
         '(-g --group -w --workspace -n --new --workspace-id --group-id)--workspace-id[Open a saved workspace]:workspace: _ppp_saved_ids workspace-ids' \
         '(-g --group -w --workspace -n --new --workspace-id --group-id)--group-id[Open a saved group]:group: _ppp_saved_ids group-ids' \
         '--new-window[Open the saved workspace or group in a new window]' \

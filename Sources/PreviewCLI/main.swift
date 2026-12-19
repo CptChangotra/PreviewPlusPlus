@@ -96,12 +96,12 @@ do {
             printStderr("Error: Directory not found: \(dirPath)")
             exit(1)
         }
-        if kind == .markdown {
+        if kind == .markdown || kind == .rtf {
             let dirURL = URL(fileURLWithPath: dirPath, isDirectory: true)
-            let createdURL = try FileSystemService().createMarkdownNote(
-                named: optionalName ?? "Untitled",
-                in: dirURL
-            )
+            let name = optionalName ?? "Untitled"
+            let createdURL = kind == .rtf
+                ? try FileSystemService().createRTFDocument(named: name, in: dirURL)
+                : try FileSystemService().createMarkdownNote(named: name, in: dirURL)
             print("Created \(createdURL.path)")
             commandToEnqueue = .openFiles(paths: [createdURL.path])
         }

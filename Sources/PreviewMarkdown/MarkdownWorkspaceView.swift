@@ -99,114 +99,115 @@ public struct MarkdownWorkspaceView: View {
 
     public var body: some View {
         let inlineTitle = MarkdownPDFExporter.cleanTitleBaseName(from: title)
-        VStack(spacing: 0) {
-            HStack(spacing: 0) {
-                if viewMode == .edit || viewMode == .split {
-                    ZStack(alignment: .bottomLeading) {
-                        MarkdownEditorView(
-                            text: $text,
-                            inlineTitle: inlineTitle,
-                            workspaceFileNames: workspaceFileNames,
-                            controller: controller,
-                            armedFormat: armedFormat,
-                            isInsideWorkspace: isInsideWorkspace,
-                            livePreviewImages: livePreviewImages,
-                            loadRemoteImages: loadRemoteImages,
-                            assetRevision: assetRevision,
-                            noteBaseDirectory: baseDirectoryURL,
-                            noteWorkspaceRoot: workspaceRootURL,
-                            onResolveImage: resolveImageURL,
-                            onLinkClick: onLinkClick,
-                            onImageAction: onImageAction,
-                            onCompletionMatchChanged: { match in
-                                activeCompletions = match
-                            },
-                            onEscapePressed: {
-                                armedFormat = nil
-                            },
-                            onImageDrop: onImageDrop,
-                            onAsyncImageInsert: onAsyncImageInsert,
-                            onPasteImages: onPasteImages,
-                            onImagePasteError: onImagePasteError,
-                            onBlockedImageDropOrPaste: onBlockedImageDropOrPaste,
-                            onDocumentClick: onDocumentClick
-                        )
-                        if let match = activeCompletions, !match.items.isEmpty {
-                            completionPopover(match: match)
-                                .padding(14)
-                        } else if let armedFormat {
-                            HStack(spacing: 6) {
-                                Text("\(armedFormat.displayName) Armed — select text to apply")
-                                    .font(.caption.weight(.medium))
-                                    .foregroundStyle(Color.accentColor)
-                                Button("Done") {
-                                    self.armedFormat = nil
-                                }
-                                .font(.caption)
-                                .buttonStyle(.link)
-                            }
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 5)
-                            .glassEffect(.regular, in: Capsule())
-                            .padding(14)
-                        }
+        let editorView = MarkdownEditorView(
+            text: $text,
+            inlineTitle: inlineTitle,
+            workspaceFileNames: workspaceFileNames,
+            controller: controller,
+            armedFormat: armedFormat,
+            isInsideWorkspace: isInsideWorkspace,
+            livePreviewImages: livePreviewImages,
+            loadRemoteImages: loadRemoteImages,
+            assetRevision: assetRevision,
+            noteBaseDirectory: baseDirectoryURL,
+            noteWorkspaceRoot: workspaceRootURL,
+            onResolveImage: resolveImageURL,
+            onLinkClick: onLinkClick,
+            onImageAction: onImageAction,
+            onCompletionMatchChanged: { match in
+                activeCompletions = match
+            },
+            onEscapePressed: {
+                armedFormat = nil
+            },
+            onImageDrop: onImageDrop,
+            onAsyncImageInsert: onAsyncImageInsert,
+            onPasteImages: onPasteImages,
+            onImagePasteError: onImagePasteError,
+            onBlockedImageDropOrPaste: onBlockedImageDropOrPaste,
+            onDocumentClick: onDocumentClick
+        )
+        let previewView = MarkdownWebPreviewView(
+            markdown: text,
+            title: title,
+            inlineTitle: inlineTitle,
+            baseDirectoryURL: baseDirectoryURL,
+            workspaceRootURL: workspaceRootURL,
+            allowedImageRoots: allowedImageRoots,
+            isInsideWorkspace: isInsideWorkspace,
+            loadRemoteImages: loadRemoteImages,
+            contentWidth: contentWidth,
+            renderHTML: renderHTML,
+            assetRevision: assetRevision,
+            controller: controller,
+            resolveImageURL: resolveImageURL,
+            resolveLinkMeta: resolveLinkMeta,
+            onWikiLink: onWikiLink,
+            onLinkClick: onLinkClick,
+            onSelectMissingImageSyntax: { syntax in
+                if viewMode == .preview {
+                    viewMode = .split
+                }
+                if let tv = controller.textView {
+                    let ns = tv.string as NSString
+                    let range = ns.range(of: syntax)
+                    if range.location != NSNotFound {
+                        tv.window?.makeFirstResponder(tv)
+                        tv.setSelectedRange(range)
+                        tv.scrollRangeToVisible(range)
                     }
                 }
+            },
+            onEnableRemoteContent: onEnableRemoteContent,
+            onDocumentClick: onDocumentClick
+        )
+        .pdfEmbedCallbacks(
+            onOpen: { url in onImageAction?(.openInNewTab(url)) },
+            onResize: { embed, height in
+                let source = text as NSString
+                guard embed.range.upperBound <= source.length, source.substring(with: embed.range) == embed.source else { return }
+                text = source.replacingCharacters(in: embed.range, with: embed.resizing(to: height))
+            },
+            onEdit: { embed in
+                if viewMode == .preview { viewMode = .split }
+                controller.revealTextMatch(embed.range)
+            }
+        )
 
-                if viewMode == .split {
-                    Divider()
-                }
-
-                if viewMode == .preview || viewMode == .split {
-                    MarkdownWebPreviewView(
-                        markdown: text,
-                        title: title,
-                        inlineTitle: inlineTitle,
-                        baseDirectoryURL: baseDirectoryURL,
-                        workspaceRootURL: workspaceRootURL,
-                        allowedImageRoots: allowedImageRoots,
-                        isInsideWorkspace: isInsideWorkspace,
-                        loadRemoteImages: loadRemoteImages,
-                        contentWidth: contentWidth,
-                        renderHTML: renderHTML,
-                        assetRevision: assetRevision,
-                        controller: controller,
-                        resolveImageURL: resolveImageURL,
-                        resolveLinkMeta: resolveLinkMeta,
-                        onWikiLink: onWikiLink,
-                        onLinkClick: onLinkClick,
-                        onSelectMissingImageSyntax: { syntax in
-                            if viewMode == .preview {
-                                viewMode = .split
-                            }
-                            if let tv = controller.textView {
-                                let ns = tv.string as NSString
-                                let range = ns.range(of: syntax)
-                                if range.location != NSNotFound {
-                                    tv.window?.makeFirstResponder(tv)
-                                    tv.setSelectedRange(range)
-                                    tv.scrollRangeToVisible(range)
-                                }
-                            }
-                        },
-                        onEnableRemoteContent: onEnableRemoteContent,
-                        onDocumentClick: onDocumentClick
-                    )
-                    .pdfEmbedCallbacks(
-                        onOpen: { url in onImageAction?(.openInNewTab(url)) },
-                        onResize: { embed, height in
-                            let source = text as NSString
-                            guard embed.range.upperBound <= source.length, source.substring(with: embed.range) == embed.source else { return }
-                            text = source.replacingCharacters(in: embed.range, with: embed.resizing(to: height))
-                        },
-                        onEdit: { embed in
-                            if viewMode == .preview { viewMode = .split }
-                            controller.revealTextMatch(embed.range)
-                        }
-                    )
+        ZStack(alignment: .bottomLeading) {
+            if viewMode == .split {
+                MarkdownSplitEditorView(editor: editorView, preview: previewView)
                     .onDrop(of: [UTType.fileURL, UTType.image, UTType.png, UTType.tiff], isTargeted: nil) { providers in
                         handleRenderedViewDrop(providers: providers)
                     }
+            } else if viewMode == .edit {
+                editorView
+            } else {
+                previewView
+                    .onDrop(of: [UTType.fileURL, UTType.image, UTType.png, UTType.tiff], isTargeted: nil) { providers in
+                        handleRenderedViewDrop(providers: providers)
+                    }
+            }
+
+            if viewMode == .edit || viewMode == .split {
+                if let match = activeCompletions, !match.items.isEmpty {
+                    completionPopover(match: match)
+                        .padding(14)
+                } else if let armedFormat {
+                    HStack(spacing: 6) {
+                        Text("\(armedFormat.displayName) Armed — select text to apply")
+                            .font(.caption.weight(.medium))
+                            .foregroundStyle(Color.accentColor)
+                        Button("Done") {
+                            self.armedFormat = nil
+                        }
+                        .font(.caption)
+                        .buttonStyle(.link)
+                    }
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 5)
+                    .glassEffect(.regular, in: Capsule())
+                    .padding(14)
                 }
             }
         }

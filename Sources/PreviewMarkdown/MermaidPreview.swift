@@ -21,17 +21,28 @@ enum MermaidPreview {
 
     static func render(in webView: WKWebView) async throws {
         guard let library else { throw CocoaError(.fileReadNoSuchFile) }
-        _ = try await webView.evaluateJavaScript(library + "\nvoid 0;", in: nil, contentWorld: world)
+        let loaded = (try? await webView.evaluateJavaScript(
+            "typeof globalThis.mermaid?.render === 'function'",
+            in: nil,
+            contentWorld: world
+        ) as? Bool) ?? false
+        if !loaded {
+            _ = try await webView.evaluateJavaScript(library + "\nvoid 0;", in: nil, contentWorld: world)
+        }
         try Task.checkCancellation()
         _ = try await webView.callAsyncJavaScript(#"""
-        mermaid.initialize({
-            startOnLoad: false,
-            securityLevel: 'strict',
-            htmlLabels: false,
-            suppressErrorRendering: true,
-            maxTextSize: 20000,
-            maxEdges: 300
-        });
+        if (!globalThis.__pppMermaidInitialized) {
+            mermaid.initialize({
+                startOnLoad: false,
+                securityLevel: 'strict',
+                htmlLabels: false,
+                suppressErrorRendering: true,
+                maxTextSize: 20000,
+                maxEdges: 300
+            });
+            globalThis.__pppMermaidInitialized = true;
+            globalThis.__pppMermaidSeq = 0;
+        }
         const nodes = [...document.querySelectorAll('pre.mermaid')];
         for (const [index, node] of nodes.entries()) {
             const source = node.textContent.trim();
@@ -43,7 +54,7 @@ enum MermaidPreview {
                 if (/^---(?:\r?\n|$)/.test(source) || /%%\s*\{/.test(source)) {
                     throw new Error('Diagram configuration directives are disabled.');
                 }
-                const { svg } = await mermaid.render('preview-mermaid-' + index, source);
+                const { svg } = await mermaid.render('preview-mermaid-' + (globalThis.__pppMermaidSeq++), source);
                 const graph = new DOMParser().parseFromString(svg, 'image/svg+xml').documentElement;
                 if (graph.localName !== 'svg') throw new Error('Invalid diagram output.');
                 graph.querySelectorAll('script, foreignObject, iframe, image, animate, set').forEach(element => element.remove());

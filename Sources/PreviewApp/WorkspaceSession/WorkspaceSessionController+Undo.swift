@@ -25,7 +25,7 @@ extension WorkspaceSessionController {
         switch tab.kind {
         case .pdf, .epub:
             return pdfUndoManagers[tab.id]?.canUndo ?? false
-        case .markdown, .text, .json:
+        case .markdown, .text, .rtf, .json:
             return markdownController(for: tab.id).canUndo
         case .image, .graph, .unsupported:
             return false
@@ -46,7 +46,7 @@ extension WorkspaceSessionController {
         switch tab.kind {
         case .pdf, .epub:
             return pdfUndoManagers[tab.id]?.canRedo ?? false
-        case .markdown, .text, .json:
+        case .markdown, .text, .rtf, .json:
             return markdownController(for: tab.id).canRedo
         case .image, .graph, .unsupported:
             return false
@@ -69,7 +69,7 @@ extension WorkspaceSessionController {
                 if tab.kind == .pdf { markPDFDirty(tab.id) }
                 showStatus("Undid \(actionName.isEmpty ? "action" : actionName)")
                 return
-            case .markdown, .text, .json:
+            case .markdown, .text, .rtf, .json:
                 markdownController(for: tab.id).undo()
                 undoStateVersion += 1
                 return
@@ -95,7 +95,7 @@ extension WorkspaceSessionController {
             undoStateVersion += 1
             if tab.kind == .pdf { markPDFDirty(tab.id) }
             showStatus("Redid \(actionName.isEmpty ? "action" : actionName)")
-        case .markdown, .text, .json:
+        case .markdown, .text, .rtf, .json:
             markdownController(for: tab.id).redo()
             undoStateVersion += 1
         case .image, .graph, .unsupported:
@@ -109,9 +109,28 @@ extension WorkspaceSessionController {
         }
         let created = UndoManager()
         created.groupsByEvent = false
-        created.levelsOfUndo = 40
+        created.levelsOfUndo = 0 // Keep every group until the document closes.
         pdfUndoManagers[tabID] = created
         return created
+    }
+
+    // Existing PDF actions refer to individual PDFPage objects. Restore that
+    // exact document before letting Undo reach edits made before a reload.
+    func recordPDFReload(for tabID: UUID, replacing previous: PDFDocument) {
+        guard let manager = pdfUndoManagers[tabID],
+              manager.canUndo || manager.canRedo || manager.isUndoing || manager.isRedoing else { return }
+        registerUndoStep(in: tabID, actionName: "Reload PDF") { manager in
+            manager.registerUndo(withTarget: self) { session in
+                guard let current = session.pdfDocuments[tabID] else { return }
+                session.cancelFreeTextEditing(for: tabID)
+                session.cancelImageObjectEditing(for: tabID)
+                session.textBoxController.select(nil, in: tabID)
+                session.pdfDocuments[tabID] = previous
+                session.pdfRevisions[tabID, default: 0] += 1
+                session.pdfOCRRevisions[tabID, default: 0] += 1
+                session.recordPDFReload(for: tabID, replacing: current)
+            }
+        }
     }
 
     func registerUndoStep(

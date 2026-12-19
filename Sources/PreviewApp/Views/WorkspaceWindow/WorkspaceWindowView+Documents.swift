@@ -18,7 +18,7 @@ extension WorkspaceWindowView {
             let isFocusedPane = session.uiState.focusedPaneID == pane.id
 
             VStack(spacing: 0) {
-                if isFocusedPane && session.isFindPresented && [.pdf, .markdown, .text, .json, .image].contains(tab.kind) {
+                if isFocusedPane && session.isFindPresented && [.pdf, .markdown, .text, .rtf, .json, .image].contains(tab.kind) {
                     documentFindBar.padding(8)
                 }
                 let marks = session.pdfRedactions[tab.id] ?? []
@@ -149,20 +149,43 @@ extension WorkspaceWindowView {
                     showMarkdownFindMatch(session.markdownFindMatches(in: markdownBinding.wrappedValue), in: tab.id)
                 }
             }
-            .id(tab.id)
+            .id(ObjectIdentifier(session.markdownController(for: tab.id)))
 
-        case .text, .json:
+        case .text, .rtf, .json:
             let textBinding = Binding<String>(
-                get: { session.markdownTexts[tab.id] ?? "" },
+                get: { session.rtfDocuments[tab.id]?.text ?? session.markdownTexts[tab.id] ?? "" },
                 set: { session.updateMarkdownText($0, for: tab.id) }
             )
-            PlainTextWorkspaceView(
-                text: textBinding,
-                isJSON: tab.kind == .json,
-                controller: session.markdownController(for: tab.id),
-                onDocumentClick: { focusClickedPane(pane.id) }
-            )
-            .onChange(of: isFocusedPane ? session.markdownFindMatches(in: textBinding.wrappedValue) : [], initial: true) { _, matches in
+            Group {
+                if tab.kind == .rtf {
+                    if let document = session.rtfDocuments[tab.id] {
+                        VStack(spacing: 0) {
+                            if let reason = document.readOnlyReason {
+                                Label(reason, systemImage: "lock")
+                                    .font(.callout)
+                                    .padding(8)
+                                Divider()
+                            }
+                            PlainTextEditorView(
+                                richDocument: document, controller: session.markdownController(for: tab.id),
+                                onChange: { session.didEditRTF(document, for: tab.id) },
+                                onDocumentClick: { focusClickedPane(pane.id) }
+                            )
+                        }
+                        .id(ObjectIdentifier(document))
+                    } else {
+                        ProgressView()
+                    }
+                } else {
+                    PlainTextWorkspaceView(
+                        text: textBinding,
+                        isJSON: tab.kind == .json,
+                        controller: session.markdownController(for: tab.id),
+                        onDocumentClick: { focusClickedPane(pane.id) }
+                    )
+                }
+            }
+            .onChange(of: isFocusedPane && session.isFindPresented ? session.markdownFindMatches(in: textBinding.wrappedValue) : [], initial: true) { _, matches in
                 guard isFocusedPane else { return }
                 session.findMatchCount = matches.count
                 showMarkdownFindMatch(matches, in: tab.id)
@@ -172,7 +195,7 @@ extension WorkspaceWindowView {
                     showMarkdownFindMatch(session.markdownFindMatches(in: textBinding.wrappedValue), in: tab.id)
                 }
             }
-            .id(tab.id)
+            .id(ObjectIdentifier(session.markdownController(for: tab.id)))
 
         case .image:
             let zoomBinding = Binding<Double>(

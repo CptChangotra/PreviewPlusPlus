@@ -88,13 +88,26 @@ public struct MarkdownEditorView: NSViewRepresentable {
         scrollView.drawsBackground = true
         scrollView.backgroundColor = NSColor.textBackgroundColor
 
+        let textView = makeConfiguredTextView(coordinator: context.coordinator)
+        scrollView.documentView = textView
+        context.coordinator.textView = textView
+        context.coordinator.observeScrollView(scrollView)
+        context.coordinator.applyHighlighting(to: textView, cursor: textView.selectedRange().location)
+
+        context.coordinator.observeUndoManager(textView.isolatedUndoManager)
+        controller?.editorDidMount()
+        return scrollView
+    }
+
+    @MainActor
+    func makeConfiguredTextView(coordinator: Coordinator) -> MarkdownNSTextView {
         let textView = MarkdownNSTextView()
-        textView.onMouseUpWithSelection = { [weak controller, weak coord = context.coordinator] in
+        textView.onMouseUpWithSelection = { [weak controller, weak coord = coordinator] in
             if let format = coord?.parent.armedFormat {
                 controller?.applyArmedFormat(format)
             }
         }
-        textView.onEscapePressed = { [weak coord = context.coordinator] in
+        textView.onEscapePressed = { [weak coord = coordinator] in
             coord?.clearSelectedImage()
             coord?.parent.onEscapePressed?()
         }
@@ -107,10 +120,10 @@ public struct MarkdownEditorView: NSViewRepresentable {
         textView.onBlockedImageDropOrPaste = onBlockedImageDropOrPaste
         textView.onLinkClick = onLinkClick
         textView.isInsideWorkspace = isInsideWorkspace
-        textView.onClearImageSelection = { [weak coord = context.coordinator] in
+        textView.onClearImageSelection = { [weak coord = coordinator] in
             coord?.clearSelectedImage()
         }
-        textView.onQuickLookSelectedImage = { [weak coord = context.coordinator] in
+        textView.onQuickLookSelectedImage = { [weak coord = coordinator] in
             coord?.quickLookSelectedImage() ?? false
         }
         textView.allowsUndo = true
@@ -118,9 +131,15 @@ public struct MarkdownEditorView: NSViewRepresentable {
         textView.isAutomaticDashSubstitutionEnabled = false
         textView.isAutomaticTextReplacementEnabled = false
         textView.isContinuousSpellCheckingEnabled = true
-        textView.layoutManager?.allowsNonContiguousLayout = true
+        // Estimated heights jump as TextKit lays out styled paragraphs during edits.
+        textView.layoutManager?.allowsNonContiguousLayout = false
         textView.textContainerInset = NSSize(width: 28, height: 24)
         textView.font = NSFont.monospacedSystemFont(ofSize: 14, weight: .regular)
+        // Match the trailing empty line to the highlighted paragraphs before the first click.
+        let paragraphStyle = NSMutableParagraphStyle()
+        paragraphStyle.lineHeightMultiple = 1.35
+        textView.defaultParagraphStyle = paragraphStyle
+        textView.typingAttributes[.paragraphStyle] = paragraphStyle
         textView.backgroundColor = NSColor.textBackgroundColor
         textView.insertionPointColor = NSColor.controlAccentColor
         textView.autoresizingMask = [.width]
@@ -129,33 +148,35 @@ public struct MarkdownEditorView: NSViewRepresentable {
         textView.textContainer?.widthTracksTextView = true
         textView.setInlineTitle(inlineTitle)
 
-        textView.onPDFLinkHover = { [weak coordinator = context.coordinator] point, command in
+        textView.onPDFLinkHover = { [weak coordinator] point, command in
             coordinator?.hoverPDFLink(at: point, command: command)
         }
-        textView.delegate = context.coordinator
-        textView.string = text
-        scrollView.documentView = textView
-        context.coordinator.textView = textView
-        context.coordinator.observeScrollView(scrollView)
-        context.coordinator.applyHighlighting(to: textView, cursor: 0)
-
-        controller?.textView = textView
-        context.coordinator.observeUndoManager(textView.isolatedUndoManager)
-        controller?.editorDidMount()
-        return scrollView
+        if let controller {
+            textView.isolatedUndoManager = controller.documentUndoManager
+            controller.attachEditor(textView, text: text)
+        } else {
+            textView.string = text
+        }
+        textView.delegate = coordinator
+        return textView
     }
 
     public func updateNSView(_ scrollView: NSScrollView, context: Context) {
-        let needsLiveRelayout =
-            context.coordinator.parent.isInsideWorkspace != isInsideWorkspace
-            || context.coordinator.parent.livePreviewImages != livePreviewImages
-            || context.coordinator.parent.loadRemoteImages != loadRemoteImages
-            || context.coordinator.parent.assetRevision != assetRevision
-        context.coordinator.parent = self
-        context.coordinator.clickMonitor?.onClick = onDocumentClick
         guard let textView = scrollView.documentView as? NSTextView else { return }
+        applyUpdates(to: textView, coordinator: context.coordinator)
+    }
+
+    @MainActor
+    func applyUpdates(to textView: NSTextView, coordinator: Coordinator) {
+        let needsLiveRelayout =
+            coordinator.parent.isInsideWorkspace != isInsideWorkspace
+            || coordinator.parent.livePreviewImages != livePreviewImages
+            || coordinator.parent.loadRemoteImages != loadRemoteImages
+            || coordinator.parent.assetRevision != assetRevision
+        coordinator.parent = self
+        coordinator.clickMonitor?.onClick = onDocumentClick
         let currentIsDark = textView.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-        let appearanceChanged = context.coordinator.lastIsDarkAppearance != currentIsDark
+        let appearanceChanged = coordinator.lastIsDarkAppearance != currentIsDark
         if let mdTextView = textView as? MarkdownNSTextView {
             mdTextView.setInlineTitle(inlineTitle)
             mdTextView.onImageDrop = onImageDrop
@@ -167,19 +188,24 @@ public struct MarkdownEditorView: NSViewRepresentable {
             mdTextView.isInsideWorkspace = isInsideWorkspace
         }
         controller?.textView = textView
+        guard !textView.hasMarkedText() else { return }
 
         if !textView.string.utf16.elementsEqual(text.utf16) {
             let selected = textView.selectedRange()
-            textView.string = text
-            context.coordinator.applyHighlighting(to: textView, cursor: selected.location)
+            if let controller, textView.isEditable {
+                controller.replaceTextFromModel(in: textView, with: text)
+            } else {
+                textView.string = text
+            }
+            coordinator.applyHighlighting(to: textView, cursor: selected.location)
             let clampedLoc = min(selected.location, (text as NSString).length)
             textView.setSelectedRange(NSRange(location: clampedLoc, length: 0))
         } else if needsLiveRelayout || appearanceChanged {
             let selected = textView.selectedRange()
-            context.coordinator.applyHighlighting(to: textView, cursor: selected.location)
+            coordinator.applyHighlighting(to: textView, cursor: selected.location)
             textView.setSelectedRange(selected)
         } else {
-            context.coordinator.layoutVisibleImageCards()
+            coordinator.layoutVisibleImageCards()
         }
     }
 

@@ -209,7 +209,7 @@ public struct FileOperationsService: Sendable {
             guard !stem.isEmpty else { throw FileOperationError.emptyName }
 
             let kind = DocumentKind.detect(for: URL(fileURLWithPath: "\(stem).\(resolvedExt)"))
-            guard kind == .markdown else {
+            guard kind == .markdown || kind == .rtf else {
                 throw FileOperationError.unsupportedExtension(resolvedExt)
             }
 
@@ -227,7 +227,8 @@ public struct FileOperationsService: Sendable {
                 }
             }
 
-            try Data().write(to: target, options: .withoutOverwriting)
+            let contents = kind == .rtf ? try RTFDocument.emptyData() : Data()
+            try contents.write(to: target, options: .withoutOverwriting)
             return .success(target)
         } catch {
             return .failure(error)

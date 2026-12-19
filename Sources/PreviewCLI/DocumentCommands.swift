@@ -75,6 +75,8 @@ enum DocumentCommands {
                 try output(FileText(path: url.path, text: pages.joined(separator: "\n\n")))
             case ("read", .markdown), ("read", .text), ("read", .json):
                 try output(FileText(path: url.path, text: try String(contentsOf: url, encoding: .utf8)))
+            case ("read", .rtf):
+                try output(FileText(path: url.path, text: try RTFDocument(contentsOf: url).storage.string))
             case ("read", .epub):
                 let epub = try EPUBDocumentEngine().openEPUB(at: url)
                 let text = try epub.chapters.map { try EPUBChapterText.read(from: $0.fileURL) }.joined(separator: "\n\n")

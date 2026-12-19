@@ -17,6 +17,7 @@ public struct MarkdownWebPreviewView: NSViewRepresentable {
     public var contentWidth: MarkdownContentWidth
     public var renderHTML: Bool
     public var assetRevision: Int
+    var isUnifiedSplit: Bool = false
     public var controller: MarkdownEditorController?
     public var resolveImageURL: (@Sendable (String, Bool) -> URL?)?
     public var resolveLinkMeta: (@Sendable (String, Bool) -> MarkdownResolvedLinkMeta)?
@@ -83,7 +84,7 @@ public struct MarkdownWebPreviewView: NSViewRepresentable {
         return view
     }
 
-    private func configurePDFEmbeds(_ coordinator: Coordinator) {
+    func configurePDFEmbeds(_ coordinator: Coordinator) {
         coordinator.pdfEmbeds.onOpen = onOpenPDFEmbed
         coordinator.pdfEmbeds.onResize = onResizePDFEmbed
         coordinator.pdfEmbeds.onEdit = onEditPDFEmbed
@@ -116,30 +117,36 @@ public struct MarkdownWebPreviewView: NSViewRepresentable {
         return webView
     }
 
-    private var effectiveAllowedRoots: [URL]? {
+    var effectiveAllowedRoots: [URL]? {
         if let allowedImageRoots { return allowedImageRoots }
         if let workspaceRootURL { return [workspaceRootURL] }
         return nil
     }
 
     public func updateNSView(_ webView: WKWebView, context: Context) {
-        context.coordinator.clickMonitor?.onClick = onDocumentClick
+        updateWebView(webView, coordinator: context.coordinator)
+    }
+
+    @MainActor
+    func updateWebView(_ webView: WKWebView, coordinator: Coordinator) {
+        coordinator.clickMonitor?.onClick = onDocumentClick
         controller?.webView = webView
-        context.coordinator.controller = controller
-        context.coordinator.imageHandler?.setAllowedRoots(effectiveAllowedRoots)
-        context.coordinator.onWikiLink = onWikiLink
-        context.coordinator.onLinkClick = onLinkClick
-        context.coordinator.onSelectMissingImageSyntax = onSelectMissingImageSyntax
-        context.coordinator.onEnableRemoteContent = onEnableRemoteContent
+        coordinator.controller = controller
+        coordinator.imageHandler?.setAllowedRoots(effectiveAllowedRoots)
+        coordinator.onWikiLink = onWikiLink
+        coordinator.onLinkClick = onLinkClick
+        coordinator.onSelectMissingImageSyntax = onSelectMissingImageSyntax
+        coordinator.onEnableRemoteContent = onEnableRemoteContent
 
         if let scrollReq = controller?.headingScrollRequest,
-           context.coordinator.lastHeadingScrollID != scrollReq.id {
-            context.coordinator.lastHeadingScrollID = scrollReq.id
-            context.coordinator.pendingHeadingSlug = scrollReq.slug
-            context.coordinator.scrollToHeadingIfLoaded(slug: scrollReq.slug, in: webView)
+           coordinator.lastHeadingScrollID != scrollReq.id {
+            coordinator.lastHeadingScrollID = scrollReq.id
+            coordinator.pendingHeadingSlug = scrollReq.slug
+            if !isUnifiedSplit {
+                coordinator.scrollToHeadingIfLoaded(slug: scrollReq.slug, in: webView)
+            }
         }
 
-        let coordinator = context.coordinator
         let assetChanged = coordinator.lastAssetRevision != assetRevision
         if coordinator.lastMarkdown != markdown || assetChanged {
             configurePDFEmbeds(coordinator)
@@ -166,20 +173,20 @@ public struct MarkdownWebPreviewView: NSViewRepresentable {
             return
         }
 
-        guard context.coordinator.lastMarkdown != markdown
-                || context.coordinator.lastTitle != title
-                || context.coordinator.lastInlineTitle != inlineTitle
-                || context.coordinator.lastBaseURL != baseDirectoryURL
-                || context.coordinator.lastIsInsideWorkspace != isInsideWorkspace
-                || context.coordinator.lastLoadRemoteImages != loadRemoteImages
-                || context.coordinator.lastRenderHTML != renderHTML
+        guard coordinator.lastMarkdown != markdown
+                || coordinator.lastTitle != title
+                || coordinator.lastInlineTitle != inlineTitle
+                || coordinator.lastBaseURL != baseDirectoryURL
+                || coordinator.lastIsInsideWorkspace != isInsideWorkspace
+                || coordinator.lastLoadRemoteImages != loadRemoteImages
+                || coordinator.lastRenderHTML != renderHTML
                 || assetChanged else {
             return
         }
-        loadHTML(into: webView, coordinator: context.coordinator, immediate: assetChanged)
+        loadHTML(into: webView, coordinator: coordinator, immediate: assetChanged)
     }
 
-    private func loadHTML(into webView: WKWebView, coordinator: Coordinator, immediate: Bool = false) {
+    func loadHTML(into webView: WKWebView, coordinator: Coordinator, immediate: Bool = false) {
         let canPatchIncremental = coordinator.hasFinishedInitialLoad
             && coordinator.lastTitle == title
             && coordinator.lastBaseURL == baseDirectoryURL
@@ -187,6 +194,7 @@ public struct MarkdownWebPreviewView: NSViewRepresentable {
             && coordinator.lastLoadRemoteImages == loadRemoteImages
             && coordinator.lastRenderHTML == renderHTML
 
+        let previousBodyHTML = coordinator.lastBodyHTML
         coordinator.lastMarkdown = markdown
         coordinator.lastTitle = title
         coordinator.lastInlineTitle = inlineTitle
@@ -234,34 +242,129 @@ public struct MarkdownWebPreviewView: NSViewRepresentable {
             guard !Task.isCancelled else { return }
 
             if canPatchIncremental, let webView {
-                if let encoded = try? JSONEncoder().encode(bodyHTML),
-                   let jsonString = String(data: encoded, encoding: .utf8) {
+                if let encodedNext = try? JSONEncoder().encode(bodyHTML),
+                   let nextJSON = String(data: encodedNext, encoding: .utf8),
+                   let encodedPrev = try? JSONEncoder().encode(previousBodyHTML),
+                   let prevJSON = String(data: encodedPrev, encoding: .utf8) {
+                    // Diff top-level <main> children so unchanged MathJax/Mermaid SVGs, images,
+                    // embedded PDFs, and code blocks stay mounted with zero flicker.
                     let patchScript = """
                     (() => {
                       const main = document.querySelector('main');
-                      if (!main) return false;
+                      if (!main) return null;
+                      const parse = (html) => {
+                        const tpl = document.createElement('template');
+                        tpl.innerHTML = html;
+                        return [...tpl.content.children];
+                      };
+                      const nextEls = parse(\(nextJSON));
+                      const nextRaws = nextEls.map(el => el.outerHTML);
+                      let prevRaws = globalThis.__pppPrevRawBlocks;
+                      if (!Array.isArray(prevRaws)) {
+                        prevRaws = parse(\(prevJSON)).map(el => el.outerHTML);
+                      }
                       const sx = window.scrollX;
                       const sy = window.scrollY;
-                      main.innerHTML = \(jsonString);
+                      if (main.children.length !== prevRaws.length) {
+                        const hadPDF = !!main.querySelector('[data-preview-pdf]');
+                        main.innerHTML = \(nextJSON);
+                        globalThis.__pppPrevRawBlocks = nextRaws;
+                        window.scrollTo(sx, sy);
+                        return {
+                          changed: true,
+                          hasCode: !!main.querySelector('pre > code'),
+                          hasMath: !!main.querySelector('[data-preview-tex]'),
+                          hasMermaid: !!main.querySelector('pre.mermaid'),
+                          pdfChanged: hadPDF || !!main.querySelector('[data-preview-pdf]'),
+                          hasDetails: !!main.querySelector('details[data-details-index]')
+                        };
+                      }
+                      let prefix = 0;
+                      const minLen = Math.min(prevRaws.length, nextRaws.length);
+                      while (prefix < minLen && prevRaws[prefix] === nextRaws[prefix]) prefix++;
+                      let suffix = 0;
+                      while (suffix < minLen - prefix
+                             && prevRaws[prevRaws.length - 1 - suffix] === nextRaws[nextRaws.length - 1 - suffix]) {
+                        suffix++;
+                      }
+                      if (prefix === prevRaws.length && prefix === nextRaws.length) {
+                        globalThis.__pppPrevRawBlocks = nextRaws;
+                        return { changed: false, hasCode: false, hasMath: false, hasMermaid: false, pdfChanged: false, hasDetails: false };
+                      }
+                      const removeStart = prefix;
+                      const removeEnd = prevRaws.length - suffix;
+                      let pdfChanged = false;
+                      let hasCode = false;
+                      let hasMath = false;
+                      let hasMermaid = false;
+                      let hasDetails = false;
+                      for (let i = removeStart; i < removeEnd; i++) {
+                        const child = main.children[i];
+                        if (child?.matches?.('[data-preview-pdf]') || child?.querySelector?.('[data-preview-pdf]')) {
+                          pdfChanged = true;
+                        }
+                      }
+                      const anchor = removeEnd < main.children.length ? main.children[removeEnd] : null;
+                      for (let i = removeEnd - 1; i >= removeStart; i--) {
+                        main.children[i].remove();
+                      }
+                      const frag = document.createDocumentFragment();
+                      for (let i = prefix; i < nextEls.length - suffix; i++) {
+                        const el = nextEls[i];
+                        if (el.matches('pre') && el.querySelector('code') || el.querySelector('pre > code')) hasCode = true;
+                        if (el.matches('[data-preview-tex]') || el.querySelector('[data-preview-tex]')) hasMath = true;
+                        if (el.matches('pre.mermaid') || el.querySelector('pre.mermaid')) hasMermaid = true;
+                        if (el.matches('[data-preview-pdf]') || el.querySelector('[data-preview-pdf]')) pdfChanged = true;
+                        if (el.matches('details[data-details-index]') || el.querySelector('details[data-details-index]')) hasDetails = true;
+                        frag.append(el);
+                      }
+                      main.insertBefore(frag, anchor);
+                      globalThis.__pppPrevRawBlocks = nextRaws;
                       window.scrollTo(sx, sy);
-                      return true;
+                      return {
+                        changed: true,
+                        hasCode,
+                        hasMath: hasMath || [...main.querySelectorAll('[data-preview-tex]')].some(n => !n.querySelector('mjx-container')),
+                        hasMermaid: hasMermaid || !!main.querySelector('pre.mermaid'),
+                        pdfChanged,
+                        hasDetails
+                      };
                     })();
                     """
-                    let patched = (try? await webView.evaluateJavaScript(patchScript) as? Bool) ?? false
-                    guard !Task.isCancelled else { return }
-                    if patched {
-                        coordinator.restoreDetailsOpenState(in: webView)
-                        coordinator.pdfEmbeds.clear()
-                        coordinator.pdfEmbeds.install()
-                        if MathJaxPreview.hasMath(bodyHTML) {
+                    if let result = try? await webView.evaluateJavaScript(patchScript) as? [String: Any] {
+                        guard !Task.isCancelled else { return }
+                        coordinator.lastBodyHTML = bodyHTML
+                        let hasCode = result["hasCode"] as? Bool ?? false
+                        let hasMath = result["hasMath"] as? Bool ?? false
+                        let hasMermaid = result["hasMermaid"] as? Bool ?? false
+                        let pdfChanged = result["pdfChanged"] as? Bool ?? false
+                        let hasDetails = result["hasDetails"] as? Bool ?? false
+                        if hasDetails {
+                            coordinator.restoreDetailsOpenState(in: webView)
+                        }
+                        if hasCode {
+                            _ = try? await webView.evaluateJavaScript(
+                                "globalThis.__pppEnhanceCodeBlocks?.(); void 0;",
+                                in: nil,
+                                contentWorld: MarkdownCodeCopy.world
+                            )
+                        }
+                        if pdfChanged {
+                            coordinator.pdfEmbeds.clear()
+                            coordinator.pdfEmbeds.install()
+                        }
+                        if hasMath, !Task.isCancelled {
                             try? await MathJaxPreview.render(in: webView)
                         }
-                        if MermaidPreview.hasDiagrams(bodyHTML), !Task.isCancelled {
+                        if hasMermaid, !Task.isCancelled {
                             do {
                                 try await MermaidPreview.render(in: webView)
                             } catch where !Task.isCancelled {
                                 await MermaidPreview.showUnavailable(in: webView)
                             } catch {}
+                        }
+                        if coordinator.isUnifiedSplit {
+                            coordinator.reportUnifiedHeight(in: webView)
                         }
                         return
                     }
@@ -273,6 +376,7 @@ public struct MarkdownWebPreviewView: NSViewRepresentable {
             }
             let html = await document.value
             guard !Task.isCancelled else { return }
+            coordinator.lastBodyHTML = bodyHTML
             coordinator.hasFinishedInitialLoad = false
             coordinator.pdfEmbeds.clear()
             coordinator.diagramNavigation = nil
@@ -297,6 +401,12 @@ public struct MarkdownWebPreviewView: NSViewRepresentable {
             forName: "detailsToggle",
             contentWorld: Coordinator.detailsWorld
         )
+        if coordinator.isUnifiedSplit {
+            nsView.configuration.userContentController.removeScriptMessageHandler(
+                forName: "splitHeight",
+                contentWorld: Coordinator.splitHeightWorld
+            )
+        }
         nsView.navigationDelegate = nil
         coordinator.clickMonitor = nil
         coordinator.renderTask?.cancel()
@@ -306,11 +416,15 @@ public struct MarkdownWebPreviewView: NSViewRepresentable {
     @MainActor
     public final class Coordinator: NSObject, WKNavigationDelegate, WKScriptMessageHandler {
         static let detailsWorld = WKContentWorld.world(name: "PreviewPlusPlus.DetailsState")
+        static let splitHeightWorld = WKContentWorld.world(name: "PreviewPlusPlus.SplitHeight")
         let pdfEmbeds = EmbeddedPDFWebBridge()
         weak var controller: MarkdownEditorController?
+        var isUnifiedSplit = false
+        var onMeasuredContentHeight: ((CGFloat) -> Void)?
         var imageHandler: MarkdownLocalImages?
         var hasFinishedInitialLoad = false
         var lastMarkdown: String = ""
+        var lastBodyHTML: String = ""
         var lastTitle: String = ""
         var lastInlineTitle: String?
         var lastBaseURL: URL?
@@ -353,13 +467,70 @@ public struct MarkdownWebPreviewView: NSViewRepresentable {
             ))
         }
 
+        func installSplitHeightHandler(in userContentController: WKUserContentController) {
+            isUnifiedSplit = true
+            userContentController.add(self, contentWorld: Self.splitHeightWorld, name: "splitHeight")
+            let script = """
+            const style = document.createElement('style');
+            style.textContent = 'html, body { overflow-y: hidden !important; }';
+            (document.head || document.documentElement).append(style);
+            let pending = false;
+            const measure = () => {
+              const body = document.body;
+              const main = document.querySelector('main');
+              if (!body || !main) return;
+              const cs = getComputedStyle(body);
+              const pad = (parseFloat(cs.paddingTop) || 0) + (parseFloat(cs.paddingBottom) || 0);
+              const height = Math.ceil(main.getBoundingClientRect().height + pad);
+              window.webkit.messageHandlers.splitHeight.postMessage({ height });
+            };
+            const scheduleMeasure = () => {
+              if (pending) return;
+              pending = true;
+              requestAnimationFrame(() => {
+                pending = false;
+                measure();
+              });
+            };
+            const ro = new ResizeObserver(scheduleMeasure);
+            const main = document.querySelector('main');
+            if (main) ro.observe(main);
+            else if (document.body) ro.observe(document.body);
+            window.addEventListener('load', scheduleMeasure);
+            document.addEventListener('toggle', scheduleMeasure, true);
+            globalThis.__pppReportHeight = scheduleMeasure;
+            scheduleMeasure();
+            """
+            userContentController.addUserScript(WKUserScript(
+                source: script,
+                injectionTime: .atDocumentEnd,
+                forMainFrameOnly: true,
+                in: Self.splitHeightWorld
+            ))
+        }
+
+        func reportUnifiedHeight(in webView: WKWebView) {
+            webView.evaluateJavaScript(
+                "globalThis.__pppReportHeight?.(); void 0;",
+                in: nil,
+                in: Self.splitHeightWorld,
+                completionHandler: nil
+            )
+        }
+
         public func userContentController(
             _ userContentController: WKUserContentController,
             didReceive message: WKScriptMessage
         ) {
             guard message.frameInfo.isMainFrame,
-                  let dict = message.body as? [String: Any],
-                  let idx = dict["index"] as? Int,
+                  let dict = message.body as? [String: Any] else { return }
+            if message.name == "splitHeight" {
+                if let height = (dict["height"] as? NSNumber)?.doubleValue {
+                    onMeasuredContentHeight?(CGFloat(height))
+                }
+                return
+            }
+            guard let idx = dict["index"] as? Int,
                   let isOpen = dict["open"] as? Bool else { return }
             if let controller {
                 controller.detailsOpenState[idx] = isOpen
@@ -445,7 +616,12 @@ public struct MarkdownWebPreviewView: NSViewRepresentable {
             pdfEmbeds.install()
             if let slug = pendingHeadingSlug, !slug.isEmpty {
                 pendingHeadingSlug = nil
-                scrollToHeadingIfLoaded(slug: slug, in: webView)
+                if !isUnifiedSplit {
+                    scrollToHeadingIfLoaded(slug: slug, in: webView)
+                }
+            }
+            if isUnifiedSplit {
+                reportUnifiedHeight(in: webView)
             }
             guard let navigation, navigation === diagramNavigation else { return }
             diagramNavigation = nil
@@ -453,12 +629,16 @@ public struct MarkdownWebPreviewView: NSViewRepresentable {
             diagramTask = Task { @MainActor [weak webView] in
                 guard let webView else { return }
                 if renderMath { try? await MathJaxPreview.render(in: webView) }
-                guard renderMermaid, !Task.isCancelled else { return }
-                do {
-                    try await MermaidPreview.render(in: webView)
-                } catch where !Task.isCancelled {
-                    await MermaidPreview.showUnavailable(in: webView)
-                } catch {}
+                if renderMermaid, !Task.isCancelled {
+                    do {
+                        try await MermaidPreview.render(in: webView)
+                    } catch where !Task.isCancelled {
+                        await MermaidPreview.showUnavailable(in: webView)
+                    } catch {}
+                }
+                if self.isUnifiedSplit {
+                    self.reportUnifiedHeight(in: webView)
+                }
             }
         }
 

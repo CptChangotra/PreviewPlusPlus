@@ -36,6 +36,14 @@ extension WorkspaceSessionController {
     public func markdownController(for tabID: UUID) -> MarkdownEditorController {
         if let controller = markdownControllers[tabID] { return controller }
         let controller = MarkdownEditorController()
+        controller.onDetachedEdit = { [weak self] text in
+            guard let self else { return }
+            if let document = self.rtfDocuments[tabID] {
+                self.didEditRTF(document, for: tabID)
+            } else {
+                self.updateMarkdownText(text, for: tabID)
+            }
+        }
         controller.onEditingEnded = { [weak self] in
             guard let self, self.isDocumentDirty(tabID) else { return }
             self.saveDocument(tabID)
@@ -72,6 +80,7 @@ extension WorkspaceSessionController {
 
     public func updateMarkdownText(_ newValue: String, for tabID: UUID) {
         guard let oldValue = markdownTexts[tabID], !oldValue.utf8.elementsEqual(newValue.utf8) else { return }
+        markdownController(for: tabID).recordDetachedEdit(from: oldValue, to: newValue)
         markdownTexts[tabID] = newValue
         markdownDirtyTabs.insert(tabID)
         scheduleAutosave(tabID)
@@ -421,7 +430,7 @@ extension WorkspaceSessionController {
     }
 
     func forgetMarkdownView(for tabID: UUID) {
-        markdownControllers.removeValue(forKey: tabID)
+        markdownControllers.removeValue(forKey: tabID)?.resetUndoHistory()
     }
 
     public func cycleMarkdownViewMode(by delta: Int = 1) {
@@ -531,6 +540,7 @@ extension WorkspaceSessionController {
         if let cached = markdownTexts[tab.id], !cached.isEmpty {
             return String(cached.prefix(2400))
         }
+        if tab.kind == .rtf { return String((rtfDocuments[tab.id]?.text ?? "").prefix(2400)) }
         if let disk = try? String(contentsOf: tab.fileURL, encoding: .utf8) {
             return String(disk.prefix(2400))
         }

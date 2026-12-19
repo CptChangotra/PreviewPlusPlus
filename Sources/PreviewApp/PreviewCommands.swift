@@ -120,7 +120,15 @@ struct PreviewCommands: Commands {
         }
 
         CommandGroup(replacing: .saveItem) {
-            if activeKind != .markdown {
+            if activeKind == .rtf {
+                Group {
+                    Button("Save") { activeSession?.saveActiveDocument() }
+                        .keyboardShortcut("s", modifiers: .command)
+                    Button("Save As…") { activeSession?.saveActiveDocumentAs() }
+                        .keyboardShortcut("s", modifiers: [.command, .shift])
+                }
+                .disabled(activeSession?.canEditActiveRTF != true)
+            } else if activeKind != .markdown {
                 Button("Export as PDF…") {
                     activeSession?.exportActiveDocumentAsPDF()
                 }
@@ -194,7 +202,7 @@ struct PreviewCommands: Commands {
                 activeSession?.openFind()
             }
             .keyboardShortcut("f", modifiers: .command)
-            .disabled(activeKind != .pdf && activeKind != .markdown && activeKind != .image)
+            .disabled(activeKind != .pdf && activeKind?.isEditableText != true && activeKind != .image)
 
             Button("Find in Workspace…") {
                 activeSession?.isWorkspaceContentSearchPresented = true
@@ -206,13 +214,13 @@ struct PreviewCommands: Commands {
                 activeSession?.findNext()
             }
             .keyboardShortcut("g", modifiers: .command)
-            .disabled(activeKind != .pdf && activeKind != .markdown && activeKind != .image)
+            .disabled(activeKind != .pdf && activeKind?.isEditableText != true && activeKind != .image)
 
             Button("Find Previous") {
                 activeSession?.findPrevious()
             }
             .keyboardShortcut("g", modifiers: [.command, .shift])
-            .disabled(activeKind != .pdf && activeKind != .markdown && activeKind != .image)
+            .disabled(activeKind != .pdf && activeKind?.isEditableText != true && activeKind != .image)
         }
 
         CommandMenu("Panes") {
@@ -440,52 +448,23 @@ struct PreviewCommands: Commands {
             .disabled(activeKind != .pdf)
         }
 
-        CommandMenu("Markdown") {
-            Button("Cycle View Mode (Edit / Split / Preview)") {
-                activeSession?.cycleMarkdownViewMode()
+        CommandMenu(activeKind == .rtf ? "Rich Text" : "Markdown") {
+            if activeKind == .rtf {
+                Group {
+                    Button("Bold") { activeSession?.formatRTF(.bold) }
+                        .keyboardShortcut("b", modifiers: [.command, .shift])
+                    Button("Italic") { activeSession?.formatRTF(.italic) }
+                        .keyboardShortcut("i", modifiers: .command)
+                    Button("Underline") { activeSession?.formatRTF(.underline) }
+                        .keyboardShortcut("u", modifiers: .command)
+                    Divider()
+                    Button("Show Fonts") { activeSession?.formatRTF(.fonts) }
+                    Button("Text Color…") { activeSession?.formatRTF(.color) }
+                }
+                .disabled(activeSession?.canEditActiveRTF != true)
+            } else {
+                markdownCommands
             }
-            .keyboardShortcut("p", modifiers: [.command, .shift])
-            .disabled(activeKind != .markdown)
-
-            Button("Auto-Format Document") {
-                activeSession?.autoFormatActiveMarkdown()
-            }
-            .keyboardShortcut("f", modifiers: [.command, .option, .shift])
-            .disabled(activeKind != .markdown && activeKind != .json)
-
-            Divider()
-
-            Button("Bold (Apply / Arm Selection)") {
-                activeSession?.triggerMarkdownFormat(.bold)
-            }
-            .keyboardShortcut("b", modifiers: [.command, .shift])
-            .disabled(activeKind != .markdown)
-
-            Button("Italic (Apply / Arm Selection)") {
-                activeSession?.triggerMarkdownFormat(.italic)
-            }
-            .keyboardShortcut("i", modifiers: .command)
-            .disabled(activeKind != .markdown)
-
-            Button("Inline Code (Apply / Arm Selection)") {
-                activeSession?.triggerMarkdownFormat(.inlineCode)
-            }
-            .keyboardShortcut("c", modifiers: [.command, .shift])
-            .disabled(activeKind != .markdown)
-
-            Divider()
-
-            Button("Checklist (- [ ] )") {
-                activeSession?.activeMarkdownController?.insertPrefixAtCurrentLine("- [ ] ")
-            }
-            .keyboardShortcut("l", modifiers: [.command, .shift])
-            .disabled(activeKind != .markdown)
-
-            Button("Insert Table") {
-                activeSession?.activeMarkdownController?.insertSnippet("\n| Column 1 | Column 2 |\n| --- | --- |\n|  |  |\n")
-            }
-            .keyboardShortcut("k", modifiers: [.command, .shift])
-            .disabled(activeKind != .markdown)
         }
 
         CommandGroup(after: .toolbar) {
@@ -663,5 +642,54 @@ struct PreviewCommands: Commands {
             Button("AI Features (coming soon! let vaasu know you want it!)") {}
                 .disabled(true)
         }
+    }
+
+    @ViewBuilder
+    private var markdownCommands: some View {
+        Button("Cycle View Mode (Edit / Split / Preview)") {
+            activeSession?.cycleMarkdownViewMode()
+        }
+        .keyboardShortcut("p", modifiers: [.command, .shift])
+        .disabled(activeKind != .markdown)
+
+        Button("Auto-Format Document") {
+            activeSession?.autoFormatActiveMarkdown()
+        }
+        .keyboardShortcut("f", modifiers: [.command, .option, .shift])
+        .disabled(activeKind != .markdown && activeKind != .json)
+
+        Divider()
+
+        Button("Bold (Apply / Arm Selection)") {
+            activeSession?.triggerMarkdownFormat(.bold)
+        }
+        .keyboardShortcut("b", modifiers: [.command, .shift])
+        .disabled(activeKind != .markdown)
+
+        Button("Italic (Apply / Arm Selection)") {
+            activeSession?.triggerMarkdownFormat(.italic)
+        }
+        .keyboardShortcut("i", modifiers: .command)
+        .disabled(activeKind != .markdown)
+
+        Button("Inline Code (Apply / Arm Selection)") {
+            activeSession?.triggerMarkdownFormat(.inlineCode)
+        }
+        .keyboardShortcut("c", modifiers: [.command, .shift])
+        .disabled(activeKind != .markdown)
+
+        Divider()
+
+        Button("Checklist (- [ ] )") {
+            activeSession?.activeMarkdownController?.insertPrefixAtCurrentLine("- [ ] ")
+        }
+        .keyboardShortcut("l", modifiers: [.command, .shift])
+        .disabled(activeKind != .markdown)
+
+        Button("Insert Table") {
+            activeSession?.activeMarkdownController?.insertSnippet("\n| Column 1 | Column 2 |\n| --- | --- |\n|  |  |\n")
+        }
+        .keyboardShortcut("k", modifiers: [.command, .shift])
+        .disabled(activeKind != .markdown)
     }
 }

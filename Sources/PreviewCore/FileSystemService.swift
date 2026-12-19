@@ -191,6 +191,12 @@ public struct FileSystemService: Sendable {
         return candidate.standardizedFileURL
     }
 
+    public func createRTFDocument(named baseName: String = "Untitled", in directoryURL: URL) throws -> URL {
+        let candidate = uniqueDocumentURL(named: baseName, extension: "rtf", in: directoryURL)
+        try RTFDocument.emptyData().write(to: candidate, options: .withoutOverwriting)
+        return candidate
+    }
+
     /// Creates a new Markdown note in the given directory without overwriting existing files.
     public func createMarkdownNote(named baseName: String = "Untitled", in directoryURL: URL) throws -> URL {
         let candidate = uniqueDocumentURL(named: baseName, extension: "md", in: directoryURL)

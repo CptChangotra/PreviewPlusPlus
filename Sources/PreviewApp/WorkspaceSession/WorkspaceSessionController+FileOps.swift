@@ -6,15 +6,16 @@ import PreviewMarkdown
 extension WorkspaceSessionController {
     // MARK: - Workspace File Changes
 
-    func receiveDirectoryDrop(_ url: URL, into folder: URL?) async {
+    @discardableResult
+    func receiveDirectoryDrop(_ url: URL, into folder: URL?) async -> URL? {
         let file = url.standardizedFileURL
         guard file.isFileURL else {
             showStatus("Drop a local file to add it to the workspace.")
-            return
+            return nil
         }
         guard activeGroup == nil, let root = workspace.rootURL else {
             addDroppedFileReference(file)
-            return
+            return nil
         }
 
         let target = folder ?? root
@@ -35,16 +36,18 @@ extension WorkspaceSessionController {
                 }.value
                 coordinator.rememberWorkspaceFile(destination)
             }
-            guard workspace.id == workspaceID, workspace.rootURL == root, activeGroup == nil else { return }
+            guard workspace.id == workspaceID, workspace.rootURL == root, activeGroup == nil else { return nil }
             expandAncestors(of: destination)
             refreshFileTree()
             if destination != file {
                 let action = isWorkspaceFile ? "Moved" : "Copied"
                 showStatus("\(action) \(file.lastPathComponent) to \(target.lastPathComponent)")
             }
+            return destination
         } catch {
-            guard workspace.id == workspaceID, workspace.rootURL == root, activeGroup == nil else { return }
+            guard workspace.id == workspaceID, workspace.rootURL == root, activeGroup == nil else { return nil }
             showStatus("Could not add \(file.lastPathComponent). \(error.localizedDescription)", duration: 6)
+            return nil
         }
     }
 
@@ -60,20 +63,28 @@ extension WorkspaceSessionController {
             showStatus("This file type cannot be added to the workspace.")
             return
         }
-        if kind == .unsupported {
+        if kind == .unsupported || kind == .rtf {
+            let shouldOpen = kind == .rtf && (openInTab || targetPaneID != nil)
+            func openDroppedDocument(_ url: URL) {
+                openFile(url, inNewTab: targetPaneID == nil && openInTab,
+                         allowOutsideWorkspacePrompt: false, targetPaneID: targetPaneID)
+            }
             guard activeGroup == nil, let root = workspace.rootURL else {
-                addDroppedFileReference(file)
+                if shouldOpen { openDroppedDocument(file) } else { addDroppedFileReference(file) }
                 return
             }
             // A pane drop can add a file, but must never move an existing file out of its folder.
             if folder == nil, isURLInsideWorkspaceFolder(file, rootURL: root) {
                 expandAncestors(of: file)
+                if shouldOpen { openDroppedDocument(file) }
                 return
             }
             let workspaceID = workspace.id
             Task {
                 guard workspace.id == workspaceID, workspace.rootURL == root, activeGroup == nil else { return }
-                await receiveDirectoryDrop(file, into: folder)
+                if let destination = await receiveDirectoryDrop(file, into: folder), shouldOpen {
+                    openDroppedDocument(destination)
+                }
             }
             return
         }

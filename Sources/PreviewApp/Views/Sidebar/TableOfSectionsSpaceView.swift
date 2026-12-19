@@ -216,7 +216,7 @@ struct TableOfSectionsSpaceView: View {
                 SectionNode(id: "epub-\(idx):\(ch.title)", title: ch.title, level: 0, pageIndex: nil, chapterIndex: idx)
             }
 
-        case .text, .json, .image, .graph, .unsupported:
+        case .text, .rtf, .json, .image, .graph, .unsupported:
             return []
         }
     }
