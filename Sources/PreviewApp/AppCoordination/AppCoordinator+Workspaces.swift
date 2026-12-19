@@ -42,7 +42,7 @@ extension AppCoordinator {
             }
             return destination
         }
-        let sourceVersion = try DocumentFileVersion.read(at: source)
+        let sourceVersion = try openDocumentVersion(at: source)
         try FileManager.default.moveItem(at: source, to: destination)
         do {
             try store.replaceFilePath(source, with: destination, importedInto: workspaceID)
@@ -61,13 +61,21 @@ extension AppCoordinator {
         return destination
     }
 
+    // Only open documents need conflict tracking. Avoid hashing large archives on the main thread.
+    private func openDocumentVersion(at source: URL) throws -> DocumentFileVersion? {
+        guard sessions.values.contains(where: { session in
+            session.tabs.contains { $0.filePath == source.path }
+        }) else { return nil }
+        return try DocumentFileVersion.read(at: source)
+    }
+
     func renameWorkspaceItem(_ source: URL, to newName: String) throws -> URL {
         let stdSource = source.standardizedFileURL
         var isDir: ObjCBool = false
         guard FileManager.default.fileExists(atPath: stdSource.path, isDirectory: &isDir) else {
             throw FileOperationError.sourceMissing
         }
-        let sourceVersion: DocumentFileVersion? = isDir.boolValue ? nil : (try? DocumentFileVersion.read(at: stdSource))
+        let sourceVersion: DocumentFileVersion? = isDir.boolValue ? nil : (try? openDocumentVersion(at: stdSource))
         let result = FileOperationsService().renameItem(at: stdSource, to: newName)
         let destination = try result.get()
         guard destination.path != stdSource.path else { return destination }

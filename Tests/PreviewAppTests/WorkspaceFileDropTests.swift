@@ -94,6 +94,98 @@ final class WorkspaceFileDropTests: XCTestCase {
     }
 
     @MainActor
+    func testZIPDropCopiesIntoFolderWithoutOpeningOrIndexingAndCanMoveWithinWorkspace() async throws {
+        try await withAsyncWorkspace { session, _, directory in
+            let root = try XCTUnwrap(session.workspace.rootURL)
+            let folder = root.appendingPathComponent("Archives", isDirectory: true)
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+            let source = directory.appendingPathComponent("Lecture.ZIP")
+            let destination = folder.appendingPathComponent(source.lastPathComponent)
+            let bytes = Data([0x50, 0x4b, 0x05, 0x06] + Array(repeating: 0, count: 18))
+            try bytes.write(to: source)
+            let note = root.appendingPathComponent("Notes.md")
+            try Data().write(to: note)
+            session.openFile(note)
+            let tabID = try XCTUnwrap(session.activeTab?.id)
+
+            await session.receiveDirectoryDrop(source, into: folder)
+
+            XCTAssertEqual(try Data(contentsOf: source), bytes)
+            XCTAssertEqual(try Data(contentsOf: destination), bytes)
+            let row = try XCTUnwrap(session.fileTree.first { $0.url == folder }?.children.first)
+            XCTAssertEqual(row.url, destination)
+            XCTAssertEqual(row.kind, .unsupported)
+            XCTAssertFalse(row.isDirectory)
+            XCTAssertFalse(row.canOpen)
+            XCTAssertTrue(try XCTUnwrap(session.fileTree.first { $0.url == note }).canOpen)
+            XCTAssertTrue(session.isFolderExpanded(folder))
+            XCTAssertEqual(session.workspaceFileNames, ["Notes.md"])
+            XCTAssertEqual(session.tabs.map(\.id), [tabID])
+
+            try Data("replacement".utf8).write(to: source)
+            await session.receiveDirectoryDrop(source, into: folder)
+            XCTAssertEqual(try Data(contentsOf: destination), bytes)
+            session.setFolderExpanded(false, at: folder)
+            session.receiveDroppedFile(destination, openInTab: true)
+            XCTAssertTrue(session.isFolderExpanded(folder))
+            XCTAssertEqual(session.tabs.map(\.id), [tabID])
+            XCTAssertEqual(try Data(contentsOf: destination), bytes)
+            await session.receiveDirectoryDrop(destination, into: nil)
+            XCTAssertFalse(FileManager.default.fileExists(atPath: destination.path))
+            XCTAssertEqual(try Data(contentsOf: root.appendingPathComponent(source.lastPathComponent)), bytes)
+        }
+    }
+
+    @MainActor
+    func testWindowDropCopiesExtensionlessFileWithoutOpeningTab() async throws {
+        try await withAsyncWorkspace { session, _, directory in
+            let root = try XCTUnwrap(session.workspace.rootURL)
+            let source = directory.appendingPathComponent("LICENSE")
+            let bytes = Data("fixture".utf8)
+            try bytes.write(to: source)
+            let destination = root.appendingPathComponent(source.lastPathComponent)
+            XCTAssertTrue(WorkspaceFileDrop.accept([NSItemProvider(object: source as NSURL)], in: session, openInTab: true))
+            try await waitForFile(destination, in: session)
+            XCTAssertEqual(try Data(contentsOf: source), bytes)
+            XCTAssertEqual(try Data(contentsOf: destination), bytes)
+            XCTAssertTrue(session.tabs.isEmpty)
+            session.refreshFileTree()
+            XCTAssertEqual(session.fileTree.map(\.kind), [.unsupported])
+            XCTAssertTrue(session.workspaceFileNames.isEmpty)
+        }
+    }
+
+    @MainActor
+    func testUnsupportedDropsInGroupsAndFolderlessWorkspacesKeepReferencesOnly() async throws {
+        try await withAsyncWorkspace { session, coordinator, directory in
+            let file = directory.appendingPathComponent("Data.zip")
+            try Data().write(to: file)
+            let group = coordinator.createGroup(name: "Files", workspaceID: session.workspace.id, color: .slate)
+            session.switchToGroup(group)
+            await session.receiveDirectoryDrop(file, into: nil)
+            XCTAssertEqual(session.fileTree.map(\.url), [file])
+            XCTAssertEqual(try coordinator.store.fetchGroups().first { $0.id == group.id }?.filePaths, [file.path])
+            XCTAssertTrue(session.tabs.isEmpty)
+
+            let workspace = coordinator.createWorkspace(name: "References", color: .slate, rootURL: nil)
+            session.switchWorkspace(to: workspace)
+            await session.receiveDirectoryDrop(file, into: nil)
+            await session.receiveDirectoryDrop(directory, into: nil)
+            XCTAssertEqual(session.fileTree.map(\.url), [file])
+            XCTAssertEqual(try coordinator.store.fetchExternalFilePaths(for: workspace.id), [file.path])
+            XCTAssertTrue(session.tabs.isEmpty)
+
+            let independent = WorkspaceSessionController(
+                workspace: Workspace(name: "Independent"), coordinator: coordinator, isTemporaryWindow: true
+            )
+            await independent.receiveDirectoryDrop(file, into: nil)
+            XCTAssertEqual(independent.fileTree.map(\.url), [file])
+            XCTAssertTrue(independent.tabs.isEmpty)
+            XCTAssertTrue(try coordinator.store.fetchExternalFilePaths(for: independent.workspace.id).isEmpty)
+        }
+    }
+
+    @MainActor
     private func mountSidebar(_ session: WorkspaceSessionController, coordinator: AppCoordinator,
                               frames: DropTargetFramesBox) -> NSWindow {
         let window = NSWindow(contentRect: CGRect(x: 80, y: 100, width: 350, height: 500),

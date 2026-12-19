@@ -8,17 +8,12 @@ extension WorkspaceSessionController {
 
     func receiveDirectoryDrop(_ url: URL, into folder: URL?) async {
         let file = url.standardizedFileURL
-        let kind = DocumentKind.detect(for: file)
-        guard file.isFileURL, kind != .unsupported, kind != .graph else {
-            showStatus("This file type cannot be added to the workspace.")
+        guard file.isFileURL else {
+            showStatus("Drop a local file to add it to the workspace.")
             return
         }
         guard activeGroup == nil, let root = workspace.rootURL else {
-            if activeGroup != nil || coordinator.isPersistedWorkspace(workspace.id) {
-                addDroppedFileReference(file)
-            } else {
-                receiveDroppedFile(file, openInTab: true)
-            }
+            addDroppedFileReference(file)
             return
         }
 
@@ -61,8 +56,25 @@ extension WorkspaceSessionController {
     ) {
         let file = url.standardizedFileURL
         let kind = DocumentKind.detect(for: file)
-        guard file.isFileURL, kind != .unsupported, kind != .graph else {
+        guard file.isFileURL, kind != .graph else {
             showStatus("This file type cannot be added to the workspace.")
+            return
+        }
+        if kind == .unsupported {
+            guard activeGroup == nil, let root = workspace.rootURL else {
+                addDroppedFileReference(file)
+                return
+            }
+            // A pane drop can add a file, but must never move an existing file out of its folder.
+            if folder == nil, isURLInsideWorkspaceFolder(file, rootURL: root) {
+                expandAncestors(of: file)
+                return
+            }
+            let workspaceID = workspace.id
+            Task {
+                guard workspace.id == workspaceID, workspace.rootURL == root, activeGroup == nil else { return }
+                await receiveDirectoryDrop(file, into: folder)
+            }
             return
         }
         if kind == .pdf {
@@ -117,6 +129,11 @@ extension WorkspaceSessionController {
     }
 
     private func addDroppedFileReference(_ file: URL) {
+        let kind = DocumentKind.detect(for: file)
+        if kind == .unsupported, (try? file.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) != true {
+            showStatus("Drop a regular file to add it to the workspace.")
+            return
+        }
         if activeGroup != nil {
             addFileToActiveGroup(file)
         } else if coordinator.isPersistedWorkspace(workspace.id) {
@@ -130,6 +147,13 @@ extension WorkspaceSessionController {
                     return
                 }
             }
+        } else if kind == .unsupported {
+            // Independent windows have no persistent workspace or destination folder.
+            if isWorkspaceAutoOpenActive { becomeIndependentWindow() }
+            if !externalFilePaths.contains(file.path) { externalFilePaths.append(file.path) }
+        } else if kind == .pdf {
+            receiveDroppedPDF(file, targetPaneID: nil)
+            return
         } else {
             openFile(file, inNewTab: true, allowOutsideWorkspacePrompt: false)
             return

@@ -56,7 +56,7 @@ public struct FileSystemService: Sendable {
         }
     }
 
-    /// Builds a sorted file tree of directories and supported documents (.pdf, .md, images).
+    /// Builds the sidebar tree, including files that Preview++ cannot open.
     public func buildTree(
         at rootURL: URL,
         maxDepth: Int = 8,
@@ -99,10 +99,8 @@ public struct FileSystemService: Sendable {
                 nodes.append(FileTreeNode(url: item, isDirectory: true, kind: .unsupported, children: children))
             } else {
                 let kind = DocumentKind.detect(for: item)
-                guard kind != .unsupported else { continue }
-                let normalizedPath = item.standardizedFileURL.path
                 if let filterTag, filterTag != .none {
-                    guard tagMap[normalizedPath] == filterTag else { continue }
+                    guard tagMap[item.standardizedFileURL.path] == filterTag else { continue }
                 }
                 nodes.append(FileTreeNode(url: item, isDirectory: false, kind: kind))
             }
@@ -163,7 +161,7 @@ public struct FileSystemService: Sendable {
         for node in nodes {
             if node.isDirectory {
                 collectFiles(in: node.children, into: &output)
-            } else {
+            } else if node.canOpen {
                 output.append(node.url)
             }
         }
