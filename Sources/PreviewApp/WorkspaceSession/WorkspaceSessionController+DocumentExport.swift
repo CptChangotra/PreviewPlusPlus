@@ -24,7 +24,7 @@ extension WorkspaceSessionController {
                 imageView.image = image
                 NSPrintOperation(view: imageView).run()
             }
-        case .epub, .graph, .unsupported:
+        case .text, .json, .epub, .graph, .unsupported:
             break
         }
     }

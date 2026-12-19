@@ -168,7 +168,7 @@ extension WorkspaceSessionController {
             return NavigationLocation(filePath: filePath, pageIndex: tab.pdfPageIndex)
         case .epub:
             return NavigationLocation(filePath: filePath, chapterIndex: epubChapterIndices[tabID, default: 0])
-        case .markdown:
+        case .markdown, .text, .json:
             let loc = markdownController(for: tabID).textView?.selectedRange().location ?? 0
             return NavigationLocation(filePath: filePath, cursorLocation: loc)
         case .image, .unsupported:

@@ -38,7 +38,7 @@ extension WorkspaceSessionController {
         let root = group == nil ? workspace.rootURL : nil
         let additional = (group?.filePaths ?? externalFilePaths).map { URL(fileURLWithPath: $0) }
         var buffers: [URL: String] = [:]
-        for tab in tabs where tab.kind == .markdown {
+        for tab in tabs where tab.kind.isEditableText {
             buffers[tab.fileURL] = markdownTexts[tab.id]
         }
         return (root, tabs.map(\.fileURL) + additional, buffers)
@@ -56,7 +56,7 @@ extension WorkspaceSessionController {
         case .filename:
             break
         case .markdown(let range):
-            if markdownViewMode(for: tab.id) == .preview { setMarkdownViewMode(.split, for: tab.id) }
+            if tab.kind == .markdown, markdownViewMode(for: tab.id) == .preview { setMarkdownViewMode(.split, for: tab.id) }
             isFindPresented = false
             markdownController(for: tab.id).revealTextMatch(range)
         case .epub(let chapter, let request):
@@ -88,7 +88,7 @@ extension WorkspaceSessionController {
     }
 
     public func openFind() {
-        guard let tab = activeTab, [.pdf, .markdown, .image].contains(tab.kind) else { return }
+        guard let tab = activeTab, [.pdf, .markdown, .text, .json, .image].contains(tab.kind) else { return }
         if tab.kind == .markdown, markdownViewMode(for: tab.id) == .preview {
             setMarkdownViewMode(.split, for: tab.id)
         }

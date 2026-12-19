@@ -231,7 +231,7 @@ extension WorkspaceSessionController {
             filePath: url.path,
             pageIndex: kind == .pdf ? 0 : nil,
             chapterIndex: kind == .epub ? 0 : nil,
-            cursorLocation: kind == .markdown ? 0 : nil
+            cursorLocation: kind.isEditableText ? 0 : nil
         )
         history.visit(incoming)
         tabHistories[replacement.id] = history
@@ -464,7 +464,7 @@ extension WorkspaceSessionController {
                     scheduleDigestIfNeeded(for: tabID, url: tab.fileURL, version: version)
                     scheduleCleanPDFSnapshot(for: tabID)
                 }
-            case .markdown:
+            case .markdown, .text, .json:
                 guard markdownTexts[tabID] == nil else { return }
                 let (content, version) = try DocumentFileVersion.checkedRead(at: tab.fileURL) {
                     try coordinator.fileSystem.readMarkdown(at: tab.fileURL)
@@ -538,7 +538,7 @@ extension WorkspaceSessionController {
                 documentVersions[tabID] = version
                 scheduleDigestIfNeeded(for: tabID, url: tab.fileURL, version: version)
                 scheduleCleanPDFSnapshot(for: tabID)
-            case .markdown:
+            case .markdown, .text, .json:
                 let (content, version) = try DocumentFileVersion.checkedRead(at: tab.fileURL) {
                     try coordinator.fileSystem.readMarkdown(at: tab.fileURL)
                 }

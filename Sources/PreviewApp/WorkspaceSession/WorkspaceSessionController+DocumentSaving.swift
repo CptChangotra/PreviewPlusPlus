@@ -62,7 +62,7 @@ extension WorkspaceSessionController {
                     documentSaveErrors.removeValue(forKey: tabID)
                     showStatus("Reloaded “\(tab.title)” from disk")
                     return
-                case .markdown:
+                case .markdown, .text, .json:
                     let (content, verified) = try DocumentFileVersion.checkedRead(at: tab.fileURL) {
                         try coordinator.fileSystem.readMarkdown(at: tab.fileURL)
                     }
@@ -154,7 +154,7 @@ extension WorkspaceSessionController {
                     throw DocumentFileError.changed
                 }
             }
-        case .markdown:
+        case .markdown, .text, .json:
             guard let content = markdownTexts[tab.id] else { throw CocoaError(.fileWriteUnknown) }
             try content.write(to: url, atomically: true, encoding: .utf8)
         default:
@@ -202,9 +202,10 @@ extension WorkspaceSessionController {
         case .pdf:
             guard pdfDocuments[tab.id]?.isLocked == false else { return false }
             panel.allowedContentTypes = [.pdf]
-        case .markdown:
+        case .markdown, .text, .json:
             guard markdownTexts[tab.id] != nil else { return false }
-            panel.allowedContentTypes = [UTType(filenameExtension: "md") ?? .plainText]
+            let ext = tab.kind == .json ? "json" : (tab.kind == .text ? "txt" : "md")
+            panel.allowedContentTypes = [UTType(filenameExtension: ext) ?? .plainText]
         default:
             return false
         }

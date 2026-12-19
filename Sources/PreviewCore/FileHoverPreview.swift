@@ -67,7 +67,7 @@ public final class FileHoverPreview {
             if let image = makeImagePreviewView(for: file, frame: frame) {
                 return image
             }
-        case .markdown:
+        case .markdown, .text, .json:
             if let text = makePlainTextPreviewView(for: file, frame: frame) {
                 return text
             }

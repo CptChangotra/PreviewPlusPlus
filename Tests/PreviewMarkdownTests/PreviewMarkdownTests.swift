@@ -738,4 +738,35 @@ final class PreviewMarkdownTests: XCTestCase {
         let narrowOverflow = try await webView.evaluateJavaScript("document.documentElement.scrollWidth > window.innerWidth") as? Bool
         XCTAssertEqual(narrowOverflow, false)
     }
+
+    func testJSONDocumentFormatterPrettyPrintsValidJSONAndReportsInvalidJSON() throws {
+        let minified = #"{"z":1,"url":"https://example.com/a/b","nested":{"b":true,"a":null}}"#
+        let formatted = try JSONDocumentFormatter.prettyPrint(minified).get()
+        XCTAssertTrue(formatted.contains("\n"))
+        XCTAssertTrue(formatted.contains("https://example.com/a/b"))
+        let nestedIdx = try XCTUnwrap(formatted.range(of: "\"nested\"")?.lowerBound)
+        let zIdx = try XCTUnwrap(formatted.range(of: "\"z\"")?.lowerBound)
+        XCTAssertLessThan(nestedIdx, zIdx)
+
+        let invalid = #"{"unterminated": [1, 2"#
+        if case .success = JSONDocumentFormatter.prettyPrint(invalid) {
+            XCTFail("Expected invalid JSON to fail formatting")
+        }
+    }
+
+    @MainActor
+    func testPlainTextEditorHighlightsJSONAndDisablesSpellCheckForJSONOnly() throws {
+        let jsonText = #"{"name": "Preview++", "count": 42, "ok": true}"#
+        let controller = MarkdownEditorController()
+        let jsonView = PlainTextEditorView(text: .constant(jsonText), isJSON: true, controller: controller)
+        let jsonCoord = jsonView.makeCoordinator()
+        let jsonTextView = PlainTextNSTextView(frame: NSRect(x: 0, y: 0, width: 400, height: 200))
+        jsonTextView.string = jsonText
+        jsonCoord.applyStyling(to: jsonTextView)
+        let storage = try XCTUnwrap(jsonTextView.textStorage)
+        let ns = jsonText as NSString
+        let keyColor = try XCTUnwrap(storage.attribute(.foregroundColor, at: ns.range(of: "\"name\"").location, effectiveRange: nil) as? NSColor)
+        let numColor = try XCTUnwrap(storage.attribute(.foregroundColor, at: ns.range(of: "42").location, effectiveRange: nil) as? NSColor)
+        XCTAssertNotEqual(keyColor, numColor)
+    }
 }

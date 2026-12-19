@@ -18,7 +18,7 @@ extension WorkspaceWindowView {
             let isFocusedPane = session.uiState.focusedPaneID == pane.id
 
             VStack(spacing: 0) {
-                if isFocusedPane && session.isFindPresented && [.pdf, .markdown, .image].contains(tab.kind) {
+                if isFocusedPane && session.isFindPresented && [.pdf, .markdown, .text, .json, .image].contains(tab.kind) {
                     documentFindBar.padding(8)
                 }
                 let marks = session.pdfRedactions[tab.id] ?? []
@@ -147,6 +147,29 @@ extension WorkspaceWindowView {
             .onChange(of: session.findMatchIndex) { _, _ in
                 if isFocusedPane {
                     showMarkdownFindMatch(session.markdownFindMatches(in: markdownBinding.wrappedValue), in: tab.id)
+                }
+            }
+            .id(tab.id)
+
+        case .text, .json:
+            let textBinding = Binding<String>(
+                get: { session.markdownTexts[tab.id] ?? "" },
+                set: { session.updateMarkdownText($0, for: tab.id) }
+            )
+            PlainTextWorkspaceView(
+                text: textBinding,
+                isJSON: tab.kind == .json,
+                controller: session.markdownController(for: tab.id),
+                onDocumentClick: { focusClickedPane(pane.id) }
+            )
+            .onChange(of: isFocusedPane ? session.markdownFindMatches(in: textBinding.wrappedValue) : [], initial: true) { _, matches in
+                guard isFocusedPane else { return }
+                session.findMatchCount = matches.count
+                showMarkdownFindMatch(matches, in: tab.id)
+            }
+            .onChange(of: session.findMatchIndex) { _, _ in
+                if isFocusedPane {
+                    showMarkdownFindMatch(session.markdownFindMatches(in: textBinding.wrappedValue), in: tab.id)
                 }
             }
             .id(tab.id)

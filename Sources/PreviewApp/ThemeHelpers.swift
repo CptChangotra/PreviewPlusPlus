@@ -210,6 +210,10 @@ struct FileTypeIconView: View {
             return "doc.richtext.fill"
         case .markdown:
             return "doc.text.fill"
+        case .text:
+            return "doc.plaintext.fill"
+        case .json:
+            return "curlybraces"
         case .epub:
             return "book.closed.fill"
         case .image:

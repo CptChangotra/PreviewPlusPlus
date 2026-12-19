@@ -191,10 +191,11 @@ struct TabSwitcherOverlayView: View {
                             .controlSize(.small)
                     }
 
-                case .markdown:
+                case .markdown, .text, .json:
                     let excerpt = session.markdownExcerpt(for: tab)
+                    let emptyLabel = tab.kind == .json ? "(Empty JSON file)" : (tab.kind == .text ? "(Empty text file)" : "(Empty Markdown note)")
                     ScrollView {
-                        Text(excerpt.isEmpty ? "(Empty Markdown note)" : excerpt)
+                        Text(excerpt.isEmpty ? emptyLabel : excerpt)
                             .font(.system(size: 12, design: .monospaced))
                             .foregroundStyle(excerpt.isEmpty ? .secondary : .primary)
                             .frame(maxWidth: .infinity, alignment: .leading)
