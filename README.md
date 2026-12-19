@@ -288,3 +288,10 @@ swift build -c release
 DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer swift test
 ./scripts/install.sh
 ```
+
+## License
+
+- **New releases (AI/MCP & current):** Licensed under [GPL-3.0-or-later](LICENSE).
+- **Previous offline releases:** Versions up to `<LAST_MIT_VERSION>` (commit `<COMMIT_HASH>`) remain under the MIT License.
+- **Trademarks:** The Preview++ name, logo, and app icon are reserved—see [TRADEMARKS.md](TRADEMARKS.md).
+- **Third-party libraries:** Includes `swift-markdown` (Apache 2.0)—see [NOTICE](NOTICE).
