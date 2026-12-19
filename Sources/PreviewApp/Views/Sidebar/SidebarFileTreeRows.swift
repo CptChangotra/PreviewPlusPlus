@@ -182,7 +182,7 @@ struct FileTreeRow: View {
                     let modifiers = NSEvent.modifierFlags
                     session.isSidebarInteractionActive = true
                     session.handleSidebarSelectionClick(for: node, modifiers: modifiers)
-                    if !modifiers.contains(.shift) && !modifiers.contains(.option) {
+                    if node.canOpen && !modifiers.contains(.shift) && !modifiers.contains(.option) {
                         session.openFile(node.url, inNewTab: modifiers.contains(.command))
                     }
                 } label: {
@@ -190,7 +190,7 @@ struct FileTreeRow: View {
                         Spacer().frame(width: 10)
                         Text(node.url.deletingPathExtension().lastPathComponent)
                             .font(.system(size: 12.5))
-                            .foregroundStyle(isHovered ? AppSurfaceColors.sidebarLabelHovered : AppSurfaceColors.sidebarLabel)
+                            .foregroundStyle(fileLabelColor)
                             .lineLimit(1)
                         Spacer(minLength: 4)
                         if tag != .none {
@@ -200,7 +200,10 @@ struct FileTreeRow: View {
                                 .help(tag.displayName)
                         }
 
-                        FileExtensionBadgeView(url: node.url)                    }
+                        FileExtensionBadgeView(url: node.url)
+                            .lineLimit(1)
+                            .opacity(node.canOpen ? 1 : 0.7)
+                    }
                     .padding(.leading, CGFloat(depth) * 14 + 6)
                     .padding(.trailing, 8)
                     .padding(.vertical, 4.5)
@@ -215,9 +218,10 @@ struct FileTreeRow: View {
                     frameBox.rect = frame
                 }
                 .accessibilityLabel(node.name)
+                .accessibilityHint(node.canOpen ? "" : "Preview++ can’t open this file type.")
                 .modifier(CommandFileHoverPreview(url: node.url))
                 .background {
-                    if isHovered {
+                    if node.canOpen && isHovered {
                         MiddleClickAction {
                             session.isSidebarInteractionActive = true
                             session.openFile(node.url, inNewTab: true)
@@ -231,6 +235,11 @@ struct FileTreeRow: View {
                 }
             }
         }
+    }
+
+    private var fileLabelColor: Color {
+        guard node.canOpen else { return Color(nsColor: .disabledControlTextColor) }
+        return isHovered ? AppSurfaceColors.sidebarLabelHovered : AppSurfaceColors.sidebarLabel
     }
 
     private var rowBackground: some View {

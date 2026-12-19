@@ -2,7 +2,7 @@ import Foundation
 
 // MARK: - File Tree Node
 
-/// Lightweight representation of a workspace folder or supported file for the left sidebar.
+/// Lightweight representation of a workspace folder or file for the left sidebar.
 public struct FileTreeNode: Identifiable, Hashable, Sendable {
     public let id: String
     public let url: URL
@@ -10,6 +10,8 @@ public struct FileTreeNode: Identifiable, Hashable, Sendable {
     public let isDirectory: Bool
     public let kind: DocumentKind
     public var children: [FileTreeNode]
+
+    public var canOpen: Bool { !isDirectory && kind != .unsupported }
 
     public init(
         url: URL,

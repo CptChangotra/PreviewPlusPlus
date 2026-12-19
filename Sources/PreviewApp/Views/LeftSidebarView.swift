@@ -137,12 +137,12 @@ struct LeftSidebarView: View {
                 ContentUnavailableView(
                     session.activeGroup != nil
                         ? (session.uiState.activeTagFilter == nil ? "Empty Group" : "No Matching Files")
-                        : (session.uiState.activeTagFilter == nil ? "No Supported Files" : "No Matching Files"),
+                        : (session.uiState.activeTagFilter == nil ? "Empty Folder" : "No Matching Files"),
                     systemImage: session.activeGroup != nil ? "rectangle.stack" : "folder",
                     description: Text(
                         session.activeGroup != nil
-                            ? "Open or add PDFs, Markdown notes, or images to collect them in this group."
-                            : "Add PDFs, Markdown notes, or images to this folder."
+                            ? "Drop files here to add them to this group."
+                            : "Drop files here to copy them into this folder."
                     )
                 )
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -218,7 +218,8 @@ struct LeftSidebarView: View {
                 }
                 let url = URL(fileURLWithPath: path).standardizedFileURL
                 var isDir: ObjCBool = false
-                guard FileManager.default.fileExists(atPath: url.path, isDirectory: &isDir), !isDir.boolValue else {
+                guard FileManager.default.fileExists(atPath: url.path, isDirectory: &isDir), !isDir.boolValue,
+                      DocumentKind.detect(for: url) != .unsupported else {
                     return .ignored
                 }
                 session.openFile(url, inNewTab: press.modifiers.contains(.command))

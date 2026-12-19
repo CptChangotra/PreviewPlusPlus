@@ -235,7 +235,6 @@ extension WorkspaceSessionController {
                     guard !Task.isCancelled, FileManager.default.fileExists(atPath: path) else { return nil }
                     let url = URL(fileURLWithPath: path).standardizedFileURL
                     let kind = DocumentKind.detect(for: url)
-                    guard kind != .unsupported else { return nil }
                     if kind == .markdown { needsCompletions = true }
                     if let filterTag, filterTag != .none, tagMap[url.path] != filterTag { return nil }
                     return FileTreeNode(url: url, isDirectory: false, kind: kind)
@@ -254,7 +253,8 @@ extension WorkspaceSessionController {
                 let all = fileSystem.buildTree(at: root)
                 func collect(_ nodes: [FileTreeNode]) {
                     for node in nodes {
-                        if node.isDirectory { collect(node.children) } else { names.append(node.name) }
+                        if node.isDirectory { collect(node.children) }
+                        else if node.canOpen { names.append(node.name) }
                     }
                 }
                 collect(all)
@@ -339,7 +339,6 @@ extension WorkspaceSessionController {
             let extURL = URL(fileURLWithPath: extPath).standardizedFileURL
             guard fm.fileExists(atPath: extURL.path) else { continue }
             let kind = DocumentKind.detect(for: extURL)
-            guard kind != .unsupported else { continue }
             if let filter = filterTag, filter != .none {
                 guard tagMap[extURL.path] == filter else { continue }
             }

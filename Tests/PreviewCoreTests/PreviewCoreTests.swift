@@ -152,12 +152,12 @@ final class PreviewCoreTests: XCTestCase {
 
         let pdfURL = sub.appendingPathComponent("Week1.pdf")
         let imgURL = tempDir.appendingPathComponent("diagram.png")
-        let ignoredURL = tempDir.appendingPathComponent("random.bin")
+        let binaryURL = tempDir.appendingPathComponent("random.bin")
         let hiddenURL = tempDir.appendingPathComponent(".DS_Store")
 
         try Data().write(to: pdfURL)
         try Data().write(to: imgURL)
-        try Data().write(to: ignoredURL)
+        try Data().write(to: binaryURL)
         try Data().write(to: hiddenURL)
 
         let note1 = try fs.createMarkdownNote(named: "Summary", in: tempDir)
@@ -168,7 +168,9 @@ final class PreviewCoreTests: XCTestCase {
         let tree = fs.buildTree(at: tempDir)
         XCTAssertEqual(tree.first?.isDirectory, true)
         XCTAssertEqual(tree.first?.name, "Lectures")
-        XCTAssertFalse(tree.contains { $0.name == "random.bin" || $0.name == ".DS_Store" })
+        XCTAssertEqual(tree.first { $0.name == "random.bin" }?.kind, .unsupported)
+        XCTAssertFalse(tree.contains { $0.name == ".DS_Store" })
+        XCTAssertFalse(fs.listSupportedFiles(at: tempDir).contains(binaryURL))
 
         let filtered = fs.buildTree(
             at: tempDir,

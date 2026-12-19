@@ -220,20 +220,22 @@ struct FileContextMenu: View {
         let stdPath = fileURL.standardizedFileURL.path
         let openTab = session.tabs.first { URL(fileURLWithPath: $0.filePath).standardizedFileURL.path == stdPath }
 
-        Button("Open", systemImage: "doc") {
-            session.openFile(fileURL, inNewTab: false)
-        }
+        if kind != .unsupported {
+            Button("Open", systemImage: "doc") {
+                session.openFile(fileURL, inNewTab: false)
+            }
 
-        Button("Open in New Tab", systemImage: "plus.rectangle.on.rectangle") {
-            session.openFile(fileURL, inNewTab: true)
-        }
+            Button("Open in New Tab", systemImage: "plus.rectangle.on.rectangle") {
+                session.openFile(fileURL, inNewTab: true)
+            }
 
-        Button("Open in Split Pane", systemImage: "rectangle.split.2x1") {
-            session.openFileInSplitPane(fileURL)
-        }
+            Button("Open in Split Pane", systemImage: "rectangle.split.2x1") {
+                session.openFileInSplitPane(fileURL)
+            }
 
-        Button("Open in New Window (Independent)", systemImage: "macwindow.badge.plus") {
-            coordinator.openInNewIndependentWindow(fileURL, from: session)
+            Button("Open in New Window (Independent)", systemImage: "macwindow.badge.plus") {
+                coordinator.openInNewIndependentWindow(fileURL, from: session)
+            }
         }
 
         let openWithApps = OpenWithAppHelper.applications(toOpen: fileURL)
@@ -354,10 +356,11 @@ private struct MultiSelectSidebarMenuItems: View {
     let targets: [URL]
     var anchorWindowRect: CGRect = .zero
 
-    private var fileTargets: [URL] {
+    private var openableFiles: [URL] {
         targets.filter { url in
             var isDir: ObjCBool = false
-            return FileManager.default.fileExists(atPath: url.path, isDirectory: &isDir) && !isDir.boolValue
+            return FileManager.default.fileExists(atPath: url.path, isDirectory: &isDir)
+                && !isDir.boolValue && DocumentKind.detect(for: url) != .unsupported
         }
     }
 
@@ -366,6 +369,7 @@ private struct MultiSelectSidebarMenuItems: View {
     }
 
     var body: some View {
+        let fileTargets = openableFiles
         if !fileTargets.isEmpty {
             Button("Open \(fileTargets.count) Files", systemImage: "doc.on.doc") {
                 for url in fileTargets {
