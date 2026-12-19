@@ -2,6 +2,8 @@ import Foundation
 import Observation
 
 private struct PersistedLinkIndexSnapshot: Codable, Sendable {
+    // Older entries contained decoded destinations and could include out-of-root symlinks.
+    var formatVersion = 2
     let rootPath: String
     let entriesByPath: [String: IndexedFileEntry]
 }
@@ -27,6 +29,7 @@ public final class WorkspaceLinkIndex {
     private let cacheFileURL: URL
     @ObservationIgnored private var cachedResolver: WorkspaceLinkResolverSnapshot?
     @ObservationIgnored private var buildTask: Task<Void, Never>?
+    @ObservationIgnored private var cacheSaveTask: Task<Void, Never>?
     @ObservationIgnored private var cacheLoadTask: Task<[String: IndexedFileEntry], Never>?
 
     public init(workspaceID: UUID, rootURL: URL, cacheDirectoryURL: URL? = nil) {
@@ -47,6 +50,7 @@ public final class WorkspaceLinkIndex {
         buildTask = nil
         cacheLoadTask?.cancel()
         cacheLoadTask = nil
+        isIndexing = false
     }
 
     /// Rebuilds/verifies the workspace index off the main thread without blocking UI.
@@ -71,24 +75,29 @@ public final class WorkspaceLinkIndex {
                 let cachedEntries = await cacheLoadTask.value
                 guard !Task.isCancelled else { return }
                 self.cacheLoadTask = nil
-                if !ignoreExistingCache, self.indexRevision == 0, self.entriesByPath.isEmpty {
+                if !ignoreExistingCache, self.indexRevision == 0, self.entriesByPath.isEmpty, !cachedEntries.isEmpty {
                     self.entriesByPath = cachedEntries
                     self.recomputeAmbiguityLog()
+                    self.indexRevision += 1
                 }
             }
             guard !Task.isCancelled else { return }
-            let existing = ignoreExistingCache ? [:] : self.entriesByPath
-            let rebuilt = await Task.detached(priority: .utility) {
-                Self.scanWorkspace(root: root, existingCache: existing, cacheURL: cacheURL, onProgress: onProgress)
-            }.value
+            let existing = self.entriesByPath
+            let startRevision = self.indexRevision
+            let worker = Task.detached(priority: .utility) {
+                Self.scanWorkspace(root: root, existingCache: existing, cacheURL: cacheURL,
+                                   ignoreExistingCache: ignoreExistingCache, onProgress: onProgress)
+            }
+            let rebuilt = await withTaskCancellationHandler {
+                await worker.value
+            } onCancel: { worker.cancel() }
             guard !Task.isCancelled else { return }
-            self.entriesByPath = rebuilt
-            self.recomputeAmbiguityLog()
-            self.indexedFileCount = rebuilt.count
-            self.totalFileCount = rebuilt.count
-            self.isIndexing = false
-            self.didClearCacheRebuild = false
-            self.indexRevision += 1
+            guard startRevision == self.indexRevision else {
+                // A save landed during the scan. Verify against the newer snapshot.
+                self.scheduleRebuild()
+                return
+            }
+            self.finishScan(rebuilt)
         }
     }
 
@@ -116,13 +125,19 @@ public final class WorkspaceLinkIndex {
         cacheLoadTask?.cancel()
         cacheLoadTask = nil
         let rebuilt = Self.scanWorkspace(root: rootURL, existingCache: entriesByPath, cacheURL: cacheFileURL)
-        entriesByPath = rebuilt
-        recomputeAmbiguityLog()
-        indexedFileCount = rebuilt.count
-        totalFileCount = rebuilt.count
+        finishScan(rebuilt)
+    }
+
+    private func finishScan(_ changes: [String: IndexedFileEntry]?) {
+        if let changes {
+            entriesByPath = changes
+            recomputeAmbiguityLog()
+            indexRevision += 1
+        }
+        indexedFileCount = entriesByPath.count
+        totalFileCount = entriesByPath.count
         isIndexing = false
         didClearCacheRebuild = false
-        indexRevision += 1
     }
 
     /// Incrementally parses and updates a single file (e.g., on save, edit, or FSEvent).
@@ -137,8 +152,10 @@ public final class WorkspaceLinkIndex {
             return
         }
         if let entry = Self.indexSingleFile(canonical, relativeTo: rootURL, overrideText: overrideMarkdownText) {
+            let previous = entriesByPath[canonical.path]
+            guard previous != entry else { return }
             entriesByPath[canonical.path] = entry
-            recomputeAmbiguityLog()
+            if previous?.stem != entry.stem || previous?.kind != entry.kind { recomputeAmbiguityLog() }
             indexRevision += 1
             saveCacheAsync()
         }
@@ -232,57 +249,82 @@ public final class WorkspaceLinkIndex {
     ) -> [String: IndexedFileEntry] {
         guard let data = try? Data(contentsOf: cacheFileURL),
               let snapshot = try? JSONDecoder().decode(PersistedLinkIndexSnapshot.self, from: data),
-              snapshot.rootPath == rootPath else {
+              snapshot.formatVersion == 2, snapshot.rootPath == rootPath else {
             return [:]
         }
         return snapshot.entriesByPath
     }
 
     private func saveCacheAsync() {
-        let snapshot = PersistedLinkIndexSnapshot(rootPath: rootURL.path, entriesByPath: entriesByPath)
-        let targetURL = cacheFileURL
-        Task.detached(priority: .utility) {
-            try? FileManager.default.createDirectory(at: targetURL.deletingLastPathComponent(), withIntermediateDirectories: true)
-            if let data = try? JSONEncoder().encode(snapshot) {
-                try? data.write(to: targetURL, options: .atomic)
+        // File operations can update many entries in one turn. Encode only the final state.
+        cacheSaveTask?.cancel()
+        cacheSaveTask = Task { @MainActor [weak self] in
+            do { try await Task.sleep(for: .milliseconds(200)) } catch { return }
+            guard let self, !Task.isCancelled else { return }
+            let snapshot = PersistedLinkIndexSnapshot(rootPath: self.rootURL.path, entriesByPath: self.entriesByPath)
+            let targetURL = self.cacheFileURL
+            let writer = Task.detached(priority: .utility) {
+                Self.writeCache(snapshot, to: targetURL)
             }
+            await withTaskCancellationHandler {
+                await writer.value
+            } onCancel: { writer.cancel() }
         }
+    }
+
+    nonisolated private static func writeCache(_ snapshot: PersistedLinkIndexSnapshot, to url: URL) {
+        guard !Task.isCancelled, let data = try? JSONEncoder().encode(snapshot), !Task.isCancelled else { return }
+        try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try? data.write(to: url, options: .atomic)
     }
 
     nonisolated private static func scanWorkspace(
         root: URL,
         existingCache: [String: IndexedFileEntry],
         cacheURL: URL,
+        ignoreExistingCache: Bool = false,
         onProgress: (@Sendable (Int, Int) -> Void)? = nil
-    ) -> [String: IndexedFileEntry] {
+    ) -> [String: IndexedFileEntry]? {
         let fm = FileManager.default
-        let cacheExists = fm.fileExists(atPath: cacheURL.path)
+        let cacheExists = !ignoreExistingCache && fm.fileExists(atPath: cacheURL.path)
         let effectiveCache = cacheExists ? existingCache : [:]
         var results: [String: IndexedFileEntry] = [:]
         var candidates: [(url: URL, mtime: TimeInterval)] = []
-        var visitedDirectories = Set<Data>()
-        if let rootID = try? root.resourceValues(forKeys: [.fileResourceIdentifierKey]).fileResourceIdentifier as? NSObject,
-           let idData = try? NSKeyedArchiver.archivedData(withRootObject: rootID, requiringSecureCoding: false) {
-            visitedDirectories.insert(idData)
+        var visitedDirectories = Set<NSObject>()
+        if let rootID = try? root.resourceValues(forKeys: [.fileResourceIdentifierKey]).fileResourceIdentifier as? NSObject {
+            visitedDirectories.insert(rootID)
         }
 
+        let rootComponents = root.pathComponents
+        let keys: Set<URLResourceKey> = [.isDirectoryKey, .isSymbolicLinkKey, .contentModificationDateKey]
         func walk(_ dir: URL) {
             guard let children = try? fm.contentsOfDirectory(
                 at: dir,
-                includingPropertiesForKeys: [.isDirectoryKey, .isSymbolicLinkKey, .contentModificationDateKey, .fileResourceIdentifierKey],
+                includingPropertiesForKeys: Array(keys),
                 options: [.skipsHiddenFiles]
             ) else { return }
 
+            let parentPath = dir.path == "/" ? "/" : dir.path + "/"
             for item in children {
+                if Task.isCancelled { return }
                 let name = item.lastPathComponent
                 if name.hasPrefix(".") { continue }
+                // Each parent is canonical. Reuse prefetched metadata for unchanged regular
+                // files only. Resolve links, folders, and every file we will read as usual.
+                let path = parentPath + name
+                if let cached = effectiveCache[path],
+                   let metadata = try? item.resourceValues(forKeys: keys),
+                   metadata.isSymbolicLink == false, metadata.isDirectory == false,
+                   let date = metadata.contentModificationDate, date.timeIntervalSince1970 == cached.mtime {
+                    results[path] = cached
+                    continue
+                }
                 let canonical = WorkspaceScopeGate.resolveCanonicalURL(item)
+                guard canonical.pathComponents.starts(with: rootComponents) else { continue }
                 let values = try? canonical.resourceValues(forKeys: [.isDirectoryKey, .contentModificationDateKey, .fileResourceIdentifierKey])
                 if values?.isDirectory == true && canonical.pathExtension.lowercased() != "epub" {
                     if let resID = values?.fileResourceIdentifier as? NSObject,
-                       let data = try? NSKeyedArchiver.archivedData(withRootObject: resID, requiringSecureCoding: false) {
-                        guard visitedDirectories.insert(data).inserted else { continue }
-                    }
+                       !visitedDirectories.insert(resID).inserted { continue }
                     walk(canonical)
                 } else {
                     let mtime = values?.contentModificationDate?.timeIntervalSince1970 ?? 0
@@ -291,23 +333,30 @@ public final class WorkspaceLinkIndex {
             }
         }
 
-        walk(root)
-        let total = candidates.count
-        onProgress?(0, total)
+        // The workspace folder itself may have been replaced with a symlink.
+        if WorkspaceScopeGate.resolveCanonicalURL(root).pathComponents == rootComponents {
+            walk(root)
+        }
+        let reused = results.count
+        let total = reused + candidates.count
+        let progressStride = max(32, total / 40)
+        onProgress?(reused, total)
         for (idx, candidate) in candidates.enumerated() {
-            if let cached = effectiveCache[candidate.url.path], abs(cached.mtime - candidate.mtime) < 0.001 {
+            if Task.isCancelled { return nil }
+            if let cached = effectiveCache[candidate.url.path], cached.mtime == candidate.mtime {
                 results[candidate.url.path] = cached
             } else if let entry = indexSingleFile(candidate.url, relativeTo: root) {
                 results[candidate.url.path] = entry
             }
-            if (idx + 1).isMultiple(of: 16) || idx + 1 == total {
-                onProgress?(idx + 1, total)
+            let completed = reused + idx + 1
+            if completed.isMultiple(of: progressStride) || completed == total {
+                onProgress?(completed, total)
             }
         }
-        try? fm.createDirectory(at: cacheURL.deletingLastPathComponent(), withIntermediateDirectories: true)
-        if let data = try? JSONEncoder().encode(PersistedLinkIndexSnapshot(rootPath: root.path, entriesByPath: results)) {
-            try? data.write(to: cacheURL, options: .atomic)
-        }
+        // A foreground activation or unrelated file event often finds nothing new.
+        // Compare off the main actor and avoid invalidating Markdown, graph and disk cache.
+        guard !Task.isCancelled, !cacheExists || results != existingCache else { return nil }
+        writeCache(PersistedLinkIndexSnapshot(rootPath: root.path, entriesByPath: results), to: cacheURL)
         return results
     }
 

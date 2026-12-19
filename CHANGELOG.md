@@ -2,13 +2,34 @@
 
 All notable changes to **Preview++** are documented in this file.
 
-## [1.3.1] - 2026-12-17 (Build 5)
+## [1.4.0] - 19-12-2026 (Build 1)
+
+### Interactive Knowledge Graph (`⌘⌥⇧G`)
+- **Responsive hover & motion**: Nearby nodes gently react to your pointer and spring back, grow smoothly with magnetic hover before settling steady when targeted, and shift aside dynamically to reveal the focused neighborhood.
+- **Connection pulses & label priority**: Hovering a node sends a golden pulse along connected edges while prioritizing labels for the focused note and its direct connections.
+- **Idle-friendly, accurate & accessible**: Animation stops consuming frames once motion settles, hit testing tracks animated node positions, and **Reduce Motion** preserves highlighting without movement.
+- **Faster dense-graph rendering**: Median offscreen hover-rendering improved from `20.50 ms` to `1.50 ms` (**13.7× faster**) at 600 nodes and `8.77 ms` to `4.94 ms` (**1.8× faster**) at 2,400 nodes (`0.98 ms` → `0.97 ms` at 36 nodes).
+
+### Markdown Editor, Citations & Search
+- **Refined Dark-mode math & code blocks**: Lowered dark-mode code block contrast (`white` at `0.045` alpha instead of `#0D1017` at `0.75`), softened dark-mode inline code background (`0.065` alpha) and desaturated code syntax colors, and gave math blocks muted lavender text and tint while keeping Light mode unchanged.
+- **Spell check ignores math & code on initial open**: Overrode `MarkdownNSTextView.setSpellingState(_:range:)` and synced cached ignored ranges so AppKit's background spell checker never draws red underlines under math, code blocks, inline code, LaTeX commands, wikilinks, or URLs—even before clicking to edit.
+- **Copy with Source (`⌃⌘C`)**: Copy PDF/EPUB annotations from **Highlights & Notes**, PDF selections, or workspace search results as Markdown citations with links back to the page, chapter, or line. Independent files use relative filenames; external files use plain source labels.
+- **Outline & Tasks & Find in Workspace (`⌘⇧F`)**: Jump to headings or tasks and toggle checkboxes directly in Edit/Split mode with Undo support; filter workspace search results by format, navigate with `↑`/`↓`, and open with `Return` or `⌘Return` for a new tab.
+
+### Performance & Energy Efficiency
+*Measured locally on Apple M4 Pro (macOS 26.7.4, arm64 Release).*
+- **Lower CPU on opening scanned PDFs**: Across alternating release trials on an 18-page image-only PDF, opening CPU dropped from `5.86–6.72 s` to `1.37–2.23 s`.
+- **Faster indexing & autocomplete**: Reading prepared autocomplete names for 500 notes dropped from `13.24 ms` to `<0.01 ms`; verifying an unchanged 500-note index dropped from `16.17 ms` to `2.76 ms` (0 revision churn across 4 unchanged scans vs. 4).
+- **Bounded dark PDF thumbnail cache**: Retained `8` thumbnails instead of `40` across 40 large dark PDF requests (~`23.6 MiB` vs. ~`118.0 MiB` estimated pixel storage).
+- **Quieter file watcher**: Produced `0` refreshes for 12 Git metadata writes and `1` refresh on an atomic note save.
+
+## [1.3.1] - 17-12-2026 (Build 5)
 
 - **Reduced RAM consumption to half** in a before-and-after check. Reopening an unchanged note reuses its cached HTML.
 - **Quick Open focuses the search field** when you press ⌘T. Press ⌘T again to bring the cursor back without clearing your query.
 - **Sidebar file names appear after 0.7 seconds** of hovering, including the extension. Hold ⌘ to switch from the name to the file preview without moving the pointer.
 
-## [1.3.0] - 2026-12-17
+## [1.3.0] - 17-12-2026
 
 ### Window & Pane Resizing, Performance & Persistence
 - **Smooth 60/120 Hz window & divider resizing**: Gated PDFKit tile re-rasterization and zoom write-backs during live window/divider drags, eliminated per-pixel `TitleBarHitRegion` preference storms and redundant cursor-rect invalidations, isolated sidebar width drag state, and debounced WebKit/embedded-PDF resize reflows.
@@ -27,7 +48,7 @@ All notable changes to **Preview++** are documented in this file.
 - **EPUB highlights, underlines, strikethroughs & notes**: Reuses PDF markup tools and shortcuts (`⌘⇧H` Highlight, `⌘⇧U` Underline, `⌘⇧X` Strikethrough, `⌘⇧M` Sticky Note, `⌥↑` / `⌥↓` color cycle, `Esc` disarm) with select-or-arm creation, inline note editing/recoloring, full `⌘Z` / `⌘⇧Z` Undo/Redo, SQLite persistence, and chapter jumping from the left **Highlights & Notes** sidebar.
 - **Broader EPUB archive compatibility & cache recovery**: Opens EPUBs with nested wrapper folders, case/backslash path variants, missing `META-INF/container.xml` (falling back to the `.opf` package), exploded Apple Books `.epub` directory bundles, non-fatal `unzip` archive warnings, and automatically re-extracts when external cache cleaners prune unpacked chapter or metadata files.
 
-## [1.2.2] - 2026-12-15
+## [1.2.2] - 15-12-2026
 
 ### Faster native Command-hover previews
 - **Powered by Preview++'s own engines**: Command-hovering files in the sidebar or PDF links in Markdown now renders in-process with Preview++'s native PDF, image, and Markdown/LaTeX/Mermaid renderers instead of macOS Quick Look, making previews appear immediately.
@@ -39,7 +60,7 @@ All notable changes to **Preview++** are documented in this file.
 - **No zoom flash on tab close**: Closing zoomed PDF tabs, split tabs, embedded PDFs, or middle-clicked background tabs hides the closing view immediately before switching selection so no 100% zoom frame flashes.
 - **Orientation-aware inline PDF embeds**: Inline PDFs inside Markdown notes now fit height for portrait pages and fit width for landscape or square pages (based on the first displayed page and its rotation), preserve manual zoom across resizes, and refit on double-click or clicking **Fit**.
 
-## [1.2.1] - 2026-12-14
+## [1.2.1] - 14-12-2026
 
 ### Paste images straight into notes and PDFs
 - **Markdown notes**: Copy a screenshot, photo, or image file and press Command-V in your note to save it cleanly beside your document and insert a standard `![image](...)` link. Unsaved notes hold pasted images temporarily and move them into place with updated links the moment you save. Live preview updates smoothly without jumping your scroll position.
@@ -57,7 +78,7 @@ All notable changes to **Preview++** are documented in this file.
 - **Slide in, merge, and gallery drops always copy**: Combining PDFs via **Slide PDF In**, **Merge PDF**, or dropping PDFs into the page gallery now copies pages cleanly without ever moving, modifying, or deleting your original files, and skips or asks for a password on locked files.
 - **Drag-and-drop PDFs anywhere else without cluttering folders**: Dropping a PDF on the tab bar, sidebar, or window opens it in a new tab inside that workspace or group without copying the file into your workspace folder. If you close a dropped external PDF, delete the original file on your Mac, and press Command-Shift-T to reopen it, Preview++ still brings it back from a hidden temporary session backup and prompts you to choose a new save location. Non-PDF files continue to behave just as before.
 
-## [1.2.0] - 2026-12-10
+## [1.2.0] - 10-12-2026
 
 ### Find what you need
 - Press Command-F to find text in a document, or Command-Shift-F to search filenames and contents across your workspace. Results show the matching text and take you to it. Search can match case, match whole words, use patterns, or ignore accents and spacing.
@@ -86,7 +107,7 @@ All notable changes to **Preview++** are documented in this file.
 - Moved the text-format pane below the full-screen tab toolbar while editing a PDF annotation.
 - Entered Text Box mode when clicking an existing text box, while keeping drag-to-move behavior.
 
-## [1.1.0] - 2026-12-07
+## [1.1.0] - 07-12-2026
 
 ### Added
 - **Inline Markdown Images & Smart Workspace Attachments**:
@@ -106,7 +127,7 @@ All notable changes to **Preview++** are documented in this file.
 - **Strict Independent-File Boundary**: Enforced `WorkspaceScopeGate` (symlink-resolved and live-evaluated) so independent files outside an open workspace leave image syntax as plain text, keep Graph View disabled with an explanatory tooltip, block external attachment drops/paste with a non-stacking `"Not available for independent files"` prompt (`Open Folder as Workspace` + `OK`), and surface a one-time notice per file when clicking `[[wikilinks]]`.
 - **Complete Code-Block Spellcheck Exclusion**: Upgraded `MarkdownSyntaxHighlighter` and editor delegate filtering so macOS spell checking, grammar checking, and auto-correction ignore fenced (` ``` ` and `~~~`, top-level or indented inside lists), standalone indented code blocks, and multi-backtick inline spans—clearing stale `.spellingState` squiggles immediately while keeping nested list item prose spell-checked.
 
-## [1.0.0] - 2026-12-06
+## [1.0.0] - 06-12-2026
 
 ### Added
 - **macOS 26 Liquid Glass Redesign**: Rebuilt the workspace shell onto native macOS 26 Tahoe Liquid Glass (`GlassEffectContainer`, `ConcentricRectangle` floating left/content/right islands, `.glassEffect(.regular, ...)` overlays and HUD pills) with full dynamic Light & Dark appearance, High Contrast, and Reduce Transparency support, plus automatic system Light/Dark Dock & About icon detection (`AppIcon.icon`).
@@ -122,7 +143,7 @@ All notable changes to **Preview++** are documented in this file.
 - **LaTeX-Aware Markdown Spell Check & Centered Writing**: Spell check now ignores LaTeX commands (e.g. `\chevron`), math blocks, code blocks, wikilinks, and URLs, and centered editor padding keeps notes readable around `~80ch`.
 - **`ppp` CLI & Tab Strip Layout**: Fixed `ppp` multi-file launch opening an extra/default workspace window (now opens files together in a clean independent window), fixed persistent service initialization & `windowKey` routing, and fixed horizontal tab strip clipping past the titlebar midpoint.
 
-## [0.5.0] - 2026-12-06
+## [0.5.0] - 06-12-2026
 
 ### Added
 - **60fps Live Tab Drag & Reorder**: Drag tabs smoothly across the strip with real-time spring neighbor sliding, split-cluster and sub-tab reordering, edge auto-scrolling when tabs overflow, `Esc` to cancel and restore order, first-click-through from inactive windows, `⌃⇧←` / `⌃⇧→` and VoiceOver move actions, and empty-strip window dragging & system double-click actions without interrupting content scroll/zoom/page state.
@@ -136,7 +157,7 @@ All notable changes to **Preview++** are documented in this file.
 - **Focused Pane & Titlebar Hit-Testing**: Clicking a document focuses its pane (highlighted with a thin accent line) for Markdown view-mode shortcuts (`⌘⇧P`), and gaps between tabs no longer trigger accidental window drags.
 - **New Document Sheet**: Press `Tab` inside the New Document popup to switch between Markdown and PDF.
 
-## [0.4.0] - 2026-12-06
+## [0.4.0] - 06-12-2026
 
 ### Added
 - **Restore Closed Tabs & Sessions (`⌘⇧T`)**: Browser-style LIFO undo for closed tabs (preserving tab order, PDF page/zoom/scroll, and EPUB chapter) and closed windows/sessions, persisted in SQLite across app restarts.
@@ -153,7 +174,7 @@ All notable changes to **Preview++** are documented in this file.
 
 ---
 
-## [0.3.0] - 2026-12-05
+## [0.3.0] - 05-12-2026
 
 - Added **Workspace Management & Settings (`⌘,`)**, panel/view defaults, right-click workspace deletion, and **About Preview++**.
 - Added right-click **Open in New Window (Independent)** across files, folders, tabs, and groups, with stationary `80×56 pt` staggered window placement.
@@ -161,18 +182,18 @@ All notable changes to **Preview++** are documented in this file.
 
 ---
 
-## [0.2.1] - 2026-12-05
+## [0.2.1] - 05-12-2026
 
 - Fixed CI build issues and updated Homebrew Cask packaging.
 
 ---
 
-## [0.2.0] - 2026-12-05
+## [0.2.0] - 05-12-2026
 
 - Added Mac-wide Spotlight search (`⌘T` + `⌫`), dynamic split panes, Homebrew distribution cask, and MIT license.
 
 ---
 
-## [0.1.0] - 2026-12-05
+## [0.1.0] - 05-12-2026
 
 - Initial working prototype of Preview++ with persistent folder-backed workspaces, independent groups, PDF viewing & annotation, and Markdown live editing/preview.

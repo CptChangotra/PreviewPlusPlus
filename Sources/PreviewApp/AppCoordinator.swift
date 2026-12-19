@@ -31,7 +31,8 @@ public final class AppCoordinator {
 
     var sessions: [UUID: WorkspaceSessionController] = [:]
     var openWindowsBySessionID: [UUID: WeakWindowBox] = [:]
-    private var linkIndicesByRootPath: [String: WorkspaceLinkIndex] = [:]
+    // Sessions own their active index. Share it across windows without retaining closed workspaces.
+    private let linkIndicesByRootPath = NSMapTable<NSString, WorkspaceLinkIndex>.strongToWeakObjects()
     weak var aboutWindow: NSWindow?
     @ObservationIgnored var shortcutGuideWindow: NSPanel?
     var pendingFrontWindowID: UUID?
@@ -142,7 +143,7 @@ public final class AppCoordinator {
     public func linkIndex(for workspace: Workspace) -> WorkspaceLinkIndex? {
         guard let rootURL = workspace.rootURL else { return nil }
         let canonical = WorkspaceScopeGate.resolveCanonicalURL(rootURL)
-        if let existing = linkIndicesByRootPath[canonical.path] {
+        if let existing = linkIndicesByRootPath.object(forKey: canonical.path as NSString) {
             return existing
         }
         let cacheDir = usesPersistentAppServices
@@ -151,7 +152,7 @@ public final class AppCoordinator {
                 .appendingPathComponent("preview-linkindex-\(workspace.id.uuidString)", isDirectory: true)
         let index = WorkspaceLinkIndex(workspaceID: workspace.id, rootURL: canonical, cacheDirectoryURL: cacheDir)
         index.scheduleRebuild()
-        linkIndicesByRootPath[canonical.path] = index
+        linkIndicesByRootPath.setObject(index, forKey: canonical.path as NSString)
         return index
     }
 

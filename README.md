@@ -117,7 +117,9 @@ Also integrates with [Raycast & Tinycast](https://www.raycast.com/cptchangotra/p
 ### Markdown, LaTeX, Knowledge Graph, EPUB & Images
 - **Distraction-Free `~80ch` Markdown + LaTeX Editor**: Custom **Ayu MiDas** syntax highlighting for headings, `==highlights==`, tags, callouts, footnotes, `$...$` / `$$...$$` math, fenced code blocks, `[[wikilinks]]`, slash commands (`/h1`–`/hr`), smart list continuation, and LaTeX/code-block-aware spell check.
 - **Split WebKit Preview, Offline Diagrams & Embedded PDFs**: Switch seamlessly between **Edit**, **Split**, and **Preview** (`⌘⇧P`), paste or drop images directly into `attachments/`, render [MathJax](https://www.mathjax.org/) ([Apache-2.0](Sources/PreviewMarkdown/Resources/MathJax-LICENSE.txt)) and [Mermaid](https://mermaid.js.org/) ([MIT](Sources/PreviewMarkdown/Resources/Mermaid-LICENSE.txt)) offline, embed interactive PDF blocks inline, and print paginated Markdown (`⌘P`).
-- **Wikilinks, Backlinks & Interactive Knowledge Graph (`⌘⌥⇧G`)**: Off-main-thread workspace indexing resolves `[[Note#Heading|Alias]]` links, populates **Linked Mentions** backlinks in the Right Inspector, and powers a native force-directed Knowledge Graph with global/local depth modes, search, filters, and persisted node positions.
+- **Copy with Source** in Highlights & Notes copies one PDF or EPUB annotation from its context menu. The copy button collects all visible text annotations. Paste into a workspace note to jump back to the page or chapter. Independent links use the filename for notes saved alongside the original. Files outside the workspace get a plain source label to keep private paths out of notes.
+- **Outline & Tasks** jumps to a heading or task. In Edit and Split modes, click a checkbox to complete or reopen a task. Undo works as it does in the editor.
+- **Wikilinks, Backlinks & Interactive Knowledge Graph (`⌘⌥⇧G`)**: Off-main-thread workspace indexing resolves `[[Note#Heading|Alias]]` links, populates **Linked Mentions** backlinks in the Right Inspector, and powers a native force-directed Knowledge Graph with global/local depth modes, magnetic hover, golden edge pulses, dynamic neighborhood spacing, prioritized labels, idle frame pausing, Reduce Motion support, search, filters, and persisted node positions.
 - **EPUB, Images & Privacy AI Toggle**: Built-in EPUB reader with ordered spine/chapter navigation, fast image viewer with auto-fit & rotation, per-workspace `todo` / `doing` / `done` status tags, and a dedicated **AI Off / On** kill-switch.
 
 ## `ppp` CLI
@@ -192,7 +194,8 @@ Edits autosave automatically across documents.
 | `⌘⌥0` / `⌘⌥H` | Fit Height |
 | `⌘L` / `⌘R` | Rotate Left / Rotate Right (PDF & Image) |
 | `⌘F` / `⌘G` / `⌘⇧G` | Find / Find Next / Find Previous |
-| `⌘⇧F` | Find in Workspace… |
+| `⌘⇧F` | Find in Workspace. Filter by format, select with ↑/↓, open with Return or use ⌘Return for a new tab |
+| `⌃⌘C` | Copy a PDF selection or the selected search result as Markdown with its source |
 | `⌘Z` / `⌘⇧Z` | Undo / Redo (Markdown editor, PDF annotations/pages & Trash) |
 | `↩` | Open Selected File in Sidebar |
 | `⌃⌘N` / `⌘D` / `⌘⌫` | New Folder / Duplicate / Move Selected Sidebar Items to Trash |

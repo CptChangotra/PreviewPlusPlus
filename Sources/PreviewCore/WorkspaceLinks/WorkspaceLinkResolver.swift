@@ -96,13 +96,14 @@ public struct WorkspaceLinkResolverSnapshot: Sendable {
     }
 
     public func resolveLink(rawTarget: String, isWikilink: Bool, from sourceURL: URL) -> LinkResolutionOutcome {
-        let decoded = isWikilink ? rawTarget : (rawTarget.removingPercentEncoding ?? rawTarget)
-        let trimmed = decoded.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmed = rawTarget.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else {
             return .unresolved(targetName: rawTarget, headingAnchor: nil)
         }
 
-        let (pathPart, heading) = WorkspaceLinkParser.splitTargetAndAnchor(trimmed)
+        let (pathPart, heading) = isWikilink
+            ? WorkspaceLinkParser.splitTargetAndAnchor(trimmed)
+            : WorkspaceLinkParser.splitMarkdownDestination(trimmed)
 
         if pathPart.isEmpty {
             return .resolved(
@@ -116,13 +117,25 @@ public struct WorkspaceLinkResolverSnapshot: Sendable {
         let sourceDir = WorkspaceScopeGate.resolveCanonicalURL(sourceURL.deletingLastPathComponent())
         let normalizedQuery = pathPart.precomposedStringWithCanonicalMapping
 
+        // A root-relative citation must never fall back to a different file with the same name.
+        if !isWikilink, normalizedQuery.hasPrefix("/") {
+            guard let exact = resolveExactRelative(String(normalizedQuery.dropFirst()), sourceDir: rootURL, allowWorkspaceRoot: false) else {
+                return .unresolved(targetName: pathPart, headingAnchor: heading)
+            }
+            return .resolved(url: exact, headingAnchor: heading, isAmbiguous: false, ambiguousCandidates: [])
+        }
+
         if let exact = resolveExactRelative(normalizedQuery, sourceDir: sourceDir, allowWorkspaceRoot: isWikilink) {
             return .resolved(url: exact, headingAnchor: heading, isAmbiguous: false, ambiguousCandidates: [])
         }
 
         let targetKey = Self.lookupKey(normalizedQuery)
         let hasExtension = !(normalizedQuery as NSString).pathExtension.isEmpty
-        let matches = (hasExtension ? entriesByFilename[targetKey] : entriesByExtensionlessTarget[targetKey]) ?? []
+        let candidatesByName = hasExtension ? entriesByFilename[targetKey] : entriesByExtensionlessTarget[targetKey]
+        // A cached target may have been replaced by a symlink since the previous scan.
+        let matches = (candidatesByName ?? []).filter {
+            WorkspaceScopeGate.isInsideWorkspace(fileURL: URL(fileURLWithPath: $0.path), workspaceRootURL: rootURL)
+        }
 
         guard !matches.isEmpty else {
             return .unresolved(targetName: pathPart, headingAnchor: heading)
@@ -194,7 +207,8 @@ public struct WorkspaceLinkResolverSnapshot: Sendable {
     private func caseInsensitiveMatch(at candidate: URL) -> URL? {
         let normalizedTarget = Self.lookupKey(candidate.path)
         if let entry = entriesByFoldedPath[normalizedTarget],
-           FileManager.default.fileExists(atPath: entry.path) {
+           FileManager.default.fileExists(atPath: entry.path),
+           WorkspaceScopeGate.isInsideWorkspace(fileURL: URL(fileURLWithPath: entry.path), workspaceRootURL: rootURL) {
             return URL(fileURLWithPath: entry.path)
         }
         return nil

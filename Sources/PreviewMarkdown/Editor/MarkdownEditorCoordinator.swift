@@ -158,12 +158,16 @@ extension MarkdownEditorView {
                 previouslyHighlighted = false
             }
             if let layoutManager = view.layoutManager, storage.length > 0 {
-                for range in highlighter.ignoredSpellCheckRanges(in: storage.string) {
+                let ignored = highlighter.ignoredSpellCheckRanges(in: storage.string)
+                (view as? MarkdownNSTextView)?.ignoredSpellCheckRanges = ignored
+                for range in ignored {
                     let clamped = NSIntersectionRange(range, NSRange(location: 0, length: storage.length))
                     if clamped.length > 0 {
                         layoutManager.removeTemporaryAttribute(.spellingState, forCharacterRange: clamped)
                     }
                 }
+            } else {
+                (view as? MarkdownNSTextView)?.ignoredSpellCheckRanges = []
             }
             applyLiveImageSpacingAndCards(in: view)
         }

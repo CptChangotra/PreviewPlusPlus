@@ -36,13 +36,22 @@ extension WorkspaceWindowView {
             if session.findExpressionInvalid {
                 Image(systemName: "exclamationmark.triangle").help("Invalid regular expression")
             } else if !session.findQuery.isEmpty {
-                Text(
-                    session.findMatchCount == 0
-                        ? "0 matches"
-                        : "\(session.findMatchIndex + 1) / \(session.findMatchCount)"
-                )
-                .font(.caption.monospacedDigit())
-                .foregroundStyle(.secondary)
+                if session.findMatchCount == 0, let tab = session.activeTab,
+                   let scan = session.searchScan(for: tab, focused: true),
+                   session.pdfSearchResult?.request != scan {
+                    Text("Scanning…")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .help("Checking scanned pages for text")
+                } else {
+                    Text(
+                        session.findMatchCount == 0
+                            ? "0 matches"
+                            : "\(session.findMatchIndex + 1) / \(session.findMatchCount)"
+                    )
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(.secondary)
+                }
             }
             Button {
                 session.findPrevious()

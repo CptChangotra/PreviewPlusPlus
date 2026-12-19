@@ -9,6 +9,7 @@ import SwiftUI
 @MainActor
 final class PreviewAppDelegate: NSObject, NSApplicationDelegate {
     private static weak var coordinator: AppCoordinator?
+    private var memoryPressure: DispatchSourceMemoryPressure?
     private static var pendingServiceURLs: [URL] = []
     private static var pendingFinderOpenURLs: [URL] = []
     private static var pendingDeepLinkURLs: [URL] = []
@@ -95,6 +96,14 @@ final class PreviewAppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        let pressure = DispatchSource.makeMemoryPressureSource(eventMask: [.warning, .critical], queue: .main)
+        pressure.setEventHandler {
+            MainActor.assumeIsolated {
+                if let coordinator = Self.coordinator { Self.trimRebuildableCaches(coordinator) }
+            }
+        }
+        memoryPressure = pressure
+        pressure.activate()
         NSApp.setActivationPolicy(.regular)
         NSApp.servicesProvider = self
         NSUpdateDynamicServices()
@@ -125,7 +134,14 @@ final class PreviewAppDelegate: NSObject, NSApplicationDelegate {
         return .terminateNow
     }
 
+    static func trimRebuildableCaches(_ coordinator: AppCoordinator) {
+        coordinator.pdfEngine.clearThumbnailCache()
+        MarkdownImageCache.shared.invalidateAll()
+        DocumentTextRecognition.clearScanCache()
+    }
+
     func applicationWillTerminate(_ notification: Notification) {
+        memoryPressure?.cancel()
         HomebrewUpdateService.installPendingUpdateOnQuit()
     }
 

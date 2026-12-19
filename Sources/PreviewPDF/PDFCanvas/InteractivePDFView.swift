@@ -164,6 +164,12 @@ public final class InteractivePDFView: PDFView, NSMenuItemValidation {
         let original = super.menu(for: event)
         guard document != nil else { return original }
         let menu = original ?? NSMenu()
+        if coordinator?.parent.onCopyWithSource != nil, document?.allowsCopying == true,
+           let selection = currentSelection, selection.string?.isEmpty == false {
+            let item = NSMenuItem(title: "Copy with Source", action: #selector(copySelectionWithSource), keyEquivalent: "")
+            item.target = self
+            menu.insertItem(item, at: 0)
+        }
         appendImageContextMenuItems(to: menu, at: event.locationInWindow)
         if coordinator?.parent.onFitPage != nil {
             if !menu.items.isEmpty { menu.addItem(.separator()) }
@@ -192,6 +198,10 @@ public final class InteractivePDFView: PDFView, NSMenuItemValidation {
     public override func performKeyEquivalent(with event: NSEvent) -> Bool {
         if handleReadOnlyPasteShortcutIfNeeded(event) { return true }
         return super.performKeyEquivalent(with: event)
+    }
+
+    @objc private func copySelectionWithSource() {
+        if let currentSelection { coordinator?.parent.onCopyWithSource?(currentSelection) }
     }
 
     @objc func fitContextMenuWidth() { coordinator?.parent.onFitPage?(.fitWidth) }

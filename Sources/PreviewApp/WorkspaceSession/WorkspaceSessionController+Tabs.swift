@@ -380,9 +380,14 @@ extension WorkspaceSessionController {
 
     func restoreTabSelection() {
         lastActiveSplitGroupID = nil
-        let groupIDs = Set(tabs.compactMap(\.splitGroupID))
-        for groupID in groupIDs {
-            clearSingleMemberSplit(groupID)
+        var groupCounts: [UUID: Int] = [:]
+        for tab in tabs {
+            if let id = tab.splitGroupID { groupCounts[id, default: 0] += 1 }
+        }
+        for index in tabs.indices {
+            if let id = tabs[index].splitGroupID, groupCounts[id] == 1 {
+                clearSplitMembership(at: index)
+            }
         }
         let selected = tabs.first(where: { $0.id == uiState.activeTabID }) ?? tabs.first
         setActiveTab(selected?.id)
@@ -395,15 +400,13 @@ extension WorkspaceSessionController {
     }
 
     public func recordRecentTab(_ tabID: UUID?) {
-        let validIDs = Set(tabs.map(\.id))
-        recentTabIDs = recentTabIDs.filter { validIDs.contains($0) }
-        if let tabID, validIDs.contains(tabID) {
-            recentTabIDs.removeAll { $0 == tabID }
-            recentTabIDs.insert(tabID, at: 0)
-        }
-        for tab in tabs where !recentTabIDs.contains(tab.id) {
-            recentTabIDs.append(tab.id)
-        }
+        var remaining = Set(tabs.map(\.id))
+        var ordered: [UUID] = []
+        ordered.reserveCapacity(tabs.count)
+        if let tabID, remaining.remove(tabID) != nil { ordered.append(tabID) }
+        for id in recentTabIDs where remaining.remove(id) != nil { ordered.append(id) }
+        for tab in tabs where remaining.contains(tab.id) { ordered.append(tab.id) }
+        if recentTabIDs != ordered { recentTabIDs = ordered }
     }
 
     public var orderedTabsForSwitcher: [TabState] {

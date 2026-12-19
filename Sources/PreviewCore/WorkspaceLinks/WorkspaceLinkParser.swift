@@ -86,7 +86,15 @@ public struct MarkdownHeadingInfo: Codable, Equatable, Sendable {
     }
 }
 
+public struct MarkdownTaskInfo: Sendable, Hashable {
+    public let title: String
+    public let marker: String
+    public let markerLocation: Int
+    public let lineNumber: Int
+}
+
 public struct MarkdownDocumentParseResult: Sendable {
+    public let tasks: [MarkdownTaskInfo]
     public let links: [MarkdownParsedLink]
     public let images: [MarkdownParsedImage]
     public let headings: [MarkdownHeadingInfo]
@@ -121,15 +129,17 @@ public enum WorkspaceLinkParser {
     }
 
     /// Parses all links, images, and headings outside fenced/indented/inline code regions.
-    public static func parse(markdown: String) -> MarkdownDocumentParseResult {
+    public static func parse(markdown: String, outlineOnly: Bool = false) -> MarkdownDocumentParseResult {
         let ns = markdown as NSString
         let totalLength = ns.length
         guard totalLength > 0 else {
-            return MarkdownDocumentParseResult(links: [], images: [], headings: [], codeBlockRanges: [])
+            return MarkdownDocumentParseResult(tasks: [], links: [], images: [], headings: [], codeBlockRanges: [])
         }
 
         var codeRanges: [NSRange] = []
         var headings: [MarkdownHeadingInfo] = []
+        var headingCounts: [String: Int] = [:]
+        var tasks: [MarkdownTaskInfo] = []
         var candidateLines: [(lineNumber: Int, location: Int, text: String)] = []
 
         var fenceMarker: Character?
@@ -167,14 +177,22 @@ public enum WorkspaceLinkParser {
                     fenceLength = runLength
                     fenceStartLocation = lineRange.location
                 } else {
-                    candidateLines.append((lineNumber, contentRange.location, line))
+                    if !outlineOnly { candidateLines.append((lineNumber, contentRange.location, line)) }
                 }
             } else if line.hasPrefix("    ") || line.hasPrefix("\t") {
                 codeRanges.append(contentRange)
             } else {
-                candidateLines.append((lineNumber, contentRange.location, line))
+                if !outlineOnly { candidateLines.append((lineNumber, contentRange.location, line)) }
                 if let heading = parseHeading(line: line, lineNumber: lineNumber, location: contentRange.location) {
-                    headings.append(heading)
+                    // Match the duplicate IDs emitted by the Markdown preview.
+                    let occurrence = headingCounts[heading.slug, default: 0]
+                    headingCounts[heading.slug] = occurrence + 1
+                    headings.append(occurrence == 0 ? heading : MarkdownHeadingInfo(
+                        level: heading.level, title: heading.title, slug: "\(heading.slug)-\(occurrence)",
+                        lineNumber: lineNumber, characterLocation: contentRange.location
+                    ))
+                } else if let task = parseTask(line, lineNumber: lineNumber, location: contentRange.location) {
+                    tasks.append(task)
                 }
             }
 
@@ -183,6 +201,10 @@ public enum WorkspaceLinkParser {
         }
         if let start = fenceStartLocation {
             codeRanges.append(NSRange(location: start, length: totalLength - start))
+        }
+
+        if outlineOnly {
+            return MarkdownDocumentParseResult(tasks: tasks, links: [], images: [], headings: headings, codeBlockRanges: codeRanges)
         }
 
         // Inline backtick code spans per candidate line
@@ -305,11 +327,10 @@ public enum WorkspaceLinkParser {
                 if lower.hasPrefix("https://") || lower.hasPrefix("http://") || lower.hasPrefix("mailto:") || dest.hasPrefix("#") {
                     continue
                 }
-                let decodedDest = dest.removingPercentEncoding ?? dest
-                let (pathPart, heading) = splitTargetAndHeading(decodedDest)
+                let (pathPart, heading) = splitMarkdownDestination(dest)
                 guard !pathPart.isEmpty else { continue }
                 links.append(MarkdownParsedLink(
-                    rawTarget: decodedDest,
+                    rawTarget: dest,
                     targetPathPart: pathPart,
                     headingAnchor: heading,
                     displayLabel: label,
@@ -323,10 +344,22 @@ public enum WorkspaceLinkParser {
         }
 
         return MarkdownDocumentParseResult(
+            tasks: tasks,
             links: links,
             images: images,
             headings: headings,
             codeBlockRanges: allIgnored
+        )
+    }
+
+    private static func parseTask(_ line: String, lineNumber: Int, location: Int) -> MarkdownTaskInfo? {
+        let start = line.drop(while: \.isWhitespace)
+        guard start.hasPrefix("- [") || start.hasPrefix("* [") || start.hasPrefix("+ ["),
+              let marker = start.dropFirst(3).first, marker == " " || marker == "x" || marker == "X",
+              start.dropFirst(4).hasPrefix("] ") else { return nil }
+        return MarkdownTaskInfo(
+            title: start.dropFirst(6).trimmingCharacters(in: .whitespaces), marker: String(marker),
+            markerLocation: location + start.startIndex.utf16Offset(in: line) + 3, lineNumber: lineNumber
         )
     }
 
@@ -375,6 +408,12 @@ public enum WorkspaceLinkParser {
 }
 
 public extension WorkspaceLinkParser {
+    // Split before decoding so %23 in a filename cannot become a fragment delimiter.
+    static func splitMarkdownDestination(_ target: String) -> (pathPart: String, anchor: String?) {
+        let (path, anchor) = splitTargetAndAnchor(target)
+        return (path.removingPercentEncoding ?? path, anchor?.removingPercentEncoding ?? anchor)
+    }
+
     static func splitTargetAndAnchor(_ rawTarget: String) -> (pathPart: String, anchor: String?) {
         let trimmed = rawTarget.trimmingCharacters(in: .whitespacesAndNewlines)
         if let hash = trimmed.firstIndex(of: "#") {

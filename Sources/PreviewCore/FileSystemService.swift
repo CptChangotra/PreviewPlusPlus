@@ -79,10 +79,11 @@ public struct FileSystemService: Sendable {
         tagMap: [String: DocumentTag],
         filterTag: DocumentTag?
     ) -> [FileTreeNode] {
-        guard depth < maxDepth else { return [] }
+        guard depth < maxDepth, !Task.isCancelled else { return [] }
 
         var nodes: [FileTreeNode] = []
         for (item, isDirectory) in visibleContents(of: directoryURL) {
+            if Task.isCancelled { return [] }
             if isDirectory && item.pathExtension.lowercased() != "epub" {
                 let children = buildChildren(
                     at: item,
@@ -110,23 +111,28 @@ public struct FileSystemService: Sendable {
         return nodes.sorted(by: FileTreeNode.orderedByName)
     }
 
-    private func visibleContents(of directory: URL) -> [(url: URL, isDirectory: Bool)] {
-        let keys: Set<URLResourceKey> = [.isDirectoryKey, .isHiddenKey]
+    private func visibleContents(of directory: URL, searchRoot: URL? = nil) -> [(url: URL, isDirectory: Bool)] {
+        let keys: Set<URLResourceKey> = [.isDirectoryKey, .isHiddenKey, .isSymbolicLinkKey]
         let contents = (try? FileManager.default.contentsOfDirectory(
             at: directory, includingPropertiesForKeys: Array(keys), options: [.skipsHiddenFiles]
         )) ?? []
         return contents.compactMap { url in
+            guard !Task.isCancelled else { return nil }
             let properties = try? url.resourceValues(forKeys: keys)
             guard properties?.isHidden != true else { return nil }
+            if let searchRoot, properties?.isSymbolicLink != false,
+               !WorkspaceScopeGate.isInsideWorkspace(fileURL: url, workspaceRootURL: searchRoot) { return nil }
             return (url, properties?.isDirectory ?? false)
         }
     }
 
-    func visitSupportedFiles(in directory: URL, remainingDepth: Int, visit: (URL, DocumentKind) -> Void) {
+    func visitSupportedFiles(in directory: URL, remainingDepth: Int, searchRoot: URL? = nil, visit: (URL, DocumentKind) -> Void) {
         guard remainingDepth > 0 else { return }
-        for (url, isDirectory) in visibleContents(of: directory) {
+        let root = searchRoot ?? directory
+        for (url, isDirectory) in visibleContents(of: directory, searchRoot: root) {
+            if Task.isCancelled { return }
             if isDirectory && url.pathExtension.lowercased() != "epub" {
-                visitSupportedFiles(in: url, remainingDepth: remainingDepth - 1, visit: visit)
+                visitSupportedFiles(in: url, remainingDepth: remainingDepth - 1, searchRoot: root, visit: visit)
             } else {
                 let kind = DocumentKind.detect(for: url)
                 if kind != .unsupported { visit(url, kind) }

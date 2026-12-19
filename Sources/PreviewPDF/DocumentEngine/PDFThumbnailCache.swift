@@ -16,11 +16,13 @@ extension PDFDocumentEngine {
 
     @MainActor
     public func readerThumbnail(
-        for page: PDFPage, in document: PDFDocument, size: CGSize, usesDarkPages: Bool
+        for page: PDFPage, in document: PDFDocument, size: CGSize, usesDarkPages: Bool,
+        box: PDFDisplayBox = .cropBox
     ) async -> NSImage? {
         let request = ReaderThumbnailRequest(page: page, document: document)
         let task = Task.detached(priority: .userInitiated) { [self] () -> NSImage? in
             guard !Task.isCancelled else { return nil }
+            if box != .cropBox { return request.page.thumbnail(of: size, for: box) }
             return thumbnail(for: request.page, in: request.document, size: size, usesDarkPages: usesDarkPages)
         }
         return await withTaskCancellationHandler {
@@ -49,6 +51,7 @@ final class PDFThumbnailCache {
 
     init() {
         images.countLimit = 120
+        images.totalCostLimit = 24 * 1024 * 1024
     }
 
     func thumbnail(for document: PDFDocument, page: PDFPage, size: CGSize, usesDarkPages: Bool = false) -> NSImage {
@@ -66,7 +69,17 @@ final class PDFThumbnailCache {
         let image = usesDarkPages
             ? darkThumbnail(for: page, crop: crop, size: size)
             : page.thumbnail(of: size, for: .cropBox)
-        images.setObject(image, forKey: key)
+        // Gallery and Retina thumbnails vary dramatically in size. Charge pixels, not points.
+        let cost = image.representations.reduce(0) { total, rep in
+            total + max(0, rep.pixelsWide) * max(0, rep.pixelsHigh) * 4
+        }
+        if !Task.isCancelled, cost > 0, cost <= images.totalCostLimit {
+            lock.withLock {
+                // A concurrent edit or purge can invalidate the request while PDFKit draws.
+                guard keyByDocument.object(forKey: document) == identifier else { return }
+                images.setObject(image, forKey: key, cost: cost)
+            }
+        }
         return image
     }
 

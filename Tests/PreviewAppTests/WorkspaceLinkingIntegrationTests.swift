@@ -57,6 +57,26 @@ final class WorkspaceLinkingIntegrationTests: XCTestCase {
         XCTAssertNil(session.independentFileNotice)
     }
 
+    func testMissingWikilinkCannotCreateNoteThroughOutsideFolderAlias() throws {
+        let (session, coordinator, dir, root) = try makeSessionWithWorkspace()
+        defer {
+            _ = coordinator
+            session.activeLinkIndex?.stop()
+            try? FileManager.default.removeItem(at: dir)
+        }
+        let other = dir.appendingPathComponent("Outside")
+        try FileManager.default.createDirectory(at: other, withIntermediateDirectories: false)
+        try FileManager.default.createSymbolicLink(at: root.appendingPathComponent("Alias"), withDestinationURL: other)
+        let note = root.appendingPathComponent("Source.md")
+        try Data("[[Alias/Missing]]".utf8).write(to: note)
+        session.openFile(note, inNewTab: true)
+        let source = try XCTUnwrap(session.activeTab)
+        session.openMarkdownLink(.init(target: "Alias/Missing", isWikilink: true, openInNewTab: false), from: source)
+        XCTAssertEqual(session.activeTab?.id, source.id)
+        XCTAssertEqual(session.activeTab?.filePath, source.filePath)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: other.appendingPathComponent("Missing.md").path))
+    }
+
     func testWorkspaceWikilinkCreateNavigateHistoryAndCmdClickExistingTab() throws {
         let (session, coordinator, dir, root) = try makeSessionWithWorkspace()
         defer {
@@ -156,5 +176,56 @@ final class WorkspaceLinkingIntegrationTests: XCTestCase {
         session.openGraphNode(node, inBackground: true)
         XCTAssertEqual(session.activeTab?.id, graphTabID)
         XCTAssertTrue(session.tabs.contains { $0.filePath == WorkspaceScopeGate.resolveCanonicalURL(note).path })
+    }
+}
+
+extension WorkspaceLinkingIntegrationTests {
+    func testCompletionSnapshotFollowsRefreshAndIgnoresSidebarFilter() throws {
+        let (session, coordinator, dir, root) = try makeSessionWithWorkspace()
+        defer {
+            withExtendedLifetime(coordinator) {}
+            try? FileManager.default.removeItem(at: dir)
+        }
+        let nested = root.appendingPathComponent("Course")
+        try FileManager.default.createDirectory(at: nested, withIntermediateDirectories: false)
+        let note = root.appendingPathComponent("Todo.md")
+        let lecture = nested.appendingPathComponent("Lecture.pdf")
+        try Data().write(to: note)
+        try Data().write(to: lecture)
+        session.tagsByPath[note.path] = .todo
+        session.uiState.activeTagFilter = .todo
+        session.refreshFileTree()
+        XCTAssertEqual(session.fileTree.map(\.name), ["Todo.md"])
+        XCTAssertEqual(session.workspaceFileNames, ["Lecture.pdf", "Todo.md"])
+        try FileManager.default.removeItem(at: lecture)
+        XCTAssertEqual(session.workspaceFileNames, ["Lecture.pdf", "Todo.md"])
+        session.refreshFileTree()
+        XCTAssertEqual(session.workspaceFileNames, ["Todo.md"])
+    }
+
+    func testWorkspaceSwitchReleasesOldIndexAndEditorAfterSaving() throws {
+        let (session, coordinator, dir, root) = try makeSessionWithWorkspace()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let note = root.appendingPathComponent("Class.md")
+        try Data("Original".utf8).write(to: note)
+        session.openFile(note, inNewTab: true)
+        let tab = try XCTUnwrap(session.activeTab)
+        _ = session.markdownController(for: tab.id)
+        session.activeLinkIndex?.rebuildSynchronously()
+        weak var oldIndex: WorkspaceLinkIndex?
+        autoreleasepool {
+            oldIndex = session.activeLinkIndex
+            XCTAssertNotNil(oldIndex)
+            XCTAssertTrue(coordinator.linkIndex(for: session.workspace) === oldIndex)
+        }
+        session.updateMarkdownText("My edit", for: tab.id)
+        let next = Workspace(name: "Next")
+        try coordinator.store.saveWorkspace(next)
+        session.switchWorkspace(to: next)
+        XCTAssertEqual(try String(contentsOf: note, encoding: .utf8), "My edit")
+        XCTAssertTrue(session.markdownControllers.isEmpty)
+        XCTAssertTrue(session.workspaceFileNames.isEmpty)
+        XCTAssertNil(session.retainedLinkIndex)
+        XCTAssertNil(oldIndex)
     }
 }

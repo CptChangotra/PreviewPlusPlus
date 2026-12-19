@@ -14,33 +14,33 @@ actor GraphSimulationWorker {
         self.endedDragToken = 0
     }
 
+    func configureSettled(nodes: [GraphNode], edges: [GraphEdge]) {
+        configure(GraphPhysicsSimulation(nodes: nodes, edges: edges, initiallySettled: true))
+    }
+
     func step(substeps: Int = 1) -> (positions: [CGPoint], isSettled: Bool) {
-        guard var current = sim else { return ([], true) }
-        current.step(substeps: substeps)
-        sim = current
+        // Mutate in place so the worker can reuse its private velocity and collision buffers.
+        sim?.step(substeps: substeps)
+        guard let current = sim else { return ([], true) }
         return (current.positions, current.isSettled)
     }
 
     func beginDrag(index: Int, at worldPoint: CGPoint, token: UInt64) {
-        guard token > endedDragToken, var current = sim else { return }
+        guard token > endedDragToken, sim != nil else { return }
         activeDragToken = token
-        current.beginDrag(index: index, at: worldPoint)
-        sim = current
+        sim?.beginDrag(index: index, at: worldPoint)
     }
 
     func updateDrag(to worldPoint: CGPoint, token: UInt64) {
-        guard token == activeDragToken, token > endedDragToken, var current = sim else { return }
-        current.updateDrag(to: worldPoint)
-        sim = current
+        guard token == activeDragToken, token > endedDragToken, sim != nil else { return }
+        sim?.updateDrag(to: worldPoint)
     }
 
     func endDrag(token: UInt64) {
         endedDragToken = max(endedDragToken, token)
         guard activeDragToken <= endedDragToken else { return }
         activeDragToken = 0
-        guard var current = sim else { return }
-        current.endDrag()
-        sim = current
+        sim?.endDrag()
     }
 
     func currentDragIndex() -> Int? {
@@ -103,7 +103,12 @@ final class GraphAnimatorState {
     /// Elastic cursor-reaction spring field (non-observed; evaluated at 60 fps).
     var cursorWorldPoint: CGPoint?
     var previousCursorWorldPoint: CGPoint?
-    var cursorWorldVelocity: CGPoint = .zero
+    var cursorVelocity: CGPoint = .zero
+    var proximity: [Double] = []
+    private(set) var driftWeight = 0.0
+    private var lastHoverID: String?
+    private var pulseStart: TimeInterval?
+    private(set) var pulseProgress: Double?
     var cursorOffsets: [CGPoint] = []
     var cursorVelocities: [CGPoint] = []
 
@@ -129,15 +134,16 @@ final class GraphAnimatorState {
         cursorWorldPoint = worldPoint
         if worldPoint == nil {
             previousCursorWorldPoint = nil
-            cursorWorldVelocity = .zero
+            cursorVelocity = .zero
         }
     }
 
     func resetCursorOffsets(count: Int) {
+        proximity = Array(repeating: 0, count: count)
         cursorOffsets = Array(repeating: .zero, count: count)
         cursorVelocities = Array(repeating: .zero, count: count)
         previousCursorWorldPoint = nil
-        cursorWorldVelocity = .zero
+        cursorVelocity = .zero
     }
 
     func triggerOpeningBloom(positions: [CGPoint]) {
@@ -253,7 +259,7 @@ final class GraphAnimatorState {
             exitingNodes.removeAll { (now - $0.startTime) >= 0.25 }
             if !exitingNodes.isEmpty { active = true }
         } else {
-            nodeBirthTimes = Array(repeating: 0, count: nodeCount)
+            nodeBirthTimes.removeAll(keepingCapacity: true)
             exitingNodes.removeAll()
         }
 
@@ -268,12 +274,13 @@ final class GraphAnimatorState {
             edgeHighlightBlend = Array(repeating: 0.0, count: edgeCount)
         }
 
-        let hoverStep = reduceMotion ? 1.0 : min(1.0, dt / 0.15)
+        var hoveredIndex: Int?
+        let hoverStep = reduceMotion ? 1.0 : 1 - exp(-dt * 16)
         for i in 0..<nodeCount {
             let nodeID = nodes[i].id
             let target: Double
             if let focusNeighbors {
-                target = focusNeighbors.contains(nodeID) ? 1.0 : 0.15
+                target = nodeID == hoveredOrFocusedID || focusNeighbors.contains(nodeID) ? 1.0 : 0.15
             } else {
                 target = 1.0
             }
@@ -281,16 +288,18 @@ final class GraphAnimatorState {
             if abs(diff) <= 0.004 || reduceMotion {
                 nodeFocusAlpha[i] = target
             } else {
-                nodeFocusAlpha[i] += diff * min(1.0, hoverStep * 1.45)
+                nodeFocusAlpha[i] += diff * hoverStep
                 active = true
             }
 
-            let targetAmbient = (nodeID == hoveredID || nodeID == draggedID) ? 0.0 : 1.0
+            let isHovered = nodeID == hoveredID
+            if isHovered { hoveredIndex = i }
+            let targetAmbient = (isHovered || nodeID == draggedID) ? 0.0 : 1.0
             let aDiff = targetAmbient - nodeAmbientWeight[i]
             if abs(aDiff) <= 0.005 || reduceMotion {
                 nodeAmbientWeight[i] = targetAmbient
             } else {
-                nodeAmbientWeight[i] += aDiff * min(1.0, hoverStep * 1.45)
+                nodeAmbientWeight[i] += aDiff * hoverStep
                 active = true
             }
         }
@@ -308,7 +317,7 @@ final class GraphAnimatorState {
             if abs(diff) <= 0.004 || reduceMotion {
                 edgeHighlightBlend[i] = target
             } else {
-                edgeHighlightBlend[i] += diff * min(1.0, hoverStep * 1.45)
+                edgeHighlightBlend[i] += diff * hoverStep
                 active = true
             }
         }
@@ -319,109 +328,28 @@ final class GraphAnimatorState {
         if abs(zDiff) <= 0.005 || reduceMotion {
             zoomLabelAlpha = targetZoomLabelAlpha
         } else {
-            zoomLabelAlpha += zDiff * min(1.0, hoverStep * 1.45)
+            zoomLabelAlpha += zDiff * hoverStep
             active = true
         }
 
-        // 7. Elastic cursor-reaction spring field
-        if cursorOffsets.count != nodeCount {
-            cursorOffsets = Array(repeating: .zero, count: nodeCount)
+        if advanceCursor(dt: dt, nodes: nodes, hoveredIndex: hoveredIndex, draggedID: draggedID, reduceMotion: reduceMotion) {
+            active = true
         }
-        if cursorVelocities.count != nodeCount {
-            cursorVelocities = Array(repeating: .zero, count: nodeCount)
+
+        // A single outward sweep makes the first-hop links easy to follow.
+        if hoveredID != lastHoverID {
+            pulseStart = hoveredID == nil ? nil : now
+            lastHoverID = hoveredID
         }
-        if reduceMotion {
-            for i in 0..<nodeCount {
-                cursorOffsets[i] = .zero
-                cursorVelocities[i] = .zero
-            }
-            cursorWorldVelocity = .zero
-            previousCursorWorldPoint = nil
-        } else {
-            let zoomClamped = max(Double(zoomScale), 0.35)
-            let maxVel = 1200.0 / zoomClamped
-            if let cur = cursorWorldPoint {
-                if let prev = previousCursorWorldPoint {
-                    let instVx = min(maxVel, max(-maxVel, Double(cur.x - prev.x) / dt))
-                    let instVy = min(maxVel, max(-maxVel, Double(cur.y - prev.y) / dt))
-                    cursorWorldVelocity = CGPoint(
-                        x: Double(cursorWorldVelocity.x) * 0.45 + instVx * 0.55,
-                        y: Double(cursorWorldVelocity.y) * 0.45 + instVy * 0.55
-                    )
-                }
-                previousCursorWorldPoint = cur
+        if reduceMotion || draggedID != nil { pulseStart = nil }
+        pulseProgress = nil
+        if let pulseStart {
+            let progress = max(0, (now - pulseStart) / 0.48)
+            if progress < 1 {
+                pulseProgress = progress
+                active = true
             } else {
-                let velDecay = pow(0.02, dt)
-                cursorWorldVelocity.x *= velDecay
-                cursorWorldVelocity.y *= velDecay
-                if hypot(cursorWorldVelocity.x, cursorWorldVelocity.y) < 1.0 {
-                    cursorWorldVelocity = .zero
-                }
-            }
-
-            let influenceRadius = min(320.0, max(120.0, 175.0 / zoomClamped))
-            let maxPush = min(36.0, max(12.0, 18.0 / zoomClamped))
-            let maxWake = min(20.0, max(6.0, 10.0 / zoomClamped))
-            let maxOffset = 42.0 / zoomClamped
-            let stiffness = 110.0
-            let damping = 9.0
-            let simDt = min(dt, 1.0 / 30.0)
-
-            for i in 0..<nodeCount {
-                var tx = 0.0
-                var ty = 0.0
-                if let cur = cursorWorldPoint,
-                   nodes[i].id != draggedID,
-                   nodes[i].id != hoveredID,
-                   i < displayPositions.count {
-                    let pos = displayPositions[i]
-                    let dx = Double(pos.x - cur.x)
-                    let dy = Double(pos.y - cur.y)
-                    let dist = hypot(dx, dy)
-                    if dist > 1.0 && dist < influenceRadius {
-                        let norm = 1.0 - dist / influenceRadius
-                        let falloff = norm * norm
-                        let nodeR = Double(GraphLayoutEngine.nodeRadius(forDegree: nodes[i].degree))
-                        let safeInner = nodeR + 18.0 / zoomClamped
-                        let innerTaper = min(1.0, max(0.0, (dist - nodeR) / max(10.0, safeInner - nodeR)))
-                        let push = maxPush * falloff * innerTaper
-                        tx += (dx / dist) * push
-                        ty += (dy / dist) * push
-
-                        let rawWakeX = Double(cursorWorldVelocity.x) * 0.022
-                        let rawWakeY = Double(cursorWorldVelocity.y) * 0.022
-                        let wakeMag = hypot(rawWakeX, rawWakeY)
-                        let wakeScale = wakeMag > maxWake ? (maxWake / wakeMag) : 1.0
-                        tx += rawWakeX * wakeScale * falloff * innerTaper
-                        ty += rawWakeY * wakeScale * falloff * innerTaper
-                    }
-                }
-
-                let ox = Double(cursorOffsets[i].x)
-                let oy = Double(cursorOffsets[i].y)
-                var vx = Double(cursorVelocities[i].x)
-                var vy = Double(cursorVelocities[i].y)
-
-                if tx == 0.0 && ty == 0.0 && hypot(ox, oy) < 0.04 && hypot(vx, vy) < 0.15 {
-                    cursorOffsets[i] = .zero
-                    cursorVelocities[i] = .zero
-                } else {
-                    let ax = (tx - ox) * stiffness - vx * damping
-                    let ay = (ty - oy) * stiffness - vy * damping
-                    vx += ax * simDt
-                    vy += ay * simDt
-                    var nx = ox + vx * simDt
-                    var ny = oy + vy * simDt
-                    let offsetMag = hypot(nx, ny)
-                    if offsetMag > maxOffset {
-                        let clampScale = maxOffset / offsetMag
-                        nx *= clampScale
-                        ny *= clampScale
-                    }
-                    cursorOffsets[i] = CGPoint(x: nx, y: ny)
-                    cursorVelocities[i] = CGPoint(x: vx, y: vy)
-                    active = true
-                }
+                self.pulseStart = nil
             }
         }
 
@@ -443,6 +371,8 @@ final class GraphAnimatorState {
             }
         }
 
+        // Let the opening drift come to rest instead of redrawing idle graphs indefinitely.
+        driftWeight = openingBloomPending ? sin(.pi * openingBloomElapsed / openingBloomDuration) : 0
         hasActiveAnimations = active
     }
 
@@ -499,7 +429,7 @@ final class GraphAnimatorState {
         let fy2 = 1.61 + (1.0 - seed) * 0.48
         let phaseX = Double(index) * 1.37
         let phaseY = Double(index) * 2.11 + 0.7
-        let amp = min(18.0, max(5.5, 7.5 / max(Double(zoom), 0.35))) * weight * 0.85
+        let amp = 5 * weight / max(Double(zoom), 0.35)
         return CGPoint(
             x: (sin(now * fx + phaseX) + cos(now * fx2 + phaseX * 0.7) * 0.45) * amp,
             y: (cos(now * fy + phaseY) + sin(now * fy2 + phaseY * 0.6) * 0.45) * amp
@@ -512,7 +442,6 @@ final class GraphAnimatorState {
 final class WorkspaceGraphController {
     var snapshot = WorkspaceGraphSnapshot()
     var hoveredNodeID: String?
-    var hoveredScreenPoint: CGPoint?
     var selectedNodeID: String?
     var draggingNodeID: String?
     var isPanning = false
@@ -530,7 +459,7 @@ final class WorkspaceGraphController {
     @ObservationIgnored var nodeIndexByID: [String: Int] = [:]
     @ObservationIgnored var radii: [CGFloat] = []
     @ObservationIgnored var topDegreeIDs: Set<String> = []
-    @ObservationIgnored var spatialGrid = GraphSpatialGrid(cellSize: 48.0)
+    @ObservationIgnored let presentation = GraphPresentation()
 
     @ObservationIgnored private let worker = GraphSimulationWorker()
     @ObservationIgnored private var simulationTask: Task<Void, Never>?
@@ -538,7 +467,6 @@ final class WorkspaceGraphController {
     @ObservationIgnored private var userAdjustedCamera = false
     @ObservationIgnored private var needsInitialFit = true
     @ObservationIgnored private var pendingIdleSync = false
-    @ObservationIgnored private var spatialGridDirty = false
     @ObservationIgnored private var dragToken: UInt64 = 0
 
     var isPaused: Bool {
@@ -547,13 +475,19 @@ final class WorkspaceGraphController {
 
     var needsAnimationFrames: Bool {
         guard !isPaused else { return false }
-        let hasAmbientFloat = !reduceMotionEnabled && !snapshot.nodes.isEmpty && snapshot.nodes.count <= 1500
-        return !isSettled || draggingNodeID != nil || hasActiveVisualAnimations || animator.hasActiveAnimations || hasAmbientFloat
+        return !isSettled || draggingNodeID != nil || hasActiveVisualAnimations || animator.hasActiveAnimations
     }
 
     func setReduceMotion(_ reduceMotion: Bool) {
         guard reduceMotionEnabled != reduceMotion else { return }
         reduceMotionEnabled = reduceMotion
+        if reduceMotion {
+            animator.updateCursor(worldPoint: nil)
+            animator.resetCursorOffsets(count: snapshot.nodes.count)
+            if let fit = animator.fitAnimation {
+                animator.resetCamera(pan: fit.targetPan, zoom: fit.targetZoom)
+            }
+        }
         frameRevision &+= 1
     }
 
@@ -577,6 +511,11 @@ final class WorkspaceGraphController {
         let wasPaused = isPaused
         isViewVisible = nextVisible
         isWindowOccluded = nextOccluded
+        if isPaused {
+            hoveredNodeID = nil
+            animator.updateCursor(worldPoint: nil)
+            animator.resetCursorOffsets(count: snapshot.nodes.count)
+        }
         if wasPaused && !isPaused {
             if !isSettled && simulationTask == nil {
                 resumeSimulationIfNeeded()
@@ -614,6 +553,9 @@ final class WorkspaceGraphController {
         fitAfter: Bool
     ) {
         stopSimulation()
+        setReduceMotion(reduceMotion)
+        hoveredNodeID = nil
+        animator.updateCursor(worldPoint: nil)
         if self.workspaceID != workspaceID {
             self.workspaceID = workspaceID
             self.userAdjustedCamera = false
@@ -641,7 +583,8 @@ final class WorkspaceGraphController {
             animator.displayPositions = []
             animator.exitingNodes = []
             animator.resetCursorOffsets(count: 0)
-            spatialGrid.rebuild(positions: [])
+            presentation.configure(snapshot, indices: [:])
+            selectedNodeID = nil
             isSettled = true
             frameRevision &+= 1
             return
@@ -663,6 +606,8 @@ final class WorkspaceGraphController {
         adjacency = newAdjacency
         snapshot = built
         nodeIndexByID = Dictionary(uniqueKeysWithValues: built.nodes.enumerated().map { ($0.element.id, $0.offset) })
+        presentation.configure(built, indices: nodeIndexByID)
+        if let selectedNodeID, nodeIndexByID[selectedNodeID] == nil { self.selectedNodeID = nil }
         radii = built.nodes.map { GraphLayoutEngine.nodeRadius(forDegree: $0.degree) }
 
         // Top 10% highest-degree nodes get persistent labels.
@@ -708,8 +653,6 @@ final class WorkspaceGraphController {
         animator.nodeAmbientWeight = Array(repeating: 1.0, count: built.nodes.count)
         animator.edgeHighlightBlend = Array(repeating: 0.0, count: built.edges.count)
         animator.resetCursorOffsets(count: built.nodes.count)
-        spatialGrid.rebuild(positions: newTargets)
-        spatialGridDirty = false
 
         let shouldBloom = !reduceMotion && !built.nodes.isEmpty && (!hadPreviousNodes || fitAfter || needsInitialFit)
 
@@ -744,8 +687,7 @@ final class WorkspaceGraphController {
                 }
             } else {
                 isSettled = true
-                let sim = GraphPhysicsSimulation(nodes: built.nodes, edges: built.edges, initiallySettled: true)
-                Task { await worker.configure(sim) }
+                Task { await worker.configureSettled(nodes: built.nodes, edges: built.edges) }
             }
             frameRevision &+= 1
             return
@@ -766,7 +708,9 @@ final class WorkspaceGraphController {
                 self.animator.targetPositions = finalPositions
                 self.animator.displayPositions = finalPositions
                 self.animator.positionEaseFrom = nil
-                self.spatialGrid.rebuild(positions: finalPositions)
+                await self.worker.configureSettled(nodes: result.nodes, edges: edgesInput)
+                guard !Task.isCancelled else { return }
+                self.simulationTask = nil
                 self.isSettled = true
                 GraphLayoutEngine.savePositions(result.nodes, for: workspaceID)
                 if (fitAfter || self.needsInitialFit) && !self.userAdjustedCamera {
@@ -829,7 +773,6 @@ final class WorkspaceGraphController {
         animator.positionEaseFrom = nil
         animator.targetPositions = sim.positions
         animator.displayPositions = sim.positions
-        spatialGridDirty = true
         isSettled = false
         wakeVisualAnimations()
 
@@ -842,16 +785,14 @@ final class WorkspaceGraphController {
     }
 
     func updateCursorPosition(_ screenPoint: CGPoint?, reduceMotion: Bool) {
-        if reduceMotion || screenPoint == nil {
-            animator.updateCursor(worldPoint: nil)
-            return
-        }
-        guard let screenPoint else { return }
-        let world = screenToWorld(screenPoint)
+        let world = reduceMotion ? nil : screenPoint.map(screenToWorld)
+        guard animator.cursorWorldPoint != world else { return }
         animator.updateCursor(worldPoint: world)
-        if !needsAnimationFrames && !isPaused {
-            wakeVisualAnimations()
-        }
+        if !animator.hasActiveAnimations && !isPaused { wakeVisualAnimations() }
+    }
+
+    private func clearPointer() {
+        setHoveredNode(nil, at: nil, reduceMotion: reduceMotionEnabled)
     }
 
     private func resumeSimulationIfNeeded() {
@@ -875,7 +816,6 @@ final class WorkspaceGraphController {
                 if animator.positionEaseFrom == nil {
                     animator.displayPositions = stepResult.positions
                 }
-                spatialGridDirty = true
             }
             if stepResult.isSettled && draggingNodeID == nil {
                 isSettled = true
@@ -883,8 +823,6 @@ final class WorkspaceGraphController {
                 for i in snapshot.nodes.indices where i < stepResult.positions.count {
                     snapshot.nodes[i].position = stepResult.positions[i]
                 }
-                spatialGrid.rebuild(positions: stepResult.positions)
-                spatialGridDirty = false
                 let (_, pinned) = await worker.snapshotPositions()
                 GraphLayoutEngine.savePositions(
                     ids: snapshot.nodes.map(\.id),
@@ -916,30 +854,17 @@ final class WorkspaceGraphController {
     }
 
     func setHoveredNode(_ id: String?, at screenPoint: CGPoint?, reduceMotion: Bool) {
-        guard hoveredNodeID != id else { return }
-        hoveredNodeID = id
-        hoveredScreenPoint = screenPoint
-        if !reduceMotion {
-            wakeVisualAnimations()
-        } else {
-            frameRevision &+= 1
+        guard hoveredNodeID != id else {
+            updateCursorPosition(screenPoint, reduceMotion: reduceMotion)
+            return
         }
+        hoveredNodeID = id
+        animator.updateCursor(worldPoint: reduceMotion ? nil : screenPoint.map(screenToWorld))
+        if reduceMotion { frameRevision &+= 1 } else { wakeVisualAnimations() }
     }
 
     func hitTestNode(at screenPoint: CGPoint) -> GraphNode? {
-        if spatialGridDirty {
-            spatialGrid.rebuild(positions: animator.displayPositions)
-            spatialGridDirty = false
-        }
-        let world = screenToWorld(screenPoint)
-        guard let idx = spatialGrid.hitTest(
-            worldPoint: world,
-            positions: animator.displayPositions,
-            radii: radii,
-            zoom: animator.zoomScale
-        ), snapshot.nodes.indices.contains(idx) else {
-            return nil
-        }
+        guard let idx = presentation.hitTest(screenPoint), snapshot.nodes.indices.contains(idx) else { return nil }
         return snapshot.nodes[idx]
     }
 
@@ -952,6 +877,11 @@ final class WorkspaceGraphController {
         let token = dragToken
         draggingNodeID = id
         selectedNodeID = id
+        if animator.cursorOffsets.indices.contains(idx) {
+            animator.cursorOffsets[idx] = .zero
+            animator.cursorVelocities[idx] = .zero
+        }
+        animator.positionEaseFrom = nil
         let world = screenToWorld(screenPoint)
         if idx < animator.targetPositions.count {
             animator.targetPositions[idx] = world
@@ -959,11 +889,10 @@ final class WorkspaceGraphController {
         if idx < animator.displayPositions.count {
             animator.displayPositions[idx] = world
         }
-        spatialGridDirty = true
-        isSettled = false
+        if !reduceMotion { isSettled = false }
         frameRevision &+= 1
 
-        guard !reduceMotion else {
+        if reduceMotion {
             Task { await worker.beginDrag(index: idx, at: world, token: token) }
             return
         }
@@ -984,7 +913,6 @@ final class WorkspaceGraphController {
         let world = screenToWorld(screenPoint)
         if idx < animator.targetPositions.count { animator.targetPositions[idx] = world }
         if idx < animator.displayPositions.count { animator.displayPositions[idx] = world }
-        spatialGridDirty = true
         frameRevision &+= 1
         Task { await worker.updateDrag(to: world, token: token) }
     }
@@ -1009,6 +937,7 @@ final class WorkspaceGraphController {
     }
 
     func beginPan() {
+        clearPointer()
         animator.fitAnimation = nil
         animator.panVelocity = .zero
         animator.zoomVelocity = 0
@@ -1017,6 +946,7 @@ final class WorkspaceGraphController {
     }
 
     func pan(by delta: CGSize) {
+        clearPointer()
         animator.fitAnimation = nil
         userAdjustedCamera = true
         animator.panOffset.width += delta.width
@@ -1032,6 +962,7 @@ final class WorkspaceGraphController {
     }
 
     func zoom(by factor: CGFloat, around screenPoint: CGPoint, addInertiaVelocity: CGFloat = 0, reduceMotion: Bool) {
+        clearPointer()
         animator.fitAnimation = nil
         userAdjustedCamera = true
         animator.applyZoom(factor: factor, around: screenPoint, canvasSize: canvasSize)
@@ -1045,6 +976,7 @@ final class WorkspaceGraphController {
     }
 
     func fitGraphToCanvas(animated: Bool, reduceMotion: Bool) {
+        clearPointer()
         let positions = animator.displayPositions.isEmpty ? snapshot.nodes.map(\.position) : animator.displayPositions
         guard !positions.isEmpty else {
             if animated && !reduceMotion {
@@ -1115,14 +1047,14 @@ final class WorkspaceGraphController {
 
     func stepNeighbor(direction: Int) {
         guard !snapshot.nodes.isEmpty else { return }
-        let ordered = snapshot.nodes.map(\.id)
-        if let current = selectedNodeID, let idx = ordered.firstIndex(of: current) {
-            let next = (idx + direction + ordered.count) % ordered.count
-            selectedNodeID = ordered[next]
+        clearPointer()
+        let count = snapshot.nodes.count
+        if let current = selectedNodeID, let idx = nodeIndexByID[current] {
+            selectedNodeID = snapshot.nodes[(idx + direction + count) % count].id
         } else {
-            selectedNodeID = ordered.first
+            selectedNodeID = snapshot.nodes.first?.id
         }
-        frameRevision &+= 1
+        if reduceMotionEnabled { frameRevision &+= 1 } else { wakeVisualAnimations() }
     }
 
     func savePositions() {
@@ -1174,6 +1106,7 @@ enum GraphLabelPlacer {
                 let intersection = rect.intersection(occupied)
                 if !intersection.isNull && intersection.width > 0 && intersection.height > 0 {
                     hasOverlap = true
+                    if !allowOverlapFallback { break }
                     overlapArea += intersection.width * intersection.height
                 }
             }

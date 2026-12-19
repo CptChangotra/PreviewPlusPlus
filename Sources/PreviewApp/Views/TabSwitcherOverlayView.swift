@@ -8,8 +8,8 @@ import SwiftUI
 struct TabSwitcherOverlayView: View {
     @Bindable var session: WorkspaceSessionController
 
-    @State private var pdfThumbnails: [UUID: NSImage] = [:]
-    @State private var loadedImages: [UUID: NSImage] = [:]
+    // Only the highlighted preview is visible. Cycling through tabs shouldn't retain every bitmap.
+    @State private var preview: (id: UUID, image: NSImage, pageCount: Int?)?
 
     private var tabs: [TabState] {
         session.orderedTabsForSwitcher
@@ -70,15 +70,13 @@ struct TabSwitcherOverlayView: View {
             )
             .shadow(color: .black.opacity(0.32), radius: 24, y: 12)
         }
-        .onAppear {
-            if let tab = selectedTab {
-                preloadPreview(for: tab)
-            }
-        }
-        .onChange(of: session.tabSwitcherSelectedID) { _, _ in
-            if let tab = selectedTab {
-                preloadPreview(for: tab)
-            }
+        .task(id: selectedTab?.id) {
+            guard let tab = selectedTab, preview?.id != tab.id else { return }
+            preview = nil
+            // Skip rendering tabs the user only crosses during a quick Ctrl-Tab sequence.
+            guard tab.kind == .pdf || tab.kind == .image else { return }
+            do { try await Task.sleep(for: .milliseconds(50)) } catch { return }
+            await loadPreview(for: tab)
         }
     }
 
@@ -166,8 +164,8 @@ struct TabSwitcherOverlayView: View {
                     .font(.system(size: 12.5, weight: .semibold))
                     .lineLimit(1)
                 Spacer()
-                if tab.kind == .pdf, let doc = cachedOrOpenPDF(for: tab) {
-                    Text("Page \(tab.pdfPageIndex + 1) of \(doc.pageCount)")
+                if tab.kind == .pdf, let preview, preview.id == tab.id, let count = preview.pageCount {
+                    Text("Page \(tab.pdfPageIndex + 1) of \(count)")
                         .font(.caption2.monospacedDigit())
                         .foregroundStyle(.secondary)
                 }
@@ -180,8 +178,8 @@ struct TabSwitcherOverlayView: View {
             ZStack {
                 switch tab.kind {
                 case .pdf:
-                    if let thumb = pdfThumbnails[tab.id] {
-                        Image(nsImage: thumb)
+                    if let preview, preview.id == tab.id {
+                        Image(nsImage: preview.image)
                             .resizable()
                             .interpolation(.high)
                             .aspectRatio(contentMode: .fit)
@@ -206,8 +204,8 @@ struct TabSwitcherOverlayView: View {
                     .padding(12)
 
                 case .image:
-                    if let img = loadedImages[tab.id] {
-                        Image(nsImage: img)
+                    if let preview, preview.id == tab.id {
+                        Image(nsImage: preview.image)
                             .resizable()
                             .aspectRatio(contentMode: .fit)
                             .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
@@ -268,26 +266,30 @@ struct TabSwitcherOverlayView: View {
         }
     }
 
-    private func cachedOrOpenPDF(for tab: TabState) -> PDFDocument? {
-        session.pdfDocuments[tab.id] ?? PDFDocument(url: tab.fileURL)
-    }
-
-    private func preloadPreview(for tab: TabState) {
-        switch tab.kind {
-        case .pdf:
-            guard pdfThumbnails[tab.id] == nil,
-                  let doc = cachedOrOpenPDF(for: tab) else { return }
-            let pageIdx = min(max(0, tab.pdfPageIndex), max(0, doc.pageCount - 1))
-            if let page = doc.page(at: pageIdx) {
-                pdfThumbnails[tab.id] = page.thumbnail(of: NSSize(width: 520, height: 640), for: .mediaBox)
+    private func loadPreview(for tab: TabState) async {
+        let url = tab.fileURL
+        let image: NSImage?
+        var count: Int?
+        if tab.kind == .pdf, let doc = session.pdfDocuments[tab.id] {
+            count = doc.pageCount
+            let index = min(max(0, tab.pdfPageIndex), max(0, doc.pageCount - 1))
+            guard let page = doc.page(at: index) else { return }
+            image = await session.coordinator.pdfEngine.readerThumbnail(
+                for: page, in: doc, size: CGSize(width: 520, height: 640), usesDarkPages: false, box: .mediaBox
+            )
+        } else {
+            let worker = Task.detached(priority: .userInitiated) { () -> (NSImage?, Int?) in
+                guard !Task.isCancelled else { return (nil, nil) }
+                if tab.kind == .image { return (NSImage(contentsOf: url), nil) }
+                guard let doc = PDFDocument(url: url), !Task.isCancelled else { return (nil, nil) }
+                let index = min(max(0, tab.pdfPageIndex), max(0, doc.pageCount - 1))
+                return (doc.page(at: index)?.thumbnail(of: CGSize(width: 520, height: 640), for: .mediaBox), doc.pageCount)
             }
-        case .image:
-            guard loadedImages[tab.id] == nil else { return }
-            if let img = NSImage(contentsOf: tab.fileURL) {
-                loadedImages[tab.id] = img
-            }
-        case .markdown, .epub, .graph, .unsupported:
-            break
+            (image, count) = await withTaskCancellationHandler {
+                await worker.value
+            } onCancel: { worker.cancel() }
         }
+        guard !Task.isCancelled, let image else { return }
+        preview = (tab.id, image, count)
     }
 }

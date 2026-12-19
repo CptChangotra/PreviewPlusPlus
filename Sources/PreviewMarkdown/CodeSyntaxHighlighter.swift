@@ -115,15 +115,15 @@ public enum CodeSyntaxHighlighter {
     public static func nsColor(for kind: CodeTokenKind?, isDarkAppearance: Bool) -> NSColor {
         if isDarkAppearance {
             switch kind {
-            case .none: return hexColor(0xCBCCC6)
-            case .comment: return hexColor(0x636D7A)
-            case .string: return hexColor(0xAAD94C)
-            case .keyword: return hexColor(0xFF8F40)
-            case .function: return hexColor(0xFFB454)
-            case .type: return hexColor(0x59C2FF)
-            case .number: return hexColor(0xD2A6FF)
-            case .property: return hexColor(0xF07178)
-            case .operatorToken: return hexColor(0xF29668)
+            case .none: return hexColor(0xC7C9CE)
+            case .comment: return hexColor(0x6E7682)
+            case .string: return hexColor(0x9BB87A)
+            case .keyword: return hexColor(0xD99666)
+            case .function: return hexColor(0xD6B178)
+            case .type: return hexColor(0x7FB0D4)
+            case .number: return hexColor(0xB5A1D6)
+            case .property: return hexColor(0xCC8A8E)
+            case .operatorToken: return hexColor(0xC9967B)
             case .punctuation: return hexColor(0x8A9199)
             }
         } else {
@@ -144,7 +144,7 @@ public enum CodeSyntaxHighlighter {
 
     public static func codeBlockBackgroundNSColor(isDarkAppearance: Bool) -> NSColor {
         isDarkAppearance
-            ? hexColor(0x0D1017).withAlphaComponent(0.75)
+            ? NSColor(srgbRed: 1, green: 1, blue: 1, alpha: 0.045)
             : hexColor(0x1F2430).withAlphaComponent(0.06)
     }
 

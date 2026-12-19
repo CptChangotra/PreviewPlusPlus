@@ -54,6 +54,39 @@ final class DocumentPersistenceTests: XCTestCase {
         XCTAssertEqual(startupSession.markdownTexts[tab.id], "# Restored\n")
     }
 
+    @MainActor
+    func testChoosingWorkspaceRestoresSplitOrderAndLeavesUnrelatedSettingsAlone() throws {
+        let store = try WorkspaceStore(inMemory: true)
+        let coordinator = AppCoordinator(store: store)
+        let workspace = try XCTUnwrap(coordinator.workspaces.first)
+        let session = coordinator.session(for: coordinator.createStartupWindowID())
+        let group = coordinator.createGroup(name: "Read later", workspaceID: workspace.id, color: .sage)
+        session.chooseStartupGroup(group)
+        XCTAssertEqual(try store.fetchSettings().lastActiveGroupID, group.id)
+
+        // Simulate another settings writer while this window is still open.
+        var settings = try store.fetchSettings()
+        settings.defaultShowRightInspector.toggle()
+        try store.saveSettings(settings)
+        let split = UUID()
+        let tabs = (0..<4).map { i in
+            TabState(workspaceID: workspace.id, filePath: "/Notes/Slide-\(i).png", kind: .image,
+                     orderIndex: i, splitGroupID: i < 2 ? split : (i == 2 ? UUID() : nil))
+        }
+        let state = WorkspaceUIState(workspaceID: workspace.id, activeTabID: tabs[1].id)
+        try store.saveTabs(tabs, for: workspace.id, uiState: state)
+        session.recentTabIDs = [UUID(), tabs[3].id, tabs[0].id]
+        session.switchWorkspace(to: workspace)
+
+        XCTAssertEqual(session.activeTab?.id, tabs[1].id)
+        XCTAssertEqual(session.tabs.compactMap(\.splitGroupID), [split, split])
+        XCTAssertEqual(session.recentTabIDs, [tabs[1].id, tabs[3].id, tabs[0].id, tabs[2].id])
+        let persisted = try store.fetchSettings()
+        XCTAssertEqual(persisted.lastActiveWorkspaceID, workspace.id)
+        XCTAssertNil(persisted.lastActiveGroupID)
+        XCTAssertEqual(persisted.defaultShowRightInspector, settings.defaultShowRightInspector)
+    }
+
     func testTitleBarDragSpaceExcludesTabsControlsAndTabGaps() {
         let regions: [TitleBarHitRegion] = [
             .init(kind: .bar, frame: CGRect(x: 0, y: 0, width: 400, height: 42)),
@@ -1063,5 +1096,53 @@ final class DocumentPersistenceTests: XCTestCase {
         let openedSession = coordinator.session(for: openedID)
         XCTAssertTrue(openedSession.isTemporaryWindow)
         XCTAssertEqual(openedSession.tabs.map(\.fileURL.lastPathComponent), ["Alpha.md", "Beta.md"])
+    }
+}
+
+extension DocumentPersistenceTests {
+    @MainActor
+    func testPDFRecognitionWaitsForFocusedFindAndRejectsStaleResults() async throws {
+        try await withAsyncSession { session, folder in
+            let url = folder.appendingPathComponent("Scan.pdf")
+            try makePDF(at: url, with: session.coordinator.pdfEngine)
+            session.openFile(url, inNewTab: true)
+            let tab = try XCTUnwrap(session.activeTab)
+            XCTAssertNil(session.searchScan(for: tab, focused: true))
+            session.openFind()
+            XCTAssertNil(session.searchScan(for: tab, focused: true))
+            session.findQuery = "Lecture"
+            XCTAssertNil(session.searchScan(for: tab, focused: false))
+            let request = try XCTUnwrap(session.searchScan(for: tab, focused: true))
+            session.findQuery = "Lecture 3"
+            XCTAssertEqual(session.searchScan(for: tab, focused: true), request)
+            session.pdfOCRRevisions[tab.id, default: 0] += 1
+            await session.recognizePDFText(for: request)
+            XCTAssertNil(session.pdfSearchResult)
+            let fresh = try XCTUnwrap(session.searchScan(for: tab, focused: true))
+            await session.recognizePDFText(for: fresh)
+            XCTAssertEqual(session.pdfSearchResult?.request, fresh)
+            session.isFindPresented = false
+            XCTAssertNil(session.searchScan(for: tab, focused: true))
+            XCTAssertNil(session.pdfSearchResult)
+        }
+    }
+
+    @MainActor
+    func testMemoryPressureDropsThumbnailsWithoutLosingEdits() throws {
+        try withSession { session, folder in
+            let pdf = folder.appendingPathComponent("Slides.pdf")
+            try makePDF(at: pdf, with: session.coordinator.pdfEngine)
+            session.openFile(pdf, inNewTab: true)
+            let tab = try XCTUnwrap(session.activeTab)
+            let doc = try XCTUnwrap(session.pdfDocuments[tab.id])
+            let engine = session.coordinator.pdfEngine
+            let first = try XCTUnwrap(engine.thumbnail(for: doc, pageIndex: 0))
+            session.markPDFDirty(tab.id)
+            PreviewAppDelegate.trimRebuildableCaches(session.coordinator)
+            XCTAssertFalse(first === engine.thumbnail(for: doc, pageIndex: 0))
+            XCTAssertTrue(session.pdfDocuments[tab.id] === doc)
+            XCTAssertTrue(session.pdfDirtyTabs.contains(tab.id))
+            XCTAssertNotNil(session.cleanPDFSnapshots[tab.id])
+        }
     }
 }

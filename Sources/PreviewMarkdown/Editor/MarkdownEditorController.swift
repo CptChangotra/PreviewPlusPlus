@@ -131,6 +131,19 @@ public final class MarkdownEditorController: ObservableObject {
         onUndoStateChanged?()
     }
 
+    /// Keep a sidebar edit in the same undo history as typing without moving the caret.
+    public func toggleTask(_ task: MarkdownTaskInfo) {
+        guard let textView, textView.isEditable, !textView.hasMarkedText() else { return }
+        let source = textView.string as NSString
+        let range = NSRange(location: task.markerLocation, length: 1)
+        guard isValidRange(range, in: source.length), source.substring(with: range) == task.marker else { return }
+        let selection = textView.selectedRanges
+        replaceTextUndoably(in: textView, range: range, with: task.marker == " " ? "x" : " ")
+        textView.selectedRanges = selection
+        textView.breakUndoCoalescing()
+        onUndoStateChanged?()
+    }
+
     public func revealTextMatch(_ range: NSRange) {
         guard let textView else {
             pendingTextMatch = range

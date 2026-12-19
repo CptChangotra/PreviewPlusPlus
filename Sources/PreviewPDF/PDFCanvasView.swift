@@ -42,6 +42,7 @@ public struct PDFCanvasView: NSViewRepresentable {
     public var imageObjectPhase: ImageObjectController.Phase
     public var pendingPlacementImage: NSImage?
 
+    public var onCopyWithSource: ((PDFSelection) -> Void)?
     public var onSelectionChanged: ((PDFSelection?) -> Void)?
     public var onMarkupSelectionCompleted: ((PDFSelection, PDFAnnotationSubtype) -> Void)?
     public var onInkStrokeCompleted: (([CGPoint], Int) -> Void)?
@@ -114,6 +115,7 @@ public struct PDFCanvasView: NSViewRepresentable {
         imageObjectSession: ImageObjectController.ActiveSession? = nil,
         imageObjectPhase: ImageObjectController.Phase = .idle,
         pendingPlacementImage: NSImage? = nil,
+        onCopyWithSource: ((PDFSelection) -> Void)? = nil,
         onSelectionChanged: ((PDFSelection?) -> Void)? = nil,
         onMarkupSelectionCompleted: ((PDFSelection, PDFAnnotationSubtype) -> Void)? = nil,
         onInkStrokeCompleted: (([CGPoint], Int) -> Void)? = nil,
@@ -187,6 +189,7 @@ public struct PDFCanvasView: NSViewRepresentable {
         self.imageObjectSession = imageObjectSession
         self.imageObjectPhase = imageObjectPhase
         self.pendingPlacementImage = pendingPlacementImage
+        self.onCopyWithSource = onCopyWithSource
         self.onSelectionChanged = onSelectionChanged
         self.onMarkupSelectionCompleted = onMarkupSelectionCompleted
         self.onInkStrokeCompleted = onInkStrokeCompleted

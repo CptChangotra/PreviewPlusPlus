@@ -255,13 +255,23 @@ extension AppCoordinator {
 
     public func markWorkspaceActive(_ id: UUID) {
         guard isPersistedWorkspace(id) else { return }
-        defaultWorkspaceID = id
-        appSettings.lastActiveWorkspaceID = id
-        try? store.saveSettings(appSettings)
+        markActiveContext(workspaceID: id, groupID: appSettings.lastActiveGroupID)
     }
 
     public func markGroupActive(_ groupID: UUID?) {
-        appSettings.lastActiveGroupID = groupID
-        try? store.saveSettings(appSettings)
+        markActiveContext(workspaceID: nil, groupID: groupID)
+    }
+
+    func markActiveContext(workspaceID: UUID?, groupID: UUID?) {
+        var settings = appSettings
+        if let workspaceID, isPersistedWorkspace(workspaceID) {
+            if defaultWorkspaceID != workspaceID { defaultWorkspaceID = workspaceID }
+            settings.lastActiveWorkspaceID = workspaceID
+        }
+        guard settings.lastActiveWorkspaceID != appSettings.lastActiveWorkspaceID ||
+                groupID != settings.lastActiveGroupID else { return }
+        settings.lastActiveGroupID = groupID
+        appSettings = settings
+        try? store.saveActiveContext(workspaceID: settings.lastActiveWorkspaceID, groupID: groupID)
     }
 }

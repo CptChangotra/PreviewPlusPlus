@@ -2,11 +2,6 @@ import AppKit
 import PreviewCore
 
 extension WorkspaceSessionController {
-    public var workspaceFileNames: [String] {
-        guard let root = workspace.rootURL else { return [] }
-        return coordinator.fileSystem.listSupportedFiles(at: root).map { $0.lastPathComponent }
-    }
-
     public func switchWorkspace(to newWorkspace: Workspace) {
         guard flushAutosaves() else { return }
         flushPendingEPUBStateSaves()
@@ -16,8 +11,7 @@ extension WorkspaceSessionController {
         self.activeGroup = nil
         self.sidebarSpace = coordinator.appSettings.defaultWorkspaceSidebarSpace
         self.workspace = newWorkspace
-        coordinator.markWorkspaceActive(newWorkspace.id)
-        coordinator.markGroupActive(nil)
+        coordinator.markActiveContext(workspaceID: newWorkspace.id, groupID: nil)
 
         reloadStateFromCurrentContext()
     }
@@ -34,13 +28,10 @@ extension WorkspaceSessionController {
         if let parentID = group.workspaceID,
            let parentWS = coordinator.workspaces.first(where: { $0.id == parentID }) {
             self.workspace = parentWS
-            if !isTemporary {
-                coordinator.markWorkspaceActive(parentWS.id)
-            }
         }
         self.activeGroup = group
         if !isTemporary {
-            coordinator.markGroupActive(group.id)
+            coordinator.markActiveContext(workspaceID: group.workspaceID, groupID: group.id)
         }
         reloadStateFromCurrentContext()
     }
@@ -126,6 +117,37 @@ extension WorkspaceSessionController {
         self.externalFilePaths = (try? coordinator.store.fetchExternalFilePaths(for: workspace.id)) ?? []
         restoreTabSelection()
 
+        // Save/flush happens before switching. Drop old tab resources that can otherwise
+        // outlive their workspace, including OCR, EPUB data, and editor undo stacks.
+        for task in digestTasks.values { task.cancel() }
+        digestTasks.removeAll()
+        for task in pdfSnapshotTasks.values { task.cancel() }
+        pdfSnapshotTasks.removeAll()
+        for task in epubLoadTasks.values { task.cancel() }
+        epubLoadTasks.removeAll()
+        cleanPDFSnapshots.removeAll()
+        pdfSearchResult = nil
+        pdfOCRRevisions.removeAll()
+        pdfRevisions.removeAll()
+        pdfAnnotationRevisions.removeAll()
+        pdfZoomRevisions.removeAll()
+        pdfFitRevisions.removeAll()
+        pdfFitWidthRevisions.removeAll()
+        pdfFitHeightRevisions.removeAll()
+        pdfFitMetricsByTab.removeAll()
+        selectedGalleryPageIDs.removeAll()
+        lastGalleryAnchorPageID.removeAll()
+        markdownControllers.removeAll()
+        epubDocuments.removeAll()
+        epubBookStates.removeAll()
+        epubChapterIndices.removeAll()
+        epubAnnotationsByTab.removeAll()
+        epubSelectionStates.removeAll()
+        epubLiveCFIs.removeAll()
+        epubLiveScrollOffsets.removeAll()
+        epubLiveScrollRatios.removeAll()
+        epubSearchReveals.removeAll()
+        imageRotations.removeAll()
         pdfDocuments.removeAll()
         tabHistories.removeAll()
         newPDFTabIDs.removeAll()
@@ -144,6 +166,8 @@ extension WorkspaceSessionController {
         textBoxController.cancelEditing()
         pdfInteractionMode = .browse
 
+        // The asynchronous refresh must never draw the previous workspace's rows.
+        if !fileTree.isEmpty { fileTree = [] }
         refreshFileTree()
         loadDocumentsForPanes()
         updateFileWatcher()
@@ -194,86 +218,108 @@ extension WorkspaceSessionController {
         fileTreeRefreshTask?.cancel()
         fileTreeRefreshTask = nil
 
-        if let group = activeGroup {
-            let fm = FileManager.default
-            let nodes: [FileTreeNode] = group.filePaths.compactMap { path in
-                let url = URL(fileURLWithPath: path).standardizedFileURL
-                guard fm.fileExists(atPath: url.path) else { return nil }
-                let kind = DocumentKind.detect(for: url)
-                guard kind != .unsupported else { return nil }
-                if let filter = uiState.activeTagFilter, filter != .none {
-                    guard tagsByPath[url.path] == filter else { return nil }
-                }
-                return FileTreeNode(url: url, isDirectory: false, kind: kind)
-            }
-            fileTree = nodes.sorted(by: FileTreeNode.orderedByName)
-            return
-        }
-
+        let group = activeGroup
+        let groupHasMarkdownTab = group != nil && tabs.contains { $0.kind == .markdown }
         let root = workspace.rootURL
         let externalPaths = externalFilePaths
         let tagMap = tagsByPath
         let filterTag = uiState.activeTagFilter
         let fileSystem = coordinator.fileSystem
 
-        if !coordinator.usesPersistentAppServices {
-            var tree: [FileTreeNode] = []
-            if let root {
-                guard fileSystem.checkDirectoryAccess(at: root) else {
-                    permissionDeniedFolderURL = root
-                    fileTree = []
-                    if let granted = LocationPermissionPrompter.shared.requestAccessIfNeeded(
-                        for: root, isDirectory: true,
-                        reason: "Preview++ needs access to display files in this workspace folder."
-                    ) {
-                        permissionDeniedFolderURL = nil
-                        fileTree = fileSystem.buildTree(at: granted, tagMap: tagMap, filterTag: filterTag)
-                    }
-                    return
+        // Collect autocomplete names during the folder scan, before applying sidebar
+        // filters or adding external tabs. Never traverse the workspace from a view body.
+        let scan: @Sendable () -> TreeScan = {
+            if let group {
+                var needsCompletions = groupHasMarkdownTab
+                let nodes = group.filePaths.compactMap { path -> FileTreeNode? in
+                    guard !Task.isCancelled, FileManager.default.fileExists(atPath: path) else { return nil }
+                    let url = URL(fileURLWithPath: path).standardizedFileURL
+                    let kind = DocumentKind.detect(for: url)
+                    guard kind != .unsupported else { return nil }
+                    if kind == .markdown { needsCompletions = true }
+                    if let filterTag, filterTag != .none, tagMap[url.path] != filterTag { return nil }
+                    return FileTreeNode(url: url, isDirectory: false, kind: kind)
                 }
-                tree = fileSystem.buildTree(at: root, tagMap: tagMap, filterTag: filterTag)
+                var names: [String] = []
+                if needsCompletions, let root {
+                    names = fileSystem.listSupportedFiles(at: root).map(\.lastPathComponent)
+                }
+                return TreeScan(nodes: nodes.sorted(by: FileTreeNode.orderedByName), names: names)
             }
-            fileTree = Self.appendExternalNodes(
-                to: tree,
-                externalFilePaths: externalPaths,
-                tagMap: tagMap,
-                filterTag: filterTag
-            )
-            return
+
+            var tree: [FileTreeNode] = []
+            var names: [String] = []
+            if let root {
+                guard fileSystem.checkDirectoryAccess(at: root) else { return TreeScan(deniedRoot: root) }
+                let all = fileSystem.buildTree(at: root)
+                func collect(_ nodes: [FileTreeNode]) {
+                    for node in nodes {
+                        if node.isDirectory { collect(node.children) } else { names.append(node.name) }
+                    }
+                }
+                collect(all)
+                if let filterTag {
+                    tree = Self.filteredTree(all, by: filterTag, tags: tagMap)
+                } else {
+                    tree = all
+                }
+            }
+            return TreeScan(nodes: Self.appendExternalNodes(
+                to: tree, externalFilePaths: externalPaths, tagMap: tagMap, filterTag: filterTag
+            ), names: names)
         }
 
+        guard coordinator.usesPersistentAppServices else {
+            applyTreeScan(scan())
+            return
+        }
         fileTreeRefreshTask = Task { @MainActor [weak self] in
-            let scanResult = await Task.detached(priority: .userInitiated) { () -> (deniedRoot: URL?, nodes: [FileTreeNode]) in
-                var tree: [FileTreeNode] = []
-                if let root {
-                    guard fileSystem.checkDirectoryAccess(at: root) else {
-                        return (root, [])
-                    }
-                    tree = fileSystem.buildTree(at: root, tagMap: tagMap, filterTag: filterTag)
-                }
-                let combined = Self.appendExternalNodes(
-                    to: tree,
-                    externalFilePaths: externalPaths,
-                    tagMap: tagMap,
-                    filterTag: filterTag
-                )
-                return (nil, combined)
-            }.value
-
+            guard !Task.isCancelled else { return }
+            let worker = Task.detached(priority: .userInitiated, operation: scan)
+            let result = await withTaskCancellationHandler {
+                await worker.value
+            } onCancel: { worker.cancel() }
             guard !Task.isCancelled, let self, self.fileTreeRefreshGeneration == generation else { return }
-            if let deniedRoot = scanResult.deniedRoot {
-                self.permissionDeniedFolderURL = deniedRoot
-                self.fileTree = []
-                if LocationPermissionPrompter.shared.requestAccessIfNeeded(
-                    for: deniedRoot, isDirectory: true,
-                    reason: "Preview++ needs access to display files in this workspace folder."
-                ) != nil {
-                    self.permissionDeniedFolderURL = nil
-                    self.refreshFileTree()
+            self.applyTreeScan(result)
+        }
+    }
+
+    private struct TreeScan: Sendable {
+        var deniedRoot: URL?
+        var nodes: [FileTreeNode] = []
+        var names: [String] = []
+    }
+
+    private func applyTreeScan(_ result: TreeScan) {
+        if let root = result.deniedRoot {
+            permissionDeniedFolderURL = root
+            fileTree = []
+            workspaceFileNames = []
+            if let granted = LocationPermissionPrompter.shared.requestAccessIfNeeded(
+                for: root, isDirectory: true,
+                reason: "Preview++ needs access to display files in this workspace folder."
+            ) {
+                permissionDeniedFolderURL = nil
+                if coordinator.usesPersistentAppServices {
+                    refreshFileTree()
+                } else {
+                    fileTree = coordinator.fileSystem.buildTree(at: granted, tagMap: tagsByPath, filterTag: uiState.activeTagFilter)
                 }
-            } else {
-                self.fileTree = scanResult.nodes
             }
+            return
+        }
+        if workspaceFileNames != result.names { workspaceFileNames = result.names }
+        if fileTree != result.nodes { fileTree = result.nodes }
+    }
+
+    nonisolated private static func filteredTree(
+        _ nodes: [FileTreeNode], by tag: DocumentTag, tags: [String: DocumentTag]
+    ) -> [FileTreeNode] {
+        nodes.compactMap { node in
+            if !node.isDirectory { return tag == .none || tags[node.id] == tag ? node : nil }
+            var folder = node
+            folder.children = filteredTree(node.children, by: tag, tags: tags)
+            return folder.children.isEmpty ? nil : folder
         }
     }
 
@@ -283,6 +329,7 @@ extension WorkspaceSessionController {
         tagMap: [String: DocumentTag],
         filterTag: DocumentTag?
     ) -> [FileTreeNode] {
+        guard !externalFilePaths.isEmpty else { return tree }
         var combined = tree
         let fm = FileManager.default
         var existingFilePaths = Set(

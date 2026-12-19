@@ -181,9 +181,7 @@ extension WorkspaceSessionController {
                 }
                 return
             }
-            let rawPath = trimmed.split(separator: "#", maxSplits: 1, omittingEmptySubsequences: false).first.map(String.init) ?? trimmed
-            let anchor = trimmed.split(separator: "#", maxSplits: 1, omittingEmptySubsequences: false).dropFirst().first.map(String.init)
-            let decoded = rawPath.removingPercentEncoding ?? rawPath
+            let (decoded, anchor) = WorkspaceLinkParser.splitMarkdownDestination(trimmed)
             let candidate = URL(fileURLWithPath: decoded, relativeTo: sourceTab.fileURL.deletingLastPathComponent()).standardizedFileURL
             if FileManager.default.fileExists(atPath: candidate.path), DocumentKind.detect(for: candidate) != .unsupported {
                 navigateFromMarkdownLink(to: candidate, headingAnchor: anchor, openInNewTab: click.openInNewTab, from: sourceTab)
@@ -231,6 +229,12 @@ extension WorkspaceSessionController {
                 return
             }
             let targetDir = (pathPart.contains("/") ? workspace.rootURL : baseFolder) ?? baseFolder
+            guard WorkspaceScopeGate.isInsideWorkspace(
+                fileURL: targetDir.appendingPathComponent(pathPart), workspaceRootURL: workspace.rootURL
+            ) else {
+                showStatus("The linked note is outside this workspace.")
+                return
+            }
             switch fileOps.createMarkdownFile(named: pathPart, in: targetDir, defaultExtension: "md", autoSuffixOnCollision: false) {
             case .success(let createdURL):
                 expandAncestors(of: createdURL)
@@ -261,19 +265,20 @@ extension WorkspaceSessionController {
         if openInNewTab {
             if panes.count > 1 {
                 openFile(canonical, inNewTab: true, allowOutsideWorkspacePrompt: false)
-                if let headingAnchor, let openedID = activeTab?.id {
-                    scheduleHeadingScroll(for: openedID, anchor: headingAnchor)
+                if let headingAnchor, let opened = activeTab,
+                   WorkspaceScopeGate.resolveCanonicalURL(opened.fileURL).path == canonical.path {
+                    revealLinkAnchor(for: opened.id, anchor: headingAnchor)
                 }
             } else if let existing = tabs.first(where: { WorkspaceScopeGate.resolveCanonicalURL($0.fileURL).path == canonical.path }) {
                 selectTab(existing.id)
                 if let headingAnchor {
-                    scheduleHeadingScroll(for: existing.id, anchor: headingAnchor)
+                    revealLinkAnchor(for: existing.id, anchor: headingAnchor)
                 }
             } else {
                 openFile(canonical, inNewTab: true, allowOutsideWorkspacePrompt: false)
                 if let headingAnchor,
                    let opened = tabs.first(where: { WorkspaceScopeGate.resolveCanonicalURL($0.fileURL).path == canonical.path }) {
-                    scheduleHeadingScroll(for: opened.id, anchor: headingAnchor)
+                    revealLinkAnchor(for: opened.id, anchor: headingAnchor)
                 }
             }
             return
@@ -288,7 +293,7 @@ extension WorkspaceSessionController {
             }) {
                 focusPane(otherTab.id)
                 if let headingAnchor {
-                    scheduleHeadingScroll(for: otherTab.id, anchor: headingAnchor)
+                    revealLinkAnchor(for: otherTab.id, anchor: headingAnchor)
                 }
                 return
             }
@@ -336,7 +341,7 @@ extension WorkspaceSessionController {
             )
             persistTabsAndUI()
             if let headingAnchor {
-                scheduleHeadingScroll(for: sourceTab.id, anchor: headingAnchor)
+                revealLinkAnchor(for: sourceTab.id, anchor: headingAnchor)
             }
             return
         }
@@ -351,15 +356,16 @@ extension WorkspaceSessionController {
         if let headingAnchor,
            let opened = (shouldOpenInNewTab
                ? tabs.first(where: { WorkspaceScopeGate.resolveCanonicalURL($0.fileURL).path == canonical.path })
-               : activeTab) {
-            scheduleHeadingScroll(for: opened.id, anchor: headingAnchor)
+               : activeTab),
+           WorkspaceScopeGate.resolveCanonicalURL(opened.fileURL).path == canonical.path {
+            revealLinkAnchor(for: opened.id, anchor: headingAnchor)
         }
     }
 
     private func resolvedHeadingLocation(anchor: String?, in noteURL: URL, tabID: UUID) -> MarkdownHeadingInfo? {
         guard let anchor, !anchor.isEmpty else { return nil }
         if let text = markdownTexts[tabID] {
-            let headings = WorkspaceLinkParser.parse(markdown: text).headings
+            let headings = WorkspaceLinkParser.parse(markdown: text, outlineOnly: true).headings
             let normalized = WorkspaceLinkParser.headingSlug(anchor)
             if let hit = headings.first(where: { $0.slug == normalized || $0.title.localizedCaseInsensitiveCompare(anchor) == .orderedSame }) {
                 return hit
@@ -368,21 +374,59 @@ extension WorkspaceSessionController {
         return activeLinkIndex?.headingMatch(anchor: anchor, in: noteURL)
     }
 
-    private func scheduleHeadingScroll(for tabID: UUID, anchor: String) {
+    private func revealLinkAnchor(for tabID: UUID, anchor: String) {
+        guard let tab = tabs.first(where: { $0.id == tabID }) else { return }
+        switch tab.kind {
+        case .pdf:
+            guard let page = SourceLocation.index(anchor, key: "page"),
+                  let document = pdfDocuments[tabID], page < document.pageCount else { return }
+            updateTabPDFPosition(tabID: tabID, pageIndex: page, zoomScale: tab.zoomScale, recordHistoryJump: true)
+            return
+        case .epub:
+            guard let chapter = SourceLocation.index(anchor, key: "chapter") else { return }
+            if let loading = epubLoadTasks[tabID] {
+                Task { @MainActor [weak self] in
+                    await loading.value
+                    guard let self, self.tabs.contains(where: { $0.id == tabID && $0.fileURL == tab.fileURL }),
+                          self.epubDocuments[tabID]?.chapters.indices.contains(chapter) == true else { return }
+                    self.setEPUBChapter(chapter, for: tabID)
+                }
+            } else if epubDocuments[tabID]?.chapters.indices.contains(chapter) == true {
+                setEPUBChapter(chapter, for: tabID)
+            }
+            return
+        case .markdown:
+            break
+        default:
+            return
+        }
         Task { @MainActor [weak self] in
             try? await Task.sleep(for: .milliseconds(80))
-            self?.scrollTabToHeading(tabID, anchor: anchor)
+            guard let self, self.tabs.contains(where: { $0.id == tabID && $0.fileURL == tab.fileURL }) else { return }
+            self.scrollTabToHeading(tabID, anchor: anchor)
         }
     }
 
     public func scrollTabToHeading(_ tabID: UUID, anchor: String) {
         guard let tab = tabs.first(where: { $0.id == tabID }), tab.kind == .markdown else { return }
+        if let line = SourceLocation.index(anchor, key: "line"), let text = markdownTexts[tabID],
+           let range = SourceLocation.lineRange(line, in: text) {
+            if markdownViewMode(for: tabID) == .preview { setMarkdownViewMode(.split, for: tabID) }
+            markdownController(for: tabID).revealTextMatch(range)
+            return
+        }
         let slug = WorkspaceLinkParser.headingSlug(anchor)
         let heading = resolvedHeadingLocation(anchor: anchor, in: tab.fileURL, tabID: tabID)
+        revealMarkdownHeading(heading, in: tabID, fallbackSlug: slug)
+    }
+
+    func revealMarkdownHeading(_ heading: MarkdownHeadingInfo?, in tabID: UUID, fallbackSlug: String = "") {
+        guard let tab = tabs.first(where: { $0.id == tabID }), tab.kind == .markdown else { return }
+        let slug = heading?.slug ?? fallbackSlug
         let controller = markdownController(for: tabID)
         if !isNavigatingHistory {
             let oldCursor = controller.textView?.selectedRange().location ?? 0
-            let canonicalPath = WorkspaceScopeGate.resolveCanonicalURL(tab.fileURL).path
+            let canonicalPath = tab.isUntitled ? nil : WorkspaceScopeGate.resolveCanonicalURL(tab.fileURL).path
             ensureHistoryInitialized(
                 for: tabID,
                 fallbackLocation: NavigationLocation(filePath: canonicalPath, cursorLocation: oldCursor)
@@ -391,12 +435,12 @@ extension WorkspaceSessionController {
                 NavigationLocation(
                     filePath: canonicalPath,
                     cursorLocation: heading?.characterLocation ?? 0,
-                    headingAnchor: anchor
+                    headingAnchor: slug
                 )
             )
         }
         controller.scrollToHeading(
-            slug: heading?.slug ?? slug,
+            slug: slug,
             lineNumber: heading?.lineNumber,
             characterLocation: heading?.characterLocation
         )
@@ -506,7 +550,11 @@ extension WorkspaceSessionController {
     }
 
     public var activeLinkIndex: WorkspaceLinkIndex? {
-        activeGroup == nil ? coordinator.linkIndex(for: workspace) : nil
+        guard activeGroup == nil, workspace.rootURL != nil else { return nil }
+        if let retainedLinkIndex { return retainedLinkIndex }
+        let index = coordinator.linkIndex(for: workspace)
+        retainedLinkIndex = index
+        return index
     }
 
     public var isWorkspaceGraphEnabled: Bool {

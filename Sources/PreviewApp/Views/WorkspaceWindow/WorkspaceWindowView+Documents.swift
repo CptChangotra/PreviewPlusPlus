@@ -78,8 +78,11 @@ extension WorkspaceWindowView {
             if let document = session.pdfDocuments[tab.id], document.isLocked {
                 LockedPDFView(document: document) { session.pdfRevisions[tab.id, default: 0] += 1 }
             } else {
-                pdfPane(tab, pane: pane, isFocusedPane: isFocusedPane, revision: revision)
-                    .task(id: "\(tab.filePath):\(session.pdfOCRRevisions[tab.id, default: 0])") { await session.recognizePDFText(for: tab) }
+                let scan = session.searchScan(for: tab, focused: isFocusedPane)
+                pdfPane(tab, pane: pane, isFocusedPane: isFocusedPane, revision: revision, scan: scan)
+                    .task(id: scan) {
+                        if let scan { await session.recognizePDFText(for: scan) }
+                    }
             }
 
         case .markdown:
@@ -267,7 +270,7 @@ extension WorkspaceWindowView {
     }
 
     private func pdfPane(
-        _ tab: TabState, pane: SplitPaneState, isFocusedPane: Bool, revision: Int
+        _ tab: TabState, pane: SplitPaneState, isFocusedPane: Bool, revision: Int, scan: PDFSearchScan?
     ) -> some View {
         let pageBinding = Binding<Int>(
             get: { session.tabs.first(where: { $0.id == tab.id })?.pdfPageIndex ?? tab.pdfPageIndex },
@@ -319,7 +322,7 @@ extension WorkspaceWindowView {
                     usesDarkPages: usesDarkPages,
                     searchQuery: isFocusedPane && session.isFindPresented ? session.findQuery : "",
                     searchOptions: session.findOptions,
-                    recognizedPages: session.pdfRecognizedPages[tab.id] ?? [:],
+                    recognizedPages: session.pdfSearchResult?.request == scan ? (session.pdfSearchResult?.pages ?? [:]) : [:],
                     activeSearchMatchIndex: isFocusedPane ? session.findMatchIndex : 0,
                     documentRevision: revision,
                     annotationRevision: session.pdfAnnotationRevisions[tab.id, default: 0],
@@ -344,6 +347,7 @@ extension WorkspaceWindowView {
                     pendingPlacementImage: isFocusedPane
                         ? (session.pendingImageForPlacement ?? session.pendingSignatureForPlacement.flatMap { NSImage(data: $0.pngData) })
                         : nil,
+                    onCopyWithSource: { session.copyPDFSelection($0, in: tab) },
                     onSelectionChanged: { selection in
                         if session.uiState.focusedPaneID == pane.id {
                             session.activePDFSelection = selection

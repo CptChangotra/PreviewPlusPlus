@@ -15,6 +15,7 @@ struct TableOfSectionsSpaceView: View {
         let level: Int
         let pageIndex: Int?
         let chapterIndex: Int?
+        var heading: MarkdownHeadingInfo?
         var children: [SectionNode] = []
     }
 
@@ -207,19 +208,7 @@ struct TableOfSectionsSpaceView: View {
 
         case .markdown:
             let text = session.markdownTexts[tab.id] ?? ""
-            var flatHeadings: [(index: Int, level: Int, title: String)] = []
-            for (lineIndex, line) in text.components(separatedBy: .newlines).enumerated() {
-                let trimmed = line.trimmingCharacters(in: .whitespaces)
-                if trimmed.hasPrefix("#") {
-                    let hashes = trimmed.prefix(while: { $0 == "#" })
-                    let level = max(1, min(6, hashes.count))
-                    let title = String(trimmed.dropFirst(hashes.count)).trimmingCharacters(in: .whitespaces)
-                    if !title.isEmpty {
-                        flatHeadings.append((lineIndex, level, title))
-                    }
-                }
-            }
-            return buildMarkdownHeadingTree(flatHeadings)
+            return buildMarkdownHeadingTree(WorkspaceLinkParser.parse(markdown: text, outlineOnly: true).headings)
 
         case .epub:
             guard let epub = session.epubDocuments[tab.id] else { return [] }
@@ -232,7 +221,7 @@ struct TableOfSectionsSpaceView: View {
         }
     }
 
-    private func buildMarkdownHeadingTree(_ headings: [(index: Int, level: Int, title: String)]) -> [SectionNode] {
+    private func buildMarkdownHeadingTree(_ headings: [MarkdownHeadingInfo]) -> [SectionNode] {
         // Recursive construction using slice ranges keeps tree building immutable and clean.
         func buildRange(_ start: Int, _ end: Int, minLevel: Int) -> [SectionNode] {
             var nodes: [SectionNode] = []
@@ -245,11 +234,12 @@ struct TableOfSectionsSpaceView: View {
                 }
                 let children = buildRange(i + 1, childEnd, minLevel: current.level + 1)
                 nodes.append(SectionNode(
-                    id: "md-\(current.index):\(current.level):\(current.title)",
+                    id: "md-\(current.lineNumber):\(current.level):\(current.title)",
                     title: current.title,
                     level: current.level,
                     pageIndex: nil,
                     chapterIndex: nil,
+                    heading: current,
                     children: children
                 ))
                 i = childEnd
@@ -272,12 +262,8 @@ struct TableOfSectionsSpaceView: View {
             )
         } else if let chapterIndex = item.chapterIndex {
             session.setEPUBChapter(chapterIndex, for: tab.id)
-        } else if tab.kind == .markdown, let textView = session.markdownController(for: tab.id).textView {
-            let nsString = textView.string as NSString
-            let range = nsString.range(of: item.title)
-            if range.location != NSNotFound {
-                session.jumpToMarkdownLocation(range.location, in: tab.id)
-            }
+        } else if let heading = item.heading {
+            session.revealOutlineEntry(.heading(heading), in: tab.id)
         }
     }
 }

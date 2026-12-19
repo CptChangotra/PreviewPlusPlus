@@ -72,6 +72,12 @@ struct WorkspaceWindowView: View {
             updateFullScreenTabsHover(hovering)
         }
         .blur(radius: isShowingCountdownOverlay ? 4.5 : 0)
+        // Install the final pane geometry once. Don't animate a window-sized blur
+        // or resize PDFKit/WebKit on every frame of the outgoing chooser.
+        .transaction(value: session.uiState.workspaceID) { transaction in
+            transaction.animation = nil
+        }
+        .modifier(WorkspaceEntrance(contextID: session.uiState.workspaceID))
         .allowsHitTesting(!isShowingCountdownOverlay)
         .onDrop(
             of: [.fileURL],
@@ -82,7 +88,6 @@ struct WorkspaceWindowView: View {
         )
         .coordinateSpace(name: "previewTitleBar")
         .coordinateSpace(name: "workspaceWindow")
-        .animation(.easeOut(duration: 0.22), value: isShowingCountdownOverlay)
         .ignoresSafeArea(.container, edges: .top)
         .overlay(alignment: .bottom) {
             VStack(spacing: 8) {
@@ -142,7 +147,7 @@ struct WorkspaceWindowView: View {
         .overlay {
             if isShowingCountdownOverlay {
                 workspaceCountdownOverlay
-                    .transition(.opacity.combined(with: .scale(scale: 0.98)))
+                    .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.985)))
                     .zIndex(15)
             }
         }
@@ -219,7 +224,7 @@ struct WorkspaceWindowView: View {
                     .zIndex(25)
             }
         }
-        .animation(.easeOut(duration: 0.2), value: isShowingCountdownOverlay)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: isShowingCountdownOverlay)
         .animation(.easeOut(duration: 0.12), value: session.isTabSwitcherPresented)
         .animation(.easeOut(duration: 0.14), value: session.isWorkspaceSwitcherPresented)
         .animation(.easeOut(duration: 0.14), value: session.isQuickOpenPresented)
@@ -447,6 +452,27 @@ struct WorkspaceWindowView: View {
 }
 
 @MainActor
+private struct WorkspaceEntrance: ViewModifier {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let contextID: UUID
+
+    func body(content: Content) -> some View {
+        // Start fully visible on first launch. A context change animates the existing
+        // surface without replacing its editor, focus, scroll position or undo stack.
+        let motionDisabled = reduceMotion
+        content.keyframeAnimator(initialValue: CGFloat(1), trigger: contextID) { surface, progress in
+            let remaining = motionDisabled ? 0 : 1 - progress
+            surface
+                .opacity(1 - 0.18 * Double(remaining))
+                .offset(y: 4 * remaining)
+        } keyframes: { _ in
+            MoveKeyframe(CGFloat.zero)
+            CubicKeyframe(CGFloat(1), duration: motionDisabled ? 0 : 0.18, endVelocity: 0)
+        }
+    }
+}
+
+@MainActor
 private struct WorkspaceIslandsStage<
     LeftIsland: View,
     ContentSurface: View,
@@ -499,6 +525,7 @@ private struct WorkspaceIslandsStage<
                                     session.uiState.leftSidebarWidth = Double(leftSidebarWidth)
                                     session.saveUIState()
                                 }
+                                self.leftSidebarWidth = nil
                                 dragStartLeftWidth = nil
                             }
                         }
@@ -520,6 +547,7 @@ private struct WorkspaceIslandsStage<
                                     session.uiState.rightInspectorWidth = Double(rightInspectorWidth)
                                     session.saveUIState()
                                 }
+                                self.rightInspectorWidth = nil
                                 dragStartRightWidth = nil
                             }
 
@@ -601,8 +629,11 @@ private struct WorkspaceIslandsStage<
             }
         }
         .onChange(of: session.uiState.workspaceID) { _, _ in
-            leftSidebarWidth = CGFloat(session.uiState.leftSidebarWidth > 0 ? session.uiState.leftSidebarWidth : WorkspaceUIState.defaultLeftSidebarWidth)
-            rightInspectorWidth = CGFloat(session.uiState.rightInspectorWidth > 0 ? session.uiState.rightInspectorWidth : WorkspaceUIState.defaultRightInspectorWidth)
+            // The persisted widths are the source of truth outside a live resize.
+            leftSidebarWidth = nil
+            rightInspectorWidth = nil
+            dragStartLeftWidth = nil
+            dragStartRightWidth = nil
         }
     }
 }
