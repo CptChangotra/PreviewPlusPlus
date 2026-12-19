@@ -1276,4 +1276,17 @@ final class PreviewCoreTests: XCTestCase {
         XCTAssertEqual(fetched[0].color, .pink)
         XCTAssertEqual(fetched[0].noteText, "Updated note")
     }
+
+    func testDocumentKindDetectsTextAndJSONWithoutCatchingSourceCode() {
+        XCTAssertEqual(DocumentKind.detect(for: URL(fileURLWithPath: "/tmp/notes.txt")), .text)
+        XCTAssertEqual(DocumentKind.detect(for: URL(fileURLWithPath: "/tmp/readme.text")), .text)
+        XCTAssertEqual(DocumentKind.detect(for: URL(fileURLWithPath: "/tmp/data.json")), .json)
+        XCTAssertEqual(DocumentKind.detect(for: URL(fileURLWithPath: "/tmp/App.swift")), .unsupported)
+        XCTAssertTrue(DocumentKind.markdown.isEditableText)
+        XCTAssertTrue(DocumentKind.text.isEditableText)
+        XCTAssertTrue(DocumentKind.json.isEditableText)
+        XCTAssertFalse(DocumentKind.pdf.isEditableText)
+        XCTAssertTrue(DocumentKind.searchableKinds.contains(.text))
+        XCTAssertTrue(DocumentKind.searchableKinds.contains(.json))
+    }
 }

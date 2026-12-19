@@ -29,7 +29,7 @@ enum MarkdownOutlineEntry: Identifiable {
 
 extension WorkspaceSessionController {
     public var activeMarkdownController: MarkdownEditorController? {
-        guard let tab = activeTab, tab.kind == .markdown else { return nil }
+        guard let tab = activeTab, tab.kind.isEditableText else { return nil }
         return markdownController(for: tab.id)
     }
 
@@ -492,7 +492,21 @@ extension WorkspaceSessionController {
     }
 
     public func autoFormatActiveMarkdown() {
-        guard let tab = activeTab, tab.kind == .markdown else { return }
+        guard let tab = activeTab else { return }
+        if tab.kind == .json {
+            let current = markdownTexts[tab.id] ?? ""
+            switch JSONDocumentFormatter.prettyPrint(current) {
+            case .success(let formatted):
+                if formatted != current {
+                    updateMarkdownText(formatted, for: tab.id)
+                    showStatus("Formatted JSON")
+                }
+            case .failure(let error):
+                showStatus("Invalid JSON: \(error.localizedDescription)", duration: 5)
+            }
+            return
+        }
+        guard tab.kind == .markdown else { return }
         let current = markdownTexts[tab.id] ?? ""
         let binding = Binding<String>(
             get: { [weak self] in self?.markdownTexts[tab.id] ?? current },

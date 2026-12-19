@@ -2,7 +2,14 @@
 
 All notable changes to **Preview++** are documented in this file.
 
-## [1.4.0] - 19-12-2026 (Build 1)
+## [1.4.0] - 19-12-2026 (Build 2)
+
+### Performance & Energy Efficiency
+*Measured locally on Apple M4 Pro (macOS 26.7.4, arm64 Release).*
+- **Lower CPU on opening scanned PDFs**: Across alternating release trials on an 18-page image-only PDF, opening CPU dropped from `5.86–6.72 s` to `1.37–2.23 s`.
+- **Faster indexing & autocomplete**: Reading prepared autocomplete names for 500 notes dropped from `13.24 ms` to `<0.01 ms`; verifying an unchanged 500-note index dropped from `16.17 ms` to `2.76 ms` (0 revision churn across 4 unchanged scans vs. 4).
+- **Bounded dark PDF thumbnail cache**: Retained `8` thumbnails instead of `40` across 40 large dark PDF requests (~`23.6 MiB` vs. ~`118.0 MiB` estimated pixel storage).
+- **Quieter file watcher**: Produced `0` refreshes for 12 Git metadata writes and `1` refresh on an atomic note save.
 
 ### Interactive Knowledge Graph (`⌘⌥⇧G`)
 - **Responsive hover & motion**: Nearby nodes gently react to your pointer and spring back, grow smoothly with magnetic hover before settling steady when targeted, and shift aside dynamically to reveal the focused neighborhood.
@@ -15,13 +22,8 @@ All notable changes to **Preview++** are documented in this file.
 - **Spell check ignores math & code on initial open**: Overrode `MarkdownNSTextView.setSpellingState(_:range:)` and synced cached ignored ranges so AppKit's background spell checker never draws red underlines under math, code blocks, inline code, LaTeX commands, wikilinks, or URLs—even before clicking to edit.
 - **Copy with Source (`⌃⌘C`)**: Copy PDF/EPUB annotations from **Highlights & Notes**, PDF selections, or workspace search results as Markdown citations with links back to the page, chapter, or line. Independent files use relative filenames; external files use plain source labels.
 - **Outline & Tasks & Find in Workspace (`⌘⇧F`)**: Jump to headings or tasks and toggle checkboxes directly in Edit/Split mode with Undo support; filter workspace search results by format, navigate with `↑`/`↓`, and open with `Return` or `⌘Return` for a new tab.
+- **Plain text (`.txt`) & formatted JSON (`.json`) support**: Open, edit, search, hover-preview, and `ppp read` `.txt` and `.json` files natively. Valid JSON auto-opens in a syntax-highlighted, pretty-printed **Formatted** view (non-destructive) with a **Formatted / Raw** toggle, inline error indicator for invalid JSON, and in-place **Format** (`⌘⌥⇧F`) with Undo and autosave.
 
-### Performance & Energy Efficiency
-*Measured locally on Apple M4 Pro (macOS 26.7.4, arm64 Release).*
-- **Lower CPU on opening scanned PDFs**: Across alternating release trials on an 18-page image-only PDF, opening CPU dropped from `5.86–6.72 s` to `1.37–2.23 s`.
-- **Faster indexing & autocomplete**: Reading prepared autocomplete names for 500 notes dropped from `13.24 ms` to `<0.01 ms`; verifying an unchanged 500-note index dropped from `16.17 ms` to `2.76 ms` (0 revision churn across 4 unchanged scans vs. 4).
-- **Bounded dark PDF thumbnail cache**: Retained `8` thumbnails instead of `40` across 40 large dark PDF requests (~`23.6 MiB` vs. ~`118.0 MiB` estimated pixel storage).
-- **Quieter file watcher**: Produced `0` refreshes for 12 Git metadata writes and `1` refresh on an atomic note save.
 
 ## [1.3.1] - 17-12-2026 (Build 5)
 

@@ -15,7 +15,7 @@ set -euo pipefail
 #
 # Environment:
 #   PREVIEW_VERSION            CFBundleShortVersionString (default: 1.4.0)
-#   PREVIEW_BUILD_NUMBER       CFBundleVersion (default: 1)
+#   PREVIEW_BUILD_NUMBER       CFBundleVersion (default: 2)
 #   PREVIEW_APP_NAME           Bundle/display name (default: Preview++)
 #   PREVIEW_BUNDLE_ID          CFBundleIdentifier (default: com.previewplusplus.app)
 #   PREVIEW_SCRATCH_PATH       Custom SwiftPM --scratch-path directory
@@ -23,7 +23,7 @@ set -euo pipefail
 #
 # Examples:
 #   ./scripts/install.sh --build-only
-#   PREVIEW_VERSION=1.4.0 PREVIEW_BUILD_NUMBER=1 ./scripts/install.sh --build-only --universal
+#   PREVIEW_VERSION=1.4.0 PREVIEW_BUILD_NUMBER=2 ./scripts/install.sh --build-only --universal
 #   ./scripts/install.sh --no-launch
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -32,7 +32,7 @@ EXECUTABLE_NAME="Preview++"
 BUNDLE_ID="${PREVIEW_BUNDLE_ID:-com.previewplusplus.app}"
 MIN_MACOS="26.0"
 APP_VERSION="${PREVIEW_VERSION:-1.4.0}"
-BUILD_NUMBER="${PREVIEW_BUILD_NUMBER:-1}"
+BUILD_NUMBER="${PREVIEW_BUILD_NUMBER:-2}"
 
 BUILD_ONLY=false
 LAUNCH=true

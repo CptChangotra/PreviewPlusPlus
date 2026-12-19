@@ -35,6 +35,15 @@ struct RightInspectorView: View {
                         if session.isTabInsideWorkspace(tab) {
                             backlinksSection(for: tab)
                         }
+                    case .json:
+                        VStack(alignment: .leading, spacing: 6) {
+                            sectionHeader("JSON")
+                            compactActionRow(icon: "curlybraces", title: "Format JSON", shortcut: "⌘⌥⇧F") {
+                                session.autoFormatActiveMarkdown()
+                            }
+                        }
+                    case .text:
+                        EmptyView()
                     case .image:
                         imageSection(for: tab)
                     case .graph:

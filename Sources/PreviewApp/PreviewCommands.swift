@@ -451,7 +451,7 @@ struct PreviewCommands: Commands {
                 activeSession?.autoFormatActiveMarkdown()
             }
             .keyboardShortcut("f", modifiers: [.command, .option, .shift])
-            .disabled(activeKind != .markdown)
+            .disabled(activeKind != .markdown && activeKind != .json)
 
             Divider()
 

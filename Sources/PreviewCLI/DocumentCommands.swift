@@ -73,7 +73,7 @@ enum DocumentCommands {
             case ("ocr", .pdf), ("read", .pdf):
                 let pages = try DocumentTextRecognition.pdfText(at: url, recognizeScanned: command == "ocr")
                 try output(FileText(path: url.path, text: pages.joined(separator: "\n\n")))
-            case ("read", .markdown):
+            case ("read", .markdown), ("read", .text), ("read", .json):
                 try output(FileText(path: url.path, text: try String(contentsOf: url, encoding: .utf8)))
             case ("read", .epub):
                 let epub = try EPUBDocumentEngine().openEPUB(at: url)

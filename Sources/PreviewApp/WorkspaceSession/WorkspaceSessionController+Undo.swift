@@ -25,7 +25,7 @@ extension WorkspaceSessionController {
         switch tab.kind {
         case .pdf, .epub:
             return pdfUndoManagers[tab.id]?.canUndo ?? false
-        case .markdown:
+        case .markdown, .text, .json:
             return markdownController(for: tab.id).canUndo
         case .image, .graph, .unsupported:
             return false
@@ -46,7 +46,7 @@ extension WorkspaceSessionController {
         switch tab.kind {
         case .pdf, .epub:
             return pdfUndoManagers[tab.id]?.canRedo ?? false
-        case .markdown:
+        case .markdown, .text, .json:
             return markdownController(for: tab.id).canRedo
         case .image, .graph, .unsupported:
             return false
@@ -69,7 +69,7 @@ extension WorkspaceSessionController {
                 if tab.kind == .pdf { markPDFDirty(tab.id) }
                 showStatus("Undid \(actionName.isEmpty ? "action" : actionName)")
                 return
-            case .markdown:
+            case .markdown, .text, .json:
                 markdownController(for: tab.id).undo()
                 undoStateVersion += 1
                 return
@@ -95,7 +95,7 @@ extension WorkspaceSessionController {
             undoStateVersion += 1
             if tab.kind == .pdf { markPDFDirty(tab.id) }
             showStatus("Redid \(actionName.isEmpty ? "action" : actionName)")
-        case .markdown:
+        case .markdown, .text, .json:
             markdownController(for: tab.id).redo()
             undoStateVersion += 1
         case .image, .graph, .unsupported:

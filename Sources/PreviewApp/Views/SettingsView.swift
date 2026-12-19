@@ -676,7 +676,7 @@ struct AboutPreviewSectionView: View {
     }
 
     private var buildNumber: String {
-        (Bundle.main.infoDictionary?["CFBundleVersion"] as? String) ?? "1"
+        (Bundle.main.infoDictionary?["CFBundleVersion"] as? String) ?? "2"
     }
 
     private var resolvedAppIcon: NSImage? {

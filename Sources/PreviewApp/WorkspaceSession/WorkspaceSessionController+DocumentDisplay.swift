@@ -58,7 +58,7 @@ extension WorkspaceSessionController {
             rotateCurrentPDFPage(by: degrees)
         case .image:
             imageRotations[tab.id, default: 0] += Double(degrees)
-        case .markdown, .epub, .graph, .unsupported:
+        case .markdown, .text, .json, .epub, .graph, .unsupported:
             break
         }
     }
@@ -190,7 +190,7 @@ extension WorkspaceSessionController {
             bookState.displayMode = tabs[idx].pdfLayout
             epubBookStates[tab.id] = bookState
             try? coordinator.store.saveEPUBBookState(bookState, forFilePath: tabs[idx].fileURL.path)
-        case .markdown, .graph, .unsupported:
+        case .markdown, .text, .json, .graph, .unsupported:
             break
         }
     }

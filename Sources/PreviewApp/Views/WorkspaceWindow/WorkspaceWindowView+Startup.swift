@@ -290,6 +290,8 @@ extension WorkspaceWindowView {
         switch kind {
         case .pdf: "doc.richtext"
         case .markdown: "doc.text"
+        case .text: "doc.plaintext"
+        case .json: "curlybraces"
         case .epub: "book.closed"
         case .image: "photo"
         case .graph, .unsupported: "doc"
