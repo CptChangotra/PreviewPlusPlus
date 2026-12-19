@@ -186,6 +186,8 @@ public final class WorkspaceSessionController {
         }
     }
 
+    var rtfDocuments: [UUID: RTFDocument] = [:]
+    @ObservationIgnored nonisolated(unsafe) var rtfLoadTasks: [UUID: Task<Void, Never>] = [:]
     public var markdownTexts: [UUID: String] = [:]
     public var markdownDirtyTabs: Set<UUID> = []
     @ObservationIgnored var autosaveTasks: [UUID: Task<Void, Never>] = [:]
@@ -375,6 +377,7 @@ public final class WorkspaceSessionController {
         fileTreeRefreshTask?.cancel()
         windowFrameSaveTask?.cancel()
         epubStateSaveTask?.cancel()
+        for task in rtfLoadTasks.values { task.cancel() }
         for task in epubLoadTasks.values { task.cancel() }
         for task in digestTasks.values { task.cancel() }
         for task in pdfSnapshotTasks.values { task.cancel() }

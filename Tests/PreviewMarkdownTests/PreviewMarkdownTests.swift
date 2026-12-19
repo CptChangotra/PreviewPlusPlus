@@ -151,9 +151,19 @@ final class PreviewMarkdownTests: XCTestCase {
 
         let count = try await view.evaluateJavaScript("document.querySelectorAll('.code-block > button.copy-code').length") as? Int
         XCTAssertEqual(count, 2)
-        let icon = try await view.evaluateJavaScript("document.querySelector('.copy-code-icon').textContent") as? String
+        let langLabels = try await view.evaluateJavaScript("[...document.querySelectorAll('.code-block > .code-language')].map(el => el.textContent)") as? [String]
+        XCTAssertEqual(langLabels, ["swift"])
+        let validIcons = try await view.evaluateJavaScript("""
+        [...document.querySelectorAll('button.copy-code')].every(button => {
+            const icon = button.querySelector('svg.copy-code-icon[aria-hidden="true"]');
+            const path = icon?.querySelector('path');
+            return path instanceof SVGPathElement && path.getTotalLength() > 0
+                && getComputedStyle(path).stroke === getComputedStyle(button).color
+                && button.title === 'Copy code';
+        })
+        """) as? Bool
         let label = try await view.evaluateJavaScript("document.querySelector('.copy-code-label').textContent") as? String
-        XCTAssertEqual(icon, "📋")
+        XCTAssertEqual(validIcons, true)
         XCTAssertEqual(label, "Copy code")
         let copied = try await view.callAsyncJavaScript("""
         const code = document.querySelector('.code-block pre code');
@@ -164,7 +174,9 @@ final class PreviewMarkdownTests: XCTestCase {
 
         view.mediaType = "print"
         let buttonDisplay = try await view.evaluateJavaScript("getComputedStyle(document.querySelector('.copy-code')).display") as? String
+        let langDisplay = try await view.evaluateJavaScript("getComputedStyle(document.querySelector('.code-language')).display") as? String
         XCTAssertEqual(buttonDisplay, "none")
+        XCTAssertEqual(langDisplay, "none")
     }
 
     @MainActor
@@ -768,5 +780,270 @@ final class PreviewMarkdownTests: XCTestCase {
         let keyColor = try XCTUnwrap(storage.attribute(.foregroundColor, at: ns.range(of: "\"name\"").location, effectiveRange: nil) as? NSColor)
         let numColor = try XCTUnwrap(storage.attribute(.foregroundColor, at: ns.range(of: "42").location, effectiveRange: nil) as? NSColor)
         XCTAssertNotEqual(keyColor, numColor)
+    }
+
+    @MainActor
+    func testBlockquotesAreFilledAndSaturatedInEditorAndHTMLPreview() throws {
+        let md = "> Important note"
+        let storage = NSTextStorage(string: md)
+        highlighter.applyHighlighting(to: storage, isDarkAppearance: true, roundedCodeBlocks: true)
+        XCTAssertNotNil(storage.attribute(.markdownBlockquote, at: 2, effectiveRange: nil))
+        let darkFG = try XCTUnwrap(storage.attribute(.foregroundColor, at: 2, effectiveRange: nil) as? NSColor)
+        XCTAssertEqual(darkFG, .labelColor)
+
+        let darkBar = try XCTUnwrap(MarkdownSyntaxHighlighter.blockquoteAccentBar(isDarkAppearance: true).usingColorSpace(.sRGB))
+        let lightBar = try XCTUnwrap(MarkdownSyntaxHighlighter.blockquoteAccentBar(isDarkAppearance: false).usingColorSpace(.sRGB))
+        XCTAssertGreaterThan(darkBar.saturationComponent, 0.5)
+        XCTAssertGreaterThan(lightBar.saturationComponent, 0.5)
+        XCTAssertGreaterThan(MarkdownSyntaxHighlighter.blockquoteBackground(isDarkAppearance: true).alphaComponent, 0.12)
+        XCTAssertGreaterThan(MarkdownSyntaxHighlighter.blockquoteBackground(isDarkAppearance: false).alphaComponent, 0.08)
+
+        let html = MarkdownHTMLRenderer().renderDocument(md)
+        XCTAssertTrue(html.contains("--quote-bg:"))
+        XCTAssertTrue(html.contains("background: var(--quote-bg);"))
+        XCTAssertTrue(html.contains("color: var(--text);"))
+    }
+
+    @MainActor
+    func testUnclosedCodeFencesAndInlineBackticksStayPlainTextUntilMatched() {
+        let unclosedFence = """
+        Intro
+        ```swift
+        let x = 1
+        # Heading stays normal
+        """
+        let fenceTokens = highlighter.tokenize(unclosedFence)
+        XCTAssertTrue(fenceTokens.filter { $0.kind == .fencedCodeBlock }.isEmpty)
+        XCTAssertEqual(fenceTokens.filter { $0.kind == .heading1 }.count, 1)
+
+        let fenceStorage = NSTextStorage(string: unclosedFence)
+        highlighter.applyHighlighting(to: fenceStorage, isDarkAppearance: true, roundedCodeBlocks: true)
+        let letLoc = (unclosedFence as NSString).range(of: "let x = 1").location
+        XCTAssertNil(fenceStorage.attribute(.markdownCodeBlock, at: letLoc, effectiveRange: nil))
+
+        let unclosedInline = "Before `unfinished code and prose"
+        let inlineTokens = highlighter.tokenize(unclosedInline)
+        XCTAssertTrue(inlineTokens.filter { $0.kind == .inlineCode }.isEmpty)
+
+        let matchedInline = "Before `code` and after"
+        let matchedTokens = highlighter.tokenize(matchedInline)
+        XCTAssertEqual(matchedTokens.filter { $0.kind == .inlineCode }.count, 1)
+
+        let matchedFence = """
+        ```swift
+        let x = 1
+        ```
+        """
+        let matchedFenceTokens = highlighter.tokenize(matchedFence)
+        XCTAssertEqual(matchedFenceTokens.filter { $0.kind == .fencedCodeBlock }.count, 1)
+    }
+
+    @MainActor
+    func testInlineCodeDelimitersStayVisibleAndMutedWhenCursorMovesAway() throws {
+        for source in ["Use `code` here", "Use ``code`` here"] {
+            let ns = source as NSString
+            let markerLen = source.contains("``") ? 2 : 1
+            let storage = NSTextStorage(string: source)
+            highlighter.applyHighlighting(to: storage, cursorLocation: ns.length, isDarkAppearance: true, roundedCodeBlocks: true)
+
+            let openRange = ns.range(of: String(repeating: "`", count: markerLen))
+            let closeRange = ns.range(of: String(repeating: "`", count: markerLen), options: .backwards)
+            for idx in [openRange.location, openRange.upperBound - 1, closeRange.location, closeRange.upperBound - 1] {
+                let font = try XCTUnwrap(storage.attribute(.font, at: idx, effectiveRange: nil) as? NSFont)
+                let color = try XCTUnwrap(storage.attribute(.foregroundColor, at: idx, effectiveRange: nil) as? NSColor)
+                XCTAssertGreaterThan(font.pointSize, 10, "Backtick delimiter must not collapse for \(source)")
+                XCTAssertGreaterThan(color.alphaComponent, 0.4, "Backtick delimiter must stay visible for \(source)")
+                XCTAssertLessThan(color.alphaComponent, 0.8, "Backtick delimiter should be softly muted for \(source)")
+            }
+            XCTAssertNotNil(storage.attribute(.markdownInlineBackground, at: ns.range(of: "code").location, effectiveRange: nil))
+        }
+    }
+
+    @MainActor
+    func testDeadKeyMarkedTextIsNotClobberedBeforeCommitAndHighlightsAfterCommit() throws {
+        _ = NSApplication.shared
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 600, height: 400), styleMask: [.titled], backing: .buffered, defer: false)
+        let textView = MarkdownNSTextView(frame: NSRect(x: 0, y: 0, width: 600, height: 400))
+        window.contentView = textView
+        let model = "`code"
+        let view = MarkdownEditorView(text: .constant(model), controller: MarkdownEditorController())
+        let coord = view.makeCoordinator()
+        coord.textView = textView
+        textView.delegate = coord
+        textView.string = model
+        textView.setSelectedRange(NSRange(location: 5, length: 0))
+        coord.applyHighlighting(to: textView, cursor: 5)
+
+        // Simulate dead-key backtick (e.g. German keyboard) closing inline code.
+        textView.setMarkedText("`", selectedRange: NSRange(location: 1, length: 0), replacementRange: NSRange(location: NSNotFound, length: 0))
+        let storage = try XCTUnwrap(textView.textStorage)
+        XCTAssertTrue(textView.hasMarkedText())
+        XCTAssertEqual(textView.markedRange(), NSRange(location: 5, length: 1))
+        XCTAssertNil(storage.attribute(.markdownInlineBackground, at: 1, effectiveRange: nil))
+
+        // Commit the dead key; highlighting should now apply cleanly and keep backticks visible.
+        textView.insertText("`", replacementRange: textView.markedRange())
+        XCTAssertFalse(textView.hasMarkedText())
+        XCTAssertEqual(textView.string, "`code`")
+        XCTAssertNotNil(storage.attribute(.markdownInlineBackground, at: 1, effectiveRange: nil))
+        let closeFont = try XCTUnwrap(storage.attribute(.font, at: 5, effectiveRange: nil) as? NSFont)
+        XCTAssertGreaterThan(closeFont.pointSize, 10)
+    }
+
+    @MainActor
+    func testPartialRepaintDrawsFullFencedCodeBlockWithoutMidBlockCorners() throws {
+        _ = NSApplication.shared
+        let view = MarkdownNSTextView(frame: NSRect(x: 0, y: 0, width: 360, height: 260))
+        view.appearance = NSAppearance(named: .darkAqua)
+        view.backgroundColor = NSColor(srgbRed: 0.12, green: 0.12, blue: 0.12, alpha: 1.0)
+        view.drawsBackground = true
+        view.textContainerInset = NSSize(width: 28, height: 24)
+        view.string = "Intro\n```swift\nlet a = 1\nlet b = 2\nlet c = 3\n```\nOutro"
+        let storage = try XCTUnwrap(view.textStorage)
+        highlighter.applyHighlighting(to: storage, isDarkAppearance: true, roundedCodeBlocks: true)
+        let layout = try XCTUnwrap(view.layoutManager)
+        let container = try XCTUnwrap(view.textContainer)
+        layout.ensureLayout(for: container)
+
+        // Repaint ONLY the middle line ("let b = 2"). Without longestEffectiveRange, the block
+        // would draw a rounded corner at the top-left of "let b = 2" instead of a flat side edge.
+        let midRange = (view.string as NSString).range(of: "let b = 2")
+        let midGlyph = layout.glyphRange(forCharacterRange: midRange, actualCharacterRange: nil)
+        let midRect = layout.lineFragmentRect(forGlyphAt: midGlyph.location, effectiveRange: nil)
+            .offsetBy(dx: view.textContainerOrigin.x, dy: view.textContainerOrigin.y)
+        let dirtyRect = NSRect(x: 0, y: midRect.minY, width: view.bounds.width, height: midRect.height)
+
+        let bitmap = try XCTUnwrap(view.bitmapImageRepForCachingDisplay(in: dirtyRect))
+        view.cacheDisplay(in: dirtyRect, to: bitmap)
+        let scale = CGFloat(bitmap.pixelsWide) / dirtyRect.width
+        let leftX = view.textContainerOrigin.x - 2
+        let sampleColor = try XCTUnwrap(bitmap.colorAt(x: Int(leftX * scale), y: Int(1 * scale)))
+        let red = try XCTUnwrap(sampleColor.usingColorSpace(.sRGB)).redComponent
+        XCTAssertGreaterThan(red, 0.14, "Expected filled flat side edge in partial repaint, got \(red)")
+    }
+
+    @MainActor
+    func testUnifiedSplitEditorUsesSingleScrollViewAndSharedContentHeight() throws {
+        _ = NSApplication.shared
+        let scrollView = NSScrollView(frame: NSRect(x: 0, y: 0, width: 900, height: 500))
+        scrollView.hasVerticalScroller = true
+        let textView = MarkdownNSTextView()
+        let webView = NonScrollingMarkdownWebView(frame: .zero, configuration: WKWebViewConfiguration())
+        let contentView = MarkdownSplitContentView(textView: textView, webView: webView)
+        scrollView.documentView = contentView
+
+        textView.string = "Line 1\nLine 2\nLine 3"
+        contentView.updateLayout()
+        let expectedWidth = scrollView.contentView.bounds.width
+        let expectedHeight = scrollView.contentView.bounds.height
+        XCTAssertTrue(textView.enclosingScrollView === scrollView)
+        XCTAssertTrue(webView.enclosingScrollView === scrollView)
+        XCTAssertEqual(contentView.frame.width, expectedWidth, accuracy: 0.5)
+        XCTAssertEqual(contentView.frame.height, expectedHeight, accuracy: 0.5)
+        XCTAssertEqual(textView.frame.maxX + 1, webView.frame.minX, accuracy: 0.5)
+
+        // Growing preview height expands the single shared document view.
+        contentView.updatePreviewHeight(1400)
+        XCTAssertEqual(contentView.frame.height, 1400, accuracy: 0.5)
+        XCTAssertEqual(textView.frame.height, 1400, accuracy: 0.5)
+        XCTAssertEqual(webView.frame.height, 1400, accuracy: 0.5)
+
+        // Shrinking preview height shrinks back cleanly to viewport/editor height.
+        contentView.updatePreviewHeight(200)
+        XCTAssertEqual(contentView.frame.height, expectedHeight, accuracy: 0.5)
+    }
+
+    @MainActor
+    func testIncrementalCodeEnhanceWrapsNewBlocksWithoutDoubleWrappingExisting() async throws {
+        _ = NSApplication.shared
+        let configuration = WKWebViewConfiguration()
+        configuration.websiteDataStore = .nonPersistent()
+        configuration.defaultWebpagePreferences.allowsContentJavaScript = false
+        MarkdownCodeCopy().install(in: configuration.userContentController)
+        let view = WKWebView(frame: CGRect(x: 0, y: 0, width: 800, height: 600), configuration: configuration)
+        let loader = OffscreenWebViewLoadDelegate()
+        view.navigationDelegate = loader
+
+        try await loader.load(html: renderer.renderDocument("```swift\nlet a = 1\n```"), baseURL: nil, in: view)
+        let firstCount = try await view.evaluateJavaScript("document.querySelectorAll('.code-block').length") as? Int
+        XCTAssertEqual(firstCount, 1)
+
+        // Tag the existing block so we prove it stays mounted (zero flicker) when a second block is inserted.
+        _ = try await view.evaluateJavaScript("document.querySelector('.code-block').dataset.kept = 'yes';")
+        _ = try await view.evaluateJavaScript("""
+        const pre = document.createElement('pre');
+        const code = document.createElement('code');
+        code.className = 'language-python';
+        code.textContent = 'print(2)';
+        pre.append(code);
+        document.querySelector('main').append(pre);
+        """)
+        _ = try await view.evaluateJavaScript("globalThis.__pppEnhanceCodeBlocks(); void 0;", in: nil, contentWorld: MarkdownCodeCopy.world)
+
+        let kept = try await view.evaluateJavaScript("document.querySelector('.code-block').dataset.kept") as? String
+        let blockCount = try await view.evaluateJavaScript("document.querySelectorAll('.code-block').length") as? Int
+        let langs = try await view.evaluateJavaScript("[...document.querySelectorAll('.code-language')].map(el => el.textContent)") as? [String]
+        XCTAssertEqual(kept, "yes")
+        XCTAssertEqual(blockCount, 2)
+        XCTAssertEqual(langs, ["swift", "python"])
+    }
+
+    @MainActor
+    func testSwitchingBetweenEditAndSplitPreservesSharedTextStorage() throws {
+        _ = NSApplication.shared
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 900, height: 600), styleMask: [.titled], backing: .buffered, defer: false)
+        let controller = MarkdownEditorController()
+        let sample = "# Hello World\n\nSome paragraph text here.\n\n```swift\nlet x = 42\n```\n"
+
+        // Mount Edit mode.
+        let editor = MarkdownEditorView(text: .constant(sample), inlineTitle: "Demo", controller: controller)
+        let editCoord = editor.makeCoordinator()
+        let editScroll = NSScrollView(frame: NSRect(x: 0, y: 0, width: 900, height: 600))
+        editScroll.hasVerticalScroller = true
+        editScroll.drawsBackground = true
+        editScroll.backgroundColor = .textBackgroundColor
+        let editTV = editor.makeConfiguredTextView(coordinator: editCoord)
+        editScroll.documentView = editTV
+        editCoord.textView = editTV
+        editCoord.observeScrollView(editScroll)
+        editCoord.applyHighlighting(to: editTV, cursor: 0)
+        window.contentView = editScroll
+        editScroll.layoutSubtreeIfNeeded()
+        XCTAssertEqual(editTV.string, sample)
+
+        // Mount Split mode, THEN dismantle Edit (matching SwiftUI transition order).
+        let splitEditCoord = editor.makeCoordinator()
+        let splitScroll = NSScrollView(frame: NSRect(x: 0, y: 0, width: 900, height: 600))
+        splitScroll.hasVerticalScroller = true
+        splitScroll.drawsBackground = true
+        splitScroll.backgroundColor = .textBackgroundColor
+        let splitTV = editor.makeConfiguredTextView(coordinator: splitEditCoord)
+        let splitWV = NonScrollingMarkdownWebView(frame: .zero, configuration: WKWebViewConfiguration())
+        let splitContent = MarkdownSplitContentView(textView: splitTV, webView: splitWV)
+        splitScroll.documentView = splitContent
+        splitEditCoord.textView = splitTV
+        splitEditCoord.observeScrollView(splitScroll)
+        splitEditCoord.applyHighlighting(to: splitTV, cursor: 0)
+        MarkdownEditorView.dismantleNSView(editScroll, coordinator: editCoord)
+
+        window.contentView = splitScroll
+        splitScroll.layoutSubtreeIfNeeded()
+        splitContent.updateLayout()
+        XCTAssertEqual(splitTV.string, sample)
+        XCTAssertTrue(splitTV.textStorage === controller.documentStorage)
+
+        // Mount Edit again, THEN dismantle Split.
+        let edit2Coord = editor.makeCoordinator()
+        let edit2Scroll = NSScrollView(frame: NSRect(x: 0, y: 0, width: 900, height: 600))
+        let edit2TV = editor.makeConfiguredTextView(coordinator: edit2Coord)
+        edit2Scroll.documentView = edit2TV
+        edit2Coord.textView = edit2TV
+        edit2Coord.observeScrollView(edit2Scroll)
+        edit2Coord.applyHighlighting(to: edit2TV, cursor: 0)
+        splitTV.delegate = nil
+        controller.detachEditor(splitTV)
+
+        XCTAssertEqual(edit2TV.string, sample)
+        XCTAssertTrue(edit2TV.textStorage === controller.documentStorage)
     }
 }

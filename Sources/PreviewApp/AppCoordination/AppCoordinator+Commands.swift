@@ -124,6 +124,9 @@ extension AppCoordinator {
                 targetSession.preferredNewDocumentType = .pdf
                 targetSession.pendingNewDocumentName = fileName ?? ""
                 targetSession.isNewDocumentSheetPresented = true
+            case .rtf:
+                targetSession.pendingNewDocumentDirectory = dirURL
+                targetSession.createNewRTFDocument(named: fileName ?? "Untitled")
             case .markdown:
                 if let created = try? fileSystem.createMarkdownNote(named: fileName ?? "Untitled", in: dirURL) {
                     targetSession.refreshFileTree()

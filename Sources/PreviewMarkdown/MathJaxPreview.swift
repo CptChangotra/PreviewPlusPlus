@@ -30,12 +30,19 @@ enum MathJaxPreview {
             svg: { fontCache: 'local' }
         };
         """
-        _ = try await webView.evaluateJavaScript(configuration + "\n" + library + "\nvoid 0;", in: nil, contentWorld: world)
+        let loaded = (try? await webView.evaluateJavaScript(
+            "typeof globalThis.MathJax?.typesetPromise === 'function'",
+            in: nil,
+            contentWorld: world
+        ) as? Bool) ?? false
+        if !loaded {
+            _ = try await webView.evaluateJavaScript(configuration + "\n" + library + "\nvoid 0;", in: nil, contentWorld: world)
+        }
         try Task.checkCancellation()
         _ = try await webView.callAsyncJavaScript(#"""
         await MathJax.startup.promise;
-        const nodes = [...document.querySelectorAll('[data-preview-tex]')];
-        await MathJax.typesetPromise(nodes);
+        const nodes = [...document.querySelectorAll('[data-preview-tex]')].filter(el => !el.querySelector('mjx-container'));
+        if (nodes.length > 0) await MathJax.typesetPromise(nodes);
         return true;
         """#, arguments: [:], in: nil, contentWorld: world)
     }

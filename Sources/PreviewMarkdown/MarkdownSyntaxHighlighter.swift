@@ -4,6 +4,7 @@ import Foundation
 extension NSAttributedString.Key {
     static let markdownCodeBlock = Self("PreviewPlusPlus.MarkdownCodeBlock")
     static let markdownMathBlock = Self("PreviewPlusPlus.MarkdownMathBlock")
+    static let markdownBlockquote = Self("PreviewPlusPlus.MarkdownBlockquote")
     static let markdownInlineBackground = Self("PreviewPlusPlus.MarkdownInlineBackground")
 }
 
@@ -178,9 +179,6 @@ public final class MarkdownSyntaxHighlighter: @unchecked Sendable {
             offset = lineRange.upperBound
         }
 
-        if fenceChar != nil {
-            ranges.append(NSRange(location: fenceStart, length: totalLength - fenceStart))
-        }
         if let start = indentedStart {
             ranges.append(NSRange(location: start, length: indentedEnd - start))
         }
@@ -313,8 +311,16 @@ public final class MarkdownSyntaxHighlighter: @unchecked Sendable {
                     inlineBackground: codeBackground,
                     .foregroundColor: sageGreen
                 ], range: token.range)
-                if !cursorInside {
-                    dimDelimiters(in: textStorage, range: token.range, markerLength: 1, font: hiddenSyntaxFont)
+                // Keep opening and closing backtick runs visible (softly muted) so delimiters
+                // never vanish or shift the line when moving away from inline code.
+                let span = (text as NSString).substring(with: token.range)
+                let markerLength = span.prefix { $0 == "`" }.count
+                if markerLength > 0 && token.range.length > markerLength * 2 {
+                    let mutedMarker = sageGreen.withAlphaComponent(0.55)
+                    textStorage.addAttribute(.foregroundColor, value: mutedMarker,
+                                             range: NSRange(location: token.range.location, length: markerLength))
+                    textStorage.addAttribute(.foregroundColor, value: mutedMarker,
+                                             range: NSRange(location: token.range.upperBound - markerLength, length: markerLength))
                 }
             case .fencedCodeBlock:
                 applyFencedCodeBlockHighlighting(
@@ -326,9 +332,17 @@ public final class MarkdownSyntaxHighlighter: @unchecked Sendable {
                     rounded: roundedCodeBlocks
                 )
             case .blockquote:
-                textStorage.addAttributes([
-                    .foregroundColor: mutedColor
-                ], range: token.range)
+                if roundedCodeBlocks {
+                    textStorage.addAttributes([
+                        .foregroundColor: baseColor,
+                        .markdownBlockquote: token.range.location
+                    ], range: token.range)
+                } else {
+                    textStorage.addAttributes([
+                        .foregroundColor: baseColor,
+                        .backgroundColor: Self.blockquoteBackground(isDarkAppearance: isDarkAppearance)
+                    ], range: token.range)
+                }
             case .callout:
                 textStorage.addAttributes([
                     .foregroundColor: accentBlue,
@@ -374,6 +388,18 @@ public final class MarkdownSyntaxHighlighter: @unchecked Sendable {
         isDarkAppearance
             ? NSColor(srgbRed: 0.74, green: 0.66, blue: 0.90, alpha: 0.055)
             : .systemPurple.withAlphaComponent(0.07)
+    }
+
+    @MainActor static func blockquoteBackground(isDarkAppearance: Bool) -> NSColor {
+        isDarkAppearance
+            ? NSColor(srgbRed: 0.31, green: 0.61, blue: 0.98, alpha: 0.17)
+            : NSColor(srgbRed: 0.15, green: 0.39, blue: 0.92, alpha: 0.11)
+    }
+
+    @MainActor static func blockquoteAccentBar(isDarkAppearance: Bool) -> NSColor {
+        isDarkAppearance
+            ? NSColor(srgbRed: 0.31, green: 0.61, blue: 0.98, alpha: 1.0)
+            : NSColor(srgbRed: 0.15, green: 0.39, blue: 0.92, alpha: 1.0)
     }
 
     @MainActor

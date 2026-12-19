@@ -184,7 +184,7 @@ final class PreviewAppDelegate: NSObject, NSApplicationDelegate {
         return true
     }
 
-    /// macOS Services handler invoked when the user right-clicks PDF / .md files in Finder -> Services -> Open in Preview++.
+    /// macOS Services handler invoked when the user right-clicks PDF, Markdown, or RTF files in Finder -> Services -> Open in Preview++.
     @objc func openFilesService(
         _ pasteboard: NSPasteboard,
         userData: String?,
@@ -192,7 +192,7 @@ final class PreviewAppDelegate: NSObject, NSApplicationDelegate {
     ) {
         let urls = Self.extractSupportedServiceURLs(from: pasteboard)
         guard !urls.isEmpty else {
-            errorString.pointee = "No supported PDF or Markdown files were provided."
+            errorString.pointee = "No supported PDF, Markdown, or RTF files were provided."
             return
         }
         Self.didHandleExternalOpen = true
@@ -220,7 +220,7 @@ final class PreviewAppDelegate: NSObject, NSApplicationDelegate {
         return collected.compactMap { url in
             let std = url.standardizedFileURL
             let kind = DocumentKind.detect(for: std)
-            guard kind == .pdf || kind == .markdown else { return nil }
+            guard kind == .pdf || kind == .markdown || kind == .rtf else { return nil }
             guard seen.insert(std.path).inserted else { return nil }
             return std
         }

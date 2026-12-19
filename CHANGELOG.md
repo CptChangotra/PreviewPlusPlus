@@ -2,7 +2,7 @@
 
 All notable changes to **Preview++** are documented in this file.
 
-## [1.4.0] - 19-12-2026 (Build 2)
+## [1.4.0] - 19-12-2026 (Build 4)
 
 ### Performance & Energy Efficiency
 *Measured locally on Apple M4 Pro (macOS 26.7.4, arm64 Release).*
@@ -23,6 +23,9 @@ All notable changes to **Preview++** are documented in this file.
 - **Copy with Source (`⌃⌘C`)**: Copy PDF/EPUB annotations from **Highlights & Notes**, PDF selections, or workspace search results as Markdown citations with links back to the page, chapter, or line. Independent files use relative filenames; external files use plain source labels.
 - **Outline & Tasks & Find in Workspace (`⌘⇧F`)**: Jump to headings or tasks and toggle checkboxes directly in Edit/Split mode with Undo support; filter workspace search results by format, navigate with `↑`/`↓`, and open with `Return` or `⌘Return` for a new tab.
 - **Plain text (`.txt`) & formatted JSON (`.json`) support**: Open, edit, search, hover-preview, and `ppp read` `.txt` and `.json` files natively. Valid JSON auto-opens in a syntax-highlighted, pretty-printed **Formatted** view (non-destructive) with a **Formatted / Raw** toggle, inline error indicator for invalid JSON, and in-place **Format** (`⌘⌥⇧F`) with Undo and autosave.
+- **Unified Split-pane scroll & flicker-free live preview**: Edit + Preview Split mode now uses a single native `NSScrollView` and scrollbar so both panes scroll together seamlessly with zero ping-pong, while incremental DOM diffing and cached offline MathJax/Mermaid renderers eliminate edit-time preview flicker.
+- **Code blocks, blockquotes & copy button polish**: Preview code blocks display their language label aligned with a muted native `doc.on.doc` SVG copy icon (hidden on print); `>` blockquotes now stand out with a saturated blue fill and accent bar in both Edit and Preview; unclosed code fences/backticks stay plain text until matched; inline backticks stay softly muted instead of vanishing; and dead-key IME composition (e.g., German keyboard backticks) is no longer clobbered mid-keystroke.
+- **Shared-storage transition & New Document cleanup**: Fixed blank editor on `Edit ↔ Split` transitions by detaching only the departing view's `NSLayoutManager`, and restored the streamlined two-card Markdown / PDF layout in the New Document sheet (existing RTF files remain openable).
 
 
 ## [1.3.1] - 17-12-2026 (Build 5)

@@ -57,14 +57,23 @@ public final class MarkdownEditorController: ObservableObject {
     public weak var webView: WKWebView?
     public var onUndoStateChanged: (() -> Void)?
     public var onEditingEnded: (() -> Void)?
+    public var onDetachedEdit: ((String) -> Void)?
     @Published public var headingScrollRequest: MarkdownHeadingScrollRequest?
     public var detailsOpenState: [Int: Bool] = [:]
     private let autocompleteEngine = MarkdownAutocompleteEngine()
     let highlighter = MarkdownSyntaxHighlighter()
-    private let fallbackUndoManager = UndoManager()
+    // TextKit's native undo operations target NSTextStorage. Keep it with the open
+    // document so that SwiftUI can tear down the editor, layout and scroll views.
+    let documentUndoManager = UndoManager()
+    var documentStorage: NSTextStorage?
+    var savedSelection: NSRange?
+    let fallbackUndoManager = UndoManager()
     private var pendingTextMatch: NSRange?
+    var pendingCodeBlock = false
 
-    public init() {}
+    public init() {
+        documentUndoManager.levelsOfUndo = 0
+    }
 
     public func scrollToHeading(slug: String, lineNumber: Int? = nil, characterLocation: Int? = nil) {
         headingScrollRequest = MarkdownHeadingScrollRequest(
@@ -104,33 +113,6 @@ public final class MarkdownEditorController: ObservableObject {
         (textView?.selectedRange().length ?? 0) > 0
     }
 
-    private var activeUndoManager: UndoManager {
-        textView?.undoManager ?? fallbackUndoManager
-    }
-
-    public var canUndo: Bool {
-        activeUndoManager.canUndo
-    }
-
-    public var canRedo: Bool {
-        activeUndoManager.canRedo
-    }
-
-    public func undo() {
-        activeUndoManager.undo()
-        onUndoStateChanged?()
-    }
-
-    public func redo() {
-        activeUndoManager.redo()
-        onUndoStateChanged?()
-    }
-
-    public func resetUndoHistory() {
-        activeUndoManager.removeAllActions()
-        onUndoStateChanged?()
-    }
-
     /// Keep a sidebar edit in the same undo history as typing without moving the caret.
     public func toggleTask(_ task: MarkdownTaskInfo) {
         guard let textView, textView.isEditable, !textView.hasMarkedText() else { return }
@@ -158,6 +140,14 @@ public final class MarkdownEditorController: ObservableObject {
 
     func editorDidMount() {
         if let match = pendingTextMatch { revealTextMatch(match) }
+        if pendingCodeBlock {
+            pendingCodeBlock = false
+            // Wait until SwiftUI has finished mounting the editor before editing its binding.
+            Task { @MainActor [weak self, weak textView] in
+                guard let self, let textView, self.textView === textView else { return }
+                self.insertCodeBlock()
+            }
+        }
     }
 
     public func printDocument() {
@@ -186,6 +176,42 @@ public final class MarkdownEditorController: ObservableObject {
         let safeLoc = min(max(0, sel.location), ns.length)
         let lineRange = ns.lineRange(for: NSRange(location: safeLoc, length: 0))
         replaceTextUndoably(in: textView, range: NSRange(location: lineRange.location, length: 0), with: prefix)
+    }
+
+    public func insertCodeBlock() {
+        guard let textView else {
+            pendingCodeBlock = true
+            return
+        }
+        guard textView.isEditable, !textView.hasMarkedText() else { return }
+        let source = textView.string as NSString
+        let range = textView.selectedRange()
+        guard isValidRange(range, in: source.length) else { return }
+        let body = source.substring(with: range)
+        let newline = textView.string.contains("\r\n") ? "\r\n" : "\n"
+        // A selection may itself contain a fenced example.
+        var run = 0
+        var length = 3
+        for byte in body.utf8 {
+            run = byte == UInt8(ascii: "`") ? run + 1 : 0
+            length = max(length, run + 1)
+        }
+        let fence = String(repeating: "`", count: length)
+        let breaks = CharacterSet.newlines
+        func isBreak(_ location: Int) -> Bool {
+            guard location >= 0, location < source.length else { return true }
+            return Unicode.Scalar(source.character(at: location)).map(breaks.contains) ?? false
+        }
+        let prefix = (isBreak(range.location - 1) ? "" : newline) + fence + newline
+        let endsWithBreak = body.last?.isNewline == true
+        let suffix = (endsWithBreak ? "" : newline) + fence
+            + (endsWithBreak || !isBreak(range.upperBound) ? newline : "")
+        replaceTextUndoably(in: textView, range: range, with: prefix + body + suffix)
+        let target = NSRange(location: range.location + prefix.utf16.count, length: range.length)
+        textView.setSelectedRange(target)
+        textView.scrollRangeToVisible(target)
+        textView.window?.makeFirstResponder(textView)
+        textView.breakUndoCoalescing()
     }
 
     public func insertSnippet(_ snippet: String) {
@@ -244,7 +270,7 @@ public final class MarkdownEditorController: ObservableObject {
         if let nativeUndo = textView.undoManager, nativeUndo !== fallbackUndoManager {
             textView.breakUndoCoalescing()
             textView.insertText(replacement, replacementRange: range)
-            if let storage = textView.textStorage {
+            if textView.delegate == nil, let storage = textView.textStorage {
                 highlighter.applyHighlighting(to: storage, roundedCodeBlocks: textView is MarkdownNSTextView)
             }
         } else {
@@ -289,7 +315,7 @@ public final class MarkdownEditorController: ObservableObject {
         range.location != NSNotFound && range.location >= 0 && range.length >= 0 && range.upperBound <= length
     }
 
-    private func clampedRange(_ range: NSRange, in length: Int) -> NSRange {
+    func clampedRange(_ range: NSRange, in length: Int) -> NSRange {
         guard length > 0 else { return NSRange(location: 0, length: 0) }
         let start = range.location == NSNotFound ? 0 : min(max(0, range.location), length)
         let maxLen = max(0, length - start)

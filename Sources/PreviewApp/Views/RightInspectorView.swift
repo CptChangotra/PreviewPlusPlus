@@ -42,6 +42,26 @@ struct RightInspectorView: View {
                                 session.autoFormatActiveMarkdown()
                             }
                         }
+                    case .rtf:
+                        VStack(alignment: .leading, spacing: 6) {
+                            sectionHeader("Rich Text")
+                            compactActionRow(icon: "bold", title: "Bold", shortcut: "⌘⇧B") {
+                                session.formatRTF(.bold)
+                            }
+                            compactActionRow(icon: "italic", title: "Italic", shortcut: "⌘I") {
+                                session.formatRTF(.italic)
+                            }
+                            compactActionRow(icon: "underline", title: "Underline", shortcut: "⌘U") {
+                                session.formatRTF(.underline)
+                            }
+                            compactActionRow(icon: "textformat", title: "Show Fonts") {
+                                session.formatRTF(.fonts)
+                            }
+                            compactActionRow(icon: "paintpalette", title: "Text Color") {
+                                session.formatRTF(.color)
+                            }
+                        }
+                        .disabled(!session.canEditActiveRTF)
                     case .text:
                         EmptyView()
                     case .image:
@@ -436,6 +456,14 @@ struct RightInspectorView: View {
                 isActive: session.armedMarkdownFormat == .inlineCode
             ) {
                 session.triggerMarkdownFormat(.inlineCode)
+            }
+            compactActionRow(icon: "curlybraces.square", title: "Code Block",
+                             helpText: "Insert a fenced code block or wrap the selection") {
+                session.armedMarkdownFormat = nil
+                if session.markdownViewMode(for: tab.id) == .preview {
+                    session.setMarkdownViewMode(.split, for: tab.id)
+                }
+                session.markdownController(for: tab.id).insertCodeBlock()
             }
             compactActionRow(icon: "checklist", title: "Checklist (- [ ] )", shortcut: "⌘⇧L") {
                 session.markdownController(for: tab.id).insertPrefixAtCurrentLine("- [ ] ")

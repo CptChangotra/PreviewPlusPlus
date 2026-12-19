@@ -154,6 +154,9 @@ extension WorkspaceSessionController {
         pdfRedactions.removeAll()
         pdfDirtyTabs.removeAll()
         pdfUndoManagers.removeAll()
+        for task in rtfLoadTasks.values { task.cancel() }
+        rtfLoadTasks.removeAll()
+        rtfDocuments.removeAll()
         markdownTexts.removeAll()
         markdownDirtyTabs.removeAll()
         autosaveTasks.values.forEach { $0.cancel() }

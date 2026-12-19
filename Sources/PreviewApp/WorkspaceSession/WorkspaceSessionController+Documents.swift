@@ -393,6 +393,8 @@ extension WorkspaceSessionController {
         pdfFitMetricsByTab.removeValue(forKey: tabID)
         recentTabIDs.removeAll { $0 == tabID }
         pdfUndoManagers.removeValue(forKey: tabID)
+        rtfLoadTasks.removeValue(forKey: tabID)?.cancel()
+        rtfDocuments.removeValue(forKey: tabID)
         markdownTexts.removeValue(forKey: tabID)
         pdfDirtyTabs.remove(tabID)
         markdownDirtyTabs.remove(tabID)
@@ -464,6 +466,8 @@ extension WorkspaceSessionController {
                     scheduleDigestIfNeeded(for: tabID, url: tab.fileURL, version: version)
                     scheduleCleanPDFSnapshot(for: tabID)
                 }
+            case .rtf:
+                loadRTF(tab)
             case .markdown, .text, .json:
                 guard markdownTexts[tabID] == nil else { return }
                 let (content, version) = try DocumentFileVersion.checkedRead(at: tab.fileURL) {
@@ -533,20 +537,28 @@ extension WorkspaceSessionController {
                 let (document, version) = try DocumentFileVersion.checkedRead(at: tab.fileURL) {
                     try coordinator.pdfEngine.openDocument(at: tab.fileURL)
                 }
+                let previous = pdfDocuments[tabID]
+                let history = pdfUndoManagers[tabID]
                 unloadCachedResources(for: tabID)
                 pdfDocuments[tabID] = document
+                pdfUndoManagers[tabID] = history
+                if let previous { recordPDFReload(for: tabID, replacing: previous) }
                 documentVersions[tabID] = version
                 scheduleDigestIfNeeded(for: tabID, url: tab.fileURL, version: version)
                 scheduleCleanPDFSnapshot(for: tabID)
+            case .rtf:
+                loadRTF(tab, replacing: true)
             case .markdown, .text, .json:
                 let (content, version) = try DocumentFileVersion.checkedRead(at: tab.fileURL) {
                     try coordinator.fileSystem.readMarkdown(at: tab.fileURL)
+                }
+                if let old = markdownTexts[tabID] {
+                    markdownControllers[tabID]?.recordDetachedEdit(from: old, to: content)
                 }
                 unloadCachedResources(for: tabID)
                 markdownTexts[tabID] = content
                 documentVersions[tabID] = version
                 scheduleDigestIfNeeded(for: tabID, url: tab.fileURL, version: version)
-                markdownController(for: tabID).resetUndoHistory()
             default:
                 unloadCachedResources(for: tabID)
                 loadDocumentIfNeeded(for: tabID)
@@ -556,7 +568,7 @@ extension WorkspaceSessionController {
         }
     }
 
-    private func scheduleDigestIfNeeded(for tabID: UUID, url: URL, version: DocumentFileVersion) {
+    func scheduleDigestIfNeeded(for tabID: UUID, url: URL, version: DocumentFileVersion) {
         digestTasks.removeValue(forKey: tabID)?.cancel()
         guard !version.hasContentDigest else { return }
         digestTasks[tabID] = Task { @MainActor [weak self] in
@@ -610,6 +622,21 @@ extension WorkspaceSessionController {
                 return
             }
             showStatus("Failed to create note: \(error.localizedDescription)")
+        }
+    }
+
+    func createNewRTFDocument(named title: String = "Untitled") {
+        let directory = pendingNewDocumentDirectory
+        pendingNewDocumentDirectory = nil
+        guard let target = directory ?? selectedNoteFolder ?? resolveOrPromptSaveDirectory(
+            message: "Choose a folder for your rich text document"
+        ) else { return }
+        do {
+            let url = try coordinator.fileSystem.createRTFDocument(named: title, in: target)
+            refreshFileTree()
+            openFile(url, inNewTab: true, allowOutsideWorkspacePrompt: workspace.rootURL != nil)
+        } catch {
+            showStatus("Could not create rich text document. \(error.localizedDescription)")
         }
     }
 
@@ -680,8 +707,8 @@ extension WorkspaceSessionController {
         panel.canChooseDirectories = false
         panel.allowsMultipleSelection = true
         panel.prompt = "Open"
-        panel.message = "Open PDF, Markdown, or image files"
-        var types: [UTType] = [.pdf, .image, .plainText]
+        panel.message = "Open documents or images"
+        var types: [UTType] = [.pdf, .image, .plainText, .rtf]
         if let mdType = UTType(filenameExtension: "md") {
             types.append(mdType)
         }

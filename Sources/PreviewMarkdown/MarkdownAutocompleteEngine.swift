@@ -196,7 +196,6 @@ public struct MarkdownAutocompleteEngine: Sendable {
         switch input {
         case "[": "]"
         case "(": ")"
-        case "`": "`"
         case "*": "*"
         case "$": "$"
         default: nil

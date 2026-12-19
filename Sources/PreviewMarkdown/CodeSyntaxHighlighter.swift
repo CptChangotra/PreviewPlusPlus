@@ -62,6 +62,19 @@ public enum CodeSyntaxHighlighter {
             margin: 0;
             padding-top: 40px;
         }
+        .code-language {
+            position: absolute;
+            top: 8px;
+            left: 16px;
+            height: 28px;
+            display: flex;
+            align-items: center;
+            font: 500 11.5px/1 -apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif;
+            letter-spacing: 0.03em;
+            color: rgba(235, 235, 245, 0.56);
+            user-select: none;
+            pointer-events: none;
+        }
         .copy-code {
             appearance: none;
             position: absolute;
@@ -70,16 +83,24 @@ public enum CodeSyntaxHighlighter {
             display: grid;
             place-items: center;
             width: 28px;
-            height: 25px;
+            height: 28px;
             padding: 0;
-            border: 1px solid rgba(255, 255, 255, 0.13);
-            border-radius: 7px;
-            background: #1f2430;
-            color: #e3e5e8;
-            font: 13px/1 -apple-system, BlinkMacSystemFont, sans-serif;
+            border: none;
+            border-radius: 6px;
+            background: transparent;
+            color: rgba(235, 235, 245, 0.62);
+            cursor: pointer;
         }
-        .copy-code-icon { filter: grayscale(1); opacity: 0.65; }
-        .copy-code:hover .copy-code-icon, .copy-code:focus-visible .copy-code-icon { opacity: 1; }
+        .copy-code-icon {
+            width: 16px;
+            height: 18px;
+            fill: none;
+            stroke: currentColor;
+            stroke-linecap: round;
+            stroke-linejoin: round;
+            stroke-width: 1.1;
+            pointer-events: none;
+        }
         .copy-code-label {
             position: absolute;
             width: 1px;
@@ -88,11 +109,17 @@ public enum CodeSyntaxHighlighter {
             clip-path: inset(50%);
             white-space: nowrap;
         }
-        .copy-code:hover { background: #2b3240; }
-        .copy-code:active { background: #343c4b; }
+        .copy-code:hover, .copy-code:focus-visible {
+            color: #ebebf5;
+            background: rgba(255, 255, 255, 0.08);
+        }
+        .copy-code:active { background: rgba(255, 255, 255, 0.15); }
         .copy-code:focus-visible { outline: 2px solid #74a9c4; outline-offset: 2px; }
+        @media (prefers-contrast: more) {
+            .copy-code, .code-language { color: white; }
+        }
         @media print {
-            .copy-code { display: none; }
+            .copy-code, .code-language { display: none; }
             .code-block > pre { padding-top: 14px; }
             pre {
                 background: #f5f6f8;

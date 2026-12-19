@@ -21,6 +21,8 @@ extension MarkdownEditorView {
         let autocomplete = MarkdownAutocompleteEngine()
         private var isUpdatingInternally = false
         private var previouslyHighlighted = false
+        private var lastColumnWidth: CGFloat?
+        var onContentHeightChanged: (() -> Void)?
         var lastIsDarkAppearance: Bool?
         var pdfEmbeds: [MarkdownPDFEmbed] = []
         private var activePDFBlocks: [Int: EmbeddedPDFBlockView] = [:]
@@ -137,17 +139,18 @@ extension MarkdownEditorView {
             }
             activePDFBlocks.removeAll()
             clearAllCardViews()
-            (scrollView.documentView as? NSTextView)?.delegate = nil
-        }
-
-        public func undoManager(for view: NSTextView) -> UndoManager? {
-            (view as? MarkdownNSTextView)?.isolatedUndoManager
+            if let view = scrollView.documentView as? NSTextView {
+                view.delegate = nil
+                parent.controller?.detachEditor(view)
+            }
         }
 
         func applyHighlighting(to view: NSTextView, cursor: Int) {
             guard let storage = view.textStorage else { return }
             let isDark = view.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
             lastIsDarkAppearance = isDark
+            // Commit syntax fonts and attachment spacing in one layout pass.
+            storage.beginEditing()
             if storage.length <= 200_000 {
                 highlighter.applyHighlighting(to: storage, cursorLocation: cursor, isDarkAppearance: isDark,
                                               roundedCodeBlocks: view is MarkdownNSTextView)
@@ -157,6 +160,9 @@ extension MarkdownEditorView {
                     range: NSRange(location: 0, length: storage.length))
                 previouslyHighlighted = false
             }
+            applyLiveImageSpacingAndCards(in: view)
+            storage.endEditing()
+            onContentHeightChanged?()
             if let layoutManager = view.layoutManager, storage.length > 0 {
                 let ignored = highlighter.ignoredSpellCheckRanges(in: storage.string)
                 (view as? MarkdownNSTextView)?.ignoredSpellCheckRanges = ignored
@@ -169,16 +175,16 @@ extension MarkdownEditorView {
             } else {
                 (view as? MarkdownNSTextView)?.ignoredSpellCheckRanges = []
             }
-            applyLiveImageSpacingAndCards(in: view)
         }
 
         private func relayoutLivePreviewHeightsAndCards() {
-            guard let textView, !isUpdatingInternally else { return }
+            guard let textView, !isUpdatingInternally, textView.bounds.width != lastColumnWidth else { return }
             applyLiveImageSpacingAndCards(in: textView)
         }
 
         private func applyLiveImageSpacingAndCards(in view: NSTextView) {
             guard let storage = view.textStorage else { return }
+            lastColumnWidth = view.bounds.width
             let text = storage.string
             let ns = text as NSString
             let parsed = WorkspaceLinkParser.parse(markdown: text)
@@ -451,6 +457,11 @@ extension MarkdownEditorView {
 
         public func textDidChange(_ notification: Notification) {
             guard !isUpdatingInternally, let textView else { return }
+            // Never clobber marked text attributes or reset selection mid-IME / dead-key composition
+            // (e.g. backtick dead key on German and other international keyboards).
+            if textView.hasMarkedText() {
+                return
+            }
             isUpdatingInternally = true
             defer { isUpdatingInternally = false }
 
@@ -472,7 +483,7 @@ extension MarkdownEditorView {
         }
 
         public func textViewDidChangeSelection(_ notification: Notification) {
-            guard !isUpdatingInternally, let textView else { return }
+            guard !isUpdatingInternally, let textView, !textView.hasMarkedText() else { return }
             isUpdatingInternally = true
             defer { isUpdatingInternally = false }
             let selected = textView.selectedRange()
@@ -481,7 +492,7 @@ extension MarkdownEditorView {
         }
 
         public func textView(_ textView: NSTextView, doCommandBy commandSelector: Selector) -> Bool {
-            if commandSelector == #selector(NSResponder.insertNewline(_:)) {
+            if !textView.hasMarkedText(), commandSelector == #selector(NSResponder.insertNewline(_:)) {
                 let cursor = textView.selectedRange().location
                 if let continuation = autocomplete.continuationForNewline(in: textView.string, cursorUTF16Offset: cursor) {
                     textView.insertText(continuation.insertText, replacementRange: continuation.replaceRange)
@@ -518,13 +529,18 @@ extension MarkdownEditorView {
             shouldChangeTextIn affectedCharRange: NSRange,
             replacementString: String?
         ) -> Bool {
+            guard textView.undoManager?.isUndoing != true, textView.undoManager?.isRedoing != true,
+                  !textView.hasMarkedText() else { return true }
+            if replacementString == " " || replacementString == "\n" {
+                textView.breakUndoCoalescing()
+            }
             guard let replacement = replacementString,
                   affectedCharRange.length == 0,
                   replacement.count == 1,
                   let closing = autocomplete.autoPairClosing(for: replacement) else {
                 return true
             }
-            // Auto-pair *, `, [, (, $ cleanly and place cursor in between
+            // Insert both delimiters and place the caret between them.
             textView.insertText("\(replacement)\(closing)", replacementRange: affectedCharRange)
             textView.setSelectedRange(NSRange(location: affectedCharRange.location + 1, length: 0))
             return false

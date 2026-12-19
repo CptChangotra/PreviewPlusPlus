@@ -32,7 +32,8 @@ extension MarkdownHTMLRenderer {
             --border: rgba(0, 0, 0, 0.09);
             --accent: #3d6b82;
             --code-bg: rgba(120, 130, 140, 0.11);
-            --quote-bar: #88a496;
+            --quote-bar: #2563eb;
+            --quote-bg: rgba(37, 99, 235, 0.11);
         }
         @media (prefers-color-scheme: dark) {
             :root {
@@ -43,7 +44,8 @@ extension MarkdownHTMLRenderer {
                 --border: rgba(255, 255, 255, 0.10);
                 --accent: #74a9c4;
                 --code-bg: rgba(255, 255, 255, 0.08);
-                --quote-bar: #6e9482;
+                --quote-bar: #4f9cf9;
+                --quote-bg: rgba(79, 156, 249, 0.17);
             }
         }
         * { box-sizing: border-box; }
@@ -93,10 +95,14 @@ extension MarkdownHTMLRenderer {
         }
         blockquote {
             margin: 1em 0;
-            padding: 4px 0 4px 16px;
-            border-left: 3px solid var(--quote-bar);
-            color: var(--muted);
+            padding: 10px 16px;
+            border-left: 4px solid var(--quote-bar);
+            background: var(--quote-bg);
+            border-radius: 0 10px 10px 0;
+            color: var(--text);
         }
+        blockquote > :first-child { margin-top: 0; }
+        blockquote > :last-child { margin-bottom: 0; }
         ul, ol { padding-left: 1.5em; margin: 0.65em 0; }
         li { margin: 0.3em 0; }
         li.task-item { list-style: none; margin-left: -1.35em; }

@@ -466,6 +466,11 @@ final class PreviewCoreTests: XCTestCase {
             .newDocument(kind: .markdown, directoryPath: "/tmp/student-dir", fileName: nil)
         )
 
+        XCTAssertEqual(
+            try CLIArgumentParser.parse(arguments: ["-n", "rtf", "Plan"], currentDirectoryPath: cwd),
+            .newDocument(kind: .rtf, directoryPath: "/tmp/student-dir", fileName: "Plan")
+        )
+
         // Workspace fuzzy matching
         let ws1 = Workspace(name: "Study Space", color: .lavender)
         let ws2 = Workspace(name: "CS101", color: .sage)

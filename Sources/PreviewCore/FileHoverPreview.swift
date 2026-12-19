@@ -71,7 +71,7 @@ public final class FileHoverPreview {
             if let text = makePlainTextPreviewView(for: file, frame: frame) {
                 return text
             }
-        case .epub, .graph, .unsupported:
+        case .rtf, .epub, .graph, .unsupported:
             break
         }
         guard let ql = QLPreviewView(frame: frame, style: .normal) else {

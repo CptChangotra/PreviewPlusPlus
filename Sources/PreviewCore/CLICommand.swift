@@ -3,6 +3,7 @@ import Foundation
 public enum CLINewDocumentType: String, Codable, Equatable, Sendable {
     case pdf
     case markdown
+    case rtf
 }
 
 public enum CLICommand: Codable, Equatable, Sendable {
@@ -33,9 +34,9 @@ public enum CLIParseError: Error, LocalizedError, Equatable, Sendable {
         case .conflictingModes:
             "Cannot combine -w (workspace), -g (group), -n (new document), --workspace-id, or --group-id."
         case .missingNewDocumentType:
-            "Expected document type after -n (use 'pdf' or 'md')."
+            "Expected document type after -n (use 'pdf', 'md', or 'rtf')."
         case .unsupportedNewDocumentType(let type):
-            "Unsupported document type '\(type)' for -n. Use 'pdf' or 'md'."
+            "Unsupported document type '\(type)' for -n. Use 'pdf', 'md', or 'rtf'."
         case .missingIdentifierValue(let flag):
             "Expected a UUID value after \(flag)."
         case .invalidUUID(let raw):
@@ -70,6 +71,7 @@ public struct CLIArgumentParser: Sendable {
       ppp --group-id <uuid> [--new-window]    Open an existing saved group by ID
       ppp -n pdf [name]                       Create a new PDF here (opens background picker)
       ppp -n md [name]                        Create a new Markdown file here
+      ppp -n rtf [name]                       Create a new rich text file here
       ppp --zsh-completion                    Print the Zsh completion function
       ppp -h | --help                         Show this help message
     """
@@ -178,6 +180,8 @@ public struct CLIArgumentParser: Sendable {
             switch lower {
             case "pdf":
                 docKind = .pdf
+            case "rtf":
+                docKind = .rtf
             case "md", "markdown":
                 docKind = .markdown
             default:

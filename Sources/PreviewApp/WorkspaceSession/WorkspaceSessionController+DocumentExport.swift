@@ -24,6 +24,8 @@ extension WorkspaceSessionController {
                 imageView.image = image
                 NSPrintOperation(view: imageView).run()
             }
+        case .rtf:
+            markdownController(for: tab.id).printDocument()
         case .text, .json, .epub, .graph, .unsupported:
             break
         }

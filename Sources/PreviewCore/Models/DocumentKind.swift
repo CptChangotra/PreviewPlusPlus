@@ -8,20 +8,21 @@ public enum DocumentKind: String, Codable, Sendable {
     case pdf
     case markdown
     case text
+    case rtf
     case json
     case epub
     case image
     case graph
     case unsupported
 
-    public static let searchableKinds: [Self] = [.pdf, .markdown, .text, .json, .epub, .image]
+    public static let searchableKinds: [Self] = [.pdf, .markdown, .text, .rtf, .json, .epub, .image]
     public static let defaultSearchKinds: Set<Self> = [.pdf, .markdown, .epub]
     private static let kindsByExtension = Dictionary(uniqueKeysWithValues:
         searchableKinds.flatMap { kind in kind.filenameExtensions.map { ($0, kind) } }
     )
 
     public var isEditableText: Bool {
-        self == .markdown || self == .text || self == .json
+        self == .markdown || self == .text || self == .rtf || self == .json
     }
 
     public var searchLabel: String {
@@ -29,6 +30,7 @@ public enum DocumentKind: String, Codable, Sendable {
         case .pdf: "PDF"
         case .markdown: "Markdown"
         case .text: "Text"
+        case .rtf: "RTF"
         case .json: "JSON"
         case .epub: "EPUB"
         case .image: "Images"
@@ -42,6 +44,7 @@ public enum DocumentKind: String, Codable, Sendable {
         case .pdf: ["pdf"]
         case .markdown: ["md", "markdown", "mdown", "mkd"]
         case .text: ["txt", "text"]
+        case .rtf: ["rtf"]
         case .json: ["json"]
         case .epub: ["epub"]
         case .image: ["png", "jpg", "jpeg", "heic", "heif", "tiff", "tif", "gif", "webp", "bmp", "svg"]
@@ -55,6 +58,7 @@ public enum DocumentKind: String, Codable, Sendable {
         case .pdf: "doc.richtext"
         case .markdown: "doc.text"
         case .text: "doc.plaintext"
+        case .rtf: "doc.richtext"
         case .json: "curlybraces"
         case .epub: "book.closed"
         case .image: "photo"
