@@ -66,7 +66,11 @@ struct WorkspaceGraphView: View {
         .onChange(of: session.activeLinkIndex?.indexRevision ?? 0) { _, _ in
             rebuild(fitAfter: false)
         }
-        .onChange(of: filters) { _, _ in
+        .onChange(of: filters) { old, new in
+            // Typing changes the highlights only. Preserve the layout, camera and ongoing drag.
+            var previous = old
+            previous.searchQuery = new.searchQuery
+            guard previous != new else { return }
             rebuild(fitAfter: filters.isLocalMode)
         }
         .onChange(of: session.uiState.activeTabID) { _, _ in
@@ -97,40 +101,12 @@ struct WorkspaceGraphView: View {
             : Color(red: 0.965, green: 0.961, blue: 0.949) // #f6f5f2
     }
 
-    private var vignetteCenterColor: Color {
-        Color(red: 0.105, green: 0.108, blue: 0.145)
-    }
-
-    private var defaultNodeColor: Color {
-        isDark
-            ? Color(red: 0.545, green: 0.561, blue: 0.910) // #8b8fe8
-            : Color(red: 0.306, green: 0.322, blue: 0.639) // #4e52a3
-    }
-
-    private var accentColorValue: Color {
-        isDark
-            ? Color(red: 0.831, green: 0.686, blue: 0.216) // #d4af37
-            : Color(red: 0.722, green: 0.573, blue: 0.118) // #b8921e
-    }
-
-    private var attachmentNodeColor: Color {
-        isDark
-            ? Color(red: 0.769, green: 0.545, blue: 0.388)
-            : Color(red: 0.604, green: 0.388, blue: 0.235)
-    }
-
-    private var edgeDefaultColor: Color {
-        isDark
-            ? Color(red: 0.486, green: 0.502, blue: 0.651)
-            : Color(red: 0.463, green: 0.478, blue: 0.600)
-    }
-
     // MARK: - Canvas Rendering
 
     private var graphCanvas: some View {
         let query = filters.searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         let hoveredID = controller.hoveredNodeID
-        let hoveredScreenPt = controller.hoveredScreenPoint
+        let hoveredIndex = hoveredID.flatMap { controller.nodeIndexByID[$0] }
         let nodes = controller.snapshot.nodes
 
         return GeometryReader { geo in
@@ -150,32 +126,21 @@ struct WorkspaceGraphView: View {
                     onOpenNode: { node, inBackground in
                         controller.selectedNodeID = node.id
                         openGraphNode(node, inBackground: inBackground)
-                    },
-                    onPositionsNeedSave: {
-                        controller.savePositions()
                     }
                 )
             }
             .contentShape(Rectangle())
             .onAppear { controller.canvasSize = geo.size }
             .onChange(of: geo.size) { _, newSize in controller.canvasSize = newSize }
-            .overlay(alignment: .topLeading) {
-                if let hoveredID,
-                   let pt = hoveredScreenPt,
-                   let node = nodes.first(where: { $0.id == hoveredID }) {
-                    hoverTooltip(for: node, near: pt, in: geo.size)
-                        .allowsHitTesting(false)
-                }
-            }
             .overlay(alignment: .bottomLeading) {
-                if let hoveredID,
-                   let node = nodes.first(where: { $0.id == hoveredID }) {
+                if let hoveredIndex, nodes.indices.contains(hoveredIndex) {
+                    let node = nodes[hoveredIndex]
                     HStack(spacing: 6) {
                         Image(systemName: node.isUnresolved ? "questionmark.circle" : node.kind.systemImage)
                             .foregroundStyle(.secondary)
                         Text(node.relativePath)
                             .font(.caption.weight(.medium))
-                        Text("· \(node.degree) link(s)")
+                        Text(node.degree == 1 ? "· 1 link" : "· \(node.degree) links")
                             .font(.caption2)
                             .foregroundStyle(.secondary)
                     }
@@ -187,19 +152,6 @@ struct WorkspaceGraphView: View {
                 }
             }
         }
-    }
-
-    @ViewBuilder
-    private func hoverTooltip(for node: GraphNode, near screenPoint: CGPoint, in size: CGSize) -> some View {
-        let clampedX = min(max(110, screenPoint.x), max(110, size.width - 110))
-        let clampedY = max(68, screenPoint.y - 26)
-        Text(verbatim: node.label)
-            .font(.system(size: 11, weight: .medium, design: .rounded))
-            .foregroundStyle(isDark ? Color.white : Color.primary)
-            .padding(.horizontal, 8)
-            .padding(.vertical, 4)
-            .modifier(GlassPanelModifier(reduceTransparency: reduceTransparency, cornerRadius: 8))
-            .position(x: clampedX, y: clampedY)
     }
 
     // MARK: - Glass Control Bar
@@ -408,6 +360,7 @@ private struct GraphCanvasLayer: View {
 }
 
 private struct GraphRenderCanvas: View {
+    @Environment(\.colorSchemeContrast) private var contrast
     let controller: WorkspaceGraphController
     let query: String
     let activeID: String?
@@ -453,12 +406,13 @@ private struct GraphRenderCanvas: View {
     var body: some View {
         let _ = frameRevision
         let focusedID = controller.focusedID
-        let focusNeighbors = focusedID.map { controller.adjacency[$0, default: []].union([$0]) }
+        let focusNeighbors = focusedID.map { controller.adjacency[$0, default: []] }
         let nodes = controller.snapshot.nodes
         let edges = controller.snapshot.edges
         let radii = controller.radii
         let topDegreeIDs = controller.topDegreeIDs
-        let nodeIndexByID = controller.nodeIndexByID
+        let hoveredIndex = controller.hoveredNodeID.flatMap { controller.nodeIndexByID[$0] }
+        let focusedIndex = focusedID.flatMap { controller.nodeIndexByID[$0] }
         let hoveredID = controller.hoveredNodeID
 
         Canvas { ctx, size in
@@ -483,54 +437,24 @@ private struct GraphRenderCanvas: View {
             let pan = controller.animator.panOffset
             let zoom = controller.animator.zoomScale
             let center = CGPoint(x: size.width * 0.5 + pan.width, y: size.height * 0.5 + pan.height)
-            let positions = controller.animator.displayPositions
-            let cursorOffsets = controller.animator.cursorOffsets
-            let nodeCount = min(nodes.count, positions.count)
+            let frame = controller.presentation
+            frame.update(
+                animator: controller.animator, nodes: nodes, baseRadii: radii,
+                query: query, size: size, now: now,
+                draggedIndex: draggedID.flatMap { controller.nodeIndexByID[$0] }, reduceMotion: reduceMotion
+            )
+            let nodeCount = frame.centers.count
             let allowGlow = isDark && nodeCount <= 2000
-            let allowAmbient = !reduceMotion && nodeCount <= 1500
-            let bloomAmbientScale = controller.animator.openingBloomPending
-                ? min(1.0, controller.animator.openingBloomElapsed / 0.45)
-                : 1.0
 
-            func toScreen(_ world: CGPoint) -> CGPoint {
-                CGPoint(x: center.x + world.x * zoom, y: center.y + world.y * zoom)
-            }
-
-            @MainActor func animatedPosition(at index: Int) -> CGPoint {
-                var result = controller.animator.bloomTransform(
-                    positions[index],
-                    index: index,
-                    reduceMotion: reduceMotion
-                ).point
-                if allowAmbient {
-                    let weight = (index < controller.animator.nodeAmbientWeight.count
-                        ? controller.animator.nodeAmbientWeight[index]
-                        : 1.0) * bloomAmbientScale
-                    let drift = controller.animator.ambientOffset(
-                        for: index,
-                        at: now,
-                        zoom: zoom,
-                        weight: weight,
-                        reduceMotion: false
-                    )
-                    result.x += drift.x
-                    result.y += drift.y
-                }
-                if !reduceMotion && index < cursorOffsets.count {
-                    result.x += cursorOffsets[index].x
-                    result.y += cursorOffsets[index].y
-                }
-                return result
-            }
-
-            // 1. Edges
-            let edgeBaseOpacity = isDark ? 0.25 : 0.22
-            for (edgeIdx, edge) in edges.enumerated() {
-                guard let idxA = nodeIndexByID[edge.sourceID],
-                      let idxB = nodeIndexByID[edge.targetID],
-                      idxA < nodeCount, idxB < nodeCount else { continue }
-                let s1 = toScreen(animatedPosition(at: idxA))
-                let s2 = toScreen(animatedPosition(at: idxB))
+            // Draw links at the same animated centers used by the nodes and pointer.
+            let increasedContrast = contrast == .increased
+            let edgeBaseOpacity = increasedContrast ? 0.48 : (isDark ? 0.25 : 0.22)
+            var pulseBudget = 48
+            for edge in frame.edges {
+                let (idxA, idxB, edgeIdx) = (edge.a, edge.b, edge.index)
+                guard idxA < nodeCount, idxB < nodeCount else { continue }
+                let s1 = frame.centers[idxA]
+                let s2 = frame.centers[idxB]
 
                 if max(s1.x, s2.x) < -40 || min(s1.x, s2.x) > size.width + 40
                     || max(s1.y, s2.y) < -40 || min(s1.y, s2.y) > size.height + 40 {
@@ -544,13 +468,26 @@ private struct GraphRenderCanvas: View {
                 let alphaB = idxB < controller.animator.nodeFocusAlpha.count ? controller.animator.nodeFocusAlpha[idxB] : 1.0
                 let focusWeight = min(alphaA, alphaB)
                 let dimmedBase = edgeBaseOpacity * focusWeight
-                let finalOpacity = dimmedBase + (0.70 - dimmedBase) * blend
+                let finalOpacity = dimmedBase + ((increasedContrast ? 1 : 0.70) - dimmedBase) * blend
                 let color = blendedEdgeColor(blend: blend)
 
                 var path = Path()
                 path.move(to: s1)
                 path.addLine(to: s2)
-                ctx.stroke(path, with: .color(color.opacity(finalOpacity)), lineWidth: 1.0 + 0.4 * blend)
+                ctx.stroke(path, with: .color(color.opacity(finalOpacity)), lineWidth: 1.0 + 0.75 * blend)
+
+                if pulseBudget > 0, let t = controller.animator.pulseProgress,
+                   let hoveredIndex, hoveredIndex == idxA || hoveredIndex == idxB {
+                    let fraction = hoveredIndex == idxA ? t : 1 - t
+                    let x = s1.x + (s2.x - s1.x) * fraction
+                    let y = s1.y + (s2.y - s1.y) * fraction
+                    let pulse = CGRect(x: x - 2, y: y - 2, width: 4, height: 4)
+                    let strength = sin(.pi * t)
+                    ctx.fill(Path(ellipseIn: pulse.insetBy(dx: -2, dy: -2)),
+                             with: .color(accentColorValue.opacity(0.35 * strength)))
+                    ctx.fill(Path(ellipseIn: pulse), with: .color((isDark ? Color.white : accentColorValue).opacity(strength)))
+                    pulseBudget -= 1
+                }
             }
 
             // 2. Exiting nodes (250 ms fade + scale out)
@@ -559,7 +496,7 @@ private struct GraphRenderCanvas: View {
                 let fade = 1.0 - progress
                 let scale = 1.0 - 0.5 * progress
                 let r = max(2.0, exiting.radius * scale * zoomScaleFactor(zoom))
-                let pt = toScreen(exiting.position)
+                let pt = CGPoint(x: center.x + exiting.position.x * zoom, y: center.y + exiting.position.y * zoom)
                 let rect = CGRect(x: pt.x - r, y: pt.y - r, width: r * 2, height: r * 2)
                 let color = exiting.isUnresolved
                     ? defaultNodeColor.opacity(0.40 * fade)
@@ -585,44 +522,29 @@ private struct GraphRenderCanvas: View {
             let labelCap = nodeCount > 2000 ? 120 : 300
             labelCandidates.reserveCapacity(min(nodeCount, labelCap))
 
-            let radiusScale = zoomScaleFactor(zoom)
             let zoomLabelAlpha = controller.animator.zoomLabelAlpha
 
-            for i in 0..<nodeCount {
+            // Paint the focused node last so crowded hubs cannot obscure it.
+            for order in 0...nodeCount {
+                if order == focusedIndex { continue }
+                let i = order == nodeCount ? (focusedIndex ?? nodeCount) : order
+                guard i < nodeCount else { continue }
                 let node = nodes[i]
-                let bloom = controller.animator.bloomTransform(positions[i], index: i, reduceMotion: reduceMotion)
-                let screenPt = toScreen(animatedPosition(at: i))
-                let baseRadius = i < radii.count ? radii[i] : GraphLayoutEngine.nodeRadius(forDegree: node.degree)
-
-                let birthScale: Double
-                let birthFade: Double
-                if !reduceMotion, i < controller.animator.nodeBirthTimes.count, controller.animator.nodeBirthTimes[i] > 0 {
-                    let t = min(1.0, max(0.0, (now - controller.animator.nodeBirthTimes[i]) / 0.25))
-                    let eased = 1.0 - pow(1.0 - t, 3.0)
-                    birthScale = 0.35 + 0.65 * eased
-                    birthFade = eased
-                } else {
-                    birthScale = 1.0
-                    birthFade = 1.0
-                }
-
-                let screenRadius = max(2.2, baseRadius * radiusScale * birthScale * bloom.scale)
+                let screenPt = frame.centers[i]
+                let screenRadius = frame.radii[i]
                 let haloRadius = screenRadius * ((node.id == activeID || node.id == hoveredID) ? 3.2 : 2.5)
                 if screenPt.x + haloRadius < 0 || screenPt.x - haloRadius > size.width
                     || screenPt.y + haloRadius < 0 || screenPt.y - haloRadius > size.height {
                     continue
                 }
 
-                let focusAlpha = i < controller.animator.nodeFocusAlpha.count ? controller.animator.nodeFocusAlpha[i] : 1.0
-                let matchesSearch = !query.isEmpty && (
-                    node.label.lowercased().contains(query) || node.relativePath.lowercased().contains(query)
-                )
-                let isSearchDimmed = !query.isEmpty && !matchesSearch
-                let effectiveAlpha = focusAlpha * birthFade * bloom.alpha * (isSearchDimmed ? 0.18 : 1.0)
-
-                let isHovered = (node.id == hoveredID)
-                let isFocused = (node.id == focusedID)
-                let isActiveDoc = (node.id == activeID)
+                let isHovered = i == hoveredIndex
+                let isFocused = node.id == focusedID
+                let isActiveDoc = node.id == activeID
+                let isNeighbor = !isFocused && focusNeighbors?.contains(node.id) == true
+                let matchesSearch = frame.matches[i]
+                let isSearchDimmed = !query.isEmpty && !matchesSearch && !isFocused && !isNeighbor
+                let effectiveAlpha = frame.opacity[i] * (isSearchDimmed ? 0.18 : 1.0)
 
                 let fillColor: Color
                 if isActiveDoc || isFocused || matchesSearch {
@@ -636,7 +558,7 @@ private struct GraphRenderCanvas: View {
                 }
 
                 // Soft radial glow halo (dark mode, <= 2,000 nodes)
-                if allowGlow && !node.isUnresolved && effectiveAlpha > 0.04 {
+                if (allowGlow || isFocused) && !node.isUnresolved && effectiveAlpha > 0.20 {
                     let haloOpacity = (isActiveDoc || isHovered ? 0.42 : 0.25) * effectiveAlpha
                     let haloRect = CGRect(
                         x: screenPt.x - haloRadius,
@@ -677,6 +599,11 @@ private struct GraphRenderCanvas: View {
                     ctx.fill(circle, with: .color(fillColor.opacity(effectiveAlpha)))
                 }
 
+                if isHovered, let t = controller.animator.pulseProgress {
+                    let spread = 4 + 13 * t
+                    ctx.stroke(Path(ellipseIn: circleRect.insetBy(dx: -spread, dy: -spread)),
+                               with: .color(accentColorValue.opacity(0.6 * (1 - t))), lineWidth: 1.5)
+                }
                 if isActiveDoc || isFocused || matchesSearch {
                     let ringRect = circleRect.insetBy(dx: -3.0, dy: -3.0)
                     ctx.stroke(
@@ -688,23 +615,25 @@ private struct GraphRenderCanvas: View {
 
                 // Collect label candidates respecting small-graph always-show (<= 150), zoom threshold (>= 0.25x), top 10% hubs, and >2,000 cap
                 let isTopHub = topDegreeIDs.contains(node.id)
-                let alwaysShow = isHovered || isFocused || isActiveDoc || matchesSearch || isTopHub
+                let alwaysShow = isFocused || isActiveDoc || isNeighbor || matchesSearch || isTopHub
                 let zoomShow = (nodeCount <= 150 || (nodeCount <= 2000 && zoomLabelAlpha > 0.02)) && !isSearchDimmed
-                if alwaysShow || zoomShow {
+                let relevant = isFocused || isNeighbor || isActiveDoc || matchesSearch
+                if (alwaysShow || zoomShow) && (nodeCount <= 150 || focusedID == nil || relevant) {
                     let labelOpacity = alwaysShow
                         ? effectiveAlpha
                         : (nodeCount <= 150 ? effectiveAlpha : effectiveAlpha * zoomLabelAlpha)
                     if labelOpacity > 0.02 {
                         let priority: Int
-                        if isHovered { priority = 4 }
+                        if isFocused { priority = 5 }
+                        else if isNeighbor { priority = 4 }
                         else if isActiveDoc { priority = 3 }
-                        else if isFocused || matchesSearch { priority = 2 }
+                        else if matchesSearch { priority = 2 }
                         else if isTopHub { priority = 1 }
                         else { priority = 0 }
                         labelCandidates.append(.init(
                             priority: priority,
                             degree: node.degree,
-                            label: node.label,
+                            label: isFocused ? node.label : frame.labels[i],
                             screenPt: screenPt,
                             radius: screenRadius,
                             isHovered: isHovered || isFocused,
@@ -722,29 +651,55 @@ private struct GraphRenderCanvas: View {
                 }
                 var occupiedRects: [CGRect] = []
                 occupiedRects.reserveCapacity(min(labelCandidates.count, 160))
+                // Keep labels clear of the active neighborhood, especially at fit-all zoom.
+                if focusedID != nil {
+                    for item in labelCandidates.prefix(48) where item.priority >= 4 {
+                        let margin = item.radius + 2
+                        occupiedRects.append(CGRect(x: item.screenPt.x - margin, y: item.screenPt.y - margin,
+                                                    width: 2 * margin, height: 2 * margin))
+                    }
+                }
 
-                for candidate in labelCandidates {
-                    let truncated = truncateLabel(candidate.label)
-                    let baseTextOpacity = candidate.isHovered ? 1.0 : (isDark ? 0.70 : 0.74)
+                for candidate in labelCandidates.prefix(labelCap) {
+                    let baseTextOpacity = candidate.isHovered || increasedContrast ? 1.0 : (isDark ? 0.70 : 0.74)
                     let textColor: Color = isDark
                         ? Color.white.opacity(baseTextOpacity * candidate.opacity)
                         : Color(red: 0.12, green: 0.12, blue: 0.16).opacity(baseTextOpacity * candidate.opacity)
-                    let text = Text(verbatim: truncated)
+                    let text = Text(verbatim: candidate.label)
                         .font(.system(size: 11, weight: candidate.isHovered ? .semibold : .regular, design: .rounded))
                         .foregroundStyle(textColor)
                     let resolved = ctx.resolve(text)
-                    let textSize = resolved.measure(in: CGSize(width: 240, height: 32))
+                    let textSize = resolved.measure(in: CGSize(width: min(240, max(1, size.width - 22)), height: 32))
                     guard let placement = GraphLabelPlacer.placeLabel(
                         around: candidate.screenPt,
-                        radius: candidate.radius,
+                        radius: candidate.radius + (candidate.isHovered ? 7 : 0),
                         textSize: textSize,
                         occupiedRects: occupiedRects,
-                        allowOverlapFallback: nodeCount <= 150 || candidate.priority >= 2
+                        allowOverlapFallback: nodeCount <= 150 || candidate.isHovered
                     ) else {
                         continue
                     }
-                    occupiedRects.append(placement.rect)
-                    ctx.draw(resolved, at: placement.anchor, anchor: .center)
+                    if candidate.isHovered {
+                        let rect = placement.rect.insetBy(dx: -5, dy: -3)
+                        let shift = CGSize(
+                            width: max(4 - rect.minX, min(0, size.width - 4 - rect.maxX)),
+                            height: max(4 - rect.minY, min(0, size.height - 4 - rect.maxY))
+                        )
+                        let badge = rect.offsetBy(dx: shift.width, dy: shift.height)
+                        let path = Path(roundedRect: badge, cornerRadius: 6)
+                        ctx.fill(path, with: .color(backgroundColor))
+                        ctx.stroke(path, with: .color(accentColorValue.opacity(0.75)), lineWidth: 1)
+                        occupiedRects.append(badge)
+                        ctx.draw(resolved, in: CGRect(x: badge.midX - textSize.width / 2, y: badge.midY - textSize.height / 2,
+                                                      width: textSize.width, height: textSize.height))
+                    } else {
+                        occupiedRects.append(placement.rect)
+                        if candidate.priority == 4 {
+                            let back = Path(roundedRect: placement.rect, cornerRadius: 4)
+                            ctx.fill(back, with: .color(backgroundColor.opacity(0.94)))
+                        }
+                        ctx.draw(resolved, at: placement.anchor, anchor: .center)
+                    }
                 }
             }
         }
@@ -789,12 +744,6 @@ private struct GraphRenderCanvas: View {
             green: g1 + (g2 - g1) * blend,
             blue: b1 + (b2 - b1) * blend
         )
-    }
-
-    private func truncateLabel(_ text: String) -> String {
-        let maxChars = 22
-        guard text.count > maxChars else { return text }
-        return String(text.prefix(maxChars - 1)) + "…"
     }
 }
 

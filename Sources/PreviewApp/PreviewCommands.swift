@@ -297,6 +297,16 @@ struct PreviewCommands: Commands {
     @CommandsBuilder
     private var documentCommands: some Commands {
         CommandMenu("PDF Tools") {
+            Button("Copy with Source") {
+                if let session = activeSession, let tab = session.activeTab, let selection = session.activePDFSelection {
+                    session.copyPDFSelection(selection, in: tab)
+                }
+            }
+            .keyboardShortcut("c", modifiers: [.control, .command])
+            .disabled(activeKind != .pdf || activeSession?.isWorkspaceContentSearchPresented == true
+                      || activeSession?.activePDFSelection == nil || activeSession?.activePDFDocument()?.doc.allowsCopying != true)
+            Divider()
+
             Button("Highlight (Apply / Arm Selection)") {
                 activeSession?.triggerAnnotationTool(.highlight)
             }

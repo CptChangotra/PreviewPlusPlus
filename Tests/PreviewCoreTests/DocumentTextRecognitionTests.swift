@@ -37,7 +37,20 @@ final class DocumentTextRecognitionTests: XCTestCase {
         let pdfURL = directory.appendingPathComponent("Scan.pdf")
         XCTAssertTrue(pdf.write(to: pdfURL))
         XCTAssertEqual(try DocumentTextRecognition.pdfText(at: pdfURL, recognizeScanned: false), [""])
+        let second = try XCTUnwrap(PDFPage(image: image))
+        pdf.insert(second, at: 1)
+        XCTAssertTrue(pdf.write(to: pdfURL))
+        var visited: [Int] = []
+        try DocumentTextRecognition.visitPDFText(at: pdfURL) { index, text, _ in
+            visited.append(index)
+            XCTAssertTrue(text.contains("invoice 42"))
+            return false
+        }
+        XCTAssertEqual(visited, [0])
         let scanned = try DocumentTextRecognition.scannedPDFPages(at: pdfURL)
+        XCTAssertNotNil(scanned[1], "An interrupted scan must not poison subsequent OCR")
+        XCTAssertEqual(try DocumentTextRecognition.pdfText(at: pdfURL).count, 2)
+        XCTAssertEqual(try DocumentTextRecognition.pdfText(at: pdfURL, recognizeScanned: false), ["", ""])
         let matches = try XCTUnwrap(scanned[0])
         XCTAssertTrue(matches.contains { $0.text.contains("invoice 42") && !$0.bounds.isEmpty })
     }

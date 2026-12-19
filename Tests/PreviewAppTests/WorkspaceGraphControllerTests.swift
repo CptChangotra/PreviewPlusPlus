@@ -1,3 +1,4 @@
+import AppKit
 @testable import PreviewApp
 @testable import PreviewCore
 import XCTest
@@ -334,5 +335,172 @@ final class WorkspaceGraphControllerTests: XCTestCase {
             reduceMotion: true
         )
         XCTAssertFalse(animator.openingBloomPending)
+    }
+}
+
+extension WorkspaceGraphControllerTests {
+    private func makeGraph() -> WorkspaceGraphController {
+        let c = WorkspaceGraphController()
+        let nodes = [0, 24, 200].enumerated().map { index, x in
+            GraphNode(id: "n\(index)", label: "Note \(index)", relativePath: "Notes/\(index).md",
+                      fileURL: nil, kind: .markdown, isUnresolved: false, degree: 1,
+                      position: CGPoint(x: x, y: 0))
+        }
+        c.snapshot = WorkspaceGraphSnapshot(nodes: nodes, edges: [GraphEdge(sourceID: "n1", targetID: "n0")])
+        c.nodeIndexByID = ["n0": 0, "n1": 1, "n2": 2]
+        c.adjacency = ["n0": ["n1"], "n1": ["n0"]]
+        c.radii = [6, 6, 6]
+        c.animator.targetPositions = nodes.map(\.position)
+        c.presentation.configure(c.snapshot, indices: c.nodeIndexByID)
+        return c
+    }
+
+    private func drawFrame(_ c: WorkspaceGraphController, tick: Int, query: String = "") {
+        let now = 100 + Double(tick) / 60
+        let nodes = c.snapshot.nodes
+        c.animator.advance(
+            to: now, canvasSize: c.canvasSize, nodeCount: nodes.count, edgeCount: c.snapshot.edges.count,
+            hoveredID: c.hoveredNodeID, draggedID: c.draggingNodeID, hoveredOrFocusedID: c.focusedID,
+            focusNeighbors: c.focusedID.flatMap { c.adjacency[$0] }, nodes: nodes, edges: c.snapshot.edges,
+            reduceMotion: c.reduceMotionEnabled
+        )
+        c.presentation.update(
+            animator: c.animator, nodes: nodes, baseRadii: c.radii, query: query, size: c.canvasSize, now: now,
+            draggedIndex: c.draggingNodeID.flatMap { c.nodeIndexByID[$0] }, reduceMotion: c.reduceMotionEnabled
+        )
+    }
+
+    func testHitTestingUsesVisiblePositionsAndNeverChangesStoredLayout() throws {
+        let c = makeGraph()
+        let original = c.animator.targetPositions
+        let center = CGPoint(x: 400, y: 300)
+        c.setHoveredNode("n0", at: center, reduceMotion: false)
+        for tick in 0...15 { drawFrame(c, tick: tick) }
+        let neighbor = c.presentation.centers[1]
+        XCTAssertGreaterThan(neighbor.x, 440)
+        XCTAssertEqual(c.hitTestNode(at: neighbor)?.id, "n1")
+        XCTAssertNil(c.hitTestNode(at: CGPoint(x: 424, y: 300)))
+        XCTAssertGreaterThan(c.presentation.radii[0], 6)
+        XCTAssertNotNil(c.animator.pulseProgress)
+        XCTAssertEqual(c.animator.edgeHighlightBlend[0], 1, accuracy: 0.03)
+        XCTAssertLessThan(c.presentation.opacity[2], 0.2)
+        XCTAssertEqual(c.presentation.opacity[0], 1)
+        c.setHoveredNode("n1", at: neighbor, reduceMotion: false)
+        for tick in 16...120 { drawFrame(c, tick: tick) }
+        XCTAssertEqual(c.presentation.centers[1], neighbor)
+        XCTAssertNil(c.animator.pulseProgress)
+        XCTAssertFalse(c.animator.hasActiveAnimations)
+        c.setHoveredNode(nil, at: nil, reduceMotion: false)
+        for tick in 121...220 { drawFrame(c, tick: tick) }
+        XCTAssertEqual(c.animator.targetPositions, original)
+        XCTAssertEqual(c.animator.displayPositions, original)
+        XCTAssertEqual(c.presentation.centers[1], CGPoint(x: 424, y: 300))
+        XCTAssertEqual(c.presentation.radii, c.radii)
+        XCTAssertFalse(c.animator.hasActiveAnimations)
+    }
+
+    func testCursorReactionScalesWithZoomAndStopsOnReduceMotion() {
+        for zoom in [0.2, 1.0, 5.0] {
+            let c = makeGraph()
+            c.animator.zoomScale = zoom
+            c.animator.targetPositions[1].x = 50 / zoom
+            c.setHoveredNode(nil, at: CGPoint(x: 400, y: 300), reduceMotion: false)
+            for tick in 0...60 { drawFrame(c, tick: tick) }
+            XCTAssertEqual(c.presentation.centers[1].x, 458.5, accuracy: 1)
+            XCTAssertFalse(c.animator.hasActiveAnimations)
+            c.setReduceMotion(true)
+            c.setHoveredNode("n0", at: CGPoint(x: 400, y: 300), reduceMotion: true)
+            drawFrame(c, tick: 61)
+            XCTAssertNil(c.animator.pulseProgress)
+            XCTAssertEqual(c.presentation.centers[1].x, 450, accuracy: 0.01)
+            XCTAssertEqual(c.animator.edgeHighlightBlend, [1])
+            XCTAssertEqual(c.animator.cursorOffsets, [.zero, .zero, .zero])
+            XCTAssertFalse(c.animator.hasActiveAnimations)
+        }
+    }
+
+    func testPickingTracksOpeningWaveCameraAndQueryChanges() {
+        let c = makeGraph()
+        c.animator.triggerOpeningBloom(positions: c.animator.targetPositions)
+        drawFrame(c, tick: 0, query: "notes/2")
+        XCTAssertEqual(c.presentation.matches, [false, false, true])
+        XCTAssertEqual(c.hitTestNode(at: c.presentation.centers[2])?.id, "n2")
+        XCTAssertNil(c.hitTestNode(at: CGPoint(x: 600, y: 300)))
+        c.setHoveredNode("n2", at: c.presentation.centers[2], reduceMotion: false)
+        c.pan(by: CGSize(width: -100, height: 20))
+        XCTAssertNil(c.hoveredNodeID)
+        XCTAssertNil(c.animator.cursorWorldPoint)
+        drawFrame(c, tick: 120)
+        XCTAssertEqual(c.presentation.matches, [false, false, false])
+        XCTAssertEqual(c.hitTestNode(at: CGPoint(x: 500, y: 320))?.id, "n2")
+        XCTAssertEqual(c.animator.driftWeight, 0)
+        c.presentation.configure(WorkspaceGraphSnapshot(), indices: [:])
+        XCTAssertNil(c.hitTestNode(at: CGPoint(x: 500, y: 320)))
+    }
+}
+
+extension WorkspaceGraphControllerTests {
+    func testOverlayClickDoesNotStartPhysicsAndDragDoesNotOpenNode() throws {
+        let c = makeGraph()
+        c.setReduceMotion(true)
+        drawFrame(c, tick: 0)
+        let overlay = GraphInteractionNSView(frame: CGRect(origin: .zero, size: c.canvasSize))
+        overlay.controller = c
+        overlay.reduceMotion = true
+        var opened = [String]()
+        overlay.onOpenNode = { node, background in opened.append(node.id + (background ? "-background" : "")) }
+
+        func event(_ type: NSEvent.EventType, _ x: CGFloat, flags: NSEvent.ModifierFlags = []) throws -> NSEvent {
+            let location = overlay.convert(CGPoint(x: x, y: 300), to: nil)
+            return try XCTUnwrap(NSEvent.mouseEvent(
+                with: type, location: location, modifierFlags: flags, timestamp: 100,
+                windowNumber: 0, context: nil, eventNumber: 1, clickCount: 1, pressure: 1
+            ))
+        }
+
+        let layout = c.animator.targetPositions
+        overlay.mouseDown(with: try event(.leftMouseDown, 402))
+        overlay.mouseDragged(with: try event(.leftMouseDragged, 403))
+        XCTAssertNil(c.draggingNodeID)
+        overlay.mouseUp(with: try event(.leftMouseUp, 403, flags: .command))
+        XCTAssertEqual(opened, ["n0-background"])
+        XCTAssertEqual(c.animator.targetPositions, layout)
+        XCTAssertTrue(c.isSettled)
+        overlay.mouseDown(with: try event(.leftMouseDown, 400))
+        overlay.mouseDragged(with: try event(.leftMouseDragged, 480))
+        XCTAssertEqual(c.draggingNodeID, "n0")
+        drawFrame(c, tick: 1)
+        XCTAssertEqual(c.hitTestNode(at: CGPoint(x: 480, y: 300))?.id, "n0")
+        // Returning near the start still counts as a drag.
+        overlay.mouseDragged(with: try event(.leftMouseDragged, 401))
+        drawFrame(c, tick: 2)
+        overlay.mouseUp(with: try event(.leftMouseUp, 401))
+        XCTAssertEqual(opened, ["n0-background"])
+        XCTAssertNil(c.draggingNodeID)
+        XCTAssertFalse(c.needsAnimationFrames)
+        XCTAssertEqual(c.animator.targetPositions[0].x, 1)
+    }
+
+    func testHoverSleepsAtRestAndWakesForExit() async {
+        let c = makeGraph()
+        XCTAssertFalse(c.needsAnimationFrames)
+        c.setHoveredNode("n0", at: CGPoint(x: 400, y: 300), reduceMotion: false)
+        XCTAssertTrue(c.needsAnimationFrames)
+        for tick in 0...120 { drawFrame(c, tick: tick) }
+        c.syncIdleStateIfNeeded()
+        for _ in 0..<10 where c.hasActiveVisualAnimations { await Task.yield() }
+        XCTAssertFalse(c.needsAnimationFrames)
+        XCTAssertGreaterThan(c.animator.cursorOffsets[1].x, 10)
+        c.setHoveredNode(nil, at: nil, reduceMotion: false)
+        XCTAssertTrue(c.needsAnimationFrames)
+        for tick in 121...220 { drawFrame(c, tick: tick) }
+        c.syncIdleStateIfNeeded()
+        for _ in 0..<10 where c.hasActiveVisualAnimations { await Task.yield() }
+        XCTAssertFalse(c.needsAnimationFrames)
+        c.setHoveredNode(nil, at: CGPoint(x: 450, y: 300), reduceMotion: false)
+        XCTAssertTrue(c.needsAnimationFrames)
+        c.setVisibility(occluded: true)
+        XCTAssertFalse(c.needsAnimationFrames)
+        XCTAssertNil(c.animator.cursorWorldPoint)
     }
 }

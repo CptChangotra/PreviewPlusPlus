@@ -16,6 +16,7 @@ final class MarkdownNSTextView: NSTextView {
     var onClearImageSelection: (() -> Void)?
     var onQuickLookSelectedImage: (() -> Bool)?
     var isInsideWorkspace = true
+    var ignoredSpellCheckRanges: [NSRange] = []
     let isolatedUndoManager = UndoManager()
 
     var onPDFLinkHover: ((CGPoint, Bool) -> Void)?
@@ -113,7 +114,7 @@ final class MarkdownNSTextView: NSTextView {
               let layout = layoutManager, let container = textContainer else { return }
 
         let origin = textContainerOrigin
-        let radius: CGFloat = 8
+        let radius: CGFloat = 14
         // Include neighboring lines so a partial repaint doesn't create corners mid-block.
         let rows = CGRect(x: 0, y: rect.minY - origin.y, width: container.size.width, height: rect.height)
             .insetBy(dx: 0, dy: -(radius + 2))
@@ -125,17 +126,38 @@ final class MarkdownNSTextView: NSTextView {
         NSGraphicsContext.saveGraphicsState()
         defer { NSGraphicsContext.restoreGraphicsState() }
         NSBezierPath(rect: rect).addClip()
-        CodeSyntaxHighlighter.codeBlockBackgroundNSColor(isDarkAppearance: isDark).setFill()
-        storage.enumerateAttribute(.markdownCodeBlock, in: characters) { value, range, _ in
-            guard value != nil else { return }
-            let blockGlyphs = layout.glyphRange(forCharacterRange: range, actualCharacterRange: nil)
-            guard blockGlyphs.length > 0 else { return }
-            let first = layout.lineFragmentRect(forGlyphAt: blockGlyphs.location, effectiveRange: nil)
-            let last = layout.lineFragmentRect(forGlyphAt: blockGlyphs.upperBound - 1, effectiveRange: nil)
-            let block = CGRect(x: origin.x, y: origin.y + first.minY,
-                               width: container.size.width, height: last.maxY - first.minY)
-                .insetBy(dx: -3, dy: 1)
-            NSBezierPath(roundedRect: block, xRadius: radius, yRadius: radius).fill()
+        // TextKit's backgroundColor draws square corners. Use its visible glyph
+        // geometry so wrapping, selections and the insertion point stay native.
+        func drawBlocks(_ key: NSAttributedString.Key, fill: NSColor) {
+            fill.setFill()
+            storage.enumerateAttribute(key, in: characters) { value, range, _ in
+                guard value != nil else { return }
+                let blockGlyphs = layout.glyphRange(forCharacterRange: range, actualCharacterRange: nil)
+                guard blockGlyphs.length > 0 else { return }
+                let first = layout.lineFragmentRect(forGlyphAt: blockGlyphs.location, effectiveRange: nil)
+                let last = layout.lineFragmentRect(forGlyphAt: blockGlyphs.upperBound - 1, effectiveRange: nil)
+                let block = CGRect(x: origin.x, y: origin.y + first.minY,
+                                   width: container.size.width, height: last.maxY - first.minY)
+                    .insetBy(dx: -3, dy: 1)
+                NSBezierPath(roundedRect: block, xRadius: radius, yRadius: radius).fill()
+            }
+        }
+        drawBlocks(.markdownCodeBlock, fill: CodeSyntaxHighlighter.codeBlockBackgroundNSColor(isDarkAppearance: isDark))
+        drawBlocks(.markdownMathBlock, fill: MarkdownSyntaxHighlighter.mathBackground(isDarkAppearance: isDark))
+
+        storage.enumerateAttribute(.markdownInlineBackground, in: characters) { value, range, _ in
+            guard let fill = value as? NSColor else { return }
+            let run = layout.glyphRange(forCharacterRange: range, actualCharacterRange: nil)
+            fill.setFill()
+            layout.enumerateEnclosingRects(forGlyphRange: run,
+                                           withinSelectedGlyphRange: NSRange(location: NSNotFound, length: 0),
+                                           in: container) { line, _ in
+                guard line.width > 0, line.height > 2 else { return }
+                // The editor's extra line spacing sits above the baseline.
+                let box = line.offsetBy(dx: origin.x, dy: origin.y + 2).insetBy(dx: -2.5, dy: 1.5)
+                let corner = min(7, box.height / 2, box.width / 2)
+                NSBezierPath(roundedRect: box, xRadius: corner, yRadius: corner).fill()
+            }
         }
     }
 
@@ -171,6 +193,16 @@ final class MarkdownNSTextView: NSTextView {
         if selectedRange().length > 0 {
             onMouseUpWithSelection?()
         }
+    }
+
+    override func setSpellingState(_ value: Int, range charRange: NSRange) {
+        // AppKit's async background spell checker writes .spellingState here directly,
+        // so filter ignored math/code ranges before red underlines are ever drawn.
+        if value != 0 && ignoredSpellCheckRanges.contains(where: { NSIntersectionRange($0, charRange).length > 0 }) {
+            super.setSpellingState(0, range: charRange)
+            return
+        }
+        super.setSpellingState(value, range: charRange)
     }
 
     override func cancelOperation(_ sender: Any?) {

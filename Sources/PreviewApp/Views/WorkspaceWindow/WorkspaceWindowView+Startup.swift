@@ -335,7 +335,7 @@ extension WorkspaceWindowView {
                 }
 
             GlassEffectContainer(spacing: 8) {
-                TimelineView(.animation) { timeline in
+                TimelineView(.animation(minimumInterval: 1.0 / 30)) { timeline in
                 let duration = max(0.1, session.workspaceAutoOpenDuration)
                 let startedAt = session.workspaceAutoOpenStartedAt ?? timeline.date
                 let elapsed = max(0, timeline.date.timeIntervalSince(startedAt))

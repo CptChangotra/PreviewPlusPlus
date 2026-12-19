@@ -46,7 +46,11 @@ extension WorkspaceSessionController {
 
     func openWorkspaceContentMatch(_ match: WorkspaceContentMatch, query: String, inNewTab: Bool? = nil) {
         let shouldOpenInNewTab = inNewTab ?? (panes.count <= 1)
-        openFile(match.file.url, inNewTab: shouldOpenInNewTab, allowOutsideWorkspacePrompt: false)
+        if match.file.url.isFileURL {
+            openFile(match.file.url, inNewTab: shouldOpenInNewTab, allowOutsideWorkspacePrompt: false)
+        } else if let existing = tabs.first(where: { $0.isUntitled && $0.fileURL == match.file.url }) {
+            selectTab(existing.id)
+        }
         guard let tab = activeTab, tab.fileURL == match.file.url else { return }
         switch match.location {
         case .filename:
@@ -63,7 +67,7 @@ extension WorkspaceSessionController {
             findQuery = query
             isFindPresented = true
             findMatchIndex = index
-        case .pdf(let page, let index):
+        case .pdf(let page, let index, _):
             if activeFreeTextSession?.tabID == tab.id { finishFreeTextEditing() }
             updateTabPDFPosition(tabID: tab.id, pageIndex: page, zoomScale: tab.zoomScale)
             findQuery = query

@@ -3,6 +3,8 @@ import Foundation
 
 extension NSAttributedString.Key {
     static let markdownCodeBlock = Self("PreviewPlusPlus.MarkdownCodeBlock")
+    static let markdownMathBlock = Self("PreviewPlusPlus.MarkdownMathBlock")
+    static let markdownInlineBackground = Self("PreviewPlusPlus.MarkdownInlineBackground")
 }
 
 public enum MarkdownTokenKind: String, Sendable {
@@ -242,7 +244,10 @@ public final class MarkdownSyntaxHighlighter: @unchecked Sendable {
         let accentBlue = NSColor.systemBlue
         let sageGreen = NSColor(calibratedRed: 0.32, green: 0.58, blue: 0.44, alpha: 1.0)
         let warmAmber = NSColor(calibratedRed: 0.75, green: 0.52, blue: 0.24, alpha: 1.0)
-        let codeBackground = NSColor.quaternaryLabelColor.withAlphaComponent(0.14)
+        let codeBackground = roundedCodeBlocks
+            ? NSColor(calibratedWhite: isDarkAppearance ? 1 : 0, alpha: 0.065)
+            : NSColor.quaternaryLabelColor.withAlphaComponent(0.14)
+        let inlineBackground: NSAttributedString.Key = roundedCodeBlocks ? .markdownInlineBackground : .backgroundColor
         let highlightBackground = NSColor.systemYellow.withAlphaComponent(0.30)
 
         textStorage.beginEditing()
@@ -305,7 +310,7 @@ public final class MarkdownSyntaxHighlighter: @unchecked Sendable {
             case .inlineCode:
                 textStorage.addAttributes([
                     .font: monoFont,
-                    .backgroundColor: codeBackground,
+                    inlineBackground: codeBackground,
                     .foregroundColor: sageGreen
                 ], range: token.range)
                 if !cursorInside {
@@ -346,14 +351,29 @@ public final class MarkdownSyntaxHighlighter: @unchecked Sendable {
                     dimDelimiters(in: textStorage, range: token.range, markerLength: 2, font: hiddenSyntaxFont)
                 }
             case .math:
-                textStorage.addAttributes([
-                    .foregroundColor: NSColor.systemPurple,
-                    .backgroundColor: NSColor.systemPurple.withAlphaComponent(0.07)
-                ], range: token.range)
+                textStorage.addAttribute(.foregroundColor, value: Self.mathForeground(isDarkAppearance: isDarkAppearance), range: token.range)
+                if roundedCodeBlocks,
+                   (text as NSString).rangeOfCharacter(from: .newlines, options: [], range: token.range).location != NSNotFound {
+                    textStorage.addAttribute(.markdownMathBlock, value: token.range.location, range: token.range)
+                } else {
+                    textStorage.addAttribute(inlineBackground, value: Self.mathBackground(isDarkAppearance: isDarkAppearance), range: token.range)
+                }
             }
         }
 
         textStorage.endEditing()
+    }
+
+    @MainActor static func mathForeground(isDarkAppearance: Bool) -> NSColor {
+        isDarkAppearance
+            ? NSColor(srgbRed: 0.74, green: 0.67, blue: 0.86, alpha: 1.0)
+            : .systemPurple
+    }
+
+    @MainActor static func mathBackground(isDarkAppearance: Bool) -> NSColor {
+        isDarkAppearance
+            ? NSColor(srgbRed: 0.74, green: 0.66, blue: 0.90, alpha: 0.055)
+            : .systemPurple.withAlphaComponent(0.07)
     }
 
     @MainActor

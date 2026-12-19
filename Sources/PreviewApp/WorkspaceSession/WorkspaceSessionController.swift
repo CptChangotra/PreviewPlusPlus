@@ -11,8 +11,19 @@ import PreviewPDF
 @Observable
 public final class WorkspaceSessionController {
     public unowned let coordinator: AppCoordinator
-    public var workspace: Workspace
-    public var activeGroup: WorkspaceGroup?
+    public var workspace: Workspace {
+        didSet {
+            if workspace.rootPath != oldValue.rootPath {
+                retainedLinkIndex = nil
+                workspaceFileNames = []
+            }
+        }
+    }
+    public var activeGroup: WorkspaceGroup? {
+        didSet { if activeGroup != nil { retainedLinkIndex = nil } }
+    }
+    @ObservationIgnored var retainedLinkIndex: WorkspaceLinkIndex?
+    public internal(set) var workspaceFileNames: [String] = []
 
     // MARK: - Tabs and Split Panes
 
@@ -241,7 +252,7 @@ public final class WorkspaceSessionController {
     public var selectedGalleryPageIDs: [UUID: Set<ObjectIdentifier>] = [:]
     @ObservationIgnored var lastGalleryAnchorPageID: [UUID: ObjectIdentifier] = [:]
     @ObservationIgnored var textBoxInspectorFrame: CGRect = .zero
-    var pdfRecognizedPages: [UUID: [Int: [RecognizedTextLine]]] = [:]
+    var pdfSearchResult: (request: PDFSearchScan, pages: [Int: [RecognizedTextLine]])?
     var pdfOCRRevisions: [UUID: Int] = [:]
 
     public var isSlideInSheetPresented = false
@@ -257,7 +268,9 @@ public final class WorkspaceSessionController {
     public var findOptions = DocumentFindOptions() {
         didSet { findMatchIndex = 0 }
     }
-    public var isFindPresented = false
+    public var isFindPresented = false {
+        didSet { if !isFindPresented { pdfSearchResult = nil } }
+    }
     public internal(set) var findFocusRequest = 0
     public var findMatchCount = 0
     public var findMatchIndex = 0

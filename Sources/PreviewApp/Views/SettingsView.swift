@@ -672,11 +672,11 @@ struct AboutPreviewSectionView: View {
     @Environment(\.colorScheme) private var colorScheme
 
     private var appVersion: String {
-        (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "1.3.1"
+        (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "1.4.0"
     }
 
     private var buildNumber: String {
-        (Bundle.main.infoDictionary?["CFBundleVersion"] as? String) ?? "5"
+        (Bundle.main.infoDictionary?["CFBundleVersion"] as? String) ?? "1"
     }
 
     private var resolvedAppIcon: NSImage? {

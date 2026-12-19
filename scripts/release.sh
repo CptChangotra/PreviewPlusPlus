@@ -8,18 +8,18 @@ set -euo pipefail
 #   PREVIEW_BUILD_NUMBER=<N> ./scripts/release.sh [VERSION] [--universal]
 #
 # Options & Arguments:
-#   VERSION[,BUILD]   Release version (default: 1.3.1), optionally with comma build (e.g. 1.3.1,5)
-#   BUILD             Optional second positional positive-integer build number (e.g. 1.3.1 5)
+#   VERSION[,BUILD]   Release version (default: 1.4.0), optionally with comma build (e.g. 1.4.0,1)
+#   BUILD             Optional second positional positive-integer build number (e.g. 1.4.0 1)
 #   --universal       Build universal arm64 + x86_64 binary via install.sh --universal
 #
 # Environment:
 #   PREVIEW_BUILD_NUMBER   Alternative way to pass the build number (e.g. 5)
 #
 # Examples:
-#   ./scripts/release.sh 1.3.1,5 --universal
-#   ./scripts/release.sh 1.3.1 5 --universal
-#   PREVIEW_BUILD_NUMBER=5 ./scripts/release.sh 1.3.1 --universal
-#   ./scripts/release.sh 1.3.1
+#   ./scripts/release.sh 1.4.0,1 --universal
+#   ./scripts/release.sh 1.4.0 1 --universal
+#   PREVIEW_BUILD_NUMBER=1 ./scripts/release.sh 1.4.0 --universal
+#   ./scripts/release.sh 1.4.0
 #
 # Output:
 #   With build number: dist/PreviewPlusPlus-v<VERSION>-build<BUILD>-macos.zip and version "<VERSION>,<BUILD>"
@@ -50,7 +50,7 @@ for arg in "$@"; do
     esac
 done
 
-RAW_VERSION="${RAW_VERSION:-1.3.1}"
+RAW_VERSION="${RAW_VERSION:-1.4.0}"
 if [[ "${RAW_VERSION}" == *,* ]]; then
     APP_VERSION="${RAW_VERSION%%,*}"
     BUILD_NUMBER="${RAW_VERSION#*,}"

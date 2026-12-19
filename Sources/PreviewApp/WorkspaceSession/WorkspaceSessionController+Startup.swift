@@ -73,10 +73,12 @@ extension WorkspaceSessionController {
         isWorkspaceAutoOpenActive = true
         workspaceAutoOpenTask = Task { @MainActor [weak self] in
             while !Task.isCancelled {
-                try? await Task.sleep(for: .milliseconds(50))
+                // The progress view animates independently. Wake only at second boundaries.
+                let elapsed = max(0, Date().timeIntervalSince(startedAt))
+                let delay = max(0, min(duration, floor(elapsed) + 1) - elapsed)
+                do { try await Task.sleep(for: .seconds(delay)) } catch { return }
                 guard !Task.isCancelled, let self, self.isWorkspaceAutoOpenActive else { break }
-                let elapsed = Date().timeIntervalSince(startedAt)
-                let remaining = max(0, duration - elapsed)
+                let remaining = max(0, duration - Date().timeIntervalSince(startedAt))
                 if remaining <= 0 {
                     self.workspaceAutoOpenSecondsRemaining = 0
                     self.completeWorkspaceAutoOpenTimeout()

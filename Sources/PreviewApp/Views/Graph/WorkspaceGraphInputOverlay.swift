@@ -6,14 +6,12 @@ struct GraphInteractionOverlay: NSViewRepresentable {
     let controller: WorkspaceGraphController
     let reduceMotion: Bool
     let onOpenNode: (GraphNode, Bool) -> Void
-    let onPositionsNeedSave: () -> Void
 
     func makeNSView(context: Context) -> GraphInteractionNSView {
         let view = GraphInteractionNSView(frame: .zero)
         view.controller = controller
         view.reduceMotion = reduceMotion
         view.onOpenNode = onOpenNode
-        view.onPositionsNeedSave = onPositionsNeedSave
         return view
     }
 
@@ -21,7 +19,6 @@ struct GraphInteractionOverlay: NSViewRepresentable {
         nsView.controller = controller
         nsView.reduceMotion = reduceMotion
         nsView.onOpenNode = onOpenNode
-        nsView.onPositionsNeedSave = onPositionsNeedSave
     }
 
     static func dismantleNSView(_ nsView: GraphInteractionNSView, coordinator: ()) {
@@ -34,12 +31,12 @@ final class GraphInteractionNSView: NSView {
     weak var controller: WorkspaceGraphController?
     var reduceMotion = false
     var onOpenNode: ((GraphNode, Bool) -> Void)?
-    var onPositionsNeedSave: (() -> Void)?
 
     private var trackingArea: NSTrackingArea?
     nonisolated(unsafe) private var occlusionObserver: NSObjectProtocol?
 
     private var draggedNode: GraphNode?
+    private var didDragNode = false
     private var dragStartScreenPoint: CGPoint = .zero
     private var lastPanScreenPoint: CGPoint = .zero
     private var lastPanTimestamp: TimeInterval = 0
@@ -55,6 +52,12 @@ final class GraphInteractionNSView: NSView {
         }
     }
 
+    private func finishNodeInteraction() {
+        draggedNode = nil
+        if didDragNode { controller?.endNodeDrag(didMove: true) }
+        didDragNode = false
+    }
+
     func tearDown() {
         if let occlusionObserver {
             NotificationCenter.default.removeObserver(occlusionObserver)
@@ -65,8 +68,7 @@ final class GraphInteractionNSView: NSView {
             self.trackingArea = nil
         }
         if draggedNode != nil {
-            draggedNode = nil
-            controller?.endNodeDrag(didMove: true)
+            finishNodeInteraction()
         }
         controller?.updateCursorPosition(nil, reduceMotion: reduceMotion)
         controller?.setVisibility(viewVisible: false, occluded: true)
@@ -90,8 +92,7 @@ final class GraphInteractionNSView: NSView {
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         if window == nil && draggedNode != nil {
-            draggedNode = nil
-            controller?.endNodeDrag(didMove: true)
+            finishNodeInteraction()
         }
         if let occlusionObserver {
             NotificationCenter.default.removeObserver(occlusionObserver)
@@ -134,26 +135,22 @@ final class GraphInteractionNSView: NSView {
         updateCursor(at: convert(event.locationInWindow, from: nil))
     }
 
+    override func mouseEntered(with event: NSEvent) {
+        updateCursor(at: convert(event.locationInWindow, from: nil))
+    }
+
     override func mouseMoved(with event: NSEvent) {
         if draggedNode != nil && (NSEvent.pressedMouseButtons & 1) == 0 {
-            draggedNode = nil
-            controller?.endNodeDrag(didMove: true)
+            finishNodeInteraction()
         }
-        let pt = convert(event.locationInWindow, from: nil)
-        guard let controller else { return }
-        let hit = controller.hitTestNode(at: pt)
-        controller.setHoveredNode(hit?.id, at: hit != nil ? pt : nil, reduceMotion: reduceMotion)
-        controller.updateCursorPosition(pt, reduceMotion: reduceMotion)
-        updateCursor(forHit: hit != nil)
+        updateCursor(at: convert(event.locationInWindow, from: nil))
     }
 
     override func mouseExited(with event: NSEvent) {
         if draggedNode != nil && (NSEvent.pressedMouseButtons & 1) == 0 {
-            draggedNode = nil
-            controller?.endNodeDrag(didMove: true)
+            finishNodeInteraction()
         }
         controller?.setHoveredNode(nil, at: nil, reduceMotion: reduceMotion)
-        controller?.updateCursorPosition(nil, reduceMotion: reduceMotion)
         NSCursor.arrow.set()
     }
 
@@ -175,8 +172,7 @@ final class GraphInteractionNSView: NSView {
             draggedNode = hit
             dragStartScreenPoint = pt
             controller.updateCursorPosition(pt, reduceMotion: reduceMotion)
-            controller.beginNodeDrag(id: hit.id, at: pt, reduceMotion: reduceMotion)
-            NSCursor.closedHand.set()
+            didDragNode = false
         } else {
             draggedNode = nil
             lastPanScreenPoint = pt
@@ -191,7 +187,13 @@ final class GraphInteractionNSView: NSView {
     override func mouseDragged(with event: NSEvent) {
         guard let controller else { return }
         let pt = convert(event.locationInWindow, from: nil)
-        if draggedNode != nil {
+        if let node = draggedNode {
+            // A click must not reheat the simulation or move the file's saved position.
+            if !didDragNode {
+                guard hypot(pt.x - dragStartScreenPoint.x, pt.y - dragStartScreenPoint.y) >= 4 else { return }
+                didDragNode = true
+                controller.beginNodeDrag(id: node.id, at: pt, reduceMotion: reduceMotion)
+            }
             controller.updateCursorPosition(pt, reduceMotion: reduceMotion)
             controller.updateNodeDrag(to: pt)
             NSCursor.closedHand.set()
@@ -215,21 +217,17 @@ final class GraphInteractionNSView: NSView {
         guard let controller else { return }
         let pt = convert(event.locationInWindow, from: nil)
         if let node = draggedNode {
-            let moved = hypot(pt.x - dragStartScreenPoint.x, pt.y - dragStartScreenPoint.y) >= 4.0
-            controller.endNodeDrag(didMove: moved)
-            draggedNode = nil
-            if !moved {
+            let click = !didDragNode && hypot(pt.x - dragStartScreenPoint.x, pt.y - dragStartScreenPoint.y) < 4
+            finishNodeInteraction()
+            if click {
                 let isCmd = event.modifierFlags.contains(.command)
                 onOpenNode?(node, isCmd)
-            } else {
-                onPositionsNeedSave?()
             }
         } else if controller.isPanning {
             let age = event.timestamp - lastPanTimestamp
             let releaseVel = age < 0.08 ? panVelocity : .zero
             controller.endPan(velocity: releaseVel, reduceMotion: reduceMotion)
         }
-        controller.updateCursorPosition(pt, reduceMotion: reduceMotion)
         updateCursor(at: pt)
     }
 
@@ -276,8 +274,13 @@ final class GraphInteractionNSView: NSView {
             NSCursor.closedHand.set()
             return
         }
+        guard bounds.contains(pt) else {
+            controller.setHoveredNode(nil, at: nil, reduceMotion: reduceMotion)
+            NSCursor.arrow.set()
+            return
+        }
         let hit = controller.hitTestNode(at: pt)
-        controller.setHoveredNode(hit?.id, at: hit != nil ? pt : nil, reduceMotion: reduceMotion)
+        controller.setHoveredNode(hit?.id, at: pt, reduceMotion: reduceMotion)
         updateCursor(forHit: hit != nil)
     }
 

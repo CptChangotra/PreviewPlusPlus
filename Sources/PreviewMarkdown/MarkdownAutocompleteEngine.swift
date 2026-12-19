@@ -72,7 +72,7 @@ public struct MarkdownAutocompleteEngine: Sendable {
                 let startUTF16 = lineRange.location + linePrefix[..<wikiRange.lowerBound].utf16.count
                 let replaceRange = NSRange(location: startUTF16, length: cursorUTF16Offset - startUTF16)
 
-                let items = workspaceFileNames
+                let items = workspaceFileNames.lazy
                     .filter { query.isEmpty || $0.lowercased().contains(query) }
                     .prefix(8)
                     .map { fileName in

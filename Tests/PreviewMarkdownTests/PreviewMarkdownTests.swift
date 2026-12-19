@@ -168,16 +168,43 @@ final class PreviewMarkdownTests: XCTestCase {
     }
 
     @MainActor
+    func testEditorRoundsMathAndInlineCodeWithoutChangingSourceOrOtherHighlights() throws {
+        let source = "Use $x$ and `f(x)` with ==focus==.\n$$\ny=x\n$$\n```\n$literal$\n```"
+        let storage = NSTextStorage(string: source)
+        let text = source as NSString
+        func attribute(_ key: NSAttributedString.Key, _ needle: String) -> Any? {
+            storage.attribute(key, at: text.range(of: needle).location, effectiveRange: nil)
+        }
+        for dark in [false, true] {
+            highlighter.applyHighlighting(to: storage, cursorLocation: 0, isDarkAppearance: dark, roundedCodeBlocks: true)
+            XCTAssertEqual(storage.string, source)
+            for needle in ["$x$", "f(x)"] {
+                XCTAssertNotNil(attribute(.markdownInlineBackground, needle) as? NSColor)
+                XCTAssertNil(attribute(.backgroundColor, needle))
+            }
+            XCTAssertNotNil(attribute(.markdownMathBlock, "y=x"))
+            XCTAssertNil(attribute(.markdownInlineBackground, "$literal$"))
+            XCTAssertNotNil(attribute(.markdownCodeBlock, "$literal$"))
+            XCTAssertNotNil(attribute(.backgroundColor, "focus"))
+        }
+        highlighter.applyHighlighting(to: storage)
+        XCTAssertNil(attribute(.markdownMathBlock, "y=x"))
+        XCTAssertNil(attribute(.markdownInlineBackground, "f(x)"))
+        XCTAssertNotNil(attribute(.backgroundColor, "f(x)"))
+        XCTAssertNotNil(attribute(.backgroundColor, "y=x"))
+    }
+
+    @MainActor
     func testEditorDrawsRoundedCodeBlockAcrossTheTextColumn() throws {
         _ = NSApplication.shared
         let view = MarkdownNSTextView(frame: NSRect(x: 0, y: 0, width: 360, height: 240))
         view.appearance = NSAppearance(named: .darkAqua)
-        view.backgroundColor = .white
+        view.backgroundColor = NSColor(srgbRed: 0.12, green: 0.12, blue: 0.12, alpha: 1.0)
         view.drawsBackground = true
         view.textContainerInset = NSSize(width: 28, height: 24)
         view.string = "Intro\n```swift\nlet x = 1\n```\nOutro"
         let storage = try XCTUnwrap(view.textStorage)
-        highlighter.applyHighlighting(to: storage, roundedCodeBlocks: true)
+        highlighter.applyHighlighting(to: storage, isDarkAppearance: true, roundedCodeBlocks: true)
         let layout = try XCTUnwrap(view.layoutManager)
         let container = try XCTUnwrap(view.textContainer)
         layout.ensureLayout(for: container)
@@ -191,12 +218,40 @@ final class PreviewMarkdownTests: XCTestCase {
         let scale = CGFloat(bitmap.pixelsWide) / view.bounds.width
         func red(atX x: CGFloat, y: CGFloat) throws -> CGFloat {
             let color = try XCTUnwrap(bitmap.colorAt(x: Int(x * scale), y: Int(y * scale)))
-            return try XCTUnwrap(color.usingColorSpace(.deviceRGB)).redComponent
+            return try XCTUnwrap(color.usingColorSpace(.sRGB)).redComponent
         }
 
-        XCTAssertGreaterThan(try red(atX: left + 1, y: top + 2), 0.9)
-        XCTAssertLessThan(try red(atX: left + 16, y: top + 2), 0.5)
-        XCTAssertLessThan(try red(atX: left + 1, y: top + 12), 0.5)
+        let corner = try red(atX: left + 1, y: top + 2)
+        let insideTop = try red(atX: left + 16, y: top + 2)
+        let insideLeft = try red(atX: left + 1, y: top + 12)
+        XCTAssertLessThan(abs(corner - 0.12), 0.02)
+        XCTAssertGreaterThan(insideTop, corner + 0.02)
+        XCTAssertLessThan(insideTop - corner, 0.10)
+        XCTAssertGreaterThan(insideLeft, corner + 0.02)
+        XCTAssertLessThan(insideLeft - corner, 0.10)
+    }
+
+    @MainActor
+    func testDarkModeCodeAndMathBlocksAreLowContrastAndPreserveLightMode() throws {
+        let darkCodeBG = CodeSyntaxHighlighter.codeBlockBackgroundNSColor(isDarkAppearance: true)
+        let lightCodeBG = CodeSyntaxHighlighter.codeBlockBackgroundNSColor(isDarkAppearance: false)
+        XCTAssertLessThanOrEqual(darkCodeBG.alphaComponent, 0.06)
+        XCTAssertEqual(lightCodeBG.alphaComponent, 0.06, accuracy: 0.001)
+
+        let darkMathBG = MarkdownSyntaxHighlighter.mathBackground(isDarkAppearance: true)
+        let lightMathBG = MarkdownSyntaxHighlighter.mathBackground(isDarkAppearance: false)
+        XCTAssertLessThanOrEqual(darkMathBG.alphaComponent, 0.06)
+        XCTAssertEqual(lightMathBG.alphaComponent, 0.07, accuracy: 0.001)
+
+        let darkMathFG = try XCTUnwrap(MarkdownSyntaxHighlighter.mathForeground(isDarkAppearance: true).usingColorSpace(.sRGB))
+        XCTAssertLessThan(darkMathFG.saturationComponent, 0.30)
+
+        let source = "Use `code` and $x$."
+        let storage = NSTextStorage(string: source)
+        let ns = source as NSString
+        highlighter.applyHighlighting(to: storage, cursorLocation: 0, isDarkAppearance: true, roundedCodeBlocks: true)
+        let inlineBG = try XCTUnwrap(storage.attribute(.markdownInlineBackground, at: ns.range(of: "code").location, effectiveRange: nil) as? NSColor)
+        XCTAssertEqual(inlineBG.alphaComponent, 0.065, accuracy: 0.001)
     }
 
     func testSyntaxHighlighterSkipsTokensInsideCodeBlocks() {
@@ -420,6 +475,44 @@ final class PreviewMarkdownTests: XCTestCase {
         )
         XCTAssertEqual(filtered.count, 1)
         XCTAssertEqual(filtered.first?.range, ns.range(of: "mispelledd"))
+    }
+
+    @MainActor
+    func testMarkdownNSTextViewSuppressesSpellingStateInMathAndCodeOnInitialLoad() throws {
+        let md = """
+        Prose with mispelledd word.
+        Math $\\foobarr + \\bazqux$ and `inlinCodeErr`.
+
+        ```swift
+        let tehBadIdentifier = 1
+        ```
+
+        $$
+        \\displayMathErr = 2
+        $$
+        """
+        let ns = md as NSString
+        let textView = MarkdownNSTextView(frame: NSRect(x: 0, y: 0, width: 400, height: 300))
+        textView.string = md
+        let editor = MarkdownEditorView(text: .constant(md), controller: MarkdownEditorController())
+        let coordinator = editor.makeCoordinator()
+        coordinator.applyHighlighting(to: textView, cursor: 0)
+
+        let layout = try XCTUnwrap(textView.layoutManager)
+        let spellingFlag = 1
+        for needle in ["mispelledd", "foobarr", "inlinCodeErr", "tehBadIdentifier", "displayMathErr"] {
+            let range = ns.range(of: needle)
+            XCTAssertNotEqual(range.location, NSNotFound)
+            textView.setSpellingState(spellingFlag, range: range)
+        }
+
+        XCTAssertNotNil(layout.temporaryAttribute(.spellingState, atCharacterIndex: ns.range(of: "mispelledd").location, effectiveRange: nil))
+        for ignored in ["foobarr", "inlinCodeErr", "tehBadIdentifier", "displayMathErr"] {
+            XCTAssertNil(
+                layout.temporaryAttribute(.spellingState, atCharacterIndex: ns.range(of: ignored).location, effectiveRange: nil),
+                "Expected .spellingState to be suppressed for \(ignored)"
+            )
+        }
     }
 
     @MainActor

@@ -366,7 +366,7 @@ extension WorkspaceSessionController {
         digestTasks.removeValue(forKey: tabID)?.cancel()
         cleanPDFSnapshots.removeValue(forKey: tabID)
         textBoxController.select(nil, in: tabID)
-        pdfRecognizedPages.removeValue(forKey: tabID)
+        if pdfSearchResult?.request.tabID == tabID { pdfSearchResult = nil }
         pdfOCRRevisions.removeValue(forKey: tabID)
         epubSearchReveals.removeValue(forKey: tabID)
         pdfDocuments.removeValue(forKey: tabID)
@@ -495,9 +495,9 @@ extension WorkspaceSessionController {
                     let result = await Task.detached(priority: .userInitiated) {
                         Result { try engine.openEPUB(at: fileURL) }
                     }.value
-                    guard let self else { return }
+                    guard !Task.isCancelled, let self else { return }
                     self.epubLoadTasks.removeValue(forKey: tabID)
-                    guard !Task.isCancelled, self.tabs.contains(where: { $0.id == tabID }) else { return }
+                    guard self.tabs.contains(where: { $0.id == tabID }) else { return }
                     switch result {
                     case .success(let doc):
                         self.epubDocuments[tabID] = doc

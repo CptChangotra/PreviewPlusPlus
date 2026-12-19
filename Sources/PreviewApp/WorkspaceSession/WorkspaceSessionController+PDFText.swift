@@ -3,21 +3,37 @@ import PDFKit
 import PreviewCore
 import PreviewPDF
 
+/// A query change can reuse the same scan. Document changes must start a fresh one.
+struct PDFSearchScan: Equatable {
+    let tabID: UUID
+    let url: URL
+    let documentID: ObjectIdentifier
+    let revision: Int
+}
+
 extension WorkspaceSessionController {
-    func recognizePDFText(for tab: TabState) async {
+    func searchScan(for tab: TabState, focused: Bool) -> PDFSearchScan? {
+        guard focused, isFindPresented, !findQuery.isEmpty,
+              let document = pdfDocuments[tab.id], !document.isLocked,
+              !findOptions.regularExpression || !findExpressionInvalid else { return nil }
+        return PDFSearchScan(tabID: tab.id, url: tab.fileURL, documentID: ObjectIdentifier(document),
+                             revision: pdfOCRRevisions[tab.id, default: 0])
+    }
+
+    func recognizePDFText(for request: PDFSearchScan) async {
+        guard pdfSearchResult?.request != request else { return }
         if coordinator.usesPersistentAppServices {
-            do { try await Task.sleep(for: .milliseconds(350)) }
+            do { try await Task.sleep(for: .milliseconds(150)) }
             catch { return }
         }
-        let url = tab.fileURL
         let worker = Task.detached(priority: .utility) {
-            (try? DocumentTextRecognition.scannedPDFPages(at: url)) ?? [:]
+            (try? DocumentTextRecognition.scannedPDFPages(at: request.url)) ?? [:]
         }
         let pages = await withTaskCancellationHandler {
             await worker.value
         } onCancel: { worker.cancel() }
-        guard !Task.isCancelled, tabs.contains(where: { $0.id == tab.id && $0.fileURL == url }) else { return }
-        pdfRecognizedPages[tab.id] = pages
+        guard !Task.isCancelled, let tab = activeTab, searchScan(for: tab, focused: true) == request else { return }
+        pdfSearchResult = (request, pages)
     }
 
     /// Triggers Highlight / Underline / Strikethrough:

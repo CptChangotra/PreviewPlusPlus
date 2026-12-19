@@ -3,6 +3,32 @@ import PreviewCore
 import XCTest
 
 final class WorkspaceLinkingAndGraphTests: XCTestCase {
+    @MainActor
+    func testIndexAndSearchExcludeEscapingSymlinksButAllowExplicitFiles() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let root = dir.appendingPathComponent("Workspace")
+        let outside = dir.appendingPathComponent("Other")
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: outside, withIntermediateDirectories: true)
+        let note = root.appendingPathComponent("Note.md")
+        let external = outside.appendingPathComponent("Secret.md")
+        try Data("Inside".utf8).write(to: note)
+        try Data("Outside".utf8).write(to: external)
+        try FileManager.default.createSymbolicLink(at: root.appendingPathComponent("Escape.md"), withDestinationURL: external)
+        try FileManager.default.createSymbolicLink(at: root.appendingPathComponent("Alias"), withDestinationURL: outside)
+        let index = WorkspaceLinkIndex(workspaceID: UUID(), rootURL: root, cacheDirectoryURL: dir)
+        defer { index.stop() }
+        index.rebuildSynchronously()
+        XCTAssertEqual(index.entriesByPath.values.map(\.fileName), ["Note.md"])
+        if case .resolved = index.resolveLink(rawTarget: "Secret", isWikilink: true, from: note) {
+            XCTFail("A symlink outside the root must not create a workspace target")
+        }
+        let service = FileSystemService()
+        XCTAssertEqual(service.searchWorkspaceFiles(query: "", in: root).map(\.fileName), ["Note.md"])
+        XCTAssertEqual(service.searchWorkspaceFiles(query: "Secret", in: root, additionalURLs: [external]).map(\.url), [external])
+    }
+
     func testWorkspaceScopeGateEnforcesRootAndResolvesSymlinks() throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: dir) }
@@ -275,5 +301,41 @@ final class WorkspaceLinkingAndGraphTests: XCTestCase {
         let incrementalRebuild = index.detectCacheClearedAndReindexIfNeeded()
         XCTAssertFalse(incrementalRebuild)
         index.stop()
+    }
+}
+
+extension WorkspaceLinkingAndGraphTests {
+    @MainActor
+    func testUnchangedScanPreservesRevisionAndCacheButDetectsNewFiles() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let root = dir.appendingPathComponent("Root")
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let id = UUID()
+        let note = root.appendingPathComponent("Lecture.md")
+        try Data("# Class".utf8).write(to: note)
+        let index = WorkspaceLinkIndex(workspaceID: id, rootURL: root, cacheDirectoryURL: dir)
+        defer { index.stop() }
+        index.rebuildSynchronously()
+        let revision = index.indexRevision
+        let cache = dir.appendingPathComponent(id.uuidString + ".json")
+        let date = Date(timeIntervalSince1970: 123456)
+        try FileManager.default.setAttributes([.modificationDate: date], ofItemAtPath: cache.path)
+        index.updateFile(at: note, overrideMarkdownText: "# Class")
+        index.rebuildSynchronously()
+        XCTAssertEqual(index.indexRevision, revision)
+        XCTAssertEqual(try FileManager.default.attributesOfItem(atPath: cache.path)[.modificationDate] as? Date, date)
+        try Data().write(to: root.appendingPathComponent("New.md"))
+        index.rebuildSynchronously()
+        XCTAssertEqual(index.indexRevision, revision + 1)
+        XCTAssertEqual(index.entriesByPath.count, 2)
+        XCTAssertNotEqual(try FileManager.default.attributesOfItem(atPath: cache.path)[.modificationDate] as? Date, date)
+
+        // Cached names must not bypass the scope gate when a file becomes a symlink.
+        let external = dir.appendingPathComponent("Outside.md")
+        try FileManager.default.moveItem(at: note, to: external)
+        try FileManager.default.createSymbolicLink(at: note, withDestinationURL: external)
+        index.rebuildSynchronously()
+        XCTAssertEqual(index.entriesByPath.values.map(\.fileName), ["New.md"])
     }
 }

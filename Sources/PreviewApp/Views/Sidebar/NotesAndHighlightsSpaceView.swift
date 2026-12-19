@@ -38,14 +38,16 @@ struct NotesAndHighlightsSpaceView: View {
         }
     }
 
-    private func markdownLinks(_ tabID: UUID) -> [(offset: Int, element: MarkdownParsedLink)] {
-        WorkspaceLinkParser.parse(markdown: session.markdownTexts[tabID] ?? "").links.enumerated().filter { _, link in
+    private func markdownLinks(_ parsed: MarkdownDocumentParseResult) -> [(offset: Int, element: MarkdownParsedLink)] {
+        parsed.links.enumerated().filter { _, link in
             let scheme = URL(string: link.rawTarget)?.scheme
             return !link.isWikilink && scheme != nil ? showHyperlinks : showLinks
         }
     }
 
     var body: some View {
+        let pdf = session.activeTab?.kind == .pdf ? pdfEntries : []
+        let epub = session.activeTab?.kind == .epub ? epubEntries : []
         VStack(alignment: .leading, spacing: 0) {
             HStack {
                 Text(session.activeTab?.kind == .markdown ? "Outline & Tasks" : "Highlights & Notes")
@@ -53,13 +55,27 @@ struct NotesAndHighlightsSpaceView: View {
                     .foregroundStyle(AppSurfaceColors.sidebarLabel)
                 Spacer()
                 if session.activeTab?.kind == .pdf {
-                    Text("\(pdfEntries.count)")
+                    Text("\(pdf.count)")
                         .font(.caption2.monospacedDigit())
                         .foregroundStyle(AppSurfaceColors.sidebarMetadata)
                 } else if session.activeTab?.kind == .epub {
-                    Text("\(epubEntries.count)")
+                    Text("\(epub.count)")
                         .font(.caption2.monospacedDigit())
                         .foregroundStyle(AppSurfaceColors.sidebarMetadata)
+                }
+                if let tab = session.activeTab, !epub.isEmpty ||
+                    (session.pdfDocuments[tab.id]?.allowsCopying == true && pdf.contains(where: isTextEntry)) {
+                    Button {
+                        let source = CitationSource(file: tab.fileURL, root: session.citationRoot)
+                        let quotes = pdf.filter(isTextEntry).map { SourceLocation.page($0.pageIndex).markdown($0.excerpt, source: source) }
+                            + epub.map { SourceLocation.chapter($0.chapterIndex).markdown($0.displayExcerpt, source: source) }
+                        session.copyMarkdown(quotes.joined(separator: "\n\n"))
+                    } label: {
+                        Label("Copy Visible Highlights and Notes as Markdown", systemImage: "doc.on.doc")
+                            .labelStyle(.iconOnly)
+                    }
+                    .buttonStyle(.borderless)
+                    .help("Copy visible highlights and notes with sources")
                 }
             }
             .padding(.horizontal, 12)
@@ -70,7 +86,7 @@ struct NotesAndHighlightsSpaceView: View {
             if let tab = session.activeTab {
                 switch tab.kind {
                 case .pdf:
-                    let entries = pdfEntries
+                    let entries = pdf
                     if entries.isEmpty {
                         ContentUnavailableView(
                             "No Highlights or Notes",
@@ -90,8 +106,9 @@ struct NotesAndHighlightsSpaceView: View {
                     }
 
                 case .markdown:
-                    let outline = session.activeMarkdownOutline()
-                    let links = markdownLinks(tab.id)
+                    let parsed = WorkspaceLinkParser.parse(markdown: session.markdownTexts[tab.id] ?? "")
+                    let outline = MarkdownOutlineEntry.entries(in: parsed)
+                    let links = markdownLinks(parsed)
                     if outline.isEmpty && links.isEmpty {
                         ContentUnavailableView(
                             "No Headings or Tasks",
@@ -103,25 +120,7 @@ struct NotesAndHighlightsSpaceView: View {
                         ScrollView {
                             LazyVStack(alignment: .leading, spacing: 4) {
                                 ForEach(outline) { item in
-                                    HStack(spacing: 7) {
-                                        if item.isTask {
-                                            Image(systemName: item.isCompleted ? "checkmark.square.fill" : "square")
-                                                .font(.system(size: 11))
-                                                .foregroundStyle(item.isCompleted ? Color.green : AppSurfaceColors.sidebarLabel)
-                                        } else {
-                                            Text("H\(item.level)")
-                                                .font(.system(size: 9.5, weight: .bold, design: .monospaced))
-                                                .foregroundStyle(AppSurfaceColors.sidebarMetadata)
-                                                .frame(width: 18)
-                                        }
-                                        Text(item.title)
-                                            .font(.system(size: 12))
-                                            .lineLimit(2)
-                                        Spacer()
-                                    }
-                                    .padding(.horizontal, 8)
-                                    .padding(.vertical, 5)
-                                    .background(RoundedRectangle(cornerRadius: 6).fill(AppSurfaceColors.sidebarButtonFill))
+                                    outlineRow(item, in: tab)
                                 }
                                 ForEach(links, id: \.offset) { _, link in
                                     Button {
@@ -141,7 +140,7 @@ struct NotesAndHighlightsSpaceView: View {
                     }
 
                 case .epub:
-                    let entries = epubEntries
+                    let entries = epub
                     if entries.isEmpty {
                         ContentUnavailableView(
                             "No Highlights or Notes",
@@ -178,6 +177,66 @@ struct NotesAndHighlightsSpaceView: View {
             }
         }
         .foregroundStyle(AppSurfaceColors.sidebarLabel)
+    }
+
+    private func outlineRow(_ item: MarkdownOutlineEntry, in tab: TabState) -> some View {
+        HStack(spacing: 7) {
+            switch item {
+            case .task(let task):
+                if session.markdownViewMode(for: tab.id) == .preview {
+                    Image(systemName: task.marker == " " ? "square" : "checkmark.square.fill")
+                        .foregroundStyle(AppSurfaceColors.sidebarMetadata)
+                } else {
+                    Toggle(isOn: Binding(
+                        get: { task.marker != " " },
+                        set: { _ in
+                            let controller = session.markdownController(for: tab.id)
+                            guard controller.textView?.string == session.markdownTexts[tab.id] else { return }
+                            controller.toggleTask(task)
+                        }
+                    )) {
+                        Text(item.title)
+                    }
+                    .toggleStyle(.checkbox)
+                    .labelsHidden()
+                    .controlSize(.small)
+                }
+            case .heading(let heading):
+                Text("H\(heading.level)")
+                    .font(.system(size: 9.5, weight: .bold, design: .monospaced))
+                    .foregroundStyle(AppSurfaceColors.sidebarMetadata)
+                    .frame(width: 18)
+            }
+            Button {
+                session.revealOutlineEntry(item, in: tab.id)
+            } label: {
+                Text(item.title)
+                    .font(.system(size: 12))
+                    .lineLimit(2)
+                    .multilineTextAlignment(.leading)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 5)
+        .background(RoundedRectangle(cornerRadius: 6).fill(AppSurfaceColors.sidebarButtonFill))
+    }
+
+    private func isTextEntry(_ entry: PDFAnnotationEntry) -> Bool {
+        switch entry.annotation.type {
+        case "Highlight", "Underline", "StrikeOut", "Text", "FreeText": true
+        default: false
+        }
+    }
+
+    private func markdown(_ entry: PDFAnnotationEntry, tab: TabState) -> String {
+        SourceLocation.page(entry.pageIndex).markdown(entry.excerpt, file: tab.fileURL, root: session.citationRoot)
+    }
+
+    private func markdown(_ entry: EPUBAnnotation, tab: TabState) -> String {
+        SourceLocation.chapter(entry.chapterIndex).markdown(entry.displayExcerpt, file: tab.fileURL, root: session.citationRoot)
     }
 
     private func pdfAnnotationRow(_ entry: PDFAnnotationEntry) -> some View {
@@ -230,6 +289,9 @@ struct NotesAndHighlightsSpaceView: View {
         }
         .buttonStyle(.plain)
         .contextMenu {
+            if let tab = session.activeTab, isTextEntry(entry), session.pdfDocuments[tab.id]?.allowsCopying == true {
+                Button("Copy with Source") { session.copyMarkdown(markdown(entry, tab: tab)) }
+            }
             Button("Jump to Page \(entry.pageIndex + 1)") {
                 session.goToPDFPage(entry.pageIndex)
             }
@@ -283,6 +345,9 @@ struct NotesAndHighlightsSpaceView: View {
         }
         .buttonStyle(.plain)
         .contextMenu {
+            if let tab = session.activeTab {
+                Button("Copy with Source") { session.copyMarkdown(markdown(entry, tab: tab)) }
+            }
             Button("Jump to Chapter \(entry.chapterIndex + 1)") {
                 session.jumpToEPUBAnnotation(entry, openEditor: false)
             }

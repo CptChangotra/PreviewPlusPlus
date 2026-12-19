@@ -50,11 +50,19 @@ public final class WorkspaceFileWatcher {
             },
             copyDescription: nil
         )
-        let callback: FSEventStreamCallback = { _, clientCallBackInfo, _, _, _, _ in
+        let callback: FSEventStreamCallback = { _, clientCallBackInfo, count, eventPaths, eventFlags, _ in
             guard let clientCallBackInfo else { return }
             let box = Unmanaged<WeakBox>.fromOpaque(clientCallBackInfo).takeUnretainedValue()
+            // With UseCFTypes, FSEvents owns this array until the callback returns.
+            let paths = Unmanaged<CFArray>.fromOpaque(eventPaths).takeUnretainedValue() as? [String]
+            let flags = UnsafeBufferPointer(start: eventFlags, count: count)
+            let requiresRescan = flags.contains { ($0 & UInt32(kFSEventStreamEventFlagMustScanSubDirs)) != 0 }
             MainActor.assumeIsolated {
-                box.watcher?.handleStreamEvent()
+                guard let watcher = box.watcher else { return }
+                if !requiresRescan, let paths, let root = watcher.watchedPath,
+                   !paths.isEmpty, paths.count == count,
+                   paths.allSatisfy({ WorkspaceFileWatcher.isMetadataEvent(path: $0, root: root) }) { return }
+                watcher.handleStreamEvent()
             }
         }
         let flags = FSEventStreamCreateFlags(
@@ -96,6 +104,23 @@ public final class WorkspaceFileWatcher {
         if candidate > suppressUntil {
             suppressUntil = candidate
         }
+    }
+
+    /// Only skip metadata the sidebar and link index both exclude. A mixed event batch
+    /// or an unfamiliar path still reconciles normally, including atomic replacements.
+    static func isMetadataEvent(path: String, root: String) -> Bool {
+        let prefix = root == "/" ? "/" : root + "/"
+        // Foundation shortens /private/var and /private/tmp. FSEvents sends physical paths.
+        let relative: Substring
+        if path.hasPrefix(prefix) {
+            relative = path.dropFirst(prefix.count)
+        } else if (prefix.hasPrefix("/var/") || prefix.hasPrefix("/tmp/")), path.hasPrefix("/private" + prefix) {
+            relative = path.dropFirst("/private".count + prefix.count)
+        } else {
+            return false
+        }
+        return relative == ".DS_Store" || relative.hasSuffix("/.DS_Store")
+            || relative.split(separator: "/").contains(".git")
     }
 
     private func handleStreamEvent() {

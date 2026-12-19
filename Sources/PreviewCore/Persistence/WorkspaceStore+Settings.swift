@@ -77,7 +77,7 @@ extension WorkspaceStore {
     public func saveSettings(_ settings: AppSettings) throws {
         let sidebarSpaces = SidebarSpace.allCases.filter(settings.hiddenSidebarSpaces.contains)
         let searchKinds = DocumentKind.searchableKinds.filter(settings.searchKinds.contains)
-        var values: [(String, String)] = [
+        let values: [(String, String)] = [
             ("ai_enabled", settings.isAIEnabled ? "1" : "0"),
             ("md_view_mode", settings.defaultMarkdownViewMode.rawValue),
             ("default_ws_sidebar_space", settings.defaultWorkspaceSidebarSpace.rawValue),
@@ -99,16 +99,26 @@ extension WorkspaceStore {
             ("default_md_content_width", settings.defaultMarkdownContentWidth.rawValue),
             ("render_html_in_md", settings.renderHTMLInMarkdown ? "1" : "0")
         ]
-        let activeIDs = [("last_workspace_id", settings.lastActiveWorkspaceID), ("last_group_id", settings.lastActiveGroupID)]
         try db.inTransaction {
-            for (key, id) in activeIDs {
-                if let id {
-                    values.append((key, id.uuidString))
-                } else {
-                    try db.execute("DELETE FROM app_settings WHERE key = ?;", bindings: [.text(key)])
-                }
-            }
             try db.executeBatch(Self.upsertSettingSQL, bindings: values.lazy.map { [.text($0.0), .text($0.1)] })
+            try writeActiveContext(workspaceID: settings.lastActiveWorkspaceID, groupID: settings.lastActiveGroupID)
+        }
+    }
+
+    /// Keep switching windows and workspaces independent of unrelated user preferences.
+    public func saveActiveContext(workspaceID: UUID?, groupID: UUID?) throws {
+        try db.inTransaction {
+            try writeActiveContext(workspaceID: workspaceID, groupID: groupID)
+        }
+    }
+
+    private func writeActiveContext(workspaceID: UUID?, groupID: UUID?) throws {
+        for (key, id) in [("last_workspace_id", workspaceID), ("last_group_id", groupID)] {
+            if let id {
+                try upsertSetting(key: key, value: id.uuidString)
+            } else {
+                try db.execute("DELETE FROM app_settings WHERE key = ?;", bindings: [.text(key)])
+            }
         }
     }
 

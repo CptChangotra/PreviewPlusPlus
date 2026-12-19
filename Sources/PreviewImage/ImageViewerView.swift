@@ -12,7 +12,7 @@ public struct ImageViewerView: View {
     @State private var loadedImage: NSImage?
     @State private var metadata: ImageMetadata?
     @State private var pinchBaseScale: Double?
-    @State private var recognizedLines: [RecognizedTextLine] = []
+    @State private var recognition: (url: URL, lines: [RecognizedTextLine])?
 
     public var searchQuery: String
     public var searchOptions: DocumentFindOptions
@@ -21,6 +21,8 @@ public struct ImageViewerView: View {
 
     private var searchMatches: [CGRect] {
         guard let pattern = try? DocumentSearchPattern(searchQuery, options: searchOptions) else { return [] }
+        guard let recognition, recognition.url == url else { return [] }
+        let recognizedLines = recognition.lines
         let text = recognizedLines.map(\.text).joined(separator: "\n")
         return pattern.ranges(in: text).compactMap { DocumentTextRecognition.bounds(for: $0, in: recognizedLines) }
     }
@@ -133,17 +135,22 @@ public struct ImageViewerView: View {
         }
         .onChange(of: matches, initial: true) { _, matches in onSearchMatchCount?(matches.count) }
         .task(id: url) {
-            recognizedLines = []
+            if recognition?.url != url { recognition = nil }
             if let result = loader.loadImage(at: url) {
                 loadedImage = result.0
                 metadata = result.1
-                let worker = Task.detached(priority: .utility) { (try? DocumentTextRecognition.imageLines(at: url)) ?? [] }
-                let lines = await withTaskCancellationHandler { await worker.value } onCancel: { worker.cancel() }
-                if !Task.isCancelled { recognizedLines = lines }
             } else {
                 loadedImage = nil
                 metadata = nil
             }
+        }
+        .task(id: searchQuery.isEmpty ? nil : url) {
+            guard !searchQuery.isEmpty, recognition?.url != url else { return }
+            do { try await Task.sleep(for: .milliseconds(150)) } catch { return }
+            let source = url
+            let worker = Task.detached(priority: .utility) { (try? DocumentTextRecognition.imageLines(at: source)) ?? [] }
+            let lines = await withTaskCancellationHandler { await worker.value } onCancel: { worker.cancel() }
+            if !Task.isCancelled { recognition = (source, lines) }
         }
     }
 

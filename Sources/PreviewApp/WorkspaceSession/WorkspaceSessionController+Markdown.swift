@@ -4,19 +4,26 @@ import PreviewMarkdown
 import SwiftUI
 import UniformTypeIdentifiers
 
-public struct MarkdownOutlineEntry: Identifiable, Hashable, Sendable {
-    public let id: String
-    public let level: Int
-    public let title: String
-    public let isTask: Bool
-    public let isCompleted: Bool
+enum MarkdownOutlineEntry: Identifiable {
+    case heading(MarkdownHeadingInfo)
+    case task(MarkdownTaskInfo)
 
-    public init(id: String, level: Int, title: String, isTask: Bool = false, isCompleted: Bool = false) {
-        self.id = id
-        self.level = level
-        self.title = title
-        self.isTask = isTask
-        self.isCompleted = isCompleted
+    var id: Int {
+        switch self {
+        case .heading(let heading): heading.lineNumber
+        case .task(let task): task.lineNumber
+        }
+    }
+
+    var title: String {
+        switch self {
+        case .heading(let heading): heading.title
+        case .task(let task): task.title
+        }
+    }
+
+    static func entries(in parsed: MarkdownDocumentParseResult) -> [Self] {
+        (parsed.headings.map(Self.heading) + parsed.tasks.map(Self.task)).sorted { $0.id < $1.id }
     }
 }
 
@@ -495,25 +502,15 @@ extension WorkspaceSessionController {
         showStatus("Formatted Markdown")
     }
 
-    public func activeMarkdownOutline() -> [MarkdownOutlineEntry] {
-        guard let tab = activeTab, tab.kind == .markdown,
-              let text = markdownTexts[tab.id] else { return [] }
-        var entries: [MarkdownOutlineEntry] = []
-        for (idx, line) in text.components(separatedBy: "\n").enumerated() {
-            let trimmed = line.trimmingCharacters(in: .whitespaces)
-            if trimmed.hasPrefix("#") {
-                let hashes = trimmed.prefix { $0 == "#" }
-                let rest = trimmed.dropFirst(hashes.count).trimmingCharacters(in: .whitespaces)
-                if !rest.isEmpty && (1...6).contains(hashes.count) {
-                    entries.append(MarkdownOutlineEntry(id: "h-\(idx)", level: hashes.count, title: rest))
-                }
-            } else if trimmed.hasPrefix("- [ ] ") || trimmed.hasPrefix("* [ ] ") {
-                entries.append(MarkdownOutlineEntry(id: "t-\(idx)", level: 0, title: String(trimmed.dropFirst(6)), isTask: true, isCompleted: false))
-            } else if trimmed.hasPrefix("- [x] ") || trimmed.hasPrefix("- [X] ") || trimmed.hasPrefix("* [x] ") {
-                entries.append(MarkdownOutlineEntry(id: "t-\(idx)", level: 0, title: String(trimmed.dropFirst(6)), isTask: true, isCompleted: true))
-            }
+    func revealOutlineEntry(_ entry: MarkdownOutlineEntry, in tabID: UUID) {
+        guard activeTab?.id == tabID else { return }
+        switch entry {
+        case .heading(let heading):
+            revealMarkdownHeading(heading, in: tabID)
+        case .task(let task):
+            if markdownViewMode(for: tabID) == .preview { setMarkdownViewMode(.split, for: tabID) }
+            markdownController(for: tabID).revealTextMatch(NSRange(location: task.markerLocation - 1, length: 3))
         }
-        return entries
     }
 
     public func markdownExcerpt(for tab: TabState) -> String {
