@@ -28,7 +28,7 @@ for (const button of $$("[data-copy]")) {
 }
 
 // Tour: the step nearest the reading line picks the screenshot, which then zooms in.
-const steps = $$(".step"), shots = $$(".shot"), tour = $(".tour"), screen = $(".screen");
+const steps = $$(".step"), shots = $$(".shot"), tour = $(".tour"), screen = $(".screen"), progress = $(".progress");
 let current = -1, zoomTimer;
 function show(index) {
   if (index === current) return;
@@ -57,7 +57,7 @@ function onScroll() {
   });
   const box = tour.getBoundingClientRect();
   if (box.top < innerHeight && box.bottom > 0) show(nearest);
-  screen.style.setProperty("--p", Math.min(Math.max((line - box.top) / box.height, 0), 1));
+  progress.style.setProperty("--p", Math.min(Math.max((line - box.top) / box.height, 0), 1));
 }
 let queued = false;
 const schedule = () => {
@@ -271,14 +271,14 @@ addEventListener("keydown", event => {
 });
 
 // Reading progress, and six loose windows collapsing into one as you scroll.
-const merge = $("#merge");
+const merge = $("#merge"), scrollbar = $(".scrollbar");
 const clamp = value => Math.min(Math.max(value, 0), 1);
 const ease = value => value * value * (3 - 2 * value);
 if (!still) merge.classList.add("live");
 let merging = false;
 function onMerge() {
   merging = false;
-  root.style.setProperty("--read", clamp(scrollY / (root.scrollHeight - innerHeight)));
+  scrollbar.style.setProperty("--read", clamp(scrollY / (root.scrollHeight - innerHeight)));
   if (still) return;
   const box = merge.getBoundingClientRect();
   const p = clamp(-box.top / (box.height - innerHeight));

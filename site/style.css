@@ -271,9 +271,13 @@ tbody tr:hover { background: rgba(229, 56, 59, 0.14); }
 /* Extra motion, only when the page is allowed to move. */
 .motion .line:last-child .word > span { background: linear-gradient(100deg, var(--gold) 40%, #f5dc8c 50%, var(--gold) 60%) 100% 0 / 300% 100%; -webkit-background-clip: text; background-clip: text; color: transparent; animation: rise .9s cubic-bezier(.2,.8,.2,1) backwards, sheen 5s ease-in-out 1.2s infinite; animation-delay: calc(var(--i) * 60ms), 1.2s; }
 @keyframes sheen { 0% { background-position: 100% 0; } 45%, 100% { background-position: 0 0; } }
-.motion #hero .code, .motion #install .code { border-color: transparent; background: linear-gradient(#0d0909, #0d0909) padding-box, conic-gradient(from var(--turn), rgba(127, 29, 31, 0.45), var(--accent), var(--gold), rgba(127, 29, 31, 0.45) 45%) border-box; border-width: 2px; animation: turn 4s linear infinite; }
-@property --turn { syntax: "<angle>"; inherits: false; initial-value: 0deg; }
-@keyframes turn { to { --turn: 360deg; } }
+/* Rotating border: a gradient layer that only rotates. Animating the gradient's angle instead repaints every frame, which lags WebKit. */
+.motion #hero .code, .motion #install .code { position: relative; isolation: isolate; overflow: hidden; border: 0; }
+.motion #hero .code { padding: 2px; }
+.motion #install .code { padding: 20px 20px 20px 24px; }
+.motion #hero .code::before, .motion #install .code::before { content: ""; position: absolute; z-index: -2; left: 50%; top: 50%; width: 200%; aspect-ratio: 1; translate: -50% -50%; background: conic-gradient(rgba(127, 29, 31, 0.45), var(--accent), var(--gold), rgba(127, 29, 31, 0.45) 45%); animation: turn 4s linear infinite; }
+.motion #hero .code::after, .motion #install .code::after { content: ""; position: absolute; z-index: -1; inset: 2px; border-radius: 16px; background: #0d0909; }
+@keyframes turn { to { rotate: 1turn; } }
 .motion .side li { transition: opacity .5s, translate .5s; }
 .motion .side li:nth-child(2) { transition-delay: .12s; }
 .motion .side li:nth-child(3) { transition-delay: .24s; }
