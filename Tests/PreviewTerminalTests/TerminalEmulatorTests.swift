@@ -121,6 +121,18 @@ final class TerminalEmulatorTests: XCTestCase {
         XCTAssertEqual(reply("\u{1B}]11;?\u{7}"), "\u{1B}]11;rgb:1e1e/1e1e/1e1e\u{1B}\\")
     }
 
+    func testScreenReturnsRepliesAndBellOnlyOnce() {
+        let screen = TerminalScreen(columns: 20, rows: 1)
+        let first = Array("ab\u{7}\u{1B}[6n".utf8).withUnsafeBytes { screen.feed($0) }
+        XCTAssertEqual(first.replies, Array("\u{1B}[1;3R".utf8))
+        XCTAssertTrue(first.bell)
+
+        let next = Array("c".utf8).withUnsafeBytes { screen.feed($0) }
+        XCTAssertTrue(next.replies.isEmpty)
+        XCTAssertFalse(next.bell)
+        XCTAssertEqual(screen.read { $0.screenText }, "abc")
+    }
+
     func testLineDrawingSetAndRepeat() {
         XCTAssertEqual(lines(terminal(10, 2, "\u{1B}(0lqk\u{1B}(Bq"))[0], "┌─┐q")
         XCTAssertEqual(lines(terminal(10, 2, "a\u{1B}[3b"))[0], "aaaa")

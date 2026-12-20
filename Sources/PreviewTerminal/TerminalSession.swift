@@ -120,20 +120,20 @@ public final class TerminalSession: Identifiable {
 }
 
 /// The emulator, shared by the thread that reads the shell's output and the main thread that draws it.
-private final class TerminalScreen: Sendable {
+final class TerminalScreen: Sendable {
     private let emulator: Mutex<TerminalEmulator>
 
     init(columns: Int, rows: Int) { emulator = Mutex(TerminalEmulator(columns: columns, rows: rows)) }
 
     func feed(_ bytes: UnsafeRawBufferPointer) -> (replies: [UInt8], bell: Bool) {
         let copy = Array(bytes)
-        return emulator.withLock {
-            $0.feed(copy)
+        return emulator.withLock { state in
+            state.feed(copy)
             defer {
-                $0.replies.removeAll()
-                $0.bell = false
+                state.replies.removeAll()
+                state.bell = false
             }
-            return ($0.replies, $0.bell)
+            return (state.replies, state.bell)
         }
     }
 
