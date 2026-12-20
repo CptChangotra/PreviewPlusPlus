@@ -46,7 +46,7 @@ Obsidian lacks PDF annotation, ships ~525 MiB of Electron overhead, and requires
 <table>
   <tr>
     <td align="center" valign="top" width="50%">
-      <img src="resources/readme/tour/ai_terminal.png" alt="Terminal, AI and CLI" width="100%" /><br />
+      <img src="resources/readme/tour/full_feat.png" alt="Terminal, AI and CLI" width="100%" /><br />
       <sub><strong>Terminal, Agents and CLI</strong> — Make use of the in-built CLI to work with your agents</sub>
     </td>
     <td align="center" valign="top" width="50%">
