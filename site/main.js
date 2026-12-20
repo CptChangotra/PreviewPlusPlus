@@ -152,6 +152,15 @@ for (const button of $$("[data-yt]")) {
     button.replaceWith(iframe);
   });
 }
+const getItFree = $("header nav a.button");
+if (getItFree) {
+  getItFree.addEventListener("click", event => {
+    event.preventDefault();
+    const maxScroll = Math.max(0, document.documentElement.scrollHeight - innerHeight);
+    const targetId = scrollY < maxScroll / 2 ? "hero-install" : "install";
+    document.getElementById(targetId)?.scrollIntoView({ behavior: "smooth", block: "center" });
+  });
+}
 let matches = [], selected = 0;
 function run(index) {
   const action = matches[index];

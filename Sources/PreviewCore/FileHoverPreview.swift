@@ -600,7 +600,11 @@ public struct CommandFileHoverPreview: ViewModifier {
         guard fileNamePopover?.isShown != true, !preview.isShown else { return }
         // Use an anchored AppKit popover so the name can extend beyond the sidebar
         // and close immediately on Command, independent of the system help-tag delay.
-        let content = Self.makeFileNamePopoverContent(for: url.lastPathComponent)
+        let maxWidth = Self.maxFileNameWidth(
+            besideAnchorEndingAt: anchor.window?.convertToScreen(anchor.convert(anchor.bounds, to: nil)).maxX,
+            screenMaxX: anchor.window?.screen?.visibleFrame.maxX
+        )
+        let content = Self.makeFileNamePopoverContent(for: url.lastPathComponent, maxWidth: maxWidth)
 
         let controller = NSViewController()
         controller.view = content
@@ -613,7 +617,14 @@ public struct CommandFileHoverPreview: ViewModifier {
         fileNamePopover = popover
     }
 
-    static func makeFileNamePopoverContent(for fileName: String, maxWidth: CGFloat = 360) -> NSView {
+    /// The name stays on one line for as long as the screen has room beside the row.
+    static func maxFileNameWidth(besideAnchorEndingAt anchorMaxX: CGFloat?, screenMaxX: CGFloat?) -> CGFloat {
+        guard let anchorMaxX, let screenMaxX else { return 260 }
+        // The popover's arrow, its padding and a margin to the screen's edge.
+        return max(260, screenMaxX - anchorMaxX - 50)
+    }
+
+    static func makeFileNamePopoverContent(for fileName: String, maxWidth: CGFloat) -> NSView {
         let label = NSTextField(wrappingLabelWithString: fileName)
         label.font = .systemFont(ofSize: 12)
         label.lineBreakMode = .byCharWrapping
@@ -621,8 +632,12 @@ public struct CommandFileHoverPreview: ViewModifier {
         // sizeThatFits includes NSTextFieldCell's horizontal padding, whereas
         // intrinsicContentSize omits it and wraps the final character onto a clipped line.
         let size = label.sizeThatFits(NSSize(width: maxWidth, height: .greatestFiniteMagnitude))
-        label.frame = CGRect(x: 10, y: 6, width: ceil(size.width), height: ceil(size.height))
-        let content = NSView(frame: CGRect(x: 0, y: 0, width: label.frame.width + 20, height: label.frame.height + 12))
+        let labelWidth = ceil(size.width)
+        let labelHeight = ceil(size.height)
+        // Any shorter and NSPopover squashes its left arrow against the rounded corners.
+        let contentHeight = max(46, labelHeight + 16)
+        label.frame = CGRect(x: 10, y: floor((contentHeight - labelHeight) / 2), width: labelWidth, height: labelHeight)
+        let content = NSView(frame: CGRect(x: 0, y: 0, width: labelWidth + 20, height: contentHeight))
         content.addSubview(label)
         return content
     }

@@ -140,7 +140,7 @@ final class FileHoverPreviewTests: XCTestCase {
         ]
 
         for name in samples {
-            let content = CommandFileHoverPreview.makeFileNamePopoverContent(for: name)
+            let content = CommandFileHoverPreview.makeFileNamePopoverContent(for: name, maxWidth: 260)
             let label = try XCTUnwrap(content.subviews.first as? NSTextField)
             XCTAssertEqual(label.stringValue, name)
             let cell = try XCTUnwrap(label.cell)
@@ -155,5 +155,20 @@ final class FileHoverPreviewTests: XCTestCase {
             XCTAssertGreaterThanOrEqual(content.frame.width, label.frame.width + 20)
             XCTAssertGreaterThanOrEqual(content.frame.height, label.frame.height + 12)
         }
+    }
+
+    func testFileNamePopoverGrowsWithTheNameAndStaysOneLineHigh() {
+        let names = ["a.md", "Lecture 1 - Introduction.pdf", String(repeating: "Long name ", count: 10) + ".pdf"]
+        let sizes = names.map { CommandFileHoverPreview.makeFileNamePopoverContent(for: $0, maxWidth: 1200).frame.size }
+        XCTAssertEqual(sizes.map(\.width), sizes.map(\.width).sorted())
+        XCTAssertLessThan(sizes[0].width, sizes[1].width)
+        XCTAssertGreaterThan(sizes[2].width, 400)
+        XCTAssertEqual(sizes.map(\.height), [46, 46, 46])
+    }
+
+    func testFileNameWidthIsLimitedByTheScreen() {
+        XCTAssertEqual(CommandFileHoverPreview.maxFileNameWidth(besideAnchorEndingAt: 250, screenMaxX: 1500), 1200)
+        XCTAssertEqual(CommandFileHoverPreview.maxFileNameWidth(besideAnchorEndingAt: 1450, screenMaxX: 1500), 260)
+        XCTAssertEqual(CommandFileHoverPreview.maxFileNameWidth(besideAnchorEndingAt: nil, screenMaxX: nil), 260)
     }
 }

@@ -65,7 +65,7 @@ elif [[ -n "${PREVIEW_BUILD_NUMBER:-}" ]]; then
     EXPLICIT_BUILD_NUMBER=true
 else
     APP_VERSION="${RAW_VERSION}"
-    BUILD_NUMBER="1"
+    BUILD_NUMBER="2"
     EXPLICIT_BUILD_NUMBER=false
 fi
 

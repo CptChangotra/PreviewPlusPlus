@@ -4,32 +4,35 @@ import XCTest
 final class WebsiteTests: XCTestCase {
     private let site = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-        .appendingPathComponent("website", isDirectory: true)
+        .appendingPathComponent("site", isDirectory: true)
 
     func testSiteAssetsResolveRelativeToThePagesProject() throws {
         let html = try String(contentsOf: site.appendingPathComponent("index.html"), encoding: .utf8)
-        let css = try String(contentsOf: site.appendingPathComponent("styles.css"), encoding: .utf8)
-        let references = html.matches(of: /(?:src|href)="([^"]+)"/).map { String($0.1) }
-        let fonts = css.matches(of: /url\(([^)]+)\)/).map { String($0.1) }
-        XCTAssertTrue(references.contains("styles.css"))
-        XCTAssertTrue(references.contains("site.js"))
+        let css = try String(contentsOf: site.appendingPathComponent("style.css"), encoding: .utf8)
+        let references = html.matches(of: /(?:src|href|poster)="([^"]+)"/).map { String($0.1) }
+        let srcsetRefs = html.matches(of: /(?:srcset|imagesrcset)="([^"]+)"/).flatMap { match in
+            match.1.split(separator: ",").compactMap { entry in
+                entry.trimmingCharacters(in: .whitespaces).split(separator: " ").first.map(String.init)
+            }
+        }
+        let fonts = css.matches(of: /url\(([^)]+)\)/).map { String($0.1).trimmingCharacters(in: CharacterSet(charactersIn: "\"'")) }
+        XCTAssertTrue(references.contains("style.css"))
+        XCTAssertTrue(references.contains("main.js"))
 
-        for path in Set(references + fonts) where !path.hasPrefix("https://") && !path.hasPrefix("#") {
+        for path in Set(references + srcsetRefs + fonts) where !path.hasPrefix("https://") && !path.hasPrefix("#") && !path.hasPrefix("data:") {
             let url = try XCTUnwrap(URL(string: path, relativeTo: site)?.standardizedFileURL)
             XCTAssertTrue(url.path.hasPrefix(site.path + "/"), "Outside Pages artifact: \(path)")
             XCTAssertTrue(FileManager.default.isReadableFile(atPath: url.path), "Missing site asset: \(path)")
         }
     }
 
-    func testDownloadForMacLeadsToHomebrewWithoutDownloadingAnArchive() throws {
+    func testInstallSectionIncludesHomebrewCommand() throws {
         let html = try String(contentsOf: site.appendingPathComponent("index.html"), encoding: .utf8)
-        XCTAssertNotNil(html.firstMatch(of: /<a [^>]*href="#install"[^>]*>[^\n]*?Download for Mac<\/a>/))
         let install = try XCTUnwrap(html.firstMatch(of: /<section id="install"[^>]*>((?s:.*?))<\/section>/))
         XCTAssertTrue(install.1.contains("brew install --cask cptchangotra/tap/previewplusplus"))
-        XCTAssertFalse(html.lowercased().contains(".zip"))
     }
 
-    func testNavigationAndTourTargetsExist() throws {
+    func testNavigationAndAnchorTargetsExist() throws {
         let html = try String(contentsOf: site.appendingPathComponent("index.html"), encoding: .utf8)
         let ids = html.matches(of: /\bid="([^"]+)"/).map { String($0.1) }
         XCTAssertEqual(ids.count, Set(ids).count)
@@ -38,33 +41,25 @@ final class WebsiteTests: XCTestCase {
         }
     }
 
-    func testEveryFeatureAndHeroImageHasATourCaptionAndFullSizeLink() throws {
+    func testTourStepsMatchScreenshotsInOrder() throws {
         let html = try String(contentsOf: site.appendingPathComponent("index.html"), encoding: .utf8)
-        let features = html.matches(of: /<figure id="[^"]+">/)
-        let slides = html.matches(of: /<a [^>]*href="assets\/[^"]+"[^>]*>\s*<img [^>]*data-caption="[^"]+"[^>]*>/)
-        XCTAssertFalse(features.isEmpty)
-        XCTAssertEqual(slides.count, features.count + 1)
-    }
-
-    func testWorkspaceIsTheFirstAndOnlySelectedFeature() throws {
-        let html = try String(contentsOf: site.appendingPathComponent("index.html"), encoding: .utf8)
-        let buttons = html.matches(of: /aria-pressed="(true|false)" aria-controls="([^"]+)"/)
-        XCTAssertEqual(buttons.first?.2, "workspace")
-        XCTAssertEqual(buttons.filter { $0.1 == "true" }.map { $0.2 }, ["workspace"])
-        XCTAssertEqual(buttons.map { $0.2 }, html.matches(of: /<figure id="([^"]+)">/).map { $0.1 })
+        let steps = html.matches(of: /data-step="([^"]+)"/).map { String($0.1) }
+        let shots = html.matches(of: /data-shot="([^"]+)"/).map { String($0.1) }
+        XCTAssertFalse(steps.isEmpty)
+        XCTAssertEqual(steps, shots)
     }
 
     func testComparisonHasOneResultPerAppInEveryRow() throws {
         let html = try String(contentsOf: site.appendingPathComponent("index.html"), encoding: .utf8)
         let headers = html.matches(of: /<th scope="col">([^<]+)<\/th>/).map { $0.1 }
-        XCTAssertEqual(headers, ["Feature", "Preview++", "Apple Preview", "Obsidian"])
-        let rows = html.matches(of: /<tr>\s*<th scope="row">([^<]+)<\/th>((?s:.*?))<\/tr>/)
+        XCTAssertEqual(headers, ["Preview++", "Apple Preview", "Obsidian"])
+        let rows = html.matches(of: /<tr[^>]*>\s*<th scope="row">([^<]+)<\/th>((?s:.*?))<\/tr>/)
         XCTAssertFalse(rows.isEmpty)
         for row in rows {
             let cells = row.2.matches(of: /<td>(.*?)<\/td>/)
-            XCTAssertEqual(cells.count, headers.count - 1, String(row.1))
+            XCTAssertEqual(cells.count, headers.count, String(row.1))
             for cell in cells {
-                XCTAssertNotNil(cell.1.wholeMatch(of: /<span role="img" aria-label="(?:Yes">✅|No">❌)<\/span>/), String(row.1))
+                XCTAssertNotNil(cell.1.wholeMatch(of: /<span class="(?:yes|no)" role="img" aria-label="(?:yes|no)">(?:✓|—)<\/span>/), String(row.1))
             }
         }
     }

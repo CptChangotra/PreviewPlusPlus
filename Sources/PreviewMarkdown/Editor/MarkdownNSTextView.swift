@@ -21,6 +21,8 @@ final class MarkdownNSTextView: VimTextView {
     override var editorController: MarkdownEditorController? { (delegate as? MarkdownEditorView.Coordinator)?.parent.controller }
     let lineIndex = LineIndex()
     var lineNumbers = MarkdownLineNumbers.off { didSet { if oldValue != lineNumbers { needsDisplay = true } } }
+    /// The size of plain body text. `font` is no substitute: it reports the first character's, often a large heading's.
+    var bodySize = CGFloat(MarkdownStyle.defaultSize) { didSet { if oldValue != bodySize { needsDisplay = true } } }
     private var inlineTitleLabel: MarkdownTitleField?
     private var copyRange: NSRange?
     private lazy var copyButton: NSButton = {

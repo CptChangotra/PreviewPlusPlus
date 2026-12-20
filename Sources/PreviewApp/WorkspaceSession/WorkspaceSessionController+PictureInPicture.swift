@@ -200,27 +200,85 @@ final class PictureInPicturePanel: NSPanel {
 }
 
 extension WorkspaceSessionController {
-    public var canShowPictureInPicture: Bool {
-        guard let tab = activeTab, documentLoadErrors[tab.id] == nil else { return false }
-        if tab.kind == .pdf { return pdfDocuments[tab.id]?.isLocked == false }
+    public func canShowPictureInPicture(for tabID: UUID) -> Bool {
+        guard let tab = tabs.first(where: { $0.id == tabID }), documentLoadErrors[tab.id] == nil else { return false }
+        if tab.kind == .pdf {
+            if let document = pdfDocuments[tab.id] { return !document.isLocked }
+            return true
+        }
         return tab.kind != .graph && tab.kind != .unsupported
+    }
+
+    public var canShowPictureInPicture: Bool {
+        guard let tab = activeTab else { return false }
+        return canShowPictureInPicture(for: tab.id)
+    }
+
+    func picture(for tabID: UUID) -> PictureInPicture? {
+        pictures.first { $0.liveTab?.id == tabID }
     }
 
     var activePicture: PictureInPicture? {
         guard let tab = activeTab else { return nil }
-        return pictures.first { $0.liveTab?.id == tab.id }
+        return picture(for: tab.id)
+    }
+
+    public func isTabInPicture(_ tabID: UUID) -> Bool { picture(for: tabID) != nil }
+
+    public func isFileInPicture(_ url: URL) -> Bool {
+        let stdPath = url.standardizedFileURL.path
+        return pictures.contains { URL(fileURLWithPath: $0.tab.filePath).standardizedFileURL.path == stdPath }
+    }
+
+    public func canShowPictureInPicture(for url: URL) -> Bool {
+        let stdPath = url.standardizedFileURL.path
+        if let existingTab = tabs.first(where: { URL(fileURLWithPath: $0.filePath).standardizedFileURL.path == stdPath }) {
+            return canShowPictureInPicture(for: existingTab.id)
+        }
+        let kind = DocumentKind.detect(for: url)
+        return kind != .graph && kind != .unsupported
+    }
+
+    /// Lifts a file into a floating window (opening a tab if needed without switching away), or closes it.
+    public func togglePictureInPicture(for url: URL) {
+        let stdPath = url.standardizedFileURL.path
+        if let existingTab = tabs.first(where: { URL(fileURLWithPath: $0.filePath).standardizedFileURL.path == stdPath }) {
+            togglePictureInPicture(for: existingTab.id)
+            return
+        }
+        if let existingPicture = pictures.first(where: { URL(fileURLWithPath: $0.tab.filePath).standardizedFileURL.path == stdPath }) {
+            closePicture(existingPicture.id)
+            return
+        }
+        let kind = DocumentKind.detect(for: url)
+        guard kind != .graph, kind != .unsupported else { return }
+        let previousActiveID = activeTab?.id
+        openFile(url, inNewTab: true)
+        if let openedTab = tabs.first(where: { URL(fileURLWithPath: $0.filePath).standardizedFileURL.path == stdPath }) {
+            if let previousActiveID, previousActiveID != openedTab.id {
+                selectTab(previousActiveID)
+            }
+            togglePictureInPicture(for: openedTab.id)
+        }
     }
 
     public var isActiveDocumentInPicture: Bool { activePicture != nil }
 
-    /// Lifts the active document into a floating window, or puts it back.
-    public func togglePictureInPicture() {
-        if let activePicture { return closePicture(activePicture.id) }
-        guard canShowPictureInPicture, let tab = activeTab else { return }
+    /// Lifts the given tab's document into a floating window, or puts it back.
+    public func togglePictureInPicture(for tabID: UUID) {
+        if let existing = picture(for: tabID) { return closePicture(existing.id) }
+        guard canShowPictureInPicture(for: tabID),
+              let tab = tabs.first(where: { $0.id == tabID }) else { return }
         loadDocumentIfNeeded(for: tab.id)
         let picture = PictureInPicture(tab: tab, session: self)
         pictures.append(picture)
         picture.show()
+    }
+
+    /// Lifts the active document into a floating window, or puts it back.
+    public func togglePictureInPicture() {
+        guard let tab = activeTab else { return }
+        togglePictureInPicture(for: tab.id)
     }
 
     func closePicture(_ id: UUID) {

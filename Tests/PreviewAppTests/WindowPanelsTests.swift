@@ -250,6 +250,45 @@ final class WindowPanelsTests: XCTestCase {
         XCTAssertEqual(session.pictures.count, 1)
     }
 
+    func testOpenBackgroundTabInPictureWithoutSwitchingActiveTab() throws {
+        open("Note.md")
+        open("Log.txt")
+        let note = session.tabs[0]
+        let log = session.tabs[1]
+        XCTAssertEqual(session.activeTab?.id, log.id)
+        XCTAssertTrue(session.canShowPictureInPicture(for: note.id))
+        XCTAssertFalse(session.isTabInPicture(note.id))
+
+        session.togglePictureInPicture(for: note.id)
+        XCTAssertEqual(session.activeTab?.id, log.id)
+        XCTAssertTrue(session.isTabInPicture(note.id))
+        XCTAssertFalse(session.isTabInPicture(log.id))
+        XCTAssertEqual(session.pictures.count, 1)
+        XCTAssertEqual(session.pictures.first?.tab.id, note.id)
+
+        session.togglePictureInPicture(for: note.id)
+        XCTAssertFalse(session.isTabInPicture(note.id))
+        XCTAssertTrue(session.pictures.isEmpty)
+    }
+
+    func testOpenUnopenedSidebarFileInPictureAndToggleOff() throws {
+        open("Note.md")
+        let note = try XCTUnwrap(session.activeTab)
+        let logURL = folder.appendingPathComponent("Log.txt")
+
+        XCTAssertTrue(session.canShowPictureInPicture(for: logURL))
+        XCTAssertFalse(session.isFileInPicture(logURL))
+
+        session.togglePictureInPicture(for: logURL)
+        XCTAssertEqual(session.activeTab?.id, note.id)
+        XCTAssertTrue(session.isFileInPicture(logURL))
+        XCTAssertEqual(session.pictures.count, 1)
+
+        session.togglePictureInPicture(for: logURL)
+        XCTAssertFalse(session.isFileInPicture(logURL))
+        XCTAssertTrue(session.pictures.isEmpty)
+    }
+
     func testChangeViewVisitsEveryPDFLayoutAndReturns() {
         open("Paper.pdf")
         let start = session.pdfDisplayMode

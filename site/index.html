@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Preview++ — close Preview, quit Obsidian. PDFs and notes in one Mac app</title>
+  <title>Preview++: The only annotation app you need.</title>
   <meta name="description" content="Annotate PDFs and write Markdown notes side by side in one native macOS app, with a built-in terminal. Free and open source.">
   <meta name="theme-color" content="#0a0a0a">
   <meta name="color-scheme" content="dark">
@@ -13,14 +13,14 @@
   <link rel="preload" as="image" type="image/png" imagesrcset="assets/hero-full-feat-900.png 900w, assets/hero-full-feat-1800.png 1800w" imagesizes="(min-width: 1140px) 1080px, 100vw">
   <link rel="stylesheet" href="style.css">
   <meta property="og:type" content="website">
-  <meta property="og:title" content="Preview++ — close Preview, quit Obsidian. PDFs and notes in one Mac app">
+  <meta property="og:title" content="Preview++: The only annotation app you need.">
   <meta property="og:description" content="Annotate PDFs and write Markdown notes side by side in one native macOS app, with a built-in terminal. Free and open source.">
   <meta property="og:url" content="https://cptchangotra.github.io/PreviewPlusPlus/">
   <meta property="og:image" content="https://cptchangotra.github.io/PreviewPlusPlus/assets/og.png">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="twitter:title" content="Preview++ — close Preview, quit Obsidian. PDFs and notes in one Mac app">
+  <meta name="twitter:title" content="Preview++: The only annotation app you need.">
   <meta name="twitter:description" content="Annotate PDFs and write Markdown notes side by side in one native macOS app, with a built-in terminal. Free and open source.">
   <meta name="twitter:image" content="https://cptchangotra.github.io/PreviewPlusPlus/assets/og.png">
   <script type="application/ld+json">
@@ -34,7 +34,7 @@
   <div class="aurora" aria-hidden="true"><i></i><i></i><i></i></div>
   <header>
     <nav aria-label="Main">
-      <a class="wordmark" href="#hero">Preview<b>++</b></a>
+      <a class="wordmark" href="#hero"><img src="assets/apple-touch-icon.png" width="31" height="31" alt="" aria-hidden="true"><span>Preview<b>++</b></span></a>
       <a class="extra" href="#tour">tour</a>
       <a class="extra" href="#sort">sort</a>
       <a class="extra" href="#ram">ram</a>
@@ -52,16 +52,17 @@
       <h1><span class="line"><span class="word"><span style="--i:0">Close</span></span> <span class="word"><span style="--i:1">Preview.</span></span></span> <span class="line"><span class="word"><span style="--i:2">Quit</span></span> <span class="word"><span style="--i:3">Obsidian.</span></span></span> <span class="line"><span class="word"><span style="--i:4">Use</span></span> <span class="word"><span style="--i:5">Preview++</span></span></span></h1>
       <p class="sub">Kill two birds with one arrow. Lighter, Faster and Prettier.<br><strong>Preview++</strong> marks up your PDFs and writes your notes in one window, with a terminal for your agents.</p>
       <div class="cta">
-        <div class="code term-code">
+        <div id="hero-install" class="code term-code">
           <p class="bar" aria-hidden="true"><i></i><i></i><i></i><span>zsh</span></p>
-          <div class="code-body"><pre><code id="hero-brew">brew trust --cask cptchangotra/tap/previewplusplus
+          <div class="code-body"><pre><span class="brew-comment">// requires <a href="https://brew.sh/">Homebrew</a></span>
+<code id="hero-brew">brew trust --cask cptchangotra/tap/previewplusplus
 brew install --cask cptchangotra/tap/previewplusplus</code></pre><button type="button" class="copy" data-copy="hero-brew" aria-label="copy the install command">copy</button></div>
         </div>
         <p class="facts">macOS 26.0+ · Apple Silicon and Intel · GPL-3.0-or-later · <a href="https://github.com/CptChangotra/PreviewPlusPlus">view on GitHub →</a></p>
       </div>
       <div class="stage3d">
         <div class="tilt"><img src="assets/hero-full-feat-900.png" srcset="assets/hero-full-feat-900.png 900w, assets/hero-full-feat-1800.png 1800w" sizes="(min-width: 1140px) 1080px, 100vw" width="1800" height="1169" alt="Preview++ in dark mode with the file list on the left, a textbook PDF with a floating hover preview in the middle, Claude Code in the terminal below, and the PDF tools panel on the right." fetchpriority="high"></div>
-        <p class="float f1" aria-hidden="true"><kbd>⌘</kbd><kbd>\</kbd> split</p>
+        <p class="float f1" aria-hidden="true"><kbd>⌃</kbd><kbd>Tab</kbd><kbd>S</kbd> split</p>
         <p class="float f2" aria-hidden="true"><kbd>⌘</kbd><kbd>J</kbd> terminal</p>
         <p class="float f3" aria-hidden="true"><kbd>⌃</kbd><kbd>⌘</kbd><kbd>C</kbd> quote with source</p>
       </div>
@@ -73,7 +74,7 @@ brew install --cask cptchangotra/tap/previewplusplus</code></pre><button type="b
       <div class="stage">
         <h2 id="merge-title"><span class="before">Six apps for<br>one assignment?</span><span class="after">Make it<br><em>one.</em></span></h2>
         <div class="field">
-          <ul class="chaos"><li style="--x:-30;--y:-24;--r:-8"><p aria-hidden="true"><i></i><i></i><i></i></p><b>PDF viewer</b><span>to read the slides</span></li><li style="--x:28;--y:-27;--r:7"><p aria-hidden="true"><i></i><i></i><i></i></p><b>notes app</b><span>to write it down</span></li><li style="--x:-34;--y:17;--r:6"><p aria-hidden="true"><i></i><i></i><i></i></p><b>e-book reader</b><span>for the textbook</span></li><li style="--x:31;--y:14;--r:-6"><p aria-hidden="true"><i></i><i></i><i></i></p><b>terminal</b><span>for the assignment</span></li><li style="--x:-9;--y:31;--r:-3"><p aria-hidden="true"><i></i><i></i><i></i></p><b>PDF merger</b><span>to stitch handouts</span></li><li style="--x:10;--y:-9;--r:4"><p aria-hidden="true"><i></i><i></i><i></i></p><b>file manager</b><span>to find it all again</span></li></ul>
+          <ul class="chaos"><li style="--x:-30;--y:-24;--r:-8"><p aria-hidden="true"><i></i><i></i><i></i></p><div class="chaos-row"><img src="assets/icon-preview.png" width="44" height="44" alt="" aria-hidden="true" loading="lazy" decoding="async"><div><b>PDF viewer</b><span>to read the slides</span></div></div></li><li style="--x:28;--y:-27;--r:7"><p aria-hidden="true"><i></i><i></i><i></i></p><div class="chaos-row"><img src="assets/icon-notes.png" width="44" height="44" alt="" aria-hidden="true" loading="lazy" decoding="async"><div><b>notes app</b><span>to write it down</span></div></div></li><li style="--x:-34;--y:17;--r:6"><p aria-hidden="true"><i></i><i></i><i></i></p><div class="chaos-row"><img src="assets/icon-books.png" width="44" height="44" alt="" aria-hidden="true" loading="lazy" decoding="async"><div><b>e-book reader</b><span>for the textbook</span></div></div></li><li style="--x:31;--y:14;--r:-6"><p aria-hidden="true"><i></i><i></i><i></i></p><div class="chaos-row"><img src="assets/icon-terminal.png" width="44" height="44" alt="" aria-hidden="true" loading="lazy" decoding="async"><div><b>terminal</b><span>for the agents</span></div></div></li><li style="--x:-9;--y:31;--r:-3"><p aria-hidden="true"><i></i><i></i><i></i></p><div class="chaos-row"><img src="assets/icon-safari.png" width="44" height="44" alt="" aria-hidden="true" loading="lazy" decoding="async"><div><b>PDF merger</b><span>to stitch handouts</span></div></div></li><li style="--x:10;--y:-9;--r:4"><p aria-hidden="true"><i></i><i></i><i></i></p><div class="chaos-row"><img src="assets/icon-finder.png" width="44" height="44" alt="" aria-hidden="true" loading="lazy" decoding="async"><div><b>file manager</b><span>to find it all again</span></div></div></li></ul>
           <div class="one"><img src="assets/light-900.webp" srcset="assets/light-900.webp 900w, assets/light-1800.webp 1800w" sizes="(min-width: 1100px) 900px, 100vw" width="1800" height="1088" alt="An illustrated PDF about Saturn beside field notes, with EPUB and JSON tabs and the tools panel, in light mode." loading="lazy" decoding="async"></div>
         </div>
       </div>
@@ -94,7 +95,7 @@ brew install --cask cptchangotra/tap/previewplusplus</code></pre><button type="b
     <section id="tour" aria-labelledby="tour-title">
       <h2 id="tour-title">One window.<br>Watch it work.</h2>
       <div class="tour">
-        <div class="steps"><article class="step" data-step="pip"><h3>Peek. Float. Stay put.</h3><p>Hold ⌘ over a note to preview it. Float your slides in a corner, drag them anywhere and keep scrolling.</p><p class="keys"><kbd>⌃</kbd><kbd>⌘</kbd><kbd>P</kbd></p></article><article class="step" data-step="epub"><h3>Slides left. Book right.</h3><p>Lecture PDFs and EPUBs share one window, with your place kept in both.</p><p class="keys"><kbd>⌘</kbd><kbd>\</kbd></p></article><article class="step" data-step="agent"><h3>Your agent, right beside the page.</h3><p>Put the terminal on the right and ask a coding agent about the slide you are reading.</p><p class="keys"><kbd>⌥</kbd><kbd>⌘</kbd><kbd>J</kbd></p></article><article class="step" data-step="switcher"><h3>Twelve tabs. Zero panic.</h3><p>Hold Control, tap Tab, and see what you are about to land on. Or stand your tabs up vertically.</p><p class="keys"><kbd>⌃</kbd><kbd>Tab</kbd><span></span><kbd>⌥</kbd><kbd>5</kbd></p></article><article class="step" data-step="keys"><h3>Forgot the shortcut?</h3><p>Press ⌘K and type what you want to do. Every shortcut, one searchable list.</p><p class="keys"><kbd>⌘</kbd><kbd>K</kbd></p></article><article class="step" data-step="ask"><h3>Stuck? Ask your AI.</h3><p>One button copies the text with its page numbers and opens ChatGPT, Claude or Gemini. Nothing is sent until you paste. No API key.</p></article><article class="step" data-step="claude"><h3>Wanna micromanage everything? 😂 You got it!</h3><p>Files on the left, tools on the right, Claude Code along the bottom.</p><p class="keys"><kbd>⌘</kbd><kbd>J</kbd></p></article><article class="step" data-step="raycast"><h3>Jump in from Raycast.</h3><p>Search your workspaces and groups and open one without touching the mouse.</p></article></div>
+        <div class="steps"><article class="step" data-step="pip"><h3>Peek. Float. Stay put.</h3><p>Hold ⌘ over a note to preview it. Float your slides in a corner, drag them anywhere and keep scrolling.</p><p class="keys"><kbd>⌃</kbd><kbd>⌘</kbd><kbd>P</kbd></p></article><article class="step" data-step="epub"><h3>Slides left. Book right.</h3><p>Lecture PDFs and EPUBs share one window, with your place kept in both.</p><p class="keys"><kbd>⌃</kbd><kbd>Tab</kbd><kbd>S</kbd></p></article><article class="step" data-step="agent"><h3>Your agent, right beside the page.</h3><p>Put the terminal on the right and ask a coding agent about the slide you are reading.</p><p class="keys"><kbd>⌥</kbd><kbd>⌘</kbd><kbd>J</kbd></p></article><article class="step" data-step="switcher"><h3>Twelve tabs. Zero panic.</h3><p>Hold Control, tap Tab, and see what you are about to land on. Or stand your tabs up vertically.</p><p class="keys"><kbd>⌃</kbd><kbd>Tab</kbd><span></span><kbd>⌥</kbd><kbd>5</kbd></p></article><article class="step" data-step="keys"><h3>Forgot the shortcut?</h3><p>Press ⌘K and type what you want to do. Every shortcut, one searchable list.</p><p class="keys"><kbd>⌘</kbd><kbd>K</kbd></p></article><article class="step" data-step="ask"><h3>Stuck? Ask your AI.</h3><p>No AI subscription or API key? Preview++ copies the context so you can paste it into any free chatbot.</p></article><article class="step" data-step="claude"><h3>Wanna micromanage everything? 😂 You got it!</h3><p>Files on the left, tools on the right, Claude Code along the bottom.</p><p class="keys"><kbd>⌘</kbd><kbd>J</kbd></p></article><article class="step" data-step="raycast"><h3>Jump in from Raycast.</h3><p>Search your workspaces and groups and open one without touching the mouse.</p></article></div>
         <div class="screen">
           <div class="lens"><figure class="shot" data-shot="pip" style="--zoom:1;--origin:35% 65%"><img src="assets/pip-900.webp" srcset="assets/pip-900.webp 900w, assets/pip-1800.webp 1800w" sizes="(min-width: 960px) 760px, 100vw" width="1800" height="1130" alt="A textbook with a hover preview of a note and lecture slides floating in the corner." loading="lazy" decoding="async"></figure><figure class="shot" data-shot="epub" style="--zoom:1;--origin:45% 45%"><img src="assets/epub-900.webp" srcset="assets/epub-900.webp 900w, assets/epub-1800.webp 1800w" sizes="(min-width: 960px) 760px, 100vw" width="1800" height="1130" alt="Lecture slides about orbits beside the novel Flatland, between the file list and the tools." loading="lazy" decoding="async"></figure><figure class="shot" data-shot="agent" style="--zoom:1;--origin:100% 40%"><img src="assets/agent-900.webp" srcset="assets/agent-900.webp 900w, assets/agent-1800.webp 1800w" sizes="(min-width: 960px) 760px, 100vw" width="1800" height="1130" alt="Lecture slides with Claude Code ready in the right-hand terminal." loading="lazy" decoding="async"></figure><figure class="shot" data-shot="switcher" style="--zoom:1.3;--origin:45% 35%"><img src="assets/switcher-900.webp" srcset="assets/switcher-900.webp 900w, assets/switcher-1800.webp 1800w" sizes="(min-width: 960px) 760px, 100vw" width="1800" height="1130" alt="The tab switcher listing lecture PDFs and an EPUB with a preview." loading="lazy" decoding="async"></figure><figure class="shot" data-shot="keys" style="--zoom:1.4;--origin:42% 12%"><img src="assets/keys-900.webp" srcset="assets/keys-900.webp 900w, assets/keys-1800.webp 1800w" sizes="(min-width: 960px) 760px, 100vw" width="1800" height="1130" alt="Searching the shortcut list for split." loading="lazy" decoding="async"></figure><figure class="shot" data-shot="ask" style="--zoom:1.7;--origin:92% 6%"><img src="assets/ask-900.webp" srcset="assets/ask-900.webp 900w, assets/ask-1800.webp 1800w" sizes="(min-width: 960px) 760px, 100vw" width="1800" height="1130" alt="A popover asking where to ask: ChatGPT, Claude or Gemini." loading="lazy" decoding="async"></figure><figure class="shot" data-shot="claude" style="--zoom:1;--origin:50% 100%"><img src="assets/claude-900.webp" srcset="assets/claude-900.webp 900w, assets/claude-1800.webp 1800w" sizes="(min-width: 960px) 760px, 100vw" width="1800" height="1130" alt="Both side panels open around a note, with Claude Code in a terminal below." loading="lazy" decoding="async"></figure><figure class="shot" data-shot="raycast" style="--zoom:1;--origin:50% 50%"><img src="assets/raycast-900.webp" srcset="assets/raycast-900.webp 900w, assets/raycast-1800.webp 1800w" sizes="(min-width: 960px) 760px, 100vw" width="1800" height="1125" alt="Raycast listing Preview++ workspaces and groups." loading="lazy" decoding="async"></figure></div>
           <div class="progress" aria-hidden="true"><i></i></div>
@@ -111,6 +112,26 @@ brew install --cask cptchangotra/tap/previewplusplus</code></pre><button type="b
         <figure class="video"><video muted autoplay loop playsinline preload="metadata" poster="assets/order-poster.webp" width="1280" height="868" aria-label="Pages in the grid are dragged into a new order."><source src="assets/order.mp4" type="video/mp4"></video><button type="button" class="play" hidden>pause</button></figure></article>
       <article class="trick"><div><h3>Todo. Doing. Done.</h3><p>Tag a file with one shortcut, then show only what still needs you.</p><p class="keys"><kbd>⌘</kbd><kbd>⇧</kbd><kbd>1</kbd><span></span><kbd>2</kbd><kbd>3</kbd></p></div>
         <figure class="video"><video muted autoplay loop playsinline preload="metadata" poster="assets/tags-poster.webp" width="1280" height="868" aria-label="Files are tagged and the sidebar is filtered by Todo, Doing and Done."><source src="assets/tags.mp4" type="video/mp4"></video><button type="button" class="play" hidden>pause</button></figure></article>
+    </section>
+
+    <!-- ram:start -->
+    <section id="ram" aria-labelledby="ram-title">
+      <h2 id="ram-title">Same files open.<br><em>42% less RAM.</em></h2>
+      <ul class="bars"><li class="ours"><span>Preview++</span><b>151.2 MB</b><i style="--w:0.582"></i></li><li class="theirs"><span>Obsidian</span><b>259.8 MB</b><i style="--w:1.000"></i></li></ul>
+      <p class="fine">Apple M4 Pro, 24 GB, macOS 26.7.4. Same 5 files, 60 s idle, median of 3, total memory footprint including helper processes. Default settings, no plugins. <a href="https://github.com/CptChangotra/PreviewPlusPlus/tree/main/promo/bench">Run it yourself</a>.</p>
+    </section>
+    <!-- ram:end -->
+
+    <section id="cli">
+      <h2>Pipe your PDFs<br>into anything.</h2>
+      <p class="lead"><code>ppp</code> ships inside the app. Your scripts and agents read the same files you do.</p>
+      <div class="term">
+        <p class="bar" aria-hidden="true"><i></i><i></i><i></i><span>zsh</span></p>
+        <pre><code id="typed">ppp list Algorithms
+ppp read Databases/queries.txt
+ppp ocr scan.pdf
+ppp annotations Algorithms.pdf | jq -r '.[].text'</code></pre>
+      </div>
     </section>
 
     <section id="who" aria-labelledby="who-title">
@@ -139,31 +160,11 @@ brew install --cask cptchangotra/tap/previewplusplus</code></pre><button type="b
       </div>
     </section>
 
-    <section id="cli">
-      <h2>Pipe your PDFs<br>into anything.</h2>
-      <p class="lead"><code>ppp</code> ships inside the app. Your scripts and agents read the same files you do.</p>
-      <div class="term">
-        <p class="bar" aria-hidden="true"><i></i><i></i><i></i><span>zsh</span></p>
-        <pre><code id="typed">ppp list Algorithms
-ppp read Databases/queries.txt
-ppp ocr scan.pdf
-ppp annotations Algorithms.pdf | jq -r '.[].text'</code></pre>
-      </div>
-    </section>
-
     <section id="more" aria-labelledby="more-title">
       <h2 id="more-title">And it keeps going.</h2>
       <ul class="tiles"><li class="tile wide"><h3>Knowledge graph</h3><p>[[wikilinks]], backlinks and a live graph that shows how your courses connect.</p></li><li class="tile "><h3>True redaction</h3><p>Export a copy with the marked text actually removed.</p></li><li class="tile "><h3>On-device OCR</h3><p>Search scanned handouts. Nothing is uploaded.</p></li><li class="tile "><h3>⌘-hover to peek</h3><p>Hold ⌘ over a linked note or sidebar file. No tab switch.</p></li><li class="tile "><h3>Sign and paste</h3><p>Drop in your signature, images and ruled or grid pages.</p></li><li class="tile wide"><h3>Workspaces that remember</h3><p>One per course. Reopen it and your tabs, splits and place are still there.</p></li><li class="tile "><h3>Vim, if you want it</h3><p>Motions across notes and text. PDFs scroll with H J K L.</p></li><li class="tile "><h3>Find anything</h3><p>⌘⇧F searches the whole workspace.</p></li><li class="tile "><h3>todo · doing · done</h3><p>Tag files and see what is left before the deadline.</p></li></ul>
       <p class="pick">Every workspace gets a colour. Try one on this page. <span class="dots"><button type="button" class="dot" style="--c:214 143 77" data-colour="214 143 77" aria-label="Orange workspace colour" aria-pressed="false"></button><button type="button" class="dot" style="--c:209 122 148" data-colour="209 122 148" aria-label="Pink workspace colour" aria-pressed="false"></button><button type="button" class="dot" style="--c:148 122 199" data-colour="148 122 199" aria-label="Purple workspace colour" aria-pressed="false"></button><button type="button" class="dot" style="--c:77 143 204" data-colour="77 143 204" aria-label="Blue workspace colour" aria-pressed="false"></button><button type="button" class="dot" style="--c:87 166 168" data-colour="87 166 168" aria-label="Teal workspace colour" aria-pressed="false"></button><button type="button" class="dot" style="--c:97 166 122" data-colour="97 166 122" aria-label="Green workspace colour" aria-pressed="true"></button><button type="button" class="dot" style="--c:209 184 87" data-colour="209 184 87" aria-label="Yellow workspace colour" aria-pressed="false"></button></span></p>
     </section>
-
-    <!-- ram:start -->
-    <section id="ram" aria-labelledby="ram-title">
-      <h2 id="ram-title">Same files open.<br><em>42% less RAM.</em></h2>
-      <ul class="bars"><li class="ours"><span>Preview++</span><b>151.2 MB</b><i style="--w:0.582"></i></li><li class="theirs"><span>Obsidian</span><b>259.8 MB</b><i style="--w:1.000"></i></li></ul>
-      <p class="fine">Apple M4 Pro, 24 GB, macOS 26.7.4. Same 5 files, 60 s idle, median of 3, total memory footprint including helper processes. Default settings, no plugins. <a href="https://github.com/CptChangotra/PreviewPlusPlus/tree/main/promo/bench">Run it yourself</a>.</p>
-    </section>
-    <!-- ram:end -->
 
     <section id="compare" aria-labelledby="compare-title">
       <h2 id="compare-title">Why keep two<br>half-answers?</h2>
@@ -178,7 +179,8 @@ ppp annotations Algorithms.pdf | jq -r '.[].text'</code></pre>
 
     <section id="install">
       <h2>Two lines.<br>Then study.</h2>
-      <div class="code"><pre><code id="install-brew">brew trust --cask cptchangotra/tap/previewplusplus
+      <div class="code"><pre><span class="brew-comment">// requires <a href="https://brew.sh/">Homebrew</a></span>
+<code id="install-brew">brew trust --cask cptchangotra/tap/previewplusplus
 brew install --cask cptchangotra/tap/previewplusplus</code></pre><button type="button" class="copy" data-copy="install-brew" aria-label="copy the install commands">copy</button></div>
       <p><a href="https://github.com/CptChangotra/PreviewPlusPlus/releases/download/v2.0.0/PreviewPlusPlus-v2.0.0-macos.zip">download the .zip</a> / <a href="https://github.com/CptChangotra/PreviewPlusPlus/releases/tag/v2.0.0">release 2.0.0</a></p>
       <p class="fine">Requires macOS 26.0 (Tahoe) or newer (Universal Apple Silicon + Intel) and <a href="https://brew.sh/">Homebrew</a>.</p>

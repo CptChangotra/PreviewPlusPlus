@@ -61,6 +61,8 @@ final class LineIndex {
 extension MarkdownNSTextView {
     static let gutterInset: CGFloat = 44
 
+    var lineNumberSize: CGFloat { (bodySize * 0.72).rounded() }
+
     /// `NSRulerView` would sit at the window's edge, far from a centred column, so the numbers are drawn in the column's own margin.
     func drawLineNumbers(in rect: NSRect) {
         guard lineNumbers != .off, isEditable, let layout = layoutManager, let container = textContainer, let storage = textStorage else { return }
@@ -68,7 +70,7 @@ extension MarkdownNSTextView {
         guard rect.minX < origin.x else { return }
         let starts = lineIndex.starts(in: text)
         let current = LineIndex.line(of: vim?.blockCursor ?? selectedRange().location, in: starts)
-        let size = ((font?.pointSize ?? 16) * 0.72).rounded()
+        let size = lineNumberSize
         let contrast = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
         let usual = NSFont.monospacedDigitSystemFont(ofSize: size, weight: .regular)
 
@@ -120,6 +122,7 @@ extension MarkdownNSTextView {
     func applyEditorOptions(_ style: MarkdownStyle) {
         if style.lineNumbers != .off { lineIndex.follow(textStorage) }
         lineNumbers = style.lineNumbers
+        bodySize = style.size
         let inset = style.lineNumbers == .off ? 24 : Self.gutterInset
         if textContainerInset.width != inset { textContainerInset.width = inset }
         setVim(style.vim)

@@ -233,6 +233,15 @@ struct FileContextMenu: View {
                 session.openFileInSplitPane(fileURL)
             }
 
+            let inPiP = session.isFileInPicture(fileURL)
+            Button(
+                inPiP ? "Close PiP" : "Open in PiP",
+                systemImage: inPiP ? "pip.exit" : "pip.enter"
+            ) {
+                session.togglePictureInPicture(for: fileURL)
+            }
+            .disabled(!inPiP && !session.canShowPictureInPicture(for: fileURL))
+
             Button("Open in New Window (Solo)", systemImage: "macwindow.badge.plus") {
                 coordinator.openInNewIndependentWindow(fileURL, from: session)
             }
@@ -452,6 +461,15 @@ struct TabContextMenu: View {
                 session.equalizeSplitPaneSizes(in: groupID)
             }
         }
+
+        let inPiP = session.isTabInPicture(tab.id)
+        Button(
+            inPiP ? "Close PiP" : "Open in PiP",
+            systemImage: inPiP ? "pip.exit" : "pip.enter"
+        ) {
+            session.togglePictureInPicture(for: tab.id)
+        }
+        .disabled(!inPiP && !session.canShowPictureInPicture(for: tab.id))
 
         Button("Open in New Window (Solo)", systemImage: "macwindow.badge.plus") {
             coordinator.openInNewIndependentWindow(tab.fileURL, from: session)

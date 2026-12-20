@@ -2,7 +2,7 @@
 
 All notable changes to **Preview++** are documented in this file.
 
-## [2.0] - 20-12-2026 (Build 1)
+## [2.0] - 20-12-2026 (Build 2)
 
 ### Your documents, your agents, one window
 - **Terminal (`⌘J`)**: A real terminal opens right under your document, already in your workspace folder. Click the new terminal button above your document, or press `⌥⌘T` for another tab.
@@ -26,6 +26,7 @@ All notable changes to **Preview++** are documented in this file.
 
 ### Less switching between apps
 - **Picture in Picture (`⌃⌘P`)**: Keep your lecture slides in a small floating window while you work in another app. You can scroll and resize it.
+- **New in Build 2**: Open Picture in Picture from the right-click menu of a file or tab. The full file name popup has a cleaner shape.
 - **Split panes by dragging**: Pull a tab to the left or right side of your document to read both side by side. In `⌃Tab`, press `S` to split or `W` to close.
 
 ### Easier PDFs
