@@ -26,12 +26,12 @@ section { scroll-margin-top: 80px; padding: 120px 24px; max-width: 1240px; margi
 #demo, #sort, #cli, #more, #install { background: var(--bg2); box-shadow: 0 0 0 100vmax var(--bg2); clip-path: inset(0 -100vmax); }
 .hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 
+/* The glow stays still: drifting it made Safari recomposite three screen-sized layers every frame, idle or not. */
 .aurora { position: fixed; inset: 0; z-index: -1; overflow: hidden; pointer-events: none; }
-.aurora i { position: absolute; width: 70vmax; height: 70vmax; border-radius: 50%; background: radial-gradient(closest-side, rgb(var(--rgb) / .12), transparent); animation: drift 22s ease-in-out infinite alternate; }
+.aurora i { position: absolute; width: 70vmax; height: 70vmax; border-radius: 50%; background: radial-gradient(closest-side, rgb(var(--rgb) / .12), transparent); }
 .aurora i:nth-child(1) { top: -30vmax; left: -15vmax; }
-.aurora i:nth-child(2) { top: 20vh; right: -35vmax; animation-duration: 29s; animation-delay: -9s; }
-.aurora i:nth-child(3) { bottom: -45vmax; left: 15vw; animation-duration: 35s; animation-delay: -17s; }
-@keyframes drift { to { transform: translate3d(12vmax, 9vmax, 0) scale(1.25); } }
+.aurora i:nth-child(2) { top: 20vh; right: -35vmax; }
+.aurora i:nth-child(3) { bottom: -45vmax; left: 15vw; }
 
 header { position: fixed; top: 12px; left: 12px; right: 12px; z-index: 20; display: flex; justify-content: center; }
 nav { display: flex; align-items: center; gap: 22px; padding: 8px 8px 8px 20px; border: 1px solid var(--red-d); border-radius: 99px; background: rgba(19,9,9,.82); -webkit-backdrop-filter: blur(24px) saturate(1.6); backdrop-filter: blur(24px) saturate(1.6); font: 13px var(--mono); white-space: nowrap; }
