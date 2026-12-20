@@ -94,6 +94,10 @@ kbd { font: 700 18px var(--mono); min-width: 44px; padding: 8px 10px; text-align
 .lens { position: relative; aspect-ratio: 16 / 10; border-radius: 22px; overflow: hidden; border: 1px solid var(--red-d); background: var(--bg2); box-shadow: 0 40px 100px rgba(0,0,0,.6), 0 0 80px rgb(var(--rgb) / .14); }
 .shot { position: absolute; inset: 0; opacity: 0; transition: opacity .5s; }
 .shot img { width: 100%; height: 100%; object-fit: contain; transform-origin: var(--origin); transition: transform 1.4s cubic-bezier(.65,0,.2,1); }
+.shot .video, .shot video { width: 100%; height: 100%; max-width: none; }
+.shot video { object-fit: contain; border: 0; border-radius: 0; box-shadow: none; }
+.js .shot:not(.on) { visibility: hidden; }
+.js .shot { transition: opacity .5s, visibility .5s; }
 .shot:first-child { opacity: 1; }
 .js .shot:first-child { opacity: 0; }
 .js .shot.on { opacity: 1; }
