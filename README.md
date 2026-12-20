@@ -41,23 +41,23 @@ Obsidian lacks PDF annotation, ships ~525 MiB of Electron overhead, and requires
 
 <table>
   <tr>
-    <td align="center" width="50%">
-      <img src="resources/readme/workspace_view.png" alt="Workspace & PDF Study View" width="100%" /><br />
-      <sub><strong>Workspace View</strong> — Numbered workspaces, status filters, PDF reader &amp; inspector</sub>
+    <td align="center" valign="top" width="50%">
+      <img src="resources/readme/tour/ai_terminal.png" alt="Terminal, AI and CLI" height="240" /><br />
+      <sub><strong>Terminal, Agents and CLI</strong> — Make use of the in-built CLI to work with your agents</sub>
     </td>
-    <td align="center" width="50%">
-      <img src="resources/readme/pdf_viewer.png" alt="Independent Window & PDF Annotation" width="100%" /><br />
-      <sub><strong>Independent PDF Viewer</strong> — Outline, freehand ink &amp; markup tools</sub>
+    <td align="center" valign="top" width="50%">
+      <img src="resources/readme/tour/tab-switcher.webp" alt="Ctrl+Tab Switcher when you have too many tabs open up" height="240" /><br />
+      <sub><strong>Ctrl+Tab Switcher</strong> — When you have too many tabs open up</sub>
     </td>
   </tr>
   <tr>
-    <td align="center" width="50%">
-      <img src="resources/readme/md_viewer.png" alt="Markdown Editor & Live LaTeX Preview" width="100%" /><br />
-      <sub><strong>Markdown &amp; Live LaTeX Preview</strong> — Syntax highlighting alongside WebKit math</sub>
+    <td align="center" valign="top" width="50%">
+      <img src="website/assets/pip_full.png" alt="Hover over & Picture-in-Picture to save context switches" height="240" /><br />
+      <sub><strong>Hover over &amp; Picture-in-Picture</strong> — Save time and say goodbye to Context Switching!</sub>
     </td>
-    <td align="center" width="50%">
-      <img src="resources/readme/split_pane.png" alt="Side-by-Side Split Panes & Subdivided Tabs" width="100%" /><br />
-      <sub><strong>Split Panes</strong> — Subdivided split tabs, draggable dividers &amp; side-by-side notes</sub>
+    <td align="center" valign="top" width="50%">
+      <img src="resources/readme/tour/dark-mode.webp" alt="Side-by-Side Split Panes & Subdivided Tabs" height="240" /><br />
+      <sub><strong>Split Panes + PDF + Markdown</strong> — Annotate your PDFs and write your Markdown notes side by side in one window!</sub>
     </td>
   </tr>
 </table>
