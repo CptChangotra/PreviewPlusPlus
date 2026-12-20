@@ -210,6 +210,66 @@ addEventListener("keydown", event => {
   }
 });
 
+// Vim motions, like the app's: j/k step through the showcases, d/u or Ctrl+D/U half a page, gg/G top and bottom,
+// J/K next and previous section, / or : opens the jump palette.
+const sections = $$("main > section");
+let pendingG = 0, stepTarget = 0, stepAt = -Infinity;
+// Every resting place on the page: each section, each tour step, and the merged state of the six-apps scroll.
+function stops() {
+  const y = element => element.getBoundingClientRect().top + scrollY;
+  const centred = element => y(element) + element.offsetHeight / 2 - innerHeight / 2;
+  const list = [];
+  for (const section of sections) {
+    if (section.id === "tour") {
+      list.push(y(section), ...steps.map(centred));
+    } else if (section.id === "merge") {
+      list.push(y(section), y(section) + 0.75 * (section.offsetHeight - innerHeight));
+    } else {
+      list.push(y(section));
+    }
+  }
+  list.push(root.scrollHeight - innerHeight);
+  return list.map(Math.round).sort((a, b) => a - b);
+}
+// One showcase per press. A press mid-scroll continues from where the last one is heading.
+function step(direction) {
+  const from = performance.now() - stepAt < 700 ? stepTarget : scrollY;
+  const all = stops();
+  const next = direction > 0 ? all.find(top => top > from + 4) : all.findLast(top => top < from - 4);
+  if (next === undefined) return;
+  stepTarget = next;
+  stepAt = performance.now();
+  scrollTo({ top: next, behavior: "smooth" });
+}
+addEventListener("keydown", event => {
+  const target = event.target;
+  const pageKey = event.ctrlKey && (event.key === "d" || event.key === "u");
+  if (event.metaKey || event.altKey || (event.ctrlKey && !pageKey) || palette.open
+      || target.closest("input, textarea, select, [contenteditable]")) return;
+  const page = innerHeight / 2;
+  const scroll = top => scrollBy({ top, behavior: "auto" });
+  const hop = direction => {
+    const tops = sections.map(section => section.getBoundingClientRect().top);
+    const index = direction > 0 ? tops.findIndex(top => top > 8) : tops.findLastIndex(top => top < -8);
+    sections[index]?.scrollIntoView();
+  };
+  const isSecondG = event.key === "g" && performance.now() - pendingG < 600;
+  pendingG = event.key === "g" && !isSecondG ? performance.now() : 0;
+  switch (event.key) {
+    case "j": step(1); break;
+    case "k": step(-1); break;
+    case "d": scroll(page); break;
+    case "u": scroll(-page); break;
+    case "g": if (isSecondG) scrollTo({ top: 0, behavior: "auto" }); else return; break;
+    case "G": scrollTo({ top: root.scrollHeight, behavior: "auto" }); break;
+    case "J": hop(1); break;
+    case "K": hop(-1); break;
+    case "/": case ":": openPalette(); break;
+    default: return;
+  }
+  event.preventDefault();
+});
+
 // Reading progress, and six loose windows collapsing into one as you scroll.
 const merge = $("#merge");
 const clamp = value => Math.min(Math.max(value, 0), 1);
