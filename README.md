@@ -56,7 +56,7 @@ Obsidian lacks PDF annotation, ships ~525 MiB of Electron overhead, and requires
       <sub><strong>Hover over &amp; Picture-in-Picture</strong> — Save time and say goodbye to Context Switching!</sub>
     </td>
     <td align="center" valign="top" width="50%">
-      <img src="resources/readme/tour/dark-mode.webp" alt="Side-by-Side Split Panes & Subdivided Tabs" height="240" /><br />
+      <img src="resources/readme/tour/split.webp" alt="Side-by-Side Split Panes & Subdivided Tabs" height="240" /><br />
       <sub><strong>Split Panes + PDF + Markdown</strong> — Annotate your PDFs and write your Markdown notes side by side in one window!</sub>
     </td>
   </tr>
