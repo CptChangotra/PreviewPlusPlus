@@ -83,6 +83,41 @@ final class EPUBReaderNavigationTests: XCTestCase {
         XCTAssertEqual(finalOffset, 120)
     }
 
+    @MainActor
+    func testReaderReportsTheSelectedTextAndWhenItIsCleared() async throws {
+        _ = NSApplication.shared
+        let chapter = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID()).xhtml")
+        defer { try? FileManager.default.removeItem(at: chapter) }
+        try """
+        <html xmlns="http://www.w3.org/1999/xhtml"><head><title>Selection</title></head>
+        <body><p id="a">First words.</p><p id="b">Second words.</p></body></html>
+        """.write(to: chapter, atomically: true, encoding: .utf8)
+
+        let coordinator = EPUBWebView.Coordinator()
+        let config = WKWebViewConfiguration()
+        coordinator.configure(config.userContentController)
+        let webView = WKWebView(frame: CGRect(x: 0, y: 0, width: 720, height: 480), configuration: config)
+        defer { EPUBWebView.dismantleNSView(webView, coordinator: coordinator) }
+        let loaded = expectation(description: "XHTML loaded")
+        let observer = ChapterLoadObserver(coordinator: coordinator, didFinish: { loaded.fulfill() })
+        webView.navigationDelegate = observer
+        webView.loadFileURL(chapter, allowingReadAccessTo: chapter)
+        await fulfillment(of: [loaded], timeout: 15)
+
+        // Moving straight from one selection to another must report the new text too.
+        for (script, expected) in [
+            ("getSelection().selectAllChildren(document.getElementById('a')); 0", "First words."),
+            ("getSelection().selectAllChildren(document.getElementById('b')); 0", "Second words."),
+            ("getSelection().removeAllRanges(); 0", "")
+        ] {
+            let reported = expectation(description: "Reported “\(expected)”")
+            reported.assertForOverFulfill = false
+            coordinator.onSelectedTextChanged = { if $0 == expected { reported.fulfill() } }
+            _ = try await webView.evaluateJavaScript(script)
+            await fulfillment(of: [reported], timeout: 5)
+        }
+    }
+
     func testOPFPackageParserExtractsMetadataAndChapters() throws {
         let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("opf-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: tmp, withIntermediateDirectories: true)

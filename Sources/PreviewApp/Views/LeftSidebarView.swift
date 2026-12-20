@@ -44,6 +44,9 @@ struct LeftSidebarView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .scrollContentBackground(.hidden)
+        .overlay(alignment: .top) {
+            if session.isSidebarFocused { FocusedPaneLine(color: session.headerColor.swiftUIColor) }
+        }
         .onChange(of: session.workspace.rootURL) { _, _ in
             session.pendingSidebarDraft = nil
             session.renamingSidebarPath = nil
@@ -70,11 +73,11 @@ struct LeftSidebarView: View {
                 } label: {
                     Image(systemName: space.symbolName)
                         .font(.system(size: 10, weight: isActive ? .semibold : .regular))
-                        .foregroundStyle(isActive ? session.workspace.color.swiftUIColor : .secondary)
+                        .foregroundStyle(isActive ? session.headerColor.swiftUIColor.readableLabel : .secondary)
                         .frame(width: 26, height: 24)
                         .background(
-                            RoundedRectangle(cornerRadius: 7, style: .continuous)
-                                .fill(isActive ? session.workspace.color.swiftUIColor.opacity(0.18) : AppSurfaceColors.sidebarButtonFill)
+                            RoundedRectangle(cornerRadius: ChromeButton.cornerRadius, style: .continuous)
+                                .fill(isActive ? session.headerColor.swiftUIColor.opacity(ChromeButton.selectedFillOpacity) : AppSurfaceColors.sidebarButtonFill)
                         )
                         .contentShape(Rectangle())
                 }
@@ -166,11 +169,8 @@ struct LeftSidebarView: View {
                         SidebarInlineDraftRow(draft: draft, depth: 0, session: session)
                             .id(draft.id)
                     }
-                    ForEach(session.fileTree.filter(\.isDirectory)) { node in
-                        FileTreeRow(node: node, depth: 0, session: session, dropTargetFrames: dropTargetFrames)
-                    }
-                    ForEach(session.fileTree.filter { !$0.isDirectory }) { node in
-                        FileTreeRow(node: node, depth: 0, session: session, dropTargetFrames: dropTargetFrames)
+                    ForEach(session.visibleSidebarRows()) { row in
+                        FileTreeRow(node: row.node, depth: row.depth, session: session, dropTargetFrames: dropTargetFrames)
                     }
                 }
                 .padding(.vertical, 8)
@@ -204,8 +204,13 @@ struct LeftSidebarView: View {
             }
             .onChange(of: session.revealScrollTargetPath) { _, path in
                 guard let path else { return }
-                withAnimation(.easeOut(duration: 0.16)) {
-                    reader.scrollTo(path, anchor: .center)
+                if session.isSidebarFocused {
+                    // Stepping with Vim's keys scrolls only as far as needed.
+                    reader.scrollTo(path)
+                } else {
+                    withAnimation(.easeOut(duration: 0.16)) {
+                        reader.scrollTo(path, anchor: .center)
+                    }
                 }
                 session.revealScrollTargetPath = nil
             }
@@ -242,18 +247,33 @@ struct LeftSidebarView: View {
 
             Spacer()
 
+            if session.isWorkspaceGraphEnabled {
+                Button {
+                    session.openGraphTab()
+                } label: {
+                    Image(systemName: "point.3.connected.trianglepath.dotted")
+                        .font(.system(size: 12))
+                        .foregroundStyle(AppSurfaceColors.headerIcon)
+                        .frame(width: 20, height: 20, alignment: .center)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Graph View")
+                .help("Graph View (⌘⌥⇧G)")
+            }
+
             if session.activeGroup == nil {
                 Button {
                     session.requestNewGroup()
                 } label: {
                     Image(systemName: "t.square")
                         .font(.system(size: 12))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(AppSurfaceColors.headerIcon)
                         .offset(y: 1)
                         .frame(width: 20, height: 20, alignment: .center)
                         .contentShape(Rectangle())
                 }
-                .buttonStyle(.borderless)
+                .buttonStyle(.plain)
                 .frame(width: 20, height: 20, alignment: .center)
                 .help("New Group")
             } else {
@@ -262,11 +282,11 @@ struct LeftSidebarView: View {
                 } label: {
                     Image(systemName: "plus")
                         .font(.system(size: 11.5))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(AppSurfaceColors.headerIcon)
                         .frame(width: 20, height: 20, alignment: .center)
                         .contentShape(Rectangle())
                 }
-                .buttonStyle(.borderless)
+                .buttonStyle(.plain)
                 .help("Add File to Group (⌘O)")
 
                 Button {
@@ -274,11 +294,11 @@ struct LeftSidebarView: View {
                 } label: {
                     Image(systemName: "arrow.uturn.left")
                         .font(.system(size: 11))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(AppSurfaceColors.headerIcon)
                         .frame(width: 20, height: 20, alignment: .center)
                         .contentShape(Rectangle())
                 }
-                .buttonStyle(.borderless)
+                .buttonStyle(.plain)
                 .help("Exit Group")
             }
 
@@ -287,22 +307,22 @@ struct LeftSidebarView: View {
             } label: {
                 Image(systemName: "square.and.pencil")
                     .font(.system(size: 12))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(AppSurfaceColors.headerIcon)
                     .frame(width: 20, height: 20, alignment: .center)
                     .contentShape(Rectangle())
             }
-            .buttonStyle(.borderless)
-            .help("New Document (.md or .pdf) (⌘N)")
+            .buttonStyle(.plain)
+            .help("New Document (.md or .pdf) (⌘⌥N)")
 
             if session.activeGroup == nil {
                 Button(action: startFolderDraft) {
                     Image(systemName: "folder.badge.plus")
                         .font(.system(size: 12))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(AppSurfaceColors.headerIcon)
                         .frame(width: 20, height: 20, alignment: .center)
                         .contentShape(Rectangle())
                 }
-                .buttonStyle(.borderless)
+                .buttonStyle(.plain)
                 .disabled(session.workspace.rootURL == nil || session.permissionDeniedFolderURL != nil)
                 .accessibilityLabel("New Folder")
                 .help("New Folder")
@@ -326,26 +346,13 @@ struct LeftSidebarView: View {
     }
 
     private func filterChip(title: String, tag: DocumentTag?) -> some View {
-        let isSelected = session.uiState.activeTagFilter == tag
-        return Button {
+        ChromeButton(
+            title: title,
+            isSelected: session.uiState.activeTagFilter == tag,
+            tint: tag?.swiftUIColor
+        ) {
             session.setTagFilter(tag)
-        } label: {
-            Text(title)
-                .font(.system(size: 10.5, weight: isSelected ? .semibold : .regular))
-                .padding(.horizontal, 7)
-                .padding(.vertical, 3)
-                .frame(maxWidth: .infinity)
-                .background(
-                    RoundedRectangle(cornerRadius: 6, style: .continuous)
-                        .fill(
-                            isSelected
-                                ? (tag?.swiftUIColor.opacity(0.22) ?? AppSurfaceColors.sidebarButtonHoverFill)
-                                : AppSurfaceColors.sidebarButtonFill
-                        )
-                )
-                .foregroundStyle(isSelected ? (tag?.swiftUIColor ?? .primary) : .secondary)
         }
-        .buttonStyle(.plain)
     }
 
     private var emptyFolderState: some View {

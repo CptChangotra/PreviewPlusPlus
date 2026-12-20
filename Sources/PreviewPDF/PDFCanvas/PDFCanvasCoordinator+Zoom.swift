@@ -75,8 +75,12 @@ extension PDFCanvasView.Coordinator {
         return layoutChanged
     }
 
+    private static func fitArea(of pdfView: PDFView) -> CGSize {
+        (pdfView as? InteractivePDFView)?.unobscuredSize ?? pdfView.bounds.size
+    }
+
     func viewportNeedsRefit(for pdfView: PDFView) -> Bool {
-        let size = pdfView.bounds.size
+        let size = Self.fitArea(of: pdfView)
         guard size.width > 40, size.height > 40 else { return false }
         return abs(size.width - lastFittedViewportSize.width) >= 1.0
             || abs(size.height - lastFittedViewportSize.height) >= 1.0
@@ -94,9 +98,9 @@ extension PDFCanvasView.Coordinator {
         guard let page = overridePage ?? currentPageForFit(in: pdfView) else { return nil }
         let size = Self.displayedSize(of: page, in: pdfView)
         // Use pdfView.bounds.size (not clipView.bounds.size) so scrollbar appearance never triggers feedback jitter.
-        let viewport = pdfView.bounds.size
+        let viewport = Self.fitArea(of: pdfView)
         guard viewport.width > 40, viewport.height > 40 else { return nil }
-        let scrollerReserve: CGFloat = NSScroller.preferredScrollerStyle == .legacy ? 15.0 : 0.0
+        let scrollerReserve: CGFloat = NSScroller.preferredScrollerStyle == .legacy ? ThinScroller.width : 0.0
         let twoUp = (pdfView.displayMode == .twoUp || pdfView.displayMode == .twoUpContinuous)
 
         guard let fitWidth = AutoFitCalculator.fitWidthScale(
@@ -142,7 +146,8 @@ extension PDFCanvasView.Coordinator {
     }
 
     private func captureScrollAnchor(in pdfView: PDFView) -> (page: PDFPage, ratioY: CGFloat)? {
-        let topY = pdfView.isFlipped ? (pdfView.bounds.minY + 4) : (pdfView.bounds.maxY - 4)
+        let inset = (pdfView as? InteractivePDFView)?.topInset ?? 0
+        let topY = pdfView.isFlipped ? (pdfView.bounds.minY + inset + 4) : (pdfView.bounds.maxY - inset - 4)
         let topPoint = NSPoint(x: pdfView.bounds.midX, y: topY)
         guard let anchorPage = pdfView.page(for: topPoint, nearest: true) ?? pdfView.currentPage else { return nil }
         let pageBounds = anchorPage.bounds(for: pdfView.displayBox)
@@ -174,7 +179,7 @@ extension PDFCanvasView.Coordinator {
               let metrics = computeFitMetrics(for: pdfView, page: page) else { return }
         let target = (mode == .fitWidth) ? metrics.fitWidthScale : metrics.fitHeightScale
         let anchor = mode == .fitWidth ? captureScrollAnchor(in: pdfView) : nil
-        lastFittedViewportSize = pdfView.bounds.size
+        lastFittedViewportSize = Self.fitArea(of: pdfView)
         lastFittedPageSize = Self.displayedSize(of: page, in: pdfView)
         lastObservedZoomMode = mode
         lastProgrammaticScale = target
@@ -202,7 +207,7 @@ extension PDFCanvasView.Coordinator {
         guard parent.zoomMode.isFitMode,
               let page = currentPageForFit(in: pdfView),
               let metrics = computeFitMetrics(for: pdfView, page: page) else { return }
-        lastFittedViewportSize = pdfView.bounds.size
+        lastFittedViewportSize = Self.fitArea(of: pdfView)
         lastFittedPageSize = Self.displayedSize(of: page, in: pdfView)
 
         let mode = parent.zoomMode
@@ -288,7 +293,7 @@ extension PDFCanvasView.Coordinator {
         }
         needsOpenZoom = false
         let target = resolvedMode == .fitPage ? scale : AutoFitCalculator.clampScale(scale)
-        lastFittedViewportSize = pdfView.bounds.size
+        lastFittedViewportSize = Self.fitArea(of: pdfView)
         lastFittedPageSize = Self.displayedSize(of: page, in: pdfView)
         lastObservedZoomMode = resolvedMode
         lastProgrammaticScale = target
@@ -369,7 +374,7 @@ extension PDFCanvasView.Coordinator {
     @objc func handleFrameChange(_ notification: Notification) {
         guard !isApplyingAutoFit, let pdfView = notification.object as? PDFView else { return }
         guard !(isLiveResizing || pdfView.inLiveResize) else { return }
-        let newSize = pdfView.bounds.size
+        let newSize = Self.fitArea(of: pdfView)
         guard newSize.width > 40, newSize.height > 40 else { return }
         if needsOpenZoom {
             applyOpenZoomIfNeeded(to: pdfView)

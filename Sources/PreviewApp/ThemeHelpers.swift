@@ -1,13 +1,17 @@
 import AppKit
 import PreviewCore
+import PreviewMarkdown
 import SwiftUI
 
 enum AppGlassLayout {
-    static let windowPadding: CGFloat = 8
-    static let islandGap: CGFloat = 8
-    static let headerHeight: CGFloat = 42
+    static let windowPadding: CGFloat = 6
+    static let islandGap: CGFloat = 6
+    static let headerHeight: CGFloat = 34
     static let islandCornerRadius: CGFloat = 14
     static let workspaceIslandShape = RoundedRectangle(cornerRadius: 10, style: .circular)
+    /// The pills floating over the top of the document: their margin above, height, and gap below.
+    static let toolbarMargin: CGFloat = 8
+    static let toolbarInset = toolbarMargin + ToolbarGlassPill.height + 6
     static let trafficLightInset = CGPoint(x: 14, y: headerHeight / 2)
 }
 
@@ -16,28 +20,22 @@ enum AppSurfaceColors {
     // Hierarchy:
     // - windowCanvasBackground: neutral canvas behind floating islands
     // - contentIslandBackground / focusedTabFill: seamless join between focused tab & content
-    // - unfocusedTabFill: muted, midway between focusedTabFill and sidebarButtonFill
+    // - tabStripTrackBackground: neutral grey darker than the content. Only the focused tab is filled,
+    //   so it reads as one piece with the document below it
     // - sidebarButtonFill: most muted (used inside glass sidebars & inspector)
     private static let lightWindowCanvasRGB: (r: CGFloat, g: CGFloat, b: CGFloat) = (0.918, 0.916, 0.906)
     private static let darkWindowCanvasRGB:  (r: CGFloat, g: CGFloat, b: CGFloat) = (0.072, 0.074, 0.080)
 
-    static let lightMiddleCanvasRGB: (r: CGFloat, g: CGFloat, b: CGFloat) = (0.992, 0.985, 0.968)
-    static let darkMiddleCanvasRGB:  (r: CGFloat, g: CGFloat, b: CGFloat) = (0.132, 0.134, 0.140)
-
-    private static let lightTabTrackRGB: (r: CGFloat, g: CGFloat, b: CGFloat) = (0.886, 0.888, 0.878)
-    private static let darkTabTrackRGB:  (r: CGFloat, g: CGFloat, b: CGFloat) = (0.088, 0.090, 0.096)
-
-    private static let lightUnfocusedTabRGB: (r: CGFloat, g: CGFloat, b: CGFloat) = (0.951, 0.948, 0.931)
-    private static let darkUnfocusedTabRGB:  (r: CGFloat, g: CGFloat, b: CGFloat) = (0.110, 0.112, 0.118)
-
-    private static let lightUnfocusedTabHoverRGB: (r: CGFloat, g: CGFloat, b: CGFloat) = (0.969, 0.967, 0.951)
-    private static let darkUnfocusedTabHoverRGB:  (r: CGFloat, g: CGFloat, b: CGFloat) = (0.121, 0.123, 0.130)
+    private static let lightTabTrackRGB: (r: CGFloat, g: CGFloat, b: CGFloat) = (0.838, 0.837, 0.832)
+    private static let darkTabTrackRGB:  (r: CGFloat, g: CGFloat, b: CGFloat) = (0.046, 0.047, 0.051)
 
     static let lightSidePanelRGB:    (r: CGFloat, g: CGFloat, b: CGFloat) = (0.963, 0.956, 0.938)
     static let darkSidePanelRGB:     (r: CGFloat, g: CGFloat, b: CGFloat) = (0.112, 0.114, 0.120)
 
     static let sidebarLabel = Color.primary.opacity(0.68)
     static let sidebarLabelHovered = Color.primary.opacity(0.92)
+    /// The small buttons beside a panel's title, as strong as the icons in the floating pills.
+    static let headerIcon = Color.primary.opacity(0.8)
     static let sidebarMetadata = Color.primary.opacity(0.50)
 
     static let windowCanvasBackground = NSColor(name: nil) { appearance in
@@ -49,12 +47,7 @@ enum AppSurfaceColors {
 
     static let contentIslandBackground = middleCanvasBackground
 
-    static let middleCanvasBackground = NSColor(name: nil) { appearance in
-        let c = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-            ? darkMiddleCanvasRGB
-            : lightMiddleCanvasRGB
-        return NSColor(calibratedRed: c.r, green: c.g, blue: c.b, alpha: 1.0)
-    }
+    static let middleCanvasBackground = MarkdownStyle.background
 
     static let tabStripTrackBackground = NSColor(name: nil) { appearance in
         let c = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
@@ -64,20 +57,6 @@ enum AppSurfaceColors {
     }
 
     static let focusedTabFill = Color(nsColor: contentIslandBackground)
-
-    static let unfocusedTabFill = Color(nsColor: NSColor(name: nil) { appearance in
-        let c = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-            ? darkUnfocusedTabRGB
-            : lightUnfocusedTabRGB
-        return NSColor(calibratedRed: c.r, green: c.g, blue: c.b, alpha: 1.0)
-    })
-
-    static let unfocusedTabHoverFill = Color(nsColor: NSColor(name: nil) { appearance in
-        let c = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-            ? darkUnfocusedTabHoverRGB
-            : lightUnfocusedTabHoverRGB
-        return NSColor(calibratedRed: c.r, green: c.g, blue: c.b, alpha: 1.0)
-    })
 
     static let sidebarButtonFill = Color(nsColor: NSColor(name: nil) { appearance in
         let isDark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
@@ -105,26 +84,27 @@ enum AppSurfaceColors {
         return NSColor(calibratedRed: c.r, green: c.g, blue: c.b, alpha: 1.0)
     }
 
-    static let islandBorderStroke = Color(nsColor: NSColor(name: nil) { appearance in
-        let isDark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-        let highContrast = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
-        let alpha: CGFloat = highContrast ? 0.30 : (isDark ? 0.12 : 0.10)
-        return isDark
-            ? NSColor(calibratedWhite: 1.0, alpha: alpha)
-            : NSColor(calibratedWhite: 0.0, alpha: alpha)
-    })
+    static let islandBorderStroke = ToolbarGlassPill.hairline
 
+    /// The line along the bottom of the tab strip, which rises around the focused tab. It is opaque so it keeps the
+    /// same grey over the dark strip as over the document; a translucent one fades there.
     static let tabOutlineStroke = Color(nsColor: NSColor(name: nil) { appearance in
         let isDark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
         let highContrast = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
-        let alpha: CGFloat = highContrast ? 0.32 : (isDark ? 0.14 : 0.12)
-        return isDark
-            ? NSColor(calibratedWhite: 1.0, alpha: alpha)
-            : NSColor(calibratedWhite: 0.0, alpha: alpha)
+        return NSColor(calibratedWhite: isDark ? (highContrast ? 0.50 : 0.30) : (highContrast ? 0.50 : 0.74), alpha: 1)
     })
+
+    /// Laid over glass, which a `Glass` tint can only lighten in dark mode. The tab strip has just enough to keep the
+    /// focused tab apart; the full-screen bar lies over the document and needs more to stay readable.
+    static func tabStripShade(isFullScreen: Bool, isInactive: Bool) -> Color {
+        // Glass turns lighter in an inactive window, in dark mode lighter than the focused tab.
+        if isFullScreen { fullScreenBarShade } else { Color(nsColor: tabStripTrackBackground).opacity(isInactive ? 0.6 : 0.25) }
+    }
+    static let fullScreenBarShade = Color(nsColor: tabStripTrackBackground).opacity(0.75)
 }
 
 struct SearchPaletteOverlay<Content: View>: View {
+    var width = SearchPaletteSurface.width
     let onDismiss: () -> Void
     @ViewBuilder let content: () -> Content
 
@@ -135,12 +115,32 @@ struct SearchPaletteOverlay<Content: View>: View {
                 .onTapGesture(perform: onDismiss)
 
             content()
-                .frame(maxWidth: SearchPaletteSurface.width)
+                .frame(maxWidth: width)
                 .modifier(SearchPaletteSurface())
                 .shadow(color: .black.opacity(0.24), radius: 28, y: 12)
                 .padding(.horizontal, 12)
                 .padding(.top, 76)
         }
+    }
+}
+
+/// A key and what it does, for the bottom row of a palette.
+struct PaletteHint: View {
+    let keys: String
+    let label: String
+
+    var body: some View {
+        HStack(spacing: 4) {
+            Text(keys)
+                .font(.caption2.monospaced().weight(.medium))
+                .padding(.horizontal, 5)
+                .padding(.vertical, 1.5)
+                .background(Color.primary.opacity(0.07), in: RoundedRectangle(cornerRadius: 4))
+            Text(label)
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+        }
+        .fixedSize()
     }
 }
 
@@ -184,7 +184,7 @@ extension DocumentTag {
     }
 }
 
-/// Monochrome file-type glyphs for compact navigation controls.
+/// File-type glyphs for compact navigation controls: monochrome unless given a tint.
 struct FileTypeIconView: View {
     let kind: DocumentKind
     let fileExtension: String
@@ -261,6 +261,9 @@ struct KeycapShortcutView: View {
         let modifiers = shortcut.prefix { "⌘⇧⌥⌃".contains($0) }
         let key = shortcut.dropFirst(modifiers.count)
         let label = key.hasPrefix(" + ") ? key.dropFirst(3) : key
+        // Keys pressed one after the other, such as Vim's "G G", get a cap each.
+        let sequence = label.split(separator: " ").map(String.init)
+        if sequence.count > 1, sequence.allSatisfy({ $0.count == 1 }) { return modifiers.map(String.init) + sequence }
         return modifiers.map(String.init) + (label.isEmpty ? [] : [String(label)])
     }
 
@@ -278,10 +281,12 @@ struct KeycapTokenChip: View {
     let token: String
     let isActive: Bool
 
+    @Environment(\.chromeTint) private var chromeTint
+
     var body: some View {
-        let fg: Color = isActive ? Color.accentColor : Color.secondary.opacity(0.85)
-        let bg: Color = isActive ? Color.accentColor.opacity(0.16) : Color.primary.opacity(0.055)
-        let border: Color = isActive ? Color.accentColor.opacity(0.35) : Color.primary.opacity(0.08)
+        let fg: Color = isActive ? chromeTint.readableLabel : Color.secondary.opacity(0.85)
+        let bg: Color = isActive ? chromeTint.opacity(0.16) : Color.primary.opacity(0.055)
+        let border: Color = isActive ? chromeTint.opacity(0.35) : Color.primary.opacity(0.08)
 
         tokenContent
             .foregroundStyle(fg)

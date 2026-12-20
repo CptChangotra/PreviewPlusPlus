@@ -57,6 +57,49 @@ final class WorkspaceLinkingIntegrationTests: XCTestCase {
         XCTAssertNil(session.independentFileNotice)
     }
 
+    func testCommandHoverOverALinkPreviewsItsFile() async throws {
+        let (session, app, dir, root) = try makeSessionWithWorkspace()
+        defer { withExtendedLifetime(app) {}; try? FileManager.default.removeItem(at: dir) }
+        let target = root.appendingPathComponent("Target.md")
+        try Data("# Target".utf8).write(to: target)
+        let source = "Intro\n\nSee [[Target#Part|the note]] and [[Missing]] or [plain](Target.md).\n\n```\n[[Target]]\n```\n"
+        let note = root.appendingPathComponent("Note.md")
+        try Data(source.utf8).write(to: note)
+        session.openFile(note, inNewTab: true, allowOutsideWorkspacePrompt: false)
+        let tab = try XCTUnwrap(session.activeTab)
+        let index = try XCTUnwrap(session.activeLinkIndex)
+        for _ in 0..<100 where index.isIndexing || session.resolveMarkdownLinkMeta(target: "Target", isWikilink: true, for: tab.id).isResolved == false {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+
+        for readOnly in [false, true] {
+            let editor = MarkdownEditorView(
+                text: .constant(source), readOnly: readOnly, resolveLinkMeta: session.makeMarkdownLinkMetaResolver(for: tab.id)
+            )
+            let coordinator = editor.makeCoordinator()
+            let view = editor.makeConfiguredTextView(coordinator: coordinator)
+            coordinator.textView = view
+            view.frame = NSRect(x: 0, y: 0, width: 700, height: 500)
+            coordinator.applyHighlighting(to: view, cursor: 0)
+            func middle(of text: String, from start: Int = 0) throws -> CGPoint {
+                let all = source as NSString
+                let range = all.range(of: text, range: NSRange(location: start, length: all.length - start))
+                let layout = try XCTUnwrap(view.layoutManager), container = try XCTUnwrap(view.textContainer)
+                let rect = layout.boundingRect(forGlyphRange: layout.glyphRange(forCharacterRange: range, actualCharacterRange: nil), in: container)
+                return CGPoint(x: rect.midX + view.textContainerOrigin.x, y: rect.midY + view.textContainerOrigin.y)
+            }
+            let hit = try XCTUnwrap(coordinator.linkedFile(at: try middle(of: "the note")))
+            XCTAssertEqual(hit.url.resolvingSymlinksInPath(), target.resolvingSymlinksInPath())
+            XCTAssertTrue(hit.rect.contains(try middle(of: "the note")))
+            XCTAssertNotNil(coordinator.linkedFile(at: try middle(of: "plain")))
+            XCTAssertNil(coordinator.linkedFile(at: try middle(of: "Missing")), "there is no file to show")
+            XCTAssertNil(coordinator.linkedFile(at: try middle(of: "Intro")))
+            XCTAssertNil(coordinator.linkedFile(at: CGPoint(x: 690, y: try middle(of: "the note").y)), "beside the text")
+            let code = (source as NSString).range(of: "```").location
+            XCTAssertNil(coordinator.linkedFile(at: try middle(of: "[[Target]]", from: code)), "code is not a link")
+        }
+    }
+
     func testMissingWikilinkCannotCreateNoteThroughOutsideFolderAlias() throws {
         let (session, coordinator, dir, root) = try makeSessionWithWorkspace()
         defer {

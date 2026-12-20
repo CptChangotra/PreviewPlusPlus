@@ -257,8 +257,8 @@ struct FileContextMenu: View {
 
         if kind == .markdown, let openTab {
             Button(
-                session.markdownViewMode(for: openTab.id) == .preview ? "Switch to Source View" : "Toggle Preview / Source",
-                systemImage: "eye"
+                session.markdownViewMode(for: openTab.id) == .readOnly ? "Switch to Edit View" : "Switch to Read Only",
+                systemImage: session.markdownViewMode(for: openTab.id) == .readOnly ? "pencil" : "book"
             ) {
                 session.selectTab(openTab.id)
                 session.cycleMarkdownViewMode()
@@ -471,7 +471,7 @@ struct TabContextMenu: View {
 
         if tab.kind == .markdown {
             Divider()
-            Button("Cycle View Mode (Edit / Split / Preview)", systemImage: "eye") {
+            Button("Toggle Edit / Read Only", systemImage: "book") {
                 session.selectTab(tab.id)
                 session.cycleMarkdownViewMode()
             }

@@ -51,6 +51,14 @@ extension WorkspaceSessionController {
         controller.onUndoStateChanged = { [weak self] in
             self?.notifyUndoStateChanged()
         }
+        controller.onCodeCopied = { [weak self] in
+            self?.showStatus("Copied to clipboard!")
+        }
+        controller.onFindRequest = { [weak self] in self?.openFind() }
+        controller.onFindStep = { [weak self] step in step > 0 ? self?.findNext() : self?.findPrevious() }
+        controller.onTagClick = { [weak self] name, view, rect in
+            self?.showNotes(tagged: name, from: view, at: rect, in: tabID)
+        }
         markdownControllers[tabID] = controller
         return controller
     }
@@ -87,7 +95,8 @@ extension WorkspaceSessionController {
     }
 
     func insertMarkdownAttachments(urls: [URL], imageData: Data?, into tabID: UUID) -> String? {
-        guard let tab = tabs.first(where: { $0.id == tabID }),
+        guard markdownViewMode(for: tabID) == .edit,
+              let tab = tabs.first(where: { $0.id == tabID }),
               tab.kind == .markdown else { return nil }
         guard isTabInsideWorkspace(tab), let rootURL = workspace.rootURL else {
             presentIndependentFileNotice(for: tab.fileURL)
@@ -145,7 +154,8 @@ extension WorkspaceSessionController {
         in textView: NSTextView,
         for tabID: UUID
     ) {
-        guard let tab = tabs.first(where: { $0.id == tabID }), tab.kind == .markdown else { return }
+        guard markdownViewMode(for: tabID) == .edit, textView.isEditable,
+              let tab = tabs.first(where: { $0.id == tabID }), tab.kind == .markdown else { return }
         guard isTabInsideWorkspace(tab), let rootURL = workspace.rootURL else {
             presentIndependentFileNotice(for: tab.fileURL)
             return
@@ -246,24 +256,6 @@ extension WorkspaceSessionController {
         }
     }
 
-    public func handleRenderedMarkdownImageDrop(urls: [URL], imageData: Data?, for tabID: UUID) {
-        guard let linkText = insertMarkdownAttachments(urls: urls, imageData: imageData, into: tabID) else { return }
-        if let tv = markdownController(for: tabID).textView {
-            let current = tv.string
-            let prefix = current.isEmpty || current.hasSuffix("\n") ? "" : "\n\n"
-            let endRange = NSRange(location: (current as NSString).length, length: 0)
-            tv.insertText(prefix + linkText, replacementRange: endRange)
-            updateMarkdownText(tv.string, for: tabID)
-        } else {
-            let current = markdownTexts[tabID] ?? ""
-            let prefix = current.isEmpty || current.hasSuffix("\n") ? "" : "\n\n"
-            updateMarkdownText(current + prefix + linkText, for: tabID)
-        }
-        if let tab = tabs.first(where: { $0.id == tabID }) {
-            activeLinkIndex?.updateFile(at: tab.fileURL, overrideMarkdownText: markdownTexts[tabID])
-        }
-    }
-
     public func pasteMarkdownImages(
         _ payloads: [ImagePastePayload],
         insertionRange: NSRange,
@@ -271,7 +263,7 @@ extension WorkspaceSessionController {
         for tabID: UUID,
         date: Date = Date()
     ) {
-        guard !payloads.isEmpty,
+        guard markdownViewMode(for: tabID) == .edit, textView?.isEditable != false, !payloads.isEmpty,
               let tab = tabs.first(where: { $0.id == tabID }),
               tab.kind == .markdown else { return }
 
@@ -414,8 +406,19 @@ extension WorkspaceSessionController {
         tabs.first(where: { $0.id == tabID })?.markdownLayout ?? defaultMarkdownViewMode
     }
 
+    var canEditActiveMarkdown: Bool {
+        guard let tab = activeTab, tab.kind == .markdown else { return false }
+        return markdownViewMode(for: tab.id) == .edit && markdownControllers[tab.id]?.textView?.isEditable != false
+    }
+
+    var activeMarkdownIsReadOnly: Bool {
+        guard let tab = activeTab, tab.kind == .markdown else { return false }
+        return markdownViewMode(for: tab.id) == .readOnly
+    }
+
     public func setMarkdownViewMode(_ mode: MarkdownViewMode, for tabID: UUID) {
         guard let index = tabs.firstIndex(where: { $0.id == tabID }) else { return }
+        if mode == .readOnly, activeTab?.id == tabID { armedMarkdownFormat = nil }
         tabs[index].markdownLayout = mode
         persistTabsAndUI()
     }
@@ -435,7 +438,7 @@ extension WorkspaceSessionController {
 
     public func cycleMarkdownViewMode(by delta: Int = 1) {
         guard let tab = activeTab, tab.kind == .markdown else { return }
-        let order: [MarkdownViewMode] = [.edit, .split, .preview]
+        let order = MarkdownViewMode.allCases
         let current = markdownViewMode(for: tab.id)
         let currentIndex = order.firstIndex(of: current) ?? 0
         let nextIndex = ((currentIndex + delta) % order.count + order.count) % order.count
@@ -486,7 +489,7 @@ extension WorkspaceSessionController {
     }
 
     public func triggerMarkdownFormat(_ format: MarkdownArmedFormat) {
-        guard let markdownController = activeMarkdownController else { return }
+        guard canEditActiveMarkdown, let markdownController = activeMarkdownController else { return }
         if markdownController.hasSelection {
             markdownController.applyArmedFormat(format)
             armedMarkdownFormat = nil
@@ -515,7 +518,7 @@ extension WorkspaceSessionController {
             }
             return
         }
-        guard tab.kind == .markdown else { return }
+        guard canEditActiveMarkdown else { return }
         let current = markdownTexts[tab.id] ?? ""
         let binding = Binding<String>(
             get: { [weak self] in self?.markdownTexts[tab.id] ?? current },
@@ -531,7 +534,6 @@ extension WorkspaceSessionController {
         case .heading(let heading):
             revealMarkdownHeading(heading, in: tabID)
         case .task(let task):
-            if markdownViewMode(for: tabID) == .preview { setMarkdownViewMode(.split, for: tabID) }
             markdownController(for: tabID).revealTextMatch(NSRange(location: task.markerLocation - 1, length: 3))
         }
     }

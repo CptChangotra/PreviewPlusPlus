@@ -14,31 +14,23 @@ struct WorkspaceWindowView: View {
     @Environment(\.accessibilityReduceMotion) var reduceMotion
     @Environment(\.accessibilityReduceTransparency) var reduceTransparency
     @Environment(\.colorScheme) var colorScheme
+    @AppStorage("markdown.breadcrumb") var showMarkdownBreadcrumb = true
     @AppStorage(PDFPageAppearance.defaultsKey) var pdfPageAppearance = PDFPageAppearance.defaultAppearance
     @Bindable var session: WorkspaceSessionController
 
     @State var showNewWorkspaceSheet = false
     @FocusState var isFindFieldFocused: Bool
-    @State var isHoveringFullScreenTop = false
-    @State var isHoveringFullScreenEdge = false
-    @State var isHoveringFullScreenToolbar = false
-    @State var isHoveringFullScreenTabList = false
-    @State var fullScreenPointerRegion: CGRect?
-    @State var removeFullScreenPointerMonitors: (() -> Void)?
-    @State var closeFullScreenTabsTask: Task<Void, Never>?
     @State var dropTargetFrames = DropTargetFramesBox()
+    /// The panes as they were when the divider between them was grabbed.
+    @State var splitDragStart: [ResolvedSplitPane]?
     @State private var showDelayedIndexingBanner = false
 
     private var isShowingCountdownOverlay: Bool {
         session.isWorkspaceAutoOpenActive
             && session.tabs.isEmpty
             && (!coordinator.workspaces.isEmpty || !coordinator.independentGroups.isEmpty)
-            && !session.isQuickOpenPresented
+            && !session.isEntryPanelOpen
             && session.shortcutGuideEntries == nil
-    }
-
-    var isPointerInFullScreenNavigation: Bool {
-        isHoveringFullScreenEdge || isHoveringFullScreenToolbar || isHoveringFullScreenTabList
     }
 
     var fullScreenToolbarBottom: CGFloat {
@@ -62,14 +54,14 @@ struct WorkspaceWindowView: View {
                 dropTargetFrames: dropTargetFrames,
                 leftIslandBuilder: { width in leftIsland(width: width, shape: islandShape) },
                 contentSurfaceBuilder: { contentSurface(shape: islandShape) },
-                rightIslandBuilder: { width in rightIsland(width: width, shape: islandShape) },
                 requestSlideInSheet: { session.isSlideInSheetPresented = true },
                 requestSignaturePad: { session.isSignaturePadPresented = true },
-                fullScreenNavigationBuilder: { height in fullScreenNavigation(availableHeight: height) }
+                fullScreenNavigationBuilder: { height in
+                    FullScreenNavigationView(session: session, availableHeight: height, toolbarBottom: fullScreenToolbarBottom) {
+                        showNewWorkspaceSheet = true
+                    }
+                }
             )
-        }
-        .onChange(of: isPointerInFullScreenNavigation) { _, hovering in
-            updateFullScreenTabsHover(hovering)
         }
         .blur(radius: isShowingCountdownOverlay ? 4.5 : 0)
         // Install the final pane geometry once. Don't animate a window-sized blur
@@ -86,6 +78,7 @@ struct WorkspaceWindowView: View {
                 dropTargetFrames: dropTargetFrames
             )
         )
+        .environment(\.chromeTint, session.headerColor.swiftUIColor)
         .coordinateSpace(name: "previewTitleBar")
         .coordinateSpace(name: "workspaceWindow")
         .ignoresSafeArea(.container, edges: .top)
@@ -128,7 +121,8 @@ struct WorkspaceWindowView: View {
                         .transition(.opacity.combined(with: .move(edge: .bottom)))
                 }
             }
-            .padding(.bottom, 16)
+            // Above the terminal, whose last line is the one being typed on.
+            .padding(.bottom, session.isBottomTerminalVisible ? session.terminalPanel.shownHeight + 24 : 16)
             .task(id: session.activeLinkIndex?.isIndexing ?? false) {
                 guard session.activeLinkIndex?.isIndexing == true else {
                     showDelayedIndexingBanner = false
@@ -162,6 +156,16 @@ struct WorkspaceWindowView: View {
                 }
                 .transition(.opacity)
                 .zIndex(20)
+            } else if session.isNewDocumentPanelPresented {
+                SearchPaletteOverlay(width: NewDocumentPanel.width, onDismiss: { session.isNewDocumentPanelPresented = false }) {
+                    NewDocumentPanel(session: session)
+                }
+                .transition(.opacity)
+                .zIndex(20)
+            } else if session.isWorkspaceContentSearchPresented {
+                WorkspaceContentSearchView(session: session)
+                    .transition(.opacity)
+                    .zIndex(20)
             } else if session.isQuickOpenPresented {
                 QuickOpenAddressBar(session: session) {
                     session.isQuickOpenPresented = false
@@ -228,12 +232,12 @@ struct WorkspaceWindowView: View {
         .animation(.easeOut(duration: 0.12), value: session.isTabSwitcherPresented)
         .animation(.easeOut(duration: 0.14), value: session.isWorkspaceSwitcherPresented)
         .animation(.easeOut(duration: 0.14), value: session.isQuickOpenPresented)
+        .animation(.easeOut(duration: 0.14), value: session.isNewDocumentPanelPresented)
+        .animation(.easeOut(duration: 0.14), value: session.isWorkspaceContentSearchPresented)
         .animation(.easeOut(duration: 0.14), value: session.shortcutGuideEntries != nil)
         .animation(.easeOut(duration: 0.16), value: session.uiState.isLeftSidebarVisible)
+        .animation(.easeOut(duration: 0.18), value: session.isBottomTerminalVisible)
         .animation(.easeOut(duration: 0.16), value: session.uiState.isRightInspectorVisible)
-        .sheet(isPresented: $session.isWorkspaceContentSearchPresented) {
-            WorkspaceContentSearchView(session: session)
-        }
         .sheet(isPresented: $showNewWorkspaceSheet) {
             NewWorkspaceSheet { created in
                 session.switchWorkspace(to: created)
@@ -245,17 +249,18 @@ struct WorkspaceWindowView: View {
         .sheet(isPresented: $session.isSignaturePadPresented) {
             SignaturePadView(
                 onSave: { name, pngData in
-                    coordinator.saveNewSignature(name: name, pngData: pngData)
+                    let problem = coordinator.saveNewSignature(name: name, pngData: pngData)
                     session.isSignaturePadPresented = false
-                    session.showStatus("Saved signature “\(name)”")
+                    if let problem {
+                        session.showStatus(problem, duration: 6)
+                    } else {
+                        session.showStatus("Saved signature “\(name)”")
+                    }
                 },
                 onCancel: {
                     session.isSignaturePadPresented = false
                 }
             )
-        }
-        .sheet(isPresented: $session.isNewDocumentSheetPresented) {
-            NewDocumentSheet(session: session)
         }
         .sheet(isPresented: $session.isNewGroupSheetPresented) {
             NewGroupSheet(session: session)
@@ -324,11 +329,6 @@ struct WorkspaceWindowView: View {
                     session.uiState.isFullScreen = isFS
                     session.saveUIState()
                     withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.25)) {
-                        closeFullScreenTabsTask?.cancel()
-                        isHoveringFullScreenTop = false
-                        isHoveringFullScreenEdge = false
-                        isHoveringFullScreenToolbar = false
-                        isHoveringFullScreenTabList = false
                         session.isFullScreen = isFS
                     }
                 },
@@ -351,8 +351,13 @@ struct WorkspaceWindowView: View {
                         session.isWorkspaceSwitcherPresented = false
                         return true
                     }
-                    if session.isQuickOpenPresented {
+                    if session.isWorkspaceContentSearchPresented {
+                        session.isWorkspaceContentSearchPresented = false
+                        return true
+                    }
+                    if session.isEntryPanelOpen {
                         session.isQuickOpenPresented = false
+                        session.isNewDocumentPanelPresented = false
                         return true
                     }
                     if session.isWorkspaceAutoOpenActive {
@@ -390,11 +395,20 @@ struct WorkspaceWindowView: View {
                     return session.toggleStartupBooksMode()
                 },
                 onCtrlTabPressed: { backward in
+                    // Leaving the tab would leave the half-filled panel over another document.
+                    if session.isNewDocumentPanelPresented { return true }
+                    // Tabs can be closed from the switcher until one is left.
+                    if session.isTabSwitcherPresented {
+                        session.stepTabSwitcher(backward: backward)
+                        return true
+                    }
                     if coordinator.cycleWindows(backward: backward, from: session) { return true }
                     guard session.tabs.count >= 2 else { return false }
                     session.stepTabSwitcher(backward: backward)
                     return true
                 },
+                onTabSwitcherKey: { session.handleTabSwitcherKey($0) },
+                onVimKey: { session.handleVimKey($0, in: $1) },
                 onCtrlShiftArrow: { direction in
                     guard let activeID = session.uiState.activeTabID else { return false }
                     return session.moveTabStep(activeID, direction: direction)
@@ -403,7 +417,7 @@ struct WorkspaceWindowView: View {
                     direction < 0 ? session.navigateBack() : session.navigateForward()
                 },
                 onPDFArrowPressed: { direction in
-                    guard session.shortcutGuideEntries == nil, !session.isQuickOpenPresented, !session.isTabSwitcherPresented,
+                    guard session.shortcutGuideEntries == nil, !session.isEntryPanelOpen, !session.isTabSwitcherPresented,
                           !session.isWorkspaceSwitcherPresented, !session.isWorkspaceAutoOpenActive else {
                         return false
                     }
@@ -427,7 +441,6 @@ struct WorkspaceWindowView: View {
                     session.flushPendingEPUBStateSaves()
                 },
                 onWindowClosed: {
-                    stopFullScreenPointerTracking()
                     coordinator.unregisterWindow(forSession: session)
                 }
             )
@@ -438,8 +451,9 @@ struct WorkspaceWindowView: View {
                 session.shortcutGuideEntries = nil
             } else if session.isWorkspaceSwitcherPresented {
                 session.isWorkspaceSwitcherPresented = false
-            } else if session.isQuickOpenPresented {
+            } else if session.isEntryPanelOpen {
                 session.isQuickOpenPresented = false
+                session.isNewDocumentPanelPresented = false
             } else {
                 session.disarmAllTools()
             }
@@ -476,7 +490,6 @@ private struct WorkspaceEntrance: ViewModifier {
 private struct WorkspaceIslandsStage<
     LeftIsland: View,
     ContentSurface: View,
-    RightIsland: View,
     FullScreenNav: View
 >: View {
     @Bindable var session: WorkspaceSessionController
@@ -486,11 +499,11 @@ private struct WorkspaceIslandsStage<
     let dropTargetFrames: DropTargetFramesBox
     let leftIslandBuilder: (CGFloat) -> LeftIsland
     let contentSurfaceBuilder: () -> ContentSurface
-    let rightIslandBuilder: (CGFloat) -> RightIsland
     let requestSlideInSheet: () -> Void
     let requestSignaturePad: () -> Void
     let fullScreenNavigationBuilder: (CGFloat) -> FullScreenNav
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var leftSidebarWidth: CGFloat?
     @State private var rightInspectorWidth: CGFloat?
     @State private var dragStartLeftWidth: CGFloat?
@@ -506,7 +519,10 @@ private struct WorkspaceIslandsStage<
                 : WorkspaceUIState.defaultRightInspectorWidth
             let maxPaneWidth = max(220, floor(windowGeo.size.width / 3.0))
             let effectiveLeftWidth = min(max(180, leftSidebarWidth ?? CGFloat(safeLeft)), maxPaneWidth)
-            let effectiveRightWidth = min(max(180, rightInspectorWidth ?? CGFloat(safeRight)), maxPaneWidth)
+            let showsTerminalOnRight = session.rightIslandShowsTerminal
+            let effectiveRightWidth = showsTerminalOnRight
+                ? session.rightTerminalWidth(rightInspectorWidth ?? session.terminalPanel.width, in: windowGeo.size.width)
+                : min(max(180, rightInspectorWidth ?? CGFloat(safeRight)), maxPaneWidth)
 
             GlassEffectContainer(spacing: AppGlassLayout.islandGap) {
                 HStack(spacing: 0) {
@@ -532,7 +548,18 @@ private struct WorkspaceIslandsStage<
                         .transition(.move(edge: .leading).combined(with: .opacity))
                     }
 
-                    contentSurfaceBuilder()
+                    VStack(spacing: AppGlassLayout.islandGap) {
+                        contentSurfaceBuilder()
+                        if session.isBottomTerminalVisible {
+                            TerminalPanelView(session: session, windowSize: windowGeo.size)
+                                .padding(session.isFullScreen ? [.horizontal, .bottom] : [], edgePad)
+                                .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
+                        }
+                    }
+                    .overlay(alignment: .bottom) {
+                        TerminalDropHint(session: session, placement: .bottom, windowSize: windowGeo.size)
+                            .padding(session.isFullScreen ? edgePad : 0)
+                    }
 
                     if !session.isFullScreen && session.uiState.isRightInspectorVisible {
                         HStack(spacing: 0) {
@@ -541,9 +568,14 @@ private struct WorkspaceIslandsStage<
                                     dragStartRightWidth = effectiveRightWidth
                                 }
                                 let base = dragStartRightWidth ?? effectiveRightWidth
-                                rightInspectorWidth = min(max(180, base - delta), maxPaneWidth)
+                                rightInspectorWidth = showsTerminalOnRight
+                                    ? session.rightTerminalWidth(base - delta, in: windowGeo.size.width)
+                                    : min(max(180, base - delta), maxPaneWidth)
                             } onEnded: {
-                                if let rightInspectorWidth {
+                                if let rightInspectorWidth, showsTerminalOnRight {
+                                    session.terminalPanel.width = rightInspectorWidth
+                                    UserDefaults.standard.set(Double(rightInspectorWidth), forKey: TerminalPanelModel.widthKey)
+                                } else if let rightInspectorWidth {
                                     session.uiState.rightInspectorWidth = Double(rightInspectorWidth)
                                     session.saveUIState()
                                 }
@@ -551,7 +583,7 @@ private struct WorkspaceIslandsStage<
                                 dragStartRightWidth = nil
                             }
 
-                            rightIslandBuilder(effectiveRightWidth)
+                            rightIsland(.rightIsland, width: effectiveRightWidth, windowSize: windowGeo.size)
                         }
                         .transition(.move(edge: .trailing).combined(with: .opacity))
                     }
@@ -560,68 +592,35 @@ private struct WorkspaceIslandsStage<
             }
             .overlay(alignment: .leading) {
                 if session.isFullScreen || !session.uiState.isLeftSidebarVisible {
-                    HStack(spacing: 0) {
-                        if session.leftSidebarOverlay.isVisible {
-                            LeftSidebarView(session: session, dropTargetFrames: dropTargetFrames)
-                                .padding(.top, session.isFullScreen ? 0 : AppGlassLayout.headerHeight)
-                                .frame(width: effectiveLeftWidth)
-                                .modifier(SidePanelSurface(shape: islandShape))
-                                .modifier(LeftSidebarFileDropTarget(session: session, frames: dropTargetFrames))
-                                .onGeometryChange(for: CGRect.self) { proxy in
-                                    proxy.frame(in: .named("workspaceWindow"))
-                                } action: { frame in
-                                    dropTargetFrames.leftSidebarFrame = frame
-                                }
-                                .onDisappear { dropTargetFrames.leftSidebarFrame = .zero }
-                                .shadow(color: .black.opacity(0.12), radius: 8, y: 3)
-                                .padding(.vertical, edgePad)
-                                .padding(.leading, edgePad)
-                                .transition(.move(edge: .leading).combined(with: .opacity))
-                        } else {
-                            Color.clear
-                                .frame(width: 14)
-                                .contentShape(Rectangle())
-                        }
+                    HoverIsland(session: session, overlay: \.leftSidebarOverlay, edge: .leading, edgePad: edgePad) {
+                        LeftSidebarView(session: session, dropTargetFrames: dropTargetFrames)
+                            .padding(.top, session.isFullScreen ? 0 : AppGlassLayout.headerHeight)
+                            .frame(width: effectiveLeftWidth)
+                            .modifier(SidePanelSurface(shape: islandShape))
+                            .modifier(LeftSidebarFileDropTarget(session: session, frames: dropTargetFrames))
+                            .onGeometryChange(for: CGRect.self) { proxy in
+                                proxy.frame(in: .named("workspaceWindow"))
+                            } action: { frame in
+                                dropTargetFrames.leftSidebarFrame = frame
+                            }
+                            .onDisappear { dropTargetFrames.leftSidebarFrame = .zero }
                     }
-                    .frame(maxHeight: .infinity)
-                    .contentShape(Rectangle())
-                    .onHover { hovering in
-                        session.leftSidebarOverlay.setHovering(hovering)
-                    }
-                    .animation(.easeOut(duration: 0.16), value: session.leftSidebarOverlay.isVisible)
                     .padding(.top, sideHoverTopInset)
                 }
             }
             .overlay(alignment: .trailing) {
                 if session.isFullScreen || !session.uiState.isRightInspectorVisible {
-                    HStack(spacing: 0) {
-                        if session.rightInspectorOverlay.isVisible {
-                            RightInspectorView(
-                                session: session,
-                                onRequestSlideInSheet: requestSlideInSheet,
-                                onRequestSignaturePad: requestSignaturePad
-                            )
-                            .frame(width: effectiveRightWidth)
-                            .modifier(SidePanelSurface(shape: islandShape))
-                            .shadow(color: .black.opacity(0.12), radius: 8, y: 3)
-                            .padding(.vertical, edgePad)
-                            .padding(.trailing, edgePad)
-                            .transition(.move(edge: .trailing).combined(with: .opacity))
-                        } else {
-                            Color.clear
-                                .frame(width: 14)
-                                .contentShape(Rectangle())
-                        }
+                    HoverIsland(session: session, overlay: \.rightInspectorOverlay, edge: .trailing, edgePad: edgePad) {
+                        rightIsland(.rightOverlay, width: effectiveRightWidth, windowSize: windowGeo.size)
                     }
-                    .frame(maxHeight: .infinity)
-                    .contentShape(Rectangle())
-                    .onHover { hovering in
-                        session.rightInspectorOverlay.setHovering(hovering)
-                    }
-                    .animation(.easeOut(duration: 0.16), value: session.rightInspectorOverlay.isVisible)
                     .padding(.top, sideHoverTopInset)
                 }
             }
+            .overlay(alignment: .trailing) {
+                TerminalDropHint(session: session, placement: .right, windowSize: windowGeo.size)
+                    .padding(edgePad)
+            }
+            .overlay { TerminalDragChip(session: session) }
             .overlay(alignment: .top) {
                 if session.isFullScreen {
                     fullScreenNavigationBuilder(windowGeo.size.height)
@@ -636,6 +635,50 @@ private struct WorkspaceIslandsStage<
             dragStartRightWidth = nil
         }
     }
+
+    private func rightIsland(_ place: TerminalPlace, width: CGFloat, windowSize: CGSize) -> some View {
+        RightIslandView(
+            session: session,
+            place: place,
+            windowSize: windowSize,
+            onRequestSlideInSheet: requestSlideInSheet,
+            onRequestSignaturePad: requestSignaturePad
+        )
+        .frame(width: width)
+        .modifier(SidePanelSurface(shape: islandShape))
+    }
+}
+
+/// A hidden side island that slides in while the pointer is at the window's edge.
+///
+/// It reads the hover state itself, so showing it leaves the document and the other glass alone.
+private struct HoverIsland<Panel: View>: View {
+    let session: WorkspaceSessionController
+    let overlay: ReferenceWritableKeyPath<WorkspaceSessionController, SideIslandOverlay>
+    let edge: Edge
+    let edgePad: CGFloat
+    @ViewBuilder let panel: () -> Panel
+
+    var body: some View {
+        let isVisible = session[keyPath: overlay].isVisible
+        HStack(spacing: 0) {
+            if isVisible {
+                panel()
+                    .shadow(color: .black.opacity(0.12), radius: 8, y: 3)
+                    .padding(.vertical, edgePad)
+                    .padding(edge == .leading ? .leading : .trailing, edgePad)
+                    .transition(.move(edge: edge).combined(with: .opacity))
+            } else {
+                Color.clear
+                    .frame(width: 14)
+                    .contentShape(Rectangle())
+            }
+        }
+        .frame(maxHeight: .infinity)
+        .contentShape(Rectangle())
+        .onHover { session[keyPath: overlay].setHovering($0) }
+        .animation(.easeOut(duration: 0.16), value: isVisible)
+    }
 }
 
 @MainActor
@@ -648,6 +691,10 @@ final class DropTargetFramesBox {
 
     @ObservationIgnored var leftSidebarFrame: CGRect = .zero
     @ObservationIgnored var paneFrames: [UUID: CGRect] = [:]
+    /// The area all panes share, in window coordinates.
+    @ObservationIgnored var canvasFrame: CGRect = .zero
+    /// The pills floating over the panes, in window coordinates.
+    @ObservationIgnored var toolbarFrames: [String: CGRect] = [:]
     @ObservationIgnored let sidebarRegions = NSHashTable<SidebarDropRegionView>.weakObjects()
     @ObservationIgnored private var directoryDragSurfaces: Set<WorkspaceWindowFileDropDelegate.Surface> = []
     var highlightedDirectoryTarget: DirectoryTarget?

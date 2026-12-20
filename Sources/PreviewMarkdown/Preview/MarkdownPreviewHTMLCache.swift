@@ -44,12 +44,16 @@ final class MarkdownPreviewHTMLCache: Sendable {
         let source: Data
         let isInsideWorkspace: Bool
         let loadRemoteImages: Bool
+        let mapsSourceLines: Bool
+        let strictBreaks: Bool
         let renderHTML: Bool
 
         init(markdown: String, context: MarkdownHTMLRenderContext) {
             source = Data(markdown.utf8)
             isInsideWorkspace = context.isInsideWorkspace
             loadRemoteImages = context.loadRemoteImages
+            mapsSourceLines = context.mapsSourceLines
+            strictBreaks = context.style.strictBreaks
             renderHTML = context.renderHTML
         }
 
@@ -58,6 +62,8 @@ final class MarkdownPreviewHTMLCache: Sendable {
             hasher.combine(source)
             hasher.combine(isInsideWorkspace)
             hasher.combine(loadRemoteImages)
+            hasher.combine(mapsSourceLines)
+            hasher.combine(strictBreaks)
             hasher.combine(renderHTML)
             return hasher.finalize()
         }
@@ -67,6 +73,8 @@ final class MarkdownPreviewHTMLCache: Sendable {
             return source == other.source
                 && isInsideWorkspace == other.isInsideWorkspace
                 && loadRemoteImages == other.loadRemoteImages
+                && mapsSourceLines == other.mapsSourceLines
+                && strictBreaks == other.strictBreaks
                 && renderHTML == other.renderHTML
         }
     }

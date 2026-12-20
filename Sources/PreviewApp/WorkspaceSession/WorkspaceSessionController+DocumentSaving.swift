@@ -21,11 +21,20 @@ extension WorkspaceSessionController {
         pdfDirtyTabs.contains(tabID) || markdownDirtyTabs.contains(tabID)
     }
 
-    func scheduleAutosave(_ tabID: UUID) {
+    /// Saves a document that just left the screen, once the next tab has drawn.
+    func saveAfterSwitchingAway(from tabID: UUID) {
+        guard !requiresSaveAs(for: tabID) else {
+            saveDocument(tabID)
+            return
+        }
+        scheduleAutosave(tabID, after: .milliseconds(150))
+    }
+
+    func scheduleAutosave(_ tabID: UUID, after delay: Duration = .seconds(1)) {
         if tabs.first(where: { $0.id == tabID })?.isUntitled == true { return }
         autosaveTasks[tabID]?.cancel()
         autosaveTasks[tabID] = Task { [weak self] in
-            do { try await Task.sleep(for: .seconds(1)) }
+            do { try await Task.sleep(for: delay) }
             catch { return }
             guard let self else { return }
             self.autosaveTasks.removeValue(forKey: tabID)
@@ -39,7 +48,10 @@ extension WorkspaceSessionController {
               !tab.isUntitled,
               let version = documentVersions[tabID] else { return }
         do {
-            let current = try DocumentFileVersion.read(at: tab.fileURL)
+            // This runs on every tab switch. Hash the file only when its metadata has moved on:
+            // reading a large PDF from end to end just to open its tab stalls the window.
+            var current = try DocumentFileVersion.read(at: tab.fileURL, includeDigest: false)
+            if current != version { current = current?.withComputedDigest(at: tab.fileURL) }
             if current == version {
                 documentConflicts.remove(tabID)
                 documentSaveErrors.removeValue(forKey: tabID)

@@ -184,7 +184,7 @@ extension AppCoordinator {
         if let first = workspaces.first {
             defaultWorkspaceID = first.id
         }
-        try? store.saveSettings(appSettings)
+        saveOrWarn("Could not save your settings.") { try store.saveSettings(appSettings) }
 
         for session in sessions.values where session.workspace.id == id {
             if let fallback = workspaces.first {
@@ -221,13 +221,14 @@ extension AppCoordinator {
             filePaths: filePaths,
             sortOrder: groups.count
         )
-        try? store.saveGroup(group)
+        saveOrWarn("Could not save group “\(group.name)”.") { try store.saveGroup(group) }
         groups.append(group)
         return group
     }
 
-    public func updateGroup(_ group: WorkspaceGroup) {
-        try? store.saveGroup(group)
+    @discardableResult
+    public func updateGroup(_ group: WorkspaceGroup) -> Bool {
+        let saved = saveOrWarn("Could not save group “\(group.name)”.") { try store.saveGroup(group) }
         if let idx = groups.firstIndex(where: { $0.id == group.id }) {
             groups[idx] = group
         }
@@ -235,6 +236,7 @@ extension AppCoordinator {
             session.activeGroup = group
             session.refreshFileTree()
         }
+        return saved
     }
 
     @discardableResult
@@ -254,7 +256,7 @@ extension AppCoordinator {
     }
 
     public func deleteGroup(id: UUID) {
-        try? store.deleteGroup(id: id)
+        saveOrWarn("Could not delete the group. It will be back next time.") { try store.deleteGroup(id: id) }
         groups.removeAll { $0.id == id }
         for session in sessions.values where session.activeGroup?.id == id {
             session.exitGroup()

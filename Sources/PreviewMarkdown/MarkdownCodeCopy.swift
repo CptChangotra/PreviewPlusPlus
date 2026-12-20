@@ -86,7 +86,7 @@ final class MarkdownCodeCopy: NSObject, WKScriptMessageHandlerWithReply {
                 clearTimeout(resetFeedback);
                 try {
                     const copied = await window.webkit.messageHandlers.copyCode.postMessage(code.textContent);
-                    if (copied) showState(checkPath, 'Code copied');
+                    if (copied) showState(checkPath, 'Copied to clipboard!');
                     else showState(errorPath, 'Copy failed');
                 } catch {
                     showState(errorPath, 'Copy failed');

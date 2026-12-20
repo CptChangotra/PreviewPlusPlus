@@ -81,7 +81,9 @@ enum ShortcutGuideCatalog {
             guard !item.isHidden, let submenu = item.submenu else { return [] }
             return entries(in: submenu, section: item.title.isEmpty ? submenu.title : item.title)
         } ?? []
-        let contextual = contextualEntries.filter { entry in
+        // Vim's keys do nothing until it is turned on, so they would only be in the way before that.
+        let usesVim = UserDefaults.standard.bool(forKey: WorkspaceSessionController.vimKey)
+        let contextual = (contextualEntries + (usesVim ? vimEntries : [])).filter { entry in
             !menuEntries.contains { $0.section == entry.section && $0.keys == entry.keys }
         }
         var seen = Set<ShortcutGuideEntry>()
@@ -149,6 +151,42 @@ enum ShortcutGuideCatalog {
         }
     }
 
+    /// Named so that nobody takes them for shortcuts that work everywhere.
+    private static let vimEntries: [ShortcutGuideEntry] = [
+        ("Go to the Pane on the Left or Right", "⌃W H / ⌃W L"),
+        ("Go to the Terminal", "⌃W J"),
+        ("Go to the Next Pane", "⌃W W"),
+        ("Split Pane", "⌃W V"),
+        ("Close Split Pane", "⌃W C"),
+        ("Keep Only This Pane", "⌃W O"),
+        ("Make Panes the Same Width", "⌃W ="),
+        ("Move Down or Up in the Left Pane or Document", "J / K"),
+        ("Close or Open a Folder in the Left Pane", "H / L"),
+        ("First or Last Row in the Left Pane", "G G / ⇧G"),
+        ("Open the Selected File", "O / ↩"),
+        ("Back to the Document", "⎋"),
+        ("Scroll a PDF, Book, or Image", "J / K"),
+        ("Previous or Next Page or Chapter", "H / L"),
+        ("Go to a PDF Page by Its Number", "1 2 ⇧G"),
+        ("Start or End of the Document", "G G / ⇧G"),
+        ("Scroll a Whole Screen", "⌃F / ⌃B"),
+        ("Type Before or After the Cursor", "I / A"),
+        ("Type at the Start or End of the Line", "⇧I / ⇧A"),
+        ("New Line Below or Above", "O / ⇧O"),
+        ("Back to Normal Mode", "⎋ / ⌃["),
+        ("Move by Character or Line", "H / J / K / L"),
+        ("Next or Previous Word", "W / B"),
+        ("Start or End of the Line", "0 / $"),
+        ("Scroll Half a Screen", "⌃D / ⌃U"),
+        ("Delete, Copy, or Change a Line", "D D / Y Y / C C"),
+        ("Delete a Word", "D W"),
+        ("Paste After or Before the Cursor", "P / ⇧P"),
+        ("Select Text or Lines", "V / ⇧V"),
+        ("Undo or Redo", "U / ⌃R"),
+        ("Repeat the Last Change", "."),
+        ("Find, Then Next or Previous Match", "/ / N / ⇧N")
+    ].map { ShortcutGuideEntry(section: "Vim", title: "Vim: \($0.0)", keys: $0.1) }
+
     // Window and editor responders own these bindings, so they have no menu item to read.
     // The File commands can also be absent depending on the active document or group.
     private static let contextualEntries: [ShortcutGuideEntry] = [
@@ -156,6 +194,8 @@ enum ShortcutGuideCatalog {
         .init(section: "File", title: "New Group…", keys: "⌃⌘G"),
         .init(section: "Tabs and Navigation", title: "Select the Next Tab in the Switcher", keys: "⌃⇥ / ⌥⇥"),
         .init(section: "Tabs and Navigation", title: "Select the Previous Tab in the Switcher", keys: "⌃⇧⇥ / ⌥⇧⇥"),
+        .init(section: "Tabs and Navigation", title: "Close the Highlighted Tab in the Switcher", keys: "⌃⇥ W"),
+        .init(section: "Tabs and Navigation", title: "Open the Highlighted Tab in a Split Pane", keys: "⌃⇥ S"),
         .init(section: "Tabs and Navigation", title: "Move Tab or Split Group Left or Right", keys: "⌃⇧← / ⌃⇧→"),
         .init(section: "Tabs and Navigation", title: "Go Back or Forward in History", keys: "⌘← / ⌘→"),
         .init(section: "Tabs and Navigation", title: "Go Back or Forward in History (German Keyboard)", keys: "⌘Ö / ⌘Ä"),
@@ -397,6 +437,7 @@ private struct ShortcutGuideRow: View {
         case "Panes", "Sidebar": "sidebar.left"
         case "Tabs and Navigation", "Window", "Startup Switcher": "rectangle.on.rectangle"
         case "Quick Open": "folder"
+        case "Vim": "character.cursor.ibeam"
         case "Graph": "point.3.connected.trianglepath.dotted"
         default: "keyboard"
         }

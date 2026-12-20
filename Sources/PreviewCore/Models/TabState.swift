@@ -14,6 +14,8 @@ public struct TabState: Identifiable, Codable, Hashable, Sendable {
     public var zoomScale: Double
     public var pdfLayout: DefaultPDFDisplayMode?
     public var markdownLayout: MarkdownViewMode?
+    /// Page appearance chosen for this tab. Nil follows the default in Settings.
+    public var pdfDarkPages: Bool?
     public var zoomMode: TabZoomMode
     public var isPinned: Bool
     public var orderIndex: Int
@@ -37,6 +39,7 @@ public struct TabState: Identifiable, Codable, Hashable, Sendable {
         zoomMode: TabZoomMode = .fitWidth,
         pdfLayout: DefaultPDFDisplayMode? = nil,
         markdownLayout: MarkdownViewMode? = nil,
+        pdfDarkPages: Bool? = nil,
         isPinned: Bool = false,
         orderIndex: Int = 0,
         lastAccessedAt: Date = Date(),
@@ -59,6 +62,7 @@ public struct TabState: Identifiable, Codable, Hashable, Sendable {
         self.zoomMode = zoomMode
         self.pdfLayout = pdfLayout
         self.markdownLayout = markdownLayout
+        self.pdfDarkPages = pdfDarkPages
         self.isPinned = isPinned
         self.orderIndex = orderIndex
         self.lastAccessedAt = lastAccessedAt

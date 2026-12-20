@@ -62,7 +62,9 @@ extension WorkspaceSessionController {
                 coordinator.openFileIndependently(standardized)
                 return
             case .alertSecondButtonReturn:
-                try? coordinator.store.addExternalFilePath(standardized.path, to: workspace.id)
+                coordinator.saveOrWarn("Could not add \(standardized.lastPathComponent) to “\(workspace.name)”.", in: self) {
+                    try coordinator.store.addExternalFilePath(standardized.path, to: workspace.id)
+                }
                 if !externalFilePaths.contains(standardized.path) {
                     externalFilePaths.append(standardized.path)
                 }
@@ -381,6 +383,7 @@ extension WorkspaceSessionController {
         epubLiveScrollRatios.removeValue(forKey: tabID)
         epubAnnotationsByTab.removeValue(forKey: tabID)
         epubSelectionStates.removeValue(forKey: tabID)
+        epubSelectedTexts.removeValue(forKey: tabID)
         if !preserveHistory {
             tabHistories.removeValue(forKey: tabID)
         }
@@ -592,10 +595,19 @@ extension WorkspaceSessionController {
         if isWorkspaceAutoOpenActive {
             becomeIndependentWindow()
         }
-        preferredNewDocumentType = .markdown
-        pendingNewDocumentDirectory = nil
-        pendingNewDocumentName = ""
-        isNewDocumentSheetPresented = true
+        presentNewDocumentPanel()
+    }
+
+    func presentNewDocumentPanel(_ type: CLINewDocumentType = .markdown, named name: String = "", in directory: URL? = nil) {
+        preferredNewDocumentType = type
+        pendingNewDocumentDirectory = directory
+        pendingNewDocumentName = name
+        isQuickOpenPresented = false
+        isWorkspaceContentSearchPresented = false
+        isWorkspaceSwitcherPresented = false
+        shortcutGuideEntries = nil
+        if isTabSwitcherPresented { cancelTabSwitcher() }
+        isNewDocumentPanelPresented = true
     }
 
     public func createNewMarkdownNote(named title: String = "Untitled") {

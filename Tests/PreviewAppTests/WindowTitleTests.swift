@@ -73,6 +73,48 @@ final class WindowTitleTests: XCTestCase {
         XCTAssertEqual(closeButton.frame.origin, expectedCloseOrigin)
         XCTAssertEqual(miniaturizeButton.frame.origin, expectedMiniaturizeOrigin)
         XCTAssertEqual(zoomButton.frame.origin, expectedZoomOrigin)
+
+        // Each of these makes AppKit lay the buttons out again, sometimes one at a time.
+        let disturbances: [(String, () -> Void)] = [
+            ("edited", { window.isDocumentEdited = true }),
+            ("saved", { window.isDocumentEdited = false }),
+            ("represented file", { window.representedURL = URL(fileURLWithPath: "/tmp/Other.pdf") }),
+            ("style mask", { window.styleMask.insert(.unifiedTitleAndToolbar) })
+        ]
+        for (name, disturb) in disturbances {
+            disturb()
+            XCTAssertEqual(closeButton.frame.origin, expectedCloseOrigin, name)
+            XCTAssertEqual(miniaturizeButton.frame.origin, expectedMiniaturizeOrigin, name)
+            XCTAssertEqual(zoomButton.frame.origin, expectedZoomOrigin, name)
+        }
+    }
+
+    @MainActor
+    func testEPUBTabTakesThePageColour() throws {
+        let store = try WorkspaceStore(inMemory: true)
+        let workspace = Workspace(name: "Lab", rootPath: "/tmp/Lab")
+        try store.saveWorkspace(workspace)
+        let coordinator = AppCoordinator(store: store)
+        let session = WorkspaceSessionController(workspace: workspace, coordinator: coordinator)
+        let book = TabState(workspaceID: workspace.id, filePath: "/tmp/Lab/Book.epub", title: "Book")
+        let note = TabState(workspaceID: workspace.id, filePath: "/tmp/Lab/Note.md", title: "Note")
+        XCTAssertNil(session.epubPalette(for: note, systemIsDark: true))
+        XCTAssertNil(session.epubPalette(for: nil, systemIsDark: true))
+
+        for theme in EPUBTheme.allCases {
+            var appearance = session.epubAppearance(for: book.id)
+            appearance.theme = theme
+            session.setEPUBAppearance(appearance, for: book.id)
+            for dark in [false, true] {
+                let palette = try XCTUnwrap(session.epubPalette(for: book, systemIsDark: dark))
+                XCTAssertEqual(palette, theme.palette(isSystemDark: dark))
+                XCTAssertEqual(palette.colorScheme, palette.isDark ? .dark : .light)
+            }
+        }
+        let color = try XCTUnwrap(NSColor(EPUBTheme.midnight.palette().background).usingColorSpace(.sRGB))
+        XCTAssertEqual(color.redComponent, 0x0E / 255, accuracy: 0.002)
+        XCTAssertEqual(color.blueComponent, 0x2B / 255, accuracy: 0.002)
+        withExtendedLifetime(coordinator) {}
     }
 
     @MainActor

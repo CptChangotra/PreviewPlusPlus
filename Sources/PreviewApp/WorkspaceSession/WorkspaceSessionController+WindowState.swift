@@ -4,7 +4,7 @@ import PreviewCore
 
 extension WorkspaceSessionController {
     func canDragWindow(at point: CGPoint) -> Bool {
-        guard !isWorkspaceSwitcherPresented, !isQuickOpenPresented, !isTabSwitcherPresented,
+        guard !isWorkspaceSwitcherPresented, !isEntryPanelOpen, !isTabSwitcherPresented,
               !(isWorkspaceAutoOpenActive && tabs.isEmpty) else { return false }
         return TitleBarHitRegion.isEmptySpace(at: point, regions: titleBarRegionsBox.allRegions)
     }

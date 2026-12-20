@@ -18,7 +18,7 @@ extension AppCoordinator {
     public func setAIEnabled(_ enabled: Bool) {
         appSettings.isAIEnabled = enabled
         aiGatekeeper.setAIEnabled(enabled)
-        try? store.saveSettings(appSettings)
+        saveOrWarn("Could not save your settings.") { try store.saveSettings(appSettings) }
     }
 
     public func updateAppSettings(_ transform: (inout AppSettings) -> Void) {
@@ -36,7 +36,7 @@ extension AppCoordinator {
         }
         appSettings = next
         aiGatekeeper.setAIEnabled(next.isAIEnabled)
-        try? store.saveSettings(next)
+        saveOrWarn("Could not save your settings.") { try store.saveSettings(next) }
     }
 
     public func applyViewDefaultsToOpenWindows() {
@@ -45,14 +45,23 @@ extension AppCoordinator {
         }
     }
 
-    public func saveNewSignature(name: String, pngData: Data) {
+    /// The signature stays usable until quit even when it could not be saved, so a drawn one is not lost.
+    /// Returns the message to show in that case.
+    public func saveNewSignature(name: String, pngData: Data) -> String? {
         let signature = SavedSignature(name: name, pngData: pngData)
-        try? store.saveSignature(signature)
         savedSignatures.insert(signature, at: 0)
+        do {
+            try store.saveSignature(signature)
+            return nil
+        } catch {
+            return "Could not save signature “\(name)”. You can use it until you quit. \(error.localizedDescription)"
+        }
     }
 
     public func deleteSignature(_ signature: SavedSignature) {
-        try? store.deleteSignature(id: signature.id)
+        guard saveOrWarn("Could not delete signature “\(signature.name)”.", {
+            try store.deleteSignature(id: signature.id)
+        }) else { return }
         savedSignatures.removeAll { $0.id == signature.id }
     }
 }

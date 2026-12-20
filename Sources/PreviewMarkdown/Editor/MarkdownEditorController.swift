@@ -54,10 +54,29 @@ public struct MarkdownRenderedLinkClick: Sendable {
 @MainActor
 public final class MarkdownEditorController: ObservableObject {
     public weak var textView: NSTextView?
+    /// A text view that only shows the document, such as neatly indented JSON. It has no part in editing or undo.
+    weak var readingTextView: VimTextView?
+    /// Where Vim's keys go: the editor, or text that can be moved through and copied.
+    public var vimTextView: VimTextView? { (textView as? VimTextView) ?? readingTextView }
+    /// The text Find looks through when it isn't the file's own.
+    public var readingText: String? { textView == nil ? readingTextView?.string : nil }
+    /// The text selected on screen, whether it can be edited or only read.
+    public var selectedText: String? {
+        guard let view = textView ?? readingTextView else { return nil }
+        let range = view.selectedRange()
+        guard range.length > 0, isValidRange(range, in: (view.string as NSString).length) else { return nil }
+        return (view.string as NSString).substring(with: range)
+    }
     public weak var webView: WKWebView?
     public var onUndoStateChanged: (() -> Void)?
     public var onEditingEnded: (() -> Void)?
     public var onDetachedEdit: ((String) -> Void)?
+    public var onCodeCopied: (() -> Void)?
+    /// Vim's `/`, `n` and `N`, which use the app's own Find.
+    public var onFindRequest: (() -> Void)?
+    public var onFindStep: ((Int) -> Void)?
+    /// A `#tag` was clicked: its name, the view it is drawn in and where.
+    public var onTagClick: ((String, NSView, NSRect) -> Void)?
     @Published public var headingScrollRequest: MarkdownHeadingScrollRequest?
     public var detailsOpenState: [Int: Bool] = [:]
     private let autocompleteEngine = MarkdownAutocompleteEngine()
@@ -67,12 +86,24 @@ public final class MarkdownEditorController: ObservableObject {
     let documentUndoManager = UndoManager()
     var documentStorage: NSTextStorage?
     var savedSelection: NSRange?
+    var parkedEditor: ParkedMarkdownEditor?
     let fallbackUndoManager = UndoManager()
     private var pendingTextMatch: NSRange?
     var pendingCodeBlock = false
 
     public init() {
         documentUndoManager.levelsOfUndo = 0
+    }
+
+    /// Whether a letter pressed now would be typed. False in Vim's normal mode, where letters are commands.
+    public static func isTyping(in responder: NSResponder?) -> Bool {
+        guard let view = responder as? NSTextView, view.isEditable else { return false }
+        return view.hasMarkedText() || ((view as? VimTextView)?.vim?.mode ?? .insert) == .insert
+    }
+
+    /// Whether the keys pressed now go to Vim's commands in a text.
+    public static func runsVim(in responder: NSResponder?) -> Bool {
+        (responder as? VimTextView)?.hasVimCommands == true
     }
 
     public func scrollToHeading(slug: String, lineNumber: Int? = nil, characterLocation: Int? = nil) {
@@ -127,7 +158,7 @@ public final class MarkdownEditorController: ObservableObject {
     }
 
     public func revealTextMatch(_ range: NSRange) {
-        guard let textView else {
+        guard let textView = textView ?? readingTextView else {
             pendingTextMatch = range
             return
         }
@@ -220,6 +251,7 @@ public final class MarkdownEditorController: ObservableObject {
     }
 
     public func formatDocument(updating textBinding: Binding<String>) {
+        guard textView?.isEditable != false else { return }
         let current = textView?.string ?? textBinding.wrappedValue
         let formatted = autocompleteEngine.formatDocument(current)
         if let textView, textView.string != formatted {
@@ -265,6 +297,7 @@ public final class MarkdownEditorController: ObservableObject {
     }
 
     private func replaceTextUndoably(in textView: NSTextView, range: NSRange, with replacement: String) {
+        guard textView.isEditable else { return }
         let nsText = textView.string as NSString
         guard isValidRange(range, in: nsText.length) else { return }
         if let nativeUndo = textView.undoManager, nativeUndo !== fallbackUndoManager {

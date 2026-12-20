@@ -14,6 +14,8 @@ extension MarkdownEditorController {
         if richStorage == nil, !view.string.utf16.elementsEqual(text.utf16) {
             if documentStorage == nil {
                 view.string = text
+                // AppKit leaves the caret behind the last character.
+                view.setSelectedRange(NSRange(location: 0, length: 0))
             } else {
                 replaceTextFromModel(in: view, with: text)
             }
@@ -22,6 +24,15 @@ extension MarkdownEditorController {
         textView = view
         if let savedSelection {
             view.setSelectedRange(clampedRange(savedSelection, in: view.string.utf16.count))
+            self.savedSelection = nil
+        }
+    }
+
+    func resumeEditor(_ view: NSTextView) {
+        textView = view
+        if let savedSelection {
+            let range = clampedRange(savedSelection, in: view.string.utf16.count)
+            if view.selectedRange() != range { view.setSelectedRange(range) }
             self.savedSelection = nil
         }
     }
@@ -95,11 +106,11 @@ extension MarkdownEditorController {
     }
 
     public var canUndo: Bool {
-        activeUndoManager.canUndo
+        textView?.isEditable != false && activeUndoManager.canUndo
     }
 
     public var canRedo: Bool {
-        activeUndoManager.canRedo
+        textView?.isEditable != false && activeUndoManager.canRedo
     }
 
     public func undo() {
@@ -122,6 +133,7 @@ extension MarkdownEditorController {
     public func resetUndoHistory() {
         textView?.breakUndoCoalescing()
         activeUndoManager.removeAllActions()
+        discardParkedEditor()
         documentStorage = nil
         savedSelection = nil
         pendingCodeBlock = false

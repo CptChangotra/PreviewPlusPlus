@@ -95,10 +95,13 @@ struct NotesAndHighlightsSpaceView: View {
                         )
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                     } else {
-                        ScrollView {
+                        SidebarKeyList(session: session, ids: entries.map(\.id), onOpen: { id in
+                            entries.first { $0.id == id }.map(open)
+                        }) { cursor in
                             LazyVStack(alignment: .leading, spacing: 6) {
                                 ForEach(entries) { entry in
                                     pdfAnnotationRow(entry)
+                                        .background(SidebarCursor(isShown: cursor == entry.id, color: session.headerColor.swiftUIColor))
                                 }
                             }
                             .padding(10)
@@ -117,14 +120,22 @@ struct NotesAndHighlightsSpaceView: View {
                         )
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                     } else {
-                        ScrollView {
+                        // Links come after the headings and tasks, so they are counted down from -1.
+                        SidebarKeyList(session: session, ids: outline.map(\.id) + links.map { -1 - $0.offset }, onOpen: { id in
+                            if let item = outline.first(where: { $0.id == id }) {
+                                session.revealOutlineEntry(item, in: tab.id)
+                            } else if let link = links.first(where: { -1 - $0.offset == id }) {
+                                open(link.element, from: tab)
+                            }
+                        }) { cursor in
                             LazyVStack(alignment: .leading, spacing: 4) {
                                 ForEach(outline) { item in
                                     outlineRow(item, in: tab)
+                                        .background(SidebarCursor(isShown: cursor == item.id, color: session.headerColor.swiftUIColor))
                                 }
-                                ForEach(links, id: \.offset) { _, link in
+                                ForEach(links, id: \.offset) { offset, link in
                                     Button {
-                                        session.openMarkdownLink(.init(target: link.rawTarget, isWikilink: link.isWikilink, openInNewTab: false), from: tab)
+                                        open(link, from: tab)
                                     } label: {
                                         Label(link.displayLabel.isEmpty ? link.rawTarget : link.displayLabel, systemImage: "link")
                                             .font(.system(size: 12))
@@ -133,6 +144,8 @@ struct NotesAndHighlightsSpaceView: View {
                                     .buttonStyle(.plain)
                                     .padding(.horizontal, 8)
                                     .padding(.vertical, 4)
+                                    .background(SidebarCursor(isShown: cursor == -1 - offset, color: session.headerColor.swiftUIColor))
+                                    .id(-1 - offset)
                                 }
                             }
                             .padding(10)
@@ -149,10 +162,13 @@ struct NotesAndHighlightsSpaceView: View {
                         )
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                     } else {
-                        ScrollView {
+                        SidebarKeyList(session: session, ids: entries.map(\.id), onOpen: { id in
+                            if let entry = entries.first(where: { $0.id == id }) { session.jumpToEPUBAnnotation(entry, openEditor: false) }
+                        }) { cursor in
                             LazyVStack(alignment: .leading, spacing: 6) {
                                 ForEach(entries) { entry in
                                     epubAnnotationRow(entry)
+                                        .background(SidebarCursor(isShown: cursor == entry.id, color: session.headerColor.swiftUIColor))
                                 }
                             }
                             .padding(10)
@@ -179,28 +195,45 @@ struct NotesAndHighlightsSpaceView: View {
         .foregroundStyle(AppSurfaceColors.sidebarLabel)
     }
 
+    private func open(_ link: MarkdownParsedLink, from tab: TabState) {
+        session.openMarkdownLink(.init(target: link.rawTarget, isWikilink: link.isWikilink, openInNewTab: false), from: tab)
+    }
+
+    private func open(_ entry: PDFAnnotationEntry) {
+        if let external = entry.annotation.action as? PDFActionURL, let url = external.url,
+           ["http", "https", "mailto"].contains(url.scheme?.lowercased() ?? "") {
+            NSWorkspace.shared.open(url)
+            return
+        }
+        if let destination = (entry.annotation.action as? PDFActionGoTo)?.destination,
+           let page = destination.page, let doc = page.document {
+            session.goToPDFPage(doc.index(for: page))
+            return
+        }
+        session.goToPDFPage(entry.pageIndex)
+        if entry.annotation.type == "FreeText" {
+            session.editExistingFreeText(entry.annotation, onPageAt: entry.pageIndex)
+        }
+    }
+
     private func outlineRow(_ item: MarkdownOutlineEntry, in tab: TabState) -> some View {
         HStack(spacing: 7) {
             switch item {
             case .task(let task):
-                if session.markdownViewMode(for: tab.id) == .preview {
-                    Image(systemName: task.marker == " " ? "square" : "checkmark.square.fill")
-                        .foregroundStyle(AppSurfaceColors.sidebarMetadata)
-                } else {
-                    Toggle(isOn: Binding(
-                        get: { task.marker != " " },
-                        set: { _ in
-                            let controller = session.markdownController(for: tab.id)
-                            guard controller.textView?.string == session.markdownTexts[tab.id] else { return }
-                            controller.toggleTask(task)
-                        }
-                    )) {
-                        Text(item.title)
+                Toggle(isOn: Binding(
+                    get: { task.marker != " " },
+                    set: { _ in
+                        let controller = session.markdownController(for: tab.id)
+                        guard controller.textView?.string == session.markdownTexts[tab.id] else { return }
+                        controller.toggleTask(task)
                     }
-                    .toggleStyle(.checkbox)
-                    .labelsHidden()
-                    .controlSize(.small)
+                )) {
+                    Text(item.title)
                 }
+                .toggleStyle(.checkbox)
+                .disabled(session.markdownViewMode(for: tab.id) == .readOnly)
+                .labelsHidden()
+                .controlSize(.small)
             case .heading(let heading):
                 Text("H\(heading.level)")
                     .font(.system(size: 9.5, weight: .bold, design: .monospaced))
@@ -241,20 +274,7 @@ struct NotesAndHighlightsSpaceView: View {
 
     private func pdfAnnotationRow(_ entry: PDFAnnotationEntry) -> some View {
         Button {
-            if let external = entry.annotation.action as? PDFActionURL, let url = external.url,
-               ["http", "https", "mailto"].contains(url.scheme?.lowercased() ?? "") {
-                NSWorkspace.shared.open(url)
-                return
-            }
-            if let destination = (entry.annotation.action as? PDFActionGoTo)?.destination,
-               let page = destination.page, let doc = page.document {
-                session.goToPDFPage(doc.index(for: page))
-                return
-            }
-            session.goToPDFPage(entry.pageIndex)
-            if entry.annotation.type == "FreeText" {
-                session.editExistingFreeText(entry.annotation, onPageAt: entry.pageIndex)
-            }
+            open(entry)
         } label: {
             VStack(alignment: .leading, spacing: 5) {
                 HStack(spacing: 6) {

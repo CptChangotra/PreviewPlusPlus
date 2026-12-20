@@ -30,8 +30,32 @@ public enum DocumentTextRecognition {
     public static func imageLines(at url: URL) throws -> [RecognizedTextLine] {
         let request = VNRecognizeTextRequest()
         request.recognitionLevel = .accurate
-        try VNImageRequestHandler(url: url).perform([request])
+        if url.pathExtension.lowercased() == "svg" {
+            // Vision only decodes bitmaps.
+            guard let image = rasterizeVector(at: url) else { throw CocoaError(.fileReadCorruptFile) }
+            try VNImageRequestHandler(cgImage: image).perform([request])
+        } else {
+            try VNImageRequestHandler(url: url).perform([request])
+        }
         return lines(from: request)
+    }
+
+    private static func rasterizeVector(at url: URL) -> CGImage? {
+        guard let image = NSImage(contentsOf: url), image.size.width > 0, image.size.height > 0 else { return nil }
+        let scale = 2400 / max(image.size.width, image.size.height)
+        let rect = CGRect(x: 0, y: 0, width: max(1, (image.size.width * scale).rounded()),
+                          height: max(1, (image.size.height * scale).rounded()))
+        guard let context = CGContext(
+            data: nil, width: Int(rect.width), height: Int(rect.height), bitsPerComponent: 8, bytesPerRow: 0,
+            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue
+        ) else { return nil }
+        context.setFillColor(CGColor.white)
+        context.fill(rect)
+        NSGraphicsContext.saveGraphicsState()
+        defer { NSGraphicsContext.restoreGraphicsState() }
+        NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: false)
+        image.draw(in: rect)
+        return context.makeImage()
     }
 
     /// Returns native text where available and operates on raster pixels for scanned pages.
@@ -42,6 +66,15 @@ public enum DocumentTextRecognition {
             return true
         }
         return pages
+    }
+
+    /// One page of an open document, recognized only when it has no text of its own. Empty for a page out of range.
+    public static func pdfPageText(at index: Int, in document: PDFDocument) throws -> String {
+        guard (0..<document.pageCount).contains(index), let page = document.page(at: index) else { return "" }
+        let text = page.string ?? ""
+        if !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return text }
+        try Task.checkCancellation()
+        return try pdfLines(on: page).map(\.text).joined(separator: "\n")
     }
 
     /// Visit pages in Find order. Returning false stops before the next page, including its OCR.

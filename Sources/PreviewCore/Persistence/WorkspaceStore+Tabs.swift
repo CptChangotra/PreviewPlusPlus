@@ -51,7 +51,7 @@ extension WorkspaceStore {
     private func fetchTabs(in scope: TabScope, ownerID: UUID) throws -> [TabState] {
         try db.query("""
             SELECT id, \(scope.ownerColumn), file_path, title, kind, pdf_page_index, scroll_offset_y,
-                   zoom_scale, is_pinned, order_index, last_accessed_at, split_group_id, split_weight, zoom_mode, pdf_layout, markdown_layout
+                   zoom_scale, is_pinned, order_index, last_accessed_at, split_group_id, split_weight, zoom_mode, pdf_layout, markdown_layout, pdf_dark_pages
             FROM \(scope.tabTable)
             WHERE \(scope.ownerColumn) = ?
             ORDER BY order_index ASC, last_accessed_at DESC;
@@ -67,7 +67,8 @@ extension WorkspaceStore {
                 zoomScale: row.double(at: 7),
                 zoomMode: TabZoomMode(rawValue: row.string(at: 13) ?? "") ?? .fitWidth,
                 pdfLayout: row.string(at: 14).flatMap(DefaultPDFDisplayMode.init(rawValue:)),
-                markdownLayout: row.string(at: 15).flatMap(MarkdownViewMode.init(rawValue:)),
+                markdownLayout: MarkdownViewMode.migrating(rawValue: row.string(at: 15)),
+                pdfDarkPages: row.string(at: 16) == nil ? nil : row.bool(at: 16),
                 isPinned: row.bool(at: 8),
                 orderIndex: row.int(at: 9),
                 lastAccessedAt: Date(timeIntervalSince1970: row.double(at: 10)),
@@ -85,8 +86,8 @@ extension WorkspaceStore {
                 INSERT INTO \(scope.tabTable) (
                     id, \(scope.ownerColumn), file_path, title, kind, pdf_page_index,
                     scroll_offset_y, zoom_scale, is_pinned, order_index, last_accessed_at,
-                    split_group_id, split_weight, zoom_mode, pdf_layout, markdown_layout
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+                    split_group_id, split_weight, zoom_mode, pdf_layout, markdown_layout, pdf_dark_pages
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
                 """, bindings: tabs.enumerated().lazy.map { index, tab in
                 [
                     .text(tab.id.uuidString),
@@ -104,7 +105,8 @@ extension WorkspaceStore {
                     tab.splitWeight.map { .real($0) } ?? .null,
                     .text(tab.zoomMode.rawValue),
                     tab.pdfLayout.map { .text($0.rawValue) } ?? .null,
-                    tab.markdownLayout.map { .text($0.rawValue) } ?? .null
+                    tab.markdownLayout.map { .text($0.rawValue) } ?? .null,
+                    tab.pdfDarkPages.map { .integer($0 ? 1 : 0) } ?? .null
                 ]
             })
             if let uiState {

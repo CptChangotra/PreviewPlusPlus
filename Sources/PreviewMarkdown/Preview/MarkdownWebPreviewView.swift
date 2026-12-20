@@ -4,7 +4,7 @@ import SwiftUI
 import UniformTypeIdentifiers
 import WebKit
 
-/// Native WebKit-based Markdown preview with zero external dependencies or network requests.
+/// Native WebKit-based Markdown preview without network requests.
 public struct MarkdownWebPreviewView: NSViewRepresentable {
     public let markdown: String
     public let title: String
@@ -17,6 +17,7 @@ public struct MarkdownWebPreviewView: NSViewRepresentable {
     public var contentWidth: MarkdownContentWidth
     public var renderHTML: Bool
     public var assetRevision: Int
+    var style = MarkdownStyle()
     var isUnifiedSplit: Bool = false
     public var controller: MarkdownEditorController?
     public var resolveImageURL: (@Sendable (String, Bool) -> URL?)?
@@ -180,6 +181,7 @@ public struct MarkdownWebPreviewView: NSViewRepresentable {
                 || coordinator.lastIsInsideWorkspace != isInsideWorkspace
                 || coordinator.lastLoadRemoteImages != loadRemoteImages
                 || coordinator.lastRenderHTML != renderHTML
+                || coordinator.lastStyle != style
                 || assetChanged else {
             return
         }
@@ -193,6 +195,7 @@ public struct MarkdownWebPreviewView: NSViewRepresentable {
             && coordinator.lastIsInsideWorkspace == isInsideWorkspace
             && coordinator.lastLoadRemoteImages == loadRemoteImages
             && coordinator.lastRenderHTML == renderHTML
+            && coordinator.lastStyle == style
 
         let previousBodyHTML = coordinator.lastBodyHTML
         coordinator.lastMarkdown = markdown
@@ -203,6 +206,7 @@ public struct MarkdownWebPreviewView: NSViewRepresentable {
         coordinator.lastLoadRemoteImages = loadRemoteImages
         coordinator.lastContentWidth = contentWidth
         coordinator.lastRenderHTML = renderHTML
+        coordinator.lastStyle = style
         coordinator.lastAssetRevision = assetRevision
         coordinator.onWikiLink = onWikiLink
         coordinator.onLinkClick = onLinkClick
@@ -211,7 +215,7 @@ public struct MarkdownWebPreviewView: NSViewRepresentable {
         coordinator.renderTask?.cancel()
         coordinator.diagramTask?.cancel()
 
-        let context = MarkdownHTMLRenderContext(
+        var context = MarkdownHTMLRenderContext(
             baseDirectoryURL: baseDirectoryURL,
             workspaceRootURL: workspaceRootURL,
             isInsideWorkspace: isInsideWorkspace,
@@ -221,11 +225,15 @@ public struct MarkdownWebPreviewView: NSViewRepresentable {
             resolveImageURL: resolveImageURL,
             resolveLinkMeta: resolveLinkMeta
         )
+        context.mapsSourceLines = isUnifiedSplit
+        context.style = style
+        context.accent = MarkdownStyle.webAccent
+        let contextSnapshot = context
         let (source, documentTitle, baseURL) = (markdown, title, baseDirectoryURL)
         let inlineTitle = inlineTitle
-        coordinator.renderTask = Task { @MainActor [weak webView] in
+        coordinator.renderTask = Task { @MainActor [weak webView, context = contextSnapshot] in
             if !immediate {
-                do { try await Task.sleep(for: .milliseconds(80)) }
+                do { try await Task.sleep(for: .milliseconds(150)) }
                 catch { return }
             }
             let worker = Task.detached(priority: .userInitiated) {
@@ -420,6 +428,8 @@ public struct MarkdownWebPreviewView: NSViewRepresentable {
         let pdfEmbeds = EmbeddedPDFWebBridge()
         weak var controller: MarkdownEditorController?
         var isUnifiedSplit = false
+        var onPositions: (([[Double]]) -> Void)?
+        var onSourceClick: ((Int) -> Void)?
         var onMeasuredContentHeight: ((CGFloat) -> Void)?
         var imageHandler: MarkdownLocalImages?
         var hasFinishedInitialLoad = false
@@ -431,6 +441,7 @@ public struct MarkdownWebPreviewView: NSViewRepresentable {
         var lastIsInsideWorkspace: Bool = true
         var lastLoadRemoteImages: Bool = false
         var lastContentWidth: MarkdownContentWidth = .readable
+        var lastStyle: MarkdownStyle?
         var lastRenderHTML: Bool = true
         var lastAssetRevision: Int = 0
         var lastHeadingScrollID: UUID?
@@ -482,7 +493,9 @@ public struct MarkdownWebPreviewView: NSViewRepresentable {
               const cs = getComputedStyle(body);
               const pad = (parseFloat(cs.paddingTop) || 0) + (parseFloat(cs.paddingBottom) || 0);
               const height = Math.ceil(main.getBoundingClientRect().height + pad);
-              window.webkit.messageHandlers.splitHeight.postMessage({ height });
+              const positions = [...main.querySelectorAll(':scope > [data-md-line], :scope > .code-block > [data-md-line]')]
+                .map(el => [Number(el.dataset.mdLine), el.getBoundingClientRect().top + scrollY]);
+              window.webkit.messageHandlers.splitHeight.postMessage({ height, positions });
             };
             const scheduleMeasure = () => {
               if (pending) return;
@@ -496,6 +509,11 @@ public struct MarkdownWebPreviewView: NSViewRepresentable {
             const main = document.querySelector('main');
             if (main) ro.observe(main);
             else if (document.body) ro.observe(document.body);
+            document.addEventListener('click', event => {
+              if (event.target.closest('a,button,input,summary,img,[data-preview-pdf]') || !getSelection().isCollapsed) return;
+              const block = event.target.closest('[data-md-line]');
+              if (block) window.webkit.messageHandlers.splitHeight.postMessage({ line: Number(block.dataset.mdLine) });
+            });
             window.addEventListener('load', scheduleMeasure);
             document.addEventListener('toggle', scheduleMeasure, true);
             globalThis.__pppReportHeight = scheduleMeasure;
@@ -525,6 +543,8 @@ public struct MarkdownWebPreviewView: NSViewRepresentable {
             guard message.frameInfo.isMainFrame,
                   let dict = message.body as? [String: Any] else { return }
             if message.name == "splitHeight" {
+                if let line = dict["line"] as? Int { onSourceClick?(line) }
+                if let positions = dict["positions"] as? [[Double]] { onPositions?(positions) }
                 if let height = (dict["height"] as? NSNumber)?.doubleValue {
                     onMeasuredContentHeight?(CGFloat(height))
                 }

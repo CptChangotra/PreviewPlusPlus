@@ -1,13 +1,13 @@
 # Preview++ Architecture
 
-**Preview++** is a native **macOS 26.0+ (Tahoe)** PDF annotator, Markdown/LaTeX workspace, EPUB reader, image viewer, and `ppp` CLI built as a **Swift 6.2** package ([Package.swift](Package.swift), `PreviewPlusPlusKit`) with **zero third-party Swift package dependencies**.
+**Preview++** is a native **macOS 26.0+ (Tahoe)** PDF annotator, Markdown/LaTeX workspace, EPUB reader, image viewer, and `ppp` CLI built as a **Swift 6.2** package ([Package.swift](Package.swift), `PreviewPlusPlusKit`), using Apple's [swift-markdown](https://github.com/swiftlang/swift-markdown) to read Markdown.
 
 The architecture enforces strict dependency boundaries:
-- **6 library targets** (`PreviewCore`, `PreviewPDF`, `PreviewMarkdown`, `PreviewEPUB`, `PreviewImage`, `PreviewAI`)
+- **7 library targets** (`PreviewCore`, `PreviewPDF`, `PreviewMarkdown`, `PreviewEPUB`, `PreviewImage`, `PreviewAI`, `PreviewTerminal`)
 - **2 executable targets** (`Preview++` from `Sources/PreviewApp/`, `ppp` from `Sources/PreviewCLI/`)
-- **7 test targets** (`PreviewCoreTests`, `PreviewPDFTests`, `PreviewAppTests`, `PreviewMarkdownTests`, `PreviewEPUBTests`, `PreviewAITests`, `PreviewIntegrationTests`)
+- **8 test targets** (`PreviewTerminalTests`, `PreviewCoreTests`, `PreviewPDFTests`, `PreviewAppTests`, `PreviewMarkdownTests`, `PreviewEPUBTests`, `PreviewAITests`, `PreviewIntegrationTests`)
 
-Feature libraries (`PreviewPDF`, `PreviewMarkdown`, `PreviewEPUB`, `PreviewImage`, `PreviewAI`) depend **only** on `PreviewCore` and native Apple frameworks—never on one another. `PreviewApp` composes all feature modules into the macOS Liquid Glass shell, and `PreviewCLI` composes `PreviewCore`, `PreviewPDF`, and `PreviewEPUB` for headless document commands and app control.
+Feature libraries (`PreviewPDF`, `PreviewMarkdown`, `PreviewEPUB`, `PreviewImage`, `PreviewAI`, `PreviewTerminal`) depend **only** on `PreviewCore` and native Apple frameworks—never on one another. `PreviewApp` composes all feature modules into the macOS Liquid Glass shell, and `PreviewCLI` composes `PreviewCore`, `PreviewPDF`, and `PreviewEPUB` for headless document commands and app control.
 
 ---
 
@@ -17,7 +17,7 @@ Feature libraries (`PreviewPDF`, `PreviewMarkdown`, `PreviewEPUB`, `PreviewImage
 flowchart TD
     App["PreviewApp (Preview++ SwiftUI + AppKit Shell)"]
     CLI["PreviewCLI (ppp CLI Binary)"]
-    Core["PreviewCore (Models, SQLite3 v12, FSEvents, Vision OCR, LinkIndex, Graph, Layout)"]
+    Core["PreviewCore (Models, SQLite3 v19, FSEvents, Vision OCR, LinkIndex, Graph, Layout)"]
     PDF["PreviewPDF (PDFKit, Text Boxes, Image Objects, Eraser, Redaction)"]
     MD["PreviewMarkdown (NSTextView, WKWebView, MathJax, Mermaid, Embedded PDF)"]
     EPUB["PreviewEPUB (OPF/TOC Parsers, Extraction Cache, WebKit Reader)"]
@@ -30,6 +30,7 @@ flowchart TD
     App --> EPUB
     App --> IMG
     App --> AI
+    App --> Term["PreviewTerminal (Shell, Screen Model, Terminal View)"]
 
     CLI --> Core
     CLI --> PDF
@@ -53,7 +54,7 @@ sequenceDiagram
     participant Coord as AppCoordinator & WorkspaceSessionController
     participant Gate as WorkspaceScopeGate / LinkIndex / ForeignFileCache
     participant Feature as Feature Engine (PDF / MD / EPUB / IMG)
-    participant Store as PreviewCore (WorkspaceStore SQLite WAL v12)
+    participant Store as PreviewCore (WorkspaceStore SQLite WAL v19)
     participant UI as WorkspaceWindowView (Liquid Glass Islands)
 
     User->>Input: Shortcut, click, drag-and-drop, or CLI command
@@ -73,20 +74,23 @@ sequenceDiagram
 ### `PreviewCore` ([Sources/PreviewCore/](Sources/PreviewCore))
 Shared domain layer containing models, persistence, file safety, indexing, OCR, search, and pure layout math (no `PreviewApp` shell views or window controllers):
 - **Domain Models** (`Models/`): `Workspace`, `WorkspaceGroup`, `TabState`, `WorkspaceUIState`, `DocumentKind`, `DocumentTag`, `FileTreeNode`, `SavedSignature`, `ClosedRestoreEntry`, and `AppSettings`.
-- **SQLite WAL Persistence**: [SQLiteDatabase.swift](Sources/PreviewCore/SQLiteDatabase.swift) (thread-safe C `sqlite3` wrapper with WAL journaling and batched statements) and [WorkspaceStore.swift](Sources/PreviewCore/WorkspaceStore.swift) + `Persistence/WorkspaceStore+{Migrations,Workspaces,Groups,Tabs,UIState,Settings}.swift` managing schema **v12** across 16 tables (`schema_version`, `workspaces`, `workspace_tabs`, `workspace_ui_state`, `document_tags`, `signatures`, `app_settings`, `workspace_split_panes`, `workspace_expanded_folders`, `workspace_groups`, `group_files`, `group_tabs`, `group_split_panes`, `group_ui_state`, `group_document_tags`, `workspace_external_files`).
+- **SQLite WAL Persistence**: [SQLiteDatabase.swift](Sources/PreviewCore/SQLiteDatabase.swift) (thread-safe C `sqlite3` wrapper with WAL journaling and batched statements) and [WorkspaceStore.swift](Sources/PreviewCore/WorkspaceStore.swift) + `Persistence/WorkspaceStore+{Migrations,Workspaces,Groups,Tabs,UIState,Settings}.swift` managing schema **v19** across 16 tables (`schema_version`, `workspaces`, `workspace_tabs`, `workspace_ui_state`, `document_tags`, `signatures`, `app_settings`, `workspace_split_panes`, `workspace_expanded_folders`, `workspace_groups`, `group_files`, `group_tabs`, `group_split_panes`, `group_ui_state`, `group_document_tags`, `workspace_external_files`).
 - **File Safety & Live Sync**: `FileSystemService` (+ `+Attachments`, `+Search`), `FileOperationsService`, [WorkspaceScopeGate.swift](Sources/PreviewCore/WorkspaceScopeGate.swift) (canonical symlink-resolved workspace boundary checks), [ForeignFileCacheService.swift](Sources/PreviewCore/ForeignFileCacheService.swift) (copy-never-move foreign file cache), [DocumentFileVersion.swift](Sources/PreviewCore/DocumentFileVersion.swift) (SHA-256 disk-conflict checks), and [WorkspaceFileWatcher.swift](Sources/PreviewCore/WorkspaceFileWatcher.swift) (`FSEvents` live directory monitoring with write-echo suppression).
 - **Linking, Graph, Search, OCR & Previews**: `WorkspaceLinkIndex` + `WorkspaceLinks/{WorkspaceLinkParser,WorkspaceLinkResolver}`, `GraphLayoutEngine`, `DocumentSearch`, `DocumentTextRecognition` (on-device Apple Vision `VNRecognizeTextRequest` OCR), `FileHoverPreview` (pluggable live preview renderers), `ImagePasteboardReader`, and `DocumentClickMonitor`.
+- **Tags & Scroll Bars**: `WorkspaceLinkIndex` also records every `#tag` with its file and line for the tag popover, and `ThinScroller` is the 9 pt scroll bar used everywhere.
 - **Pure Calculators & CLI IPC**: `SplitPaneLayoutCalculator`, `AutoFitCalculator`, `WindowPlacementCalculator`, `NavigationHistoryStack`, and `CLICommand` (`CLICommandQueue`).
 
 ### `PreviewPDF` ([Sources/PreviewPDF/](Sources/PreviewPDF))
 Native PDF editing, annotation, composition, and redaction engine built on `PDFKit` and `CoreGraphics`:
 - **Document Engine**: [PDFDocumentEngine.swift](Sources/PreviewPDF/PDFDocumentEngine.swift) + `DocumentEngine/{PDFAnnotationTypes,PDFDocumentEngine+Annotations,PDFDocumentEngine+Embedding,PDFDocumentEngine+Pages,PDFThumbnailCache}.swift`.
 - **Canvas & Interaction**: [PDFCanvasView.swift](Sources/PreviewPDF/PDFCanvasView.swift) + `PDFCanvas/` (`InteractivePDFView` + `+AnnotationInput`, `+Eraser`, `+ImageObjects`, `+PointerPreview`, `+TextBoxes`; `PDFCanvasCoordinator` + `+Search`, `+Zoom`; `PDFInteractionMode`, `PDFPageOverlayView`, `PDFStickyNoteEditor`, `PDFTextBoxResizeGrip`, `PDFZoomLayout`).
-- **Editing, Objects & Redaction**: `TextBoxController`, `TextBoxEditorView`, `TextBoxColorMath` (delta-E contrast/conflict avoidance), `ImageObjectController` (move, resize, rotate, non-destructive crop, stamp appearance-stream persistence), `PDFInkEraser`, [PDFRedaction.swift](Sources/PreviewPDF/PDFRedaction.swift) (CoreGraphics pixel rasterization stripping underlying text, annotations, and metadata), and `SignaturePadView`.
+- **Editing, Objects & Redaction**: `TextBoxController`, `TextBoxEditorView`, `TextBoxColorMath` (delta-E contrast/conflict avoidance), `ImageObjectController` (move, resize, rotate, non-destructive crop, stamp appearance-stream persistence), `PDFInkEraser`, [PDFRedaction.swift](Sources/PreviewPDF/PDFRedaction.swift) (CoreGraphics pixel rasterization stripping underlying text, annotations, and metadata), `SignaturePadView`, and `SignatureImage` (imports a signature from an image: keeps existing transparency, otherwise removes the paper, then trims).
+- **Dark Pages**: `PDFPageRendering` draws each tile into an sRGB bitmap and `PDFDarkPalette` inverts lightness in OKLab while keeping hue. `PDFImageRegions` leaves photos untouched; images that are mostly blank paper (scans, diagrams) are adapted with the page.
 
 ### `PreviewMarkdown` ([Sources/PreviewMarkdown/](Sources/PreviewMarkdown))
 Distraction-free Markdown + LaTeX editor and offline WebKit preview renderer:
-- **Editor & Highlighting**: `Editor/{MarkdownEditorController,MarkdownEditorCoordinator,MarkdownEditorView,MarkdownNSTextView}.swift`, `MarkdownAutocompleteEngine` (`[[` wikilinks, `/` slash commands, task lists, formatting), `MarkdownSyntaxHighlighter`, and `CodeSyntaxHighlighter` (Ayu MiDas palette).
+- **Editor & Highlighting**: `Editor/{MarkdownEditorController,MarkdownEditorCoordinator,MarkdownEditorView,MarkdownNSTextView}.swift`, `MarkdownAutocompleteEngine` (`[[` wikilinks, `/` slash commands, task lists, formatting), `MarkdownSyntaxHighlighter`, `CodeSyntaxHighlighter`, and `MarkdownPalette` (the muted Ayu Mirage tones, link colour and callout colours shared by the editor, the HTML renderer and JSON documents). `MarkdownEditorController+Parking` keeps the five most recent editors laid out off screen, so returning to a note's tab does not style it again.
+- **Line Numbers & Vim**: `Editor/MarkdownGutter.swift` draws the numbers in the column's margin. `Editor/VimMotions.swift` works out motions on plain text and `Editor/VimKeys.swift` runs the commands through `NSTextView`, so undo and autosave see normal edits. `Editor/VimTextView.swift` is the base class that gives both text editors (Markdown, and plain text/RTF/JSON) their modes and block cursor. `WorkspaceSessionController+VimNavigation.swift` handles the keys outside the text: `⌃W` window commands, the lists in the left pane, and scrolling PDFs, EPUBs and images. Both are off by default.
 - **Offline HTML/WebKit Rendering**: [MarkdownHTMLRenderer.swift](Sources/PreviewMarkdown/MarkdownHTMLRenderer.swift) + `Rendering/{MarkdownHTMLRenderContext,MarkdownHTMLRenderer+Document,MarkdownHTMLRenderer+Blocks,MarkdownHTMLRenderer+Inline}.swift` + `Preview/{MarkdownWebPreviewView,OffscreenWebViewLoadDelegate}.swift`.
 - **Offline Math & Diagrams**: `MathJaxPreview` (`mathjax-tex-svg.js`) and `MermaidPreview` (`mermaid.min.js`) under `Sources/PreviewMarkdown/Resources/`, rendered under a strict offline Content Security Policy that blocks remote HTTP/HTTPS loads by default.
 - **Media, Embedded PDFs & Conversion**: `MarkdownLocalImages`, `MarkdownImageCache`, `InlineMarkdownImageView`, `EmbeddedPDF`, `EmbeddedPDFWebBridge`, `MarkdownCodeCopy`, `MarkdownPDFConversion`, and `MarkdownWorkspaceView`.
@@ -99,12 +103,18 @@ Distraction-free Markdown + LaTeX editor and offline WebKit preview renderer:
 
 ### `PreviewAI` ([Sources/PreviewAI/](Sources/PreviewAI))
 - [PreviewAI.swift](Sources/PreviewAI/PreviewAI.swift) defines `AIGatekeeper` (`isAIEnabled` global kill-switch), `AIProviderConfig`, `LLMProviderKind`, `MarkitdownConversionProvider`, and `LLMAssistanceProvider`.
+- [AskPrompt.swift](Sources/PreviewAI/AskPrompt.swift) builds the text the Ask button copies and lists the chat sites (`AskProvider`). `WorkspaceSessionController+Ask.swift` checks `AIGatekeeper`, reads the document's text and the selection off the main thread (`PDFTextContext` in `PreviewCore` picks the whole PDF, its chapter or the nearby pages), copies it and opens the browser. It never puts document text in a URL or touches the site.
+
+### `PreviewTerminal` ([Sources/PreviewTerminal/](Sources/PreviewTerminal))
+- Runs the user's login shell on a pseudo-terminal, keeps the screen model and draws it in `TerminalView`. `WorkspaceSessionController+Terminal.swift` owns the shells per workspace and `TerminalPanelView` shows them, under the document or inside `RightIslandView` (`TerminalPlacement`, kept in `UserDefaults`).
 
 ### `PreviewApp` ([Sources/PreviewApp/](Sources/PreviewApp))
 macOS 26 Liquid Glass desktop shell composing all feature packages:
 - **App Entry & Global Coordination**: [PreviewPlusPlusApp.swift](Sources/PreviewApp/PreviewPlusPlusApp.swift) (`PreviewAppDelegate` handling Finder open, Services, `previewplusplus://` deep links, dynamic Light/Dark app icon, and registering live Markdown hover previews via `FileHoverPreview`), [PreviewCommands.swift](Sources/PreviewApp/PreviewCommands.swift), [AppCoordinator.swift](Sources/PreviewApp/AppCoordinator.swift) + `AppCoordination/AppCoordinator+{Commands,DeepLinks,FileOpening,Restore,Settings,Windows,Workspaces}.swift`, and [WorkspaceWindow.swift](Sources/PreviewApp/AppCoordination/WorkspaceWindow.swift).
-- **Per-Window Session Orchestrator**: `WorkspaceSession/WorkspaceSessionController.swift` decomposed into 21 `+Feature.swift` extensions (`+DocumentDisplay`, `+DocumentExport`, `+Documents`, `+DocumentSaving`, `+FileOps`, `+Markdown`, `+MarkdownLinks`, `+Navigation`, `+PDFAnnotations`, `+PDFPages`, `+PDFRedaction`, `+PDFText`, `+Search`, `+Sidebar`, `+SplitPanes`, `+Startup`, `+Tabs`, `+Tags`, `+Undo`, `+WindowState`, `+Workspaces`).
+- **Per-Window Session Orchestrator**: `WorkspaceSession/WorkspaceSessionController.swift` decomposed into 27 `+Feature.swift` extensions (`+DocumentDisplay`, `+DocumentExport`, `+Documents`, `+DocumentSaving`, `+FileOps`, `+Markdown`, `+MarkdownLinks`, `+Navigation`, `+PDFAnnotations`, `+PDFPages`, `+PDFRedaction`, `+PDFText`, `+Search`, `+Sidebar`, `+SplitPanes`, `+Startup`, `+Tabs`, `+Tags`, `+Undo`, `+VimNavigation`, `+WindowState`, `+Workspaces`).
 - **Liquid Glass Islands & Views** (`Views/`): `WorkspaceWindowView.swift` + `WorkspaceWindow/` (`WorkspacePaneDividers`, `WorkspaceWindowComponents`, `+Documents`, `+Find`, `+FullScreen`, `+Layout`, `+Startup`), `LeftSidebarView` + `Sidebar/` (`SidebarFileTreeRows`, `NotesAndHighlightsSpaceView`, `PDFPagesGridSpaceView`, `TableOfSectionsSpaceView`, `VerticalTabsSpaceView`, `SidebarDropTargets`), `TopTabBarView` + `Tabs/` + `TabStripDragController`, `RightInspectorView`, `TextBoxInspector` / `TextBoxPreferences` / `TextBoxSettingsView`, `WorkspaceGraphView` + `Graph/{WorkspaceGraphController,WorkspaceGraphInputOverlay}.swift`, `QuickOpenAddressBar`, `WorkspaceContentSearchView`, `NavigationPillView`, `TabSwitcherOverlayView`, `WindowChromeConfigurator`, and `SettingsView`.
+- **Picture in Picture**: `WorkspaceSessionController+PictureInPicture.swift` opens a floating `NSPanel` (AVKit's own only takes video) with `PictureInPictureView`. It stays open when its tab closes and closes with the window.
+- **Floating document controls**: Documents fill the canvas from the tab strip to the bottom edge, and only `ToolbarGlassPill` capsules float over them (`PreviewCore/DocumentChrome.swift`). `WorkspaceWindowView` passes the covered height down as the `documentTopInset` environment value; each viewer rests its content below that line and scrolls underneath it. Do not put an opaque bar between the tab strip and a document.
 
 ### `PreviewCLI` ([Sources/PreviewCLI/](Sources/PreviewCLI))
 - `main.swift` parses `CLICommand` invocations, runs headless JSON commands via `DocumentCommands` (`list`, `read`, `ocr`, `annotations`), forwards window/workspace commands to the running `Preview++.app` via `PreviewApplication` and `CLICommandQueue`, and emits Zsh completions (`ZshCompletion.swift`).
@@ -125,7 +135,7 @@ Preview++ defaults to native Apple frameworks first and isolates custom layers o
 - `SQLiteDatabase` wraps `libsqlite3` directly with WAL journaling and batched statements without ORM overhead.
 
 ### 3. Persistence, File Safety & Security
-- **On-disk paths**: Workspace state lives at `~/Library/Application Support/PreviewPlusPlus/preview_plusplus.sqlite` (SQLite WAL, schema **v12**), and per-workspace wikilink/attachment caches live under `~/Library/Application Support/PreviewPlusPlus/LinkIndex/`.
+- **On-disk paths**: Workspace state lives at `~/Library/Application Support/PreviewPlusPlus/preview_plusplus.sqlite` (SQLite WAL, schema **v19**), and per-workspace wikilink/attachment caches live under `~/Library/Application Support/PreviewPlusPlus/LinkIndex/`.
 - **Forward-only migrations**: All schema changes in [WorkspaceStore+Migrations.swift](Sources/PreviewCore/Persistence/WorkspaceStore+Migrations.swift) must be idempotent (`addColumnIfMissing` / `CREATE TABLE IF NOT EXISTS`), bump `schema_version`, and have round-trip tests in `Tests/PreviewCoreTests/`.
 - **Copy-never-move safety**: External file drops and PDF merges never move files out of their original locations; `WorkspaceScopeGate` enforces canonical path boundaries and `ForeignFileCacheService` caches external PDFs without mutating the workspace tree.
 - **Disk-conflict protection**: `DocumentFileVersion` uses SHA-256 content digests plus `WorkspaceFileWatcher` write-echo suppression to prevent false reload prompts.
@@ -135,7 +145,7 @@ Preview++ defaults to native Apple frameworks first and isolates custom layers o
 SwiftPM automatically discovers `.swift` files in library targets and `Sources/PreviewCLI/`. However, `PreviewPlusPlus.xcodeproj/project.pbxproj` manually lists files under `Sources/PreviewApp/`—any file added, renamed, or removed in `Sources/PreviewApp/` must be synced in `project.pbxproj`.
 
 ### 5. Test Suite & CI Parity
-All 7 test targets live under `Tests/` (`PreviewCoreTests`, `PreviewPDFTests`, `PreviewAppTests`, `PreviewMarkdownTests`, `PreviewEPUBTests`, `PreviewAITests`, `PreviewIntegrationTests`). CI ([.github/workflows/ci.yml](.github/workflows/ci.yml)) runs on `macos-26` and enforces:
+All 8 test targets live under `Tests/` (`PreviewTerminalTests`, `PreviewCoreTests`, `PreviewPDFTests`, `PreviewAppTests`, `PreviewMarkdownTests`, `PreviewEPUBTests`, `PreviewAITests`, `PreviewIntegrationTests`). CI ([.github/workflows/ci.yml](.github/workflows/ci.yml)) runs on `macos-26` and enforces:
 1. `swift build -c release`
 2. Text-box fault regression coverage in [PDFTextBoxControllerTests.swift](Tests/PreviewPDFTests/PDFTextBoxControllerTests.swift) (`func test_fault_<id>_*` for `1 2 3 4 5 6 7 8 9a 9b 9c 9d 9e`)
 3. Full `swift test`

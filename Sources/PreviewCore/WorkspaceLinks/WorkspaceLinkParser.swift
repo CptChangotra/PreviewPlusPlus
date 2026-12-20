@@ -70,6 +70,15 @@ public struct MarkdownParsedLink: Codable, Equatable, Sendable {
     }
 }
 
+public struct MarkdownParsedTag: Codable, Equatable, Sendable {
+    /// Without the leading `#`, as written.
+    public let name: String
+    public let lineNumber: Int
+    public let snippet: String
+    public let rangeLocation: Int
+    public let rangeLength: Int
+}
+
 public struct MarkdownHeadingInfo: Codable, Equatable, Sendable {
     public let level: Int
     public let title: String
@@ -98,6 +107,7 @@ public struct MarkdownDocumentParseResult: Sendable {
     public let links: [MarkdownParsedLink]
     public let images: [MarkdownParsedImage]
     public let headings: [MarkdownHeadingInfo]
+    public let tags: [MarkdownParsedTag]
     public let codeBlockRanges: [NSRange]
 }
 
@@ -109,6 +119,10 @@ public enum WorkspaceLinkParser {
     private static let wikiLinkRegex = try! NSRegularExpression(pattern: #"(?<!!)\[\[([^\[\]\n]+)\]\]"#)
     private static let mdImageRegex = try! NSRegularExpression(pattern: #"!\[([^\[\]\n]*)\]\((<[^<>\n]+>|[^\s\(\)\n]+(?:\([^\s\(\)\n]*\)[^\s\(\)\n]*)*)\)"#)
     private static let mdLinkRegex = try! NSRegularExpression(pattern: #"(?<!!)\[([^\[\]\n]+)\]\((<[^<>\n]+>|[^\s\(\)\n]+(?:\([^\s\(\)\n]*\)[^\s\(\)\n]*)*)\)"#)
+
+    /// The same pattern the editor styles, so every tag that looks like one can be found.
+    public static let tagPattern = #"(?<!\S)#([A-Za-z][A-Za-z0-9_/-]*)"#
+    private static let tagRegex = try! NSRegularExpression(pattern: tagPattern)
 
     private static let imageExtensions: Set<String> = [
         "png", "jpg", "jpeg", "gif", "webp", "heic", "heif", "svg", "tiff", "tif", "bmp"
@@ -133,7 +147,7 @@ public enum WorkspaceLinkParser {
         let ns = markdown as NSString
         let totalLength = ns.length
         guard totalLength > 0 else {
-            return MarkdownDocumentParseResult(tasks: [], links: [], images: [], headings: [], codeBlockRanges: [])
+            return MarkdownDocumentParseResult(tasks: [], links: [], images: [], headings: [], tags: [], codeBlockRanges: [])
         }
 
         var codeRanges: [NSRange] = []
@@ -204,7 +218,7 @@ public enum WorkspaceLinkParser {
         }
 
         if outlineOnly {
-            return MarkdownDocumentParseResult(tasks: tasks, links: [], images: [], headings: headings, codeBlockRanges: codeRanges)
+            return MarkdownDocumentParseResult(tasks: tasks, links: [], images: [], headings: headings, tags: [], codeBlockRanges: codeRanges)
         }
 
         // Inline backtick code spans per candidate line
@@ -227,12 +241,22 @@ public enum WorkspaceLinkParser {
 
         var links: [MarkdownParsedLink] = []
         var images: [MarkdownParsedImage] = []
+        var tags: [MarkdownParsedTag] = []
 
         for item in candidateLines {
             let lineNS = item.text as NSString
             let lineLen = lineNS.length
             let fullLineRange = NSRange(location: 0, length: lineLen)
             let snippet = item.text.trimmingCharacters(in: .whitespacesAndNewlines)
+
+            for match in tagRegex.matches(in: item.text, range: fullLineRange) {
+                let globalRange = NSRange(location: item.location + match.range.location, length: match.range.length)
+                guard !isInsideCode(globalRange) else { continue }
+                tags.append(MarkdownParsedTag(
+                    name: lineNS.substring(with: match.range(at: 1)), lineNumber: item.lineNumber, snippet: snippet,
+                    rangeLocation: globalRange.location, rangeLength: globalRange.length
+                ))
+            }
 
             // 1. Wikilink images `![[img.png|300]]`
             for match in wikiEmbedRegex.matches(in: item.text, range: fullLineRange) {
@@ -348,8 +372,40 @@ public enum WorkspaceLinkParser {
             links: links,
             images: images,
             headings: headings,
+            tags: frontMatterTags(in: candidateLines) + tags,
             codeBlockRanges: allIgnored
         )
+    }
+
+    /// `tags: [a, b]`, `tags: a, b` and the one-per-line form at the very top of a note.
+    private static func frontMatterTags(in lines: [(lineNumber: Int, location: Int, text: String)]) -> [MarkdownParsedTag] {
+        guard let first = lines.first, first.lineNumber == 1, first.text.trimmingCharacters(in: .whitespaces) == "---",
+              let end = lines.dropFirst().firstIndex(where: { $0.text.trimmingCharacters(in: .whitespaces) == "---" }) else { return [] }
+        var tags: [MarkdownParsedTag] = []
+        var inList = false
+        for line in lines[1..<end] {
+            let trimmed = line.text.trimmingCharacters(in: .whitespaces)
+            var values: [Substring] = []
+            if inList, trimmed.hasPrefix("- ") {
+                values = [trimmed.dropFirst(2)]
+            } else if let colon = trimmed.firstIndex(of: ":"), ["tags", "tag"].contains(trimmed[..<colon].lowercased()) {
+                let rest = trimmed[trimmed.index(after: colon)...].trimmingCharacters(in: CharacterSet(charactersIn: "[] "))
+                values = rest.split(separator: ",")[...].map { $0 }
+                inList = rest.isEmpty
+            } else {
+                inList = false
+            }
+            for value in values {
+                let name = value.trimmingCharacters(in: CharacterSet(charactersIn: " \"'#"))
+                guard !name.isEmpty else { continue }
+                let found = (line.text as NSString).range(of: name)
+                tags.append(MarkdownParsedTag(
+                    name: name, lineNumber: line.lineNumber, snippet: trimmed,
+                    rangeLocation: line.location + found.location, rangeLength: found.length
+                ))
+            }
+        }
+        return tags
     }
 
     private static func parseTask(_ line: String, lineNumber: Int, location: Int) -> MarkdownTaskInfo? {

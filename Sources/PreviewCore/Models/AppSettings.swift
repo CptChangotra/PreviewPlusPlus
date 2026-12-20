@@ -4,17 +4,37 @@ import Foundation
 
 public enum MarkdownViewMode: String, CaseIterable, Codable, Sendable, Identifiable {
     case edit
-    case split
-    case preview
+    case readOnly
 
     public var id: String { rawValue }
 
     public var displayName: String {
         switch self {
         case .edit: "Edit"
-        case .split: "Split"
-        case .preview: "Preview"
+        case .readOnly: "Read Only"
         }
+    }
+
+    /// Every retired layout included an editor or opened in one, so it stays editable.
+    public static func migrating(rawValue: String?) -> MarkdownViewMode? {
+        guard let rawValue else { return nil }
+        switch rawValue {
+        case "edit", "split", "preview": return .edit
+        case "readOnly": return .readOnly
+        default: return nil
+        }
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.singleValueContainer()
+        let raw = try container.decode(String.self)
+        guard let mode = Self.migrating(rawValue: raw) else {
+            throw DecodingError.dataCorruptedError(
+                in: container,
+                debugDescription: "Unknown MarkdownViewMode raw value: \(raw)"
+            )
+        }
+        self = mode
     }
 }
 
@@ -113,8 +133,10 @@ public enum MarkdownAttachmentLinkFormat: String, CaseIterable, Identifiable, Co
 
 /// Global application preferences persisted in SQLite.
 public struct AppSettings: Codable, Hashable, Sendable {
-    /// Global kill-switch to disable all AI features (Phase 2 Markitdown MCP & Phase 3 LLM).
+    /// Global kill-switch to disable all AI features.
     public var isAIEnabled: Bool
+    /// The chat site Ask opens. `nil` until the user first picks one.
+    public var askProviderID: String?
     public var defaultMarkdownViewMode: MarkdownViewMode
     public var defaultWorkspaceSidebarSpace: SidebarSpace
     public var defaultIndependentSidebarSpace: SidebarSpace
@@ -139,7 +161,8 @@ public struct AppSettings: Codable, Hashable, Sendable {
 
     public init(
         isAIEnabled: Bool = false,
-        defaultMarkdownViewMode: MarkdownViewMode = .split,
+        askProviderID: String? = nil,
+        defaultMarkdownViewMode: MarkdownViewMode = .edit,
         defaultWorkspaceSidebarSpace: SidebarSpace = .directory,
         defaultIndependentSidebarSpace: SidebarSpace = .outline,
         hiddenSidebarSpaces: Set<SidebarSpace> = [],
@@ -162,6 +185,7 @@ public struct AppSettings: Codable, Hashable, Sendable {
         renderHTMLInMarkdown: Bool = true
     ) {
         self.isAIEnabled = isAIEnabled
+        self.askProviderID = askProviderID
         self.defaultMarkdownViewMode = defaultMarkdownViewMode
         self.defaultWorkspaceSidebarSpace = defaultWorkspaceSidebarSpace
         self.defaultIndependentSidebarSpace = defaultIndependentSidebarSpace

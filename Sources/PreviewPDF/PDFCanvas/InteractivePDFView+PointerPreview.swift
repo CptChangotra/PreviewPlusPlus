@@ -44,14 +44,17 @@ extension InteractivePDFView {
         }
 
         let zoom = max(0.25, scaleFactor)
-        let targetWidth: CGFloat = isSignature ? 180 : min(220, max(80, image.size.width))
+        let signature = SignatureImage.placementSize(for: image.size)
+        let targetWidth: CGFloat = isSignature ? signature.width : min(220, max(80, image.size.width))
         let aspect = image.size.width > 0 ? (image.size.height / image.size.width) : 1.0
-        let targetHeight: CGFloat = isSignature ? 70 : (targetWidth * aspect)
+        let targetHeight: CGFloat = isSignature ? signature.height : (targetWidth * aspect)
 
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         previewLayer.isHidden = false
         previewLayer.contents = image
+        // Dark ink would disappear against a dark page until it is placed.
+        previewLayer.backgroundColor = isSignature && usesDarkPages.withLock { $0 } ? CGColor(gray: 1, alpha: 0.85) : nil
         previewLayer.contentsGravity = .resizeAspect
         previewLayer.bounds = CGRect(x: 0, y: 0, width: targetWidth * zoom, height: targetHeight * zoom)
         previewLayer.position = viewPoint

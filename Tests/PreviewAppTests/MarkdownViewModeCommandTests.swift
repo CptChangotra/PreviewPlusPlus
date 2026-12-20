@@ -1,5 +1,7 @@
 @testable import PreviewApp
 @testable import PreviewCore
+import PreviewMarkdown
+import PreviewPDF
 import XCTest
 
 @MainActor
@@ -23,21 +25,87 @@ final class MarkdownViewModeCommandTests: XCTestCase {
         let tabID = try XCTUnwrap(session.activeTab?.id)
         session.setMarkdownViewMode(.edit, for: tabID)
 
-        // Forward (Cmd+Opt+Right): edit -> split -> preview -> edit
+        // Forward (Cmd+Opt+Right): edit -> read only -> edit
         session.cycleMarkdownViewMode(by: 1)
-        XCTAssertEqual(session.markdownViewMode(for: tabID), .split)
-        session.cycleMarkdownViewMode(by: 1)
-        XCTAssertEqual(session.markdownViewMode(for: tabID), .preview)
+        XCTAssertEqual(session.markdownViewMode(for: tabID), .readOnly)
         session.cycleMarkdownViewMode(by: 1)
         XCTAssertEqual(session.markdownViewMode(for: tabID), .edit)
 
-        // Backward (Cmd+Opt+Left): edit -> preview -> split -> edit
+        // Backward (Cmd+Opt+Left): edit -> read only -> edit
         session.cycleMarkdownViewMode(by: -1)
-        XCTAssertEqual(session.markdownViewMode(for: tabID), .preview)
-        session.cycleMarkdownViewMode(by: -1)
-        XCTAssertEqual(session.markdownViewMode(for: tabID), .split)
+        XCTAssertEqual(session.markdownViewMode(for: tabID), .readOnly)
         session.cycleMarkdownViewMode(by: -1)
         XCTAssertEqual(session.markdownViewMode(for: tabID), .edit)
+    }
+
+    func testZoomChangesNoteTextSizeWithinTheReadableRange() throws {
+        let saved = UserDefaults.standard.object(forKey: MarkdownStyle.sizeKey)
+        defer { UserDefaults.standard.set(saved, forKey: MarkdownStyle.sizeKey) }
+        UserDefaults.standard.removeObject(forKey: MarkdownStyle.sizeKey)
+
+        let store = try WorkspaceStore(inMemory: true)
+        let ws = Workspace(name: "Zoom", rootPath: FileManager.default.temporaryDirectory.path)
+        try store.saveWorkspace(ws)
+        let coordinator = AppCoordinator(store: store)
+        let session = coordinator.session(for: ws.id)
+        session.tabs = [
+            TabState(workspaceID: ws.id, filePath: "/tmp/Note.md", title: "Note.md", kind: .markdown, orderIndex: 0),
+            TabState(workspaceID: ws.id, filePath: "/tmp/Data.json", title: "Data.json", kind: .json, orderIndex: 1)
+        ]
+        session.selectTab(session.tabs[0].id)
+
+        XCTAssertTrue(session.canZoomActiveDocument)
+        XCTAssertEqual(session.activeZoomPercent, 100)
+        session.zoomActiveDocument(by: 0.25)
+        XCTAssertEqual(session.activeZoomPercent, 113)
+        for _ in 0..<10 { session.zoomActiveDocument(by: 0.25) }
+        XCTAssertEqual(session.activeZoomPercent, 150)
+        for _ in 0..<10 { session.zoomActiveDocument(by: -0.25) }
+        XCTAssertEqual(session.activeZoomPercent, 75)
+        session.zoomActiveDocument(by: nil, reset: true)
+        XCTAssertEqual(session.activeZoomPercent, 100)
+
+        session.selectTab(session.tabs[1].id)
+        XCTAssertFalse(session.canZoomActiveDocument)
+    }
+
+    func testDarkPagesChangeOnlyTheActiveTab() throws {
+        let store = try WorkspaceStore(inMemory: true)
+        let ws = Workspace(name: "Dark", rootPath: FileManager.default.temporaryDirectory.path)
+        try store.saveWorkspace(ws)
+        let coordinator = AppCoordinator(store: store)
+        let session = coordinator.session(for: ws.id)
+        session.tabs = (0..<2).map {
+            TabState(workspaceID: ws.id, filePath: "/tmp/dark-\($0).pdf", kind: .pdf, orderIndex: $0)
+        }
+        func isDark(_ index: Int, default appearance: PDFPageAppearance = .alwaysLight) -> Bool {
+            session.usesDarkPDFPages(for: session.tabs[index], default: appearance, systemIsDark: false)
+        }
+        session.uiState.activeTabID = session.tabs[0].id
+        session.setActivePDFDarkPages(true)
+        XCTAssertTrue(isDark(0))
+        XCTAssertFalse(isDark(1))
+
+        // An untouched tab follows the Settings default; a chosen one keeps its choice.
+        session.setActivePDFDarkPages(false)
+        XCTAssertFalse(isDark(0, default: .alwaysDark))
+        XCTAssertTrue(isDark(1, default: .alwaysDark))
+        XCTAssertEqual(try store.fetchTabs(for: ws.id).map(\.pdfDarkPages), [false, nil])
+    }
+
+    func testLinkedMentionRowsKeepIndexOrderAndUniqueIDs() {
+        func mention(_ path: String, _ location: Int) -> BacklinkMention {
+            BacklinkMention(
+                sourceURL: URL(fileURLWithPath: path), sourceTitle: "Same", relativePath: path,
+                lineNumber: 1, snippet: "", headingAnchor: nil, rangeLocation: location
+            )
+        }
+        let rows = BacklinkRow.rows(for: [mention("/b/Same.md", 0), mention("/b/Same.md", 9), mention("/a/Same.md", 0)])
+        XCTAssertEqual(rows.map(\.id), [
+            "source:/b/Same.md", "mention:/b/Same.md:0", "mention:/b/Same.md:9",
+            "source:/a/Same.md", "mention:/a/Same.md:0"
+        ])
+        XCTAssertTrue(BacklinkRow.rows(for: []).isEmpty)
     }
 
     func testMarkdownContentWidthPerFileOverridesGlobalDefaultAndPersists() throws {

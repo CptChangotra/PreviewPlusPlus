@@ -53,5 +53,8 @@ final class DocumentTextRecognitionTests: XCTestCase {
         XCTAssertEqual(try DocumentTextRecognition.pdfText(at: pdfURL, recognizeScanned: false), ["", ""])
         let matches = try XCTUnwrap(scanned[0])
         XCTAssertTrue(matches.contains { $0.text.contains("invoice 42") && !$0.bounds.isEmpty })
+        XCTAssertTrue(try DocumentTextRecognition.pdfPageText(at: 1, in: pdf).contains("invoice 42"))
+        XCTAssertEqual(try DocumentTextRecognition.pdfPageText(at: 2, in: pdf), "")
+        XCTAssertEqual(try DocumentTextRecognition.pdfPageText(at: -1, in: pdf), "")
     }
 }

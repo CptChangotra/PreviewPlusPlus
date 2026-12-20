@@ -155,7 +155,7 @@ public struct MarkdownAutocompleteEngine: Sendable {
         }
 
         // Unordered list: - or *
-        for marker in ["- ", "* "] {
+        for marker in ["- ", "* ", "+ "] {
             if rest.hasPrefix(marker) {
                 let content = rest.dropFirst(marker.count).trimmingCharacters(in: .whitespaces)
                 if content.isEmpty {

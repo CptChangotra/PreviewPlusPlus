@@ -1,6 +1,7 @@
 import AppKit
 import Combine
 import PDFKit
+import PreviewAI
 import PreviewCore
 import PreviewEPUB
 import PreviewImage
@@ -17,13 +18,13 @@ extension WorkspaceWindowView {
             let tab = session.tabs[tabIndex]
             let isFocusedPane = session.uiState.focusedPaneID == pane.id
 
-            VStack(spacing: 0) {
+            FloatingBarsLayout(topInset: toolbarInset) {
                 if isFocusedPane && session.isFindPresented && [.pdf, .markdown, .text, .rtf, .json, .image].contains(tab.kind) {
-                    documentFindBar.padding(8)
+                    documentFindBar
                 }
                 let marks = session.pdfRedactions[tab.id] ?? []
                 if tab.kind == .pdf, !marks.isEmpty || (isFocusedPane && session.pdfInteractionMode == .redact) {
-                    HStack {
+                    HStack(spacing: 10) {
                         if marks.isEmpty {
                             Label("Drag over the content to redact", systemImage: "selection.pin.in.out")
                         } else {
@@ -31,28 +32,23 @@ extension WorkspaceWindowView {
                             Button("Undo Mark") { session.removeLastPDFRedaction(for: tab.id) }
                             Button("Clear Marks") { session.clearPDFRedactions(for: tab.id) }
                         }
-                        Spacer()
                         Button("Export Redacted Copy…") { session.exportRedactedPDF(for: tab.id) }
                             .disabled(marks.isEmpty || session.isExportingRedactedCopy)
                     }
-                    .font(.callout)
-                    .padding(10)
-                    Divider()
+                    .modifier(FloatingBarSurface())
                 }
                 if let error = session.documentSaveErrors[tab.id] {
-                    HStack {
+                    HStack(spacing: 10) {
                         Label(error, systemImage: "exclamationmark.triangle")
-                        Spacer()
                         if session.documentConflicts.contains(tab.id) {
                             Button("Reload") { session.reloadDocument(tab.id) }
                             Button("Overwrite") { _ = session.forceSaveDocument(tab.id) }
                         }
                         Button("Recover to New File…") { session.saveDocumentAs(tabID: tab.id) }
                     }
-                    .font(.callout)
-                    .padding(10)
-                    Divider()
+                    .modifier(FloatingBarSurface())
                 }
+            } document: {
                 if let error = session.documentLoadErrors[tab.id] {
                     ContentUnavailableView {
                         Label("Could Not Open \(tab.title)", systemImage: "exclamationmark.document")
@@ -91,10 +87,12 @@ extension WorkspaceWindowView {
                 set: { session.updateMarkdownText($0, for: tab.id) }
             )
             let isInsideWS = session.isTabInsideWorkspace(tab)
+            let linkIndex = isInsideWS && !tab.isUntitled ? session.activeLinkIndex : nil
             let settings = coordinator.appSettings
             MarkdownWorkspaceView(
                 text: markdownBinding,
                 title: tab.title,
+                fileURL: tab.isUntitled ? nil : tab.fileURL,
                 baseDirectoryURL: tab.isUntitled ? nil : tab.fileURL.deletingLastPathComponent(),
                 workspaceRootURL: isInsideWS ? session.workspace.rootURL : nil,
                 allowedImageRoots: session.allowedMarkdownImageRoots(for: tab.id),
@@ -128,17 +126,25 @@ extension WorkspaceWindowView {
                 onImagePasteError: { message in
                     session.showStatus(message, duration: 6)
                 },
-                onRenderedImageDrop: { urls, data in
-                    session.handleRenderedMarkdownImageDrop(urls: urls, imageData: data, for: tab.id)
-                },
                 onBlockedImageDropOrPaste: {
                     session.presentIndependentFileNotice(for: tab.fileURL)
                 },
                 onEnableRemoteContent: {
                     session.remoteContentApprovedTabs.insert(tab.id)
                 },
-                onDocumentClick: { focusClickedPane(pane.id) }
+                onDocumentClick: { focusClickedPane(pane.id) },
+                backlinks: linkIndex?.cachedBacklinks(for: tab.fileURL)?.count,
+                onRename: tab.isUntitled ? nil : { name in
+                    switch session.renameSidebarItem(at: tab.fileURL, to: name + "." + tab.fileURL.pathExtension) {
+                    case .success: return nil
+                    case .failure(let error): return error.localizedDescription
+                    }
+                }
             )
+            .tint(session.headerColor.swiftUIColor)
+            .task(id: BacklinkRequest(index: linkIndex, url: tab.fileURL)) {
+                await linkIndex?.refreshBacklinks(for: tab.fileURL)
+            }
             .onChange(of: isFocusedPane ? session.markdownFindMatches(in: markdownBinding.wrappedValue) : [], initial: true) { _, matches in
                 guard isFocusedPane else { return }
                 session.findMatchCount = matches.count
@@ -156,22 +162,26 @@ extension WorkspaceWindowView {
                 get: { session.rtfDocuments[tab.id]?.text ?? session.markdownTexts[tab.id] ?? "" },
                 set: { session.updateMarkdownText($0, for: tab.id) }
             )
+            let controller = session.markdownController(for: tab.id)
             Group {
                 if tab.kind == .rtf {
                     if let document = session.rtfDocuments[tab.id] {
-                        VStack(spacing: 0) {
+                        PlainTextEditorView(
+                            richDocument: document, controller: controller,
+                            onChange: { session.didEditRTF(document, for: tab.id) },
+                            onDocumentClick: { focusClickedPane(pane.id) }
+                        )
+                        .overlay(alignment: .bottomLeading) {
                             if let reason = document.readOnlyReason {
                                 Label(reason, systemImage: "lock")
-                                    .font(.callout)
-                                    .padding(8)
-                                Divider()
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                    .padding(.horizontal, 11)
+                                    .modifier(ToolbarGlassPill())
+                                    .padding(14)
                             }
-                            PlainTextEditorView(
-                                richDocument: document, controller: session.markdownController(for: tab.id),
-                                onChange: { session.didEditRTF(document, for: tab.id) },
-                                onDocumentClick: { focusClickedPane(pane.id) }
-                            )
                         }
+                        .overlay(alignment: .bottomTrailing) { VimModePill(controller: controller) }
                         .id(ObjectIdentifier(document))
                     } else {
                         ProgressView()
@@ -180,22 +190,22 @@ extension WorkspaceWindowView {
                     PlainTextWorkspaceView(
                         text: textBinding,
                         isJSON: tab.kind == .json,
-                        controller: session.markdownController(for: tab.id),
+                        controller: controller,
                         onDocumentClick: { focusClickedPane(pane.id) }
                     )
                 }
             }
-            .onChange(of: isFocusedPane && session.isFindPresented ? session.markdownFindMatches(in: textBinding.wrappedValue) : [], initial: true) { _, matches in
+            .onChange(of: isFocusedPane && session.isFindPresented ? session.markdownFindMatches(in: controller.readingText ?? textBinding.wrappedValue) : [], initial: true) { _, matches in
                 guard isFocusedPane else { return }
                 session.findMatchCount = matches.count
                 showMarkdownFindMatch(matches, in: tab.id)
             }
             .onChange(of: session.findMatchIndex) { _, _ in
                 if isFocusedPane {
-                    showMarkdownFindMatch(session.markdownFindMatches(in: textBinding.wrappedValue), in: tab.id)
+                    showMarkdownFindMatch(session.markdownFindMatches(in: controller.readingText ?? textBinding.wrappedValue), in: tab.id)
                 }
             }
-            .id(ObjectIdentifier(session.markdownController(for: tab.id)))
+            .id(ObjectIdentifier(controller))
 
         case .image:
             let zoomBinding = Binding<Double>(
@@ -267,7 +277,7 @@ extension WorkspaceWindowView {
                     initialCFI: session.epubInitialCFI(for: tab.id),
                     initialScrollY: session.epubInitialScrollY(for: tab.id),
                     initialScrollRatio: session.epubInitialScrollRatio(for: tab.id),
-                    isFocused: isFocusedPane,
+                    isFocused: isFocusedPane && !session.isSidebarFocused,
                     annotations: session.epubAnnotationsByTab[tab.id] ?? [],
                     activeAnnotationTool: isFocusedPane ? session.activeEPUBAnnotationTool : nil,
                     annotationColor: session.activeEPUBAnnotationColor,
@@ -289,7 +299,9 @@ extension WorkspaceWindowView {
                     },
                     onSelectionChanged: { hasSelection in
                         session.epubSelectionStates[tab.id] = hasSelection
+                        if !hasSelection { session.epubSelectedTexts.removeValue(forKey: tab.id) }
                     },
+                    onSelectedTextChanged: { session.epubSelectedTexts[tab.id] = $0 },
                     onCreateAnnotation: { created in
                         session.addEPUBAnnotation(created, for: tab.id)
                     },
@@ -304,6 +316,7 @@ extension WorkspaceWindowView {
             } else {
                 ProgressView("Opening EPUB…")
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(session.epubPalette(for: tab, systemIsDark: colorScheme == .dark)?.background)
                     .onAppear { session.loadDocumentIfNeeded(for: tab.id) }
             }
 
@@ -338,12 +351,12 @@ extension WorkspaceWindowView {
                 session.updateTabZoomMode(newMode, for: tab.id)
             }
         )
-        let usesDarkPages = pdfPageAppearance.usesDarkPages(systemIsDark: colorScheme == .dark)
+        let usesDarkPages = session.usesDarkPDFPages(for: tab, default: pdfPageAppearance, systemIsDark: colorScheme == .dark)
 
         return HStack(spacing: 0) {
             if isFocusedPane && session.isPDFThumbnailsVisible,
                let doc = session.pdfDocuments[tab.id] {
-                pdfThumbnailRail(doc: doc, currentPage: pageBinding, revision: revision)
+                pdfThumbnailRail(tab: tab, doc: doc, currentPage: pageBinding, revision: revision)
                 Divider().opacity(0.45)
             }
 
@@ -394,6 +407,14 @@ extension WorkspaceWindowView {
                         ? (session.pendingImageForPlacement ?? session.pendingSignatureForPlacement.flatMap { NSImage(data: $0.pngData) })
                         : nil,
                     onCopyWithSource: { session.copyPDFSelection($0, in: tab) },
+                    selectionActions: coordinator.askChoices.map { provider in
+                        PDFSelectionAction(title: "Ask \(provider.displayName)") { selection in
+                            session.focusPane(pane.id)
+                            session.activePDFSelection = selection
+                            coordinator.chooseAskProvider(provider)
+                            session.ask(provider)
+                        }
+                    },
                     onSelectionChanged: { selection in
                         if session.uiState.focusedPaneID == pane.id {
                             session.activePDFSelection = selection
@@ -553,8 +574,9 @@ extension WorkspaceWindowView {
                     onViewRegistered: { pdfView in
                         session.registerPDFView(pdfView, for: tab.id)
                     },
-                    isFocused: isFocusedPane && !isFindFieldFocused && !session.isQuickOpenPresented && session.shortcutGuideEntries == nil
+                    isFocused: isFocusedPane && !session.isSidebarFocused && !isFindFieldFocused && !session.isEntryPanelOpen && session.shortcutGuideEntries == nil
                         && !session.isWorkspaceSwitcherPresented && !session.isTabSwitcherPresented
+                        && !session.isWorkspaceContentSearchPresented
                         && !session.isWorkspaceAutoOpenActive,
                     onDocumentClick: {
                         // The window finishes an active edit before a PDF click changes pane focus.
@@ -587,8 +609,8 @@ extension WorkspaceWindowView {
                         }
                         .padding(.horizontal, 12)
                         .padding(.vertical, 6)
-                        .background(.ultraThinMaterial, in: Capsule())
-                        .padding(.top, 10)
+                        .glassEffect(.regular, in: Capsule())
+                        .padding(.top, toolbarInset + 4)
                         Spacer()
                     }
                     .frame(maxWidth: .infinity)
@@ -597,7 +619,7 @@ extension WorkspaceWindowView {
         }
     }
 
-    private func pdfThumbnailRail(doc: PDFDocument, currentPage: Binding<Int>, revision: Int) -> some View {
+    private func pdfThumbnailRail(tab: TabState, doc: PDFDocument, currentPage: Binding<Int>, revision: Int) -> some View {
         let pages: [(offset: Int, page: PDFPage)] = (0..<doc.pageCount).compactMap { idx in
             doc.page(at: idx).map { (offset: idx, page: $0) }
         }
@@ -610,7 +632,7 @@ extension WorkspaceWindowView {
                         currentPage.wrappedValue = index
                     } label: {
                         VStack(spacing: 4) {
-                            PDFThumbnailImage(page: entry.page, document: doc, size: CGSize(width: 96, height: 126), revision: revision)
+                            PDFThumbnailImage(session: session, tab: tab, page: entry.page, document: doc, size: CGSize(width: 96, height: 126), revision: revision)
                                 .frame(width: 82)
                                 .clipShape(RoundedRectangle(cornerRadius: 4))
                                 .overlay(
@@ -631,7 +653,55 @@ extension WorkspaceWindowView {
             }
             .padding(8)
         }
+        .contentMargins(.top, toolbarInset, for: .automatic)
         .frame(width: 112)
         .background(Color(nsColor: .controlBackgroundColor).opacity(0.5))
+    }
+}
+
+/// A document filling its pane, with its find bar and notices floating below the toolbar pills.
+private struct FloatingBarsLayout<Bars: View, Document: View>: View {
+    let topInset: CGFloat
+    @ViewBuilder let bars: Bars
+    @ViewBuilder let document: Document
+    @State private var barsHeight: CGFloat = 0
+
+    var body: some View {
+        document
+            .environment(\.documentTopInset, topInset + barsHeight)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .overlay(alignment: .top) {
+                VStack(spacing: 6) { bars }
+                    .padding(.horizontal, 10)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
+                        barsHeight = height > 0 ? height + 6 : 0
+                    }
+                    .padding(.top, topInset)
+            }
+    }
+}
+
+private struct FloatingBarSurface: ViewModifier {
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
+        content
+            .font(.callout)
+            .controlSize(.small)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 6)
+            .glassEffect(.regular, in: shape)
+            .overlay { shape.strokeBorder(AppSurfaceColors.islandBorderStroke, lineWidth: 0.75).allowsHitTesting(false) }
+    }
+}
+
+private struct BacklinkRequest: Equatable {
+    let identity: ObjectIdentifier?
+    let revision: Int?
+    let url: URL
+
+    @MainActor init(index: WorkspaceLinkIndex?, url: URL) {
+        identity = index.map(ObjectIdentifier.init)
+        revision = index?.indexRevision
+        self.url = url
     }
 }

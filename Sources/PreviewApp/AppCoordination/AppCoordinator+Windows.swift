@@ -72,6 +72,9 @@ extension AppCoordinator {
            let snapshot = makeClosedSessionSnapshot(for: closingSession, sessionID: sessionID) {
             pushClosedRestoreEntry(.session(snapshot))
         }
+        sessions[sessionID]?.cancelAsk()
+        sessions[sessionID]?.closeAllTerminals()
+        sessions[sessionID]?.closeAllPictures()
         openWindowsBySessionID.removeValue(forKey: sessionID)
         sessions.removeValue(forKey: sessionID)
         foreignFileCache.purgeSession(sessionID)
@@ -274,6 +277,8 @@ extension AppCoordinator {
             } else {
                 let entries = ShortcutGuideCatalog.entries(from: NSApp.mainMenu)
                 session.isQuickOpenPresented = false
+                session.isNewDocumentPanelPresented = false
+                session.isWorkspaceContentSearchPresented = false
                 session.isWorkspaceSwitcherPresented = false
                 if session.isTabSwitcherPresented { session.cancelTabSwitcher() }
                 session.shortcutGuideEntries = entries
