@@ -131,9 +131,9 @@ extension WorkspaceSessionController {
             case .resolved(let url, _, let isAmbiguous, let candidates):
                 if isAmbiguous && candidates.count > 1 {
                     let rels = candidates.prefix(3).map { snapshot.relativePath(for: $0) }.joined(separator: ", ")
-                    return MarkdownResolvedLinkMeta(isResolved: true, tooltipPath: "Multiple matches: \(rels)")
+                    return MarkdownResolvedLinkMeta(isResolved: true, tooltipPath: "Multiple matches: \(rels)", url: url)
                 }
-                return MarkdownResolvedLinkMeta(isResolved: true, tooltipPath: snapshot.relativePath(for: url))
+                return MarkdownResolvedLinkMeta(isResolved: true, tooltipPath: snapshot.relativePath(for: url), url: url)
             case .unresolved(let clean, _):
                 return MarkdownResolvedLinkMeta(isResolved: false, tooltipPath: clean)
             }
@@ -151,9 +151,9 @@ extension WorkspaceSessionController {
         case .resolved(let url, _, let isAmbiguous, let candidates):
             if isAmbiguous && candidates.count > 1 {
                 let rels = candidates.prefix(3).map { relativePath(for: $0) }.joined(separator: ", ")
-                return MarkdownResolvedLinkMeta(isResolved: true, tooltipPath: "Multiple matches: \(rels)")
+                return MarkdownResolvedLinkMeta(isResolved: true, tooltipPath: "Multiple matches: \(rels)", url: url)
             }
-            return MarkdownResolvedLinkMeta(isResolved: true, tooltipPath: relativePath(for: url))
+            return MarkdownResolvedLinkMeta(isResolved: true, tooltipPath: relativePath(for: url), url: url)
         case .unresolved(let clean, _):
             return MarkdownResolvedLinkMeta(isResolved: false, tooltipPath: clean)
         }
@@ -411,7 +411,6 @@ extension WorkspaceSessionController {
         guard let tab = tabs.first(where: { $0.id == tabID }), tab.kind == .markdown else { return }
         if let line = SourceLocation.index(anchor, key: "line"), let text = markdownTexts[tabID],
            let range = SourceLocation.lineRange(line, in: text) {
-            if markdownViewMode(for: tabID) == .preview { setMarkdownViewMode(.split, for: tabID) }
             markdownController(for: tabID).revealTextMatch(range)
             return
         }

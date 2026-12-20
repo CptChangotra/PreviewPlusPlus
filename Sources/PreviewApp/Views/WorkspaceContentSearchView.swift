@@ -4,7 +4,6 @@ import SwiftUI
 
 struct WorkspaceContentSearchView: View {
     @Bindable var session: WorkspaceSessionController
-    @Environment(\.dismiss) private var dismiss
     @State private var query = ""
     @State private var kind: DocumentKind?
     @State private var results: [WorkspaceContentMatch] = []
@@ -30,100 +29,151 @@ struct WorkspaceContentSearchView: View {
     var body: some View {
         let request = SearchRequest(query: query, options: session.findOptions, kind: kind,
                                     workspace: session.workspace.id, group: session.activeGroup?.id)
-        VStack(spacing: 0) {
-            HStack(spacing: 10) {
-                Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-                QuickOpenSearchField(
-                    text: $query, placeholder: "Search \(scopeName)…", focusRequest: focusRequest,
-                    isPresented: { session.isWorkspaceContentSearchPresented },
-                    onStep: { delta in
-                        selected = max(0, min(results.count - 1, selected + delta))
-                    },
-                    onSubmit: { newTab in
-                        if results.indices.contains(selected) { open(results[selected], newTab: newTab) }
-                    },
-                    onCancel: { dismiss() }
-                )
-                FindOptionsControls(options: $session.findOptions)
-                Button("Done") { dismiss() }.keyboardShortcut(.cancelAction)
+        SearchPaletteOverlay(onDismiss: dismiss) {
+            VStack(spacing: 0) {
+                searchBar
+                Divider().opacity(0.45)
+                if results.isEmpty { emptyState } else { resultList }
+                Divider().opacity(0.45)
+                footer
             }
-            .padding(14)
-
-            Divider()
-            if results.isEmpty {
-                emptyState.frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else {
-                ScrollViewReader { reader in
-                    List(results) { match in
-                        row(match)
-                            .listRowSeparator(.hidden)
-                            .listRowInsets(EdgeInsets(top: 1, leading: 4, bottom: 1, trailing: 4))
-                    }
-                    .listStyle(.plain)
-                    .onChange(of: selected) { _, index in
-                        if results.indices.contains(index) { reader.scrollTo(results[index].id) }
-                    }
-                }
-            }
-            Divider()
-            HStack(spacing: 10) {
-                Picker("File type", selection: $kind) {
-                    Text("All Files").tag(nil as DocumentKind?)
-                    ForEach(DocumentKind.searchableKinds, id: \.self) { kind in
-                        Text(kind.searchLabel).tag(Optional(kind))
-                    }
-                }
-                .labelsHidden()
-                .fixedSize()
-                .onChange(of: kind) { focusRequest += 1 }
-                if searching { ProgressView().controlSize(.small) }
-                if !results.isEmpty {
-                    Text(results.count == WorkspaceContentSearch.limit ? "First \(results.count) matches" :
-                            results.count == 1 ? "1 match" : "\(results.count) matches")
-                        .monospacedDigit()
-                }
-                Spacer()
-                if results.indices.contains(selected), results[selected].canCopy {
-                    let match = results[selected]
-                    Button {
-                        copy(match)
-                    } label: {
-                        Label(copiedID == match.id ? "Copied" : "Copy with Source",
-                              systemImage: copiedID == match.id ? "checkmark" : "doc.on.doc")
-                    }
-                    .buttonStyle(.borderless)
-                    .keyboardShortcut("c", modifiers: [.control, .command])
-                    .help("Copy with Source (⌃⌘C)")
-                    Divider().frame(height: 12)
-                }
-                Text("↑↓ Select    ↩ Open    ⌘↩ New Tab")
-            }
-            .foregroundStyle(.secondary)
-            .font(.caption)
-            .padding(.horizontal, 14)
-            .padding(.vertical, 9)
         }
-        .frame(minWidth: 620, idealWidth: 700, minHeight: 420, idealHeight: 480)
         .task(id: request) { await search(request) }
         .task(id: copiedID) {
             guard copiedID != nil else { return }
             try? await Task.sleep(for: .seconds(1.5))
             if !Task.isCancelled { copiedID = nil }
         }
+        .onExitCommand(perform: dismiss)
     }
 
-    @ViewBuilder private var emptyState: some View {
-        if invalidPattern {
-            ContentUnavailableView("Invalid Regular Expression", systemImage: "exclamationmark.triangle",
-                                   description: Text("Check the pattern or turn off .* for a literal search."))
-        } else if query.isEmpty {
-            ContentUnavailableView("Find in \(scopeName)", systemImage: "text.magnifyingglass",
-                                   description: Text("Search file names and text, including scanned pages."))
-        } else if searching {
-            Text("Searching…").foregroundStyle(.secondary)
-        } else {
-            ContentUnavailableView.search(text: query)
+    private var searchBar: some View {
+        let color = session.headerColor.swiftUIColor
+        return HStack(spacing: 10) {
+            Label(scopeName, systemImage: "text.magnifyingglass")
+                .font(.caption.weight(.semibold))
+                .lineLimit(1)
+                .truncationMode(.middle)
+                .frame(maxWidth: 130)
+                .fixedSize()
+                .padding(.horizontal, 9)
+                .padding(.vertical, 4)
+                .background(color.opacity(0.20), in: Capsule())
+                .overlay(Capsule().strokeBorder(color.opacity(0.85), lineWidth: 1.25))
+            QuickOpenSearchField(
+                text: $query, placeholder: "Search text in files…", focusRequest: focusRequest,
+                isPresented: { session.isWorkspaceContentSearchPresented },
+                onStep: { delta in
+                    guard !results.isEmpty else { return }
+                    selected = (selected + delta + results.count) % results.count
+                },
+                onSubmit: { newTab in
+                    if results.indices.contains(selected) { open(results[selected], newTab: newTab) }
+                },
+                onCancel: dismiss
+            )
+            .frame(maxWidth: .infinity)
+            if searching { ProgressView().controlSize(.small) }
+            FindOptionsControls(options: $session.findOptions)
         }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 12)
+    }
+
+    private var resultList: some View {
+        ScrollViewReader { reader in
+            ScrollView {
+                LazyVStack(spacing: 2) {
+                    ForEach(results) { match in row(match).id(match.id) }
+                }
+                .padding(6)
+            }
+            .frame(height: SearchPaletteSurface.resultsHeight)
+            .onChange(of: selected) { _, index in
+                if results.indices.contains(index) { reader.scrollTo(results[index].id) }
+            }
+        }
+    }
+
+    private var footer: some View {
+        HStack(spacing: 14) {
+            if results.isEmpty {
+                PaletteHint(keys: "↩", label: "Open")
+            } else {
+                PaletteHint(keys: "↑↓", label: "Select")
+                PaletteHint(keys: "↩", label: "Open")
+                PaletteHint(keys: "⌘↩", label: "New Tab")
+            }
+            if results.indices.contains(selected), results[selected].canCopy {
+                let match = results[selected]
+                Button { copy(match) } label: {
+                    PaletteHint(keys: "⌃⌘C", label: copiedID == match.id ? "Copied" : "Copy")
+                }
+                .buttonStyle(.plain)
+                .keyboardShortcut("c", modifiers: [.control, .command])
+            }
+            Spacer(minLength: 0)
+            if !results.isEmpty {
+                Text(results.count == WorkspaceContentSearch.limit ? "First \(results.count)" :
+                        results.count == 1 ? "1 match" : "\(results.count) matches")
+                    .font(.caption2.monospacedDigit())
+                    .foregroundStyle(.secondary)
+                    .fixedSize()
+            }
+            Menu {
+                Picker("File type", selection: $kind) {
+                    Text("All Files").tag(nil as DocumentKind?)
+                    ForEach(DocumentKind.searchableKinds, id: \.self) { kind in
+                        Text(kind.searchLabel).tag(Optional(kind))
+                    }
+                }
+                .pickerStyle(.inline)
+                .labelsHidden()
+            } label: {
+                HStack(spacing: 3) {
+                    Text(kind?.searchLabel ?? "All Files")
+                    Image(systemName: "chevron.down").font(.system(size: 7, weight: .semibold))
+                }
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+            }
+            .menuStyle(.button)
+            .buttonStyle(.plain)
+            .menuIndicator(.hidden)
+            .fixedSize()
+            .accessibilityLabel("File type")
+            .onChange(of: kind) { focusRequest += 1 }
+            Button(action: dismiss) { PaletteHint(keys: "⎋", label: "Close") }
+                .buttonStyle(.plain)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 7)
+    }
+
+    private func dismiss() { session.isWorkspaceContentSearchPresented = false }
+
+    private var emptyState: some View {
+        let (symbol, message) = if invalidPattern {
+            ("exclamationmark.triangle", "Invalid pattern. Turn off .* for a literal search.")
+        } else if query.isEmpty {
+            ("text.magnifyingglass", "Search file names and text in \(scopeName), including scanned pages.")
+        } else if searching {
+            ("magnifyingglass", "Searching…")
+        } else {
+            ("magnifyingglass", "No matches for “\(query)”")
+        }
+        return VStack(spacing: 8) {
+            Image(systemName: symbol)
+                .font(.title3)
+                .foregroundStyle(.tertiary)
+            Text(message)
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 28)
+        .padding(.horizontal, 20)
     }
 
     private func row(_ match: WorkspaceContentMatch) -> some View {
@@ -132,7 +182,7 @@ struct WorkspaceContentSearchView: View {
             open(match, newTab: NSEvent.modifierFlags.contains(.command))
         } label: {
             HStack(alignment: .firstTextBaseline, spacing: 10) {
-                Image(systemName: match.file.kind.systemImage).foregroundStyle(.secondary).frame(width: 16)
+                FileTypeIconView(kind: match.file.kind, url: match.file.url, size: 13).frame(width: 20)
                 VStack(alignment: .leading, spacing: 4) {
                     HStack {
                         fileTitle(match).font(.callout.weight(.medium)).lineLimit(1).truncationMode(.middle)
@@ -153,9 +203,10 @@ struct WorkspaceContentSearchView: View {
                     }
                 }
             }
-            .padding(9)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 7)
             .contentShape(Rectangle())
-            .background(isSelected ? Color.accentColor.opacity(0.17) : .clear, in: RoundedRectangle(cornerRadius: 7))
+            .background(isSelected ? session.headerColor.swiftUIColor.opacity(0.16) : .clear, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(isSelected ? .isSelected : [])

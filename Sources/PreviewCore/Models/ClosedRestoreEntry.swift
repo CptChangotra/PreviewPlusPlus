@@ -12,6 +12,7 @@ public struct ClosedTabSnapshot: Codable, Equatable, Sendable {
     public var zoomMode: TabZoomMode?
     public var pdfLayout: DefaultPDFDisplayMode?
     public var markdownLayout: MarkdownViewMode?
+    public var pdfDarkPages: Bool?
     public var epubChapterIndex: Int?
     public var orderIndex: Int
     public var splitGroupID: UUID?
@@ -29,6 +30,7 @@ public struct ClosedTabSnapshot: Codable, Equatable, Sendable {
         zoomMode: TabZoomMode? = .fitWidth,
         pdfLayout: DefaultPDFDisplayMode? = nil,
         markdownLayout: MarkdownViewMode? = nil,
+        pdfDarkPages: Bool? = nil,
         epubChapterIndex: Int? = nil,
         orderIndex: Int = 0,
         splitGroupID: UUID? = nil,
@@ -45,6 +47,7 @@ public struct ClosedTabSnapshot: Codable, Equatable, Sendable {
         self.zoomMode = zoomMode
         self.pdfLayout = pdfLayout
         self.markdownLayout = markdownLayout
+        self.pdfDarkPages = pdfDarkPages
         self.epubChapterIndex = epubChapterIndex
         self.orderIndex = orderIndex
         self.splitGroupID = splitGroupID
@@ -64,6 +67,7 @@ public struct ClosedTabSnapshot: Codable, Equatable, Sendable {
         zoomMode = try c.decodeIfPresent(TabZoomMode.self, forKey: .zoomMode)
         pdfLayout = try c.decodeIfPresent(DefaultPDFDisplayMode.self, forKey: .pdfLayout)
         markdownLayout = try c.decodeIfPresent(MarkdownViewMode.self, forKey: .markdownLayout)
+        pdfDarkPages = try c.decodeIfPresent(Bool.self, forKey: .pdfDarkPages)
         epubChapterIndex = try c.decodeIfPresent(Int.self, forKey: .epubChapterIndex)
         orderIndex = try c.decodeIfPresent(Int.self, forKey: .orderIndex) ?? 0
         splitGroupID = try c.decodeIfPresent(UUID.self, forKey: .splitGroupID)

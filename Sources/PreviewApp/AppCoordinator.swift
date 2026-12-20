@@ -16,6 +16,8 @@ public final class AppCoordinator {
     public let epubEngine = EPUBDocumentEngine()
     public let aiGatekeeper: AIGatekeeper
     let usesPersistentAppServices: Bool
+    /// Why the saved library could not be opened. When set, this run uses a temporary store that is gone on quit.
+    let libraryError: (any Error)?
 
     public var workspaces: [Workspace] = []
     public var groups: [WorkspaceGroup] = []
@@ -68,11 +70,23 @@ public final class AppCoordinator {
         }
     }
 
-    public init(store: WorkspaceStore? = nil, foreignFileCache: ForeignFileCacheService? = nil) {
-        usesPersistentAppServices = store == nil
+    public convenience init(store: WorkspaceStore? = nil, foreignFileCache: ForeignFileCacheService? = nil) {
+        self.init(
+            usesPersistentAppServices: store == nil,
+            foreignFileCache: foreignFileCache,
+            openStore: { try store ?? WorkspaceStore() }
+        )
+    }
+
+    init(
+        usesPersistentAppServices: Bool,
+        foreignFileCache: ForeignFileCacheService?,
+        openStore: () throws -> WorkspaceStore
+    ) {
+        self.usesPersistentAppServices = usesPersistentAppServices
         self.foreignFileCache = foreignFileCache ?? ForeignFileCacheService()
         do {
-            let loadedStore = try store ?? WorkspaceStore()
+            let loadedStore = try openStore()
             let settings = (try? loadedStore.fetchSettings()) ?? AppSettings()
             var loadedWorkspaces = (try? loadedStore.fetchWorkspaces()) ?? []
             if loadedWorkspaces.isEmpty {
@@ -90,6 +104,7 @@ public final class AppCoordinator {
             }
 
             self.store = loadedStore
+            self.libraryError = nil
             self.appSettings = settings
             self.aiGatekeeper = AIGatekeeper(isAIEnabled: settings.isAIEnabled)
             self.workspaces = loadedWorkspaces
@@ -100,7 +115,8 @@ public final class AppCoordinator {
             self.recentIndependentFiles = (try? loadedStore.fetchRecentIndependentFiles()) ?? []
             self.recentEPUBBooks = (try? loadedStore.fetchRecentEPUBBooks()) ?? []
         } catch {
-            // Fallback to in-memory store if disk Application Support is unavailable
+            // Keep files readable without the library. The app delegate tells the user nothing will be remembered.
+            self.libraryError = error
             let fallbackStore = try! WorkspaceStore(inMemory: true)
             let fallbackWS = try! fallbackStore.ensureDefaultWorkspace()
             self.store = fallbackStore

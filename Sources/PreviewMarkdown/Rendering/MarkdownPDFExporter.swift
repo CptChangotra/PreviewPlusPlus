@@ -363,7 +363,7 @@ public enum MarkdownPDFExporter {
                 themeVariables = """
                 :root {
                     color-scheme: dark !important;
-                    --bg: #181a1c;
+                    --bg: #1e1e1e;
                     --surface: #202326;
                     --text: #e3e5e8;
                     --muted: #9aa1aa;
@@ -445,7 +445,7 @@ public enum MarkdownPDFExporter {
             color: var(--text) !important;
             /* The vector capture uses one viewport unit per output PDF point. */
             font-size: \(String(format: "%.1f", options.fontSize.bodyPointSize))px !important;
-            line-height: 1.42;
+            line-height: \(options.theme == .printFriendly ? "1.42" : "1.5");
             overflow: visible;
             -webkit-print-color-adjust: exact;
             print-color-adjust: exact;
@@ -475,7 +475,7 @@ public enum MarkdownPDFExporter {
         pre { overflow: visible; }
         pre code { line-height: inherit; }
         .copy-code { display: none; }
-        .code-block > pre { padding-top: 14px; }
+        .code-block > pre { padding-top: 16px; }
         .table-scroll {
             overflow: visible !important;
             border: 0 !important;

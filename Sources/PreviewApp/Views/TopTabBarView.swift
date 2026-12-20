@@ -4,11 +4,27 @@ import UniformTypeIdentifiers
 
 /// Top title bar with vertically centered traffic lights & workspace pill and Chrome-style protruding tabs.
 struct TopTabBarView: View {
-    static let barHeight: CGFloat = 42
-    static let standardTabWidth: CGFloat = 216
-    static let tabSpacing: CGFloat = 3
+    @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.controlActiveState) private var activeState
+    @Environment(\.colorScheme) private var colorScheme
+    static let barHeight = AppGlassLayout.headerHeight
+    static let tabHeight: CGFloat = 29
+    static let standardTabWidth: CGFloat = 200
+    static let tabSpacing: CGFloat = 1
     static let splitSlotInnerPadding: CGFloat = 8
     static let splitSlotInnerGap: CGFloat = 3
+
+    /// Only the focused tab is drawn as a tab. The rest are faint labels on the strip until the pointer is over them.
+    static func contentOpacity(isActive: Bool, isHovered: Bool, highContrast: Bool = false) -> Double {
+        if isActive { return 1 }
+        if isHovered { return highContrast ? 0.95 : 0.80 }
+        return highContrast ? 0.75 : 0.45
+    }
+
+    /// A hairline parts two background tabs. Beside the focused or hovered tab its own edge does that.
+    static func showsDivider(after index: Int, highlighted: [Bool]) -> Bool {
+        highlighted.indices.contains(index + 1) && !highlighted[index] && !highlighted[index + 1]
+    }
 
     static func splitSubTabWidth(forPaneCount count: Int, slotWidth: CGFloat = standardTabWidth) -> CGFloat {
         guard count > 1 else { return slotWidth }
@@ -18,7 +34,7 @@ struct TopTabBarView: View {
     }
 
     nonisolated static func tabSlotCapacity(availableWidth: CGFloat, showLeftSidebarControls: Bool) -> CGFloat {
-        let reservedWidth: CGFloat = showLeftSidebarControls ? 320 : 110
+        let reservedWidth: CGFloat = showLeftSidebarControls ? 372 : 118
         return max(0, availableWidth - reservedWidth)
     }
 
@@ -49,7 +65,7 @@ struct TopTabBarView: View {
         let displayedEntries = isDraggingOrSettling ? (dragController.frozenEntries ?? liveEntries) : liveEntries
         let slotCapacity = Self.tabSlotCapacity(availableWidth: availableWidth, showLeftSidebarControls: showLeftSidebarControls)
         let gaps = Self.tabSpacing * CGFloat(max(0, displayedEntries.count - 1))
-        let liveTabWidth = max(104, min(Self.standardTabWidth, (slotCapacity - gaps) / CGFloat(max(1, displayedEntries.count))))
+        let liveTabWidth = max(104, min(Self.standardTabWidth, (slotCapacity - gaps) / max(1, displayedEntries.reduce(0) { $0 + $1.widthShare })))
         let tabWidth = isDraggingOrSettling ? dragController.frozenTabWidth : liveTabWidth
         let stripWidth = displayedEntries.reduce(gaps) { total, entry in
             total + entry.width(tabWidth: tabWidth)
@@ -57,18 +73,22 @@ struct TopTabBarView: View {
         let overflow = showHorizontalTabs && stripWidth > slotCapacity
         let stripInteractive = showHorizontalTabs
             && !session.isWorkspaceSwitcherPresented
-            && !session.isQuickOpenPresented
+            && !session.isEntryPanelOpen
             && !session.isTabSwitcherPresented
             && !(session.isWorkspaceAutoOpenActive && session.tabs.isEmpty)
+        let highlighted = displayedEntries.map { entryZIndex($0) > 0 }
+        let dividedEntryIDs = Set(displayedEntries.indices
+            .filter { Self.showsDivider(after: $0, highlighted: highlighted) }
+            .map { displayedEntries[$0].id })
         dragController.updateLayout(entries: liveEntries, tabWidth: liveTabWidth, isInteractive: stripInteractive)
 
         return ZStack(alignment: .bottom) {
             // Subtle titlebar track + bottom seam behind tabs; active Chrome tab paints over the seam.
             Rectangle()
-                .fill(Color(nsColor: AppSurfaceColors.tabStripTrackBackground))
+                .fill(AppSurfaceColors.tabStripShade(isFullScreen: session.isFullScreen, isInactive: activeState == .inactive))
                 .overlay(alignment: .bottom) {
                     Rectangle()
-                        .fill(AppSurfaceColors.tabOutlineStroke.opacity(0.55))
+                        .fill(AppSurfaceColors.tabOutlineStroke)
                         .frame(height: 1)
                 }
                 .contextMenu {
@@ -85,9 +105,9 @@ struct TopTabBarView: View {
                             session.toggleLeftSidebar()
                         } label: {
                             Image(systemName: "sidebar.leading")
-                                .font(.system(size: 13))
+                                .font(.system(size: 12.5))
                                 .foregroundStyle(.secondary)
-                                .frame(width: 26, height: 26)
+                                .frame(width: 22, height: 22)
                         }
                         .buttonStyle(.borderless)
                         .accessibilityLabel("Show Folder Sidebar")
@@ -100,7 +120,7 @@ struct TopTabBarView: View {
                         .frame(maxHeight: .infinity, alignment: .center)
 
                     Divider()
-                        .frame(height: 16)
+                        .frame(height: 14)
                         .opacity(0.4)
                 }
 
@@ -109,7 +129,7 @@ struct TopTabBarView: View {
                     HStack(alignment: .bottom, spacing: displayedEntries.isEmpty ? 0 : 1) {
                         if !displayedEntries.isEmpty {
                             HStack(alignment: .bottom, spacing: Self.tabSpacing) {
-                                ForEach(Array(displayedEntries.enumerated()), id: \.element.id) { index, entry in
+                                ForEach(displayedEntries) { entry in
                                     let isDraggedEntry = dragController.isDraggedEntry(entry.id)
                                     let entryOffsetX = isDraggedEntry
                                         ? dragController.draggedOffsetX
@@ -123,14 +143,8 @@ struct TopTabBarView: View {
                                     Group {
                                         switch entry {
                                         case .singleTab(let tab):
-                                            let nextSingleTab: TabState? = {
-                                                guard index + 1 < displayedEntries.count,
-                                                      case .singleTab(let next) = displayedEntries[index + 1] else { return nil }
-                                                return next
-                                            }()
                                             chromeTabItem(
                                                 tab,
-                                                nextSingleTab: nextSingleTab,
                                                 width: tabWidth,
                                                 isDragged: isDraggedEntry
                                             )
@@ -149,6 +163,15 @@ struct TopTabBarView: View {
                                     } action: { frame in
                                         if !dragController.isDragging && !dragController.isSettling {
                                             dragController.entryFramesInTitleBar[entry.id] = frame
+                                        }
+                                    }
+                                    .overlay(alignment: .trailing) {
+                                        if !isDraggingOrSettling, dividedEntryIDs.contains(entry.id) {
+                                            Rectangle()
+                                                .fill(Color.primary.opacity(contrast == .increased ? 0.45 : 0.16))
+                                                .frame(width: 1, height: 13)
+                                                .offset(x: Self.tabSpacing, y: -1)
+                                                .allowsHitTesting(false)
                                         }
                                     }
                                     .scaleEffect(isDraggedEntry ? 1.02 : 1.0)
@@ -182,9 +205,9 @@ struct TopTabBarView: View {
                                 session.focusQuickOpen()
                             } label: {
                                 Image(systemName: "plus")
-                                    .font(.system(size: 11.5, weight: .medium))
+                                    .font(.system(size: 10.5, weight: .medium))
                                     .foregroundStyle(.secondary)
-                                    .frame(width: 24, height: 24, alignment: .center)
+                                    .frame(width: 20, height: 20, alignment: .center)
                                     .background(Circle().fill(AppSurfaceColors.sidebarButtonFill))
                                     .contentShape(Circle())
                             }
@@ -197,9 +220,9 @@ struct TopTabBarView: View {
                                     session.requestNewGroup()
                                 } label: {
                                     Image(systemName: "t.square")
-                                        .font(.system(size: 11.5, weight: .medium))
+                                        .font(.system(size: 10.5, weight: .medium))
                                         .foregroundStyle(.secondary)
-                                        .frame(width: 24, height: 24, alignment: .center)
+                                        .frame(width: 20, height: 20, alignment: .center)
                                         .background(Circle().fill(AppSurfaceColors.sidebarButtonFill))
                                         .contentShape(Circle())
                                 }
@@ -210,8 +233,8 @@ struct TopTabBarView: View {
                             }
                         }
                         .registerTitleBarRegion(.tabItem)
-                        .frame(height: session.tabs.isEmpty ? Self.barHeight : 34, alignment: .center)
-                        .offset(y: session.tabs.isEmpty ? 0 : -1.5)
+                        .frame(height: session.tabs.isEmpty ? Self.barHeight : Self.tabHeight, alignment: .center)
+                        .offset(y: session.tabs.isEmpty ? 0 : -1)
                         .padding(.leading, session.tabs.isEmpty ? 4 : 0)
                     }
                     .animation((isDraggingOrSettling || reduceMotion) ? nil : .snappy(duration: 0.22), value: session.tabs.map(\.id))
@@ -255,8 +278,8 @@ struct TopTabBarView: View {
                         .registerTitleBarRegion(.control)
                 }
 
-                if session.isFullScreen || !session.uiState.isRightInspectorVisible {
-                    trailingControls
+                if session.isFullScreen {
+                    WorkspaceDocumentControls(session: session, isCompact: true)
                         .registerTitleBarRegion(.control)
                         .frame(maxHeight: .infinity, alignment: .center)
                 }
@@ -265,45 +288,9 @@ struct TopTabBarView: View {
             .frame(height: Self.barHeight)
         }
         .frame(height: Self.barHeight)
+        .modifier(TabStripGlass(isFullScreen: session.isFullScreen))
         .onDrop(of: [.fileURL], isTargeted: nil) { providers in
             WorkspaceFileDrop.accept(providers, in: session, openInTab: true)
-        }
-    }
-
-    private var trailingControls: some View {
-        HStack(spacing: 4) {
-            if session.isFullScreen,
-               let tab = session.activeTab,
-               tab.kind == .markdown,
-               session.markdownViewMode(for: tab.id) != .edit {
-                let isFull = session.markdownContentWidth(for: tab.id) == .fullWidth
-                Button {
-                    session.toggleActiveMarkdownContentWidth()
-                } label: {
-                    Image(systemName: isFull ? "arrow.right.and.line.vertical.and.arrow.left" : "arrow.left.and.right")
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(isFull ? Color.accentColor : .secondary)
-                        .frame(width: 26, height: 26)
-                }
-                .buttonStyle(.borderless)
-                .help("Toggle Content Width (⌃⌘W)")
-            }
-
-            if session.isFullScreen {
-                WorkspaceDocumentControls(session: session)
-            } else {
-                Button {
-                    session.toggleRightInspector()
-                } label: {
-                    Image(systemName: "sidebar.trailing")
-                        .font(.system(size: 13))
-                        .foregroundStyle(.secondary)
-                        .frame(width: 26, height: 26)
-                }
-                .buttonStyle(.borderless)
-                .accessibilityLabel("Show Tools Inspector")
-                .help("Toggle Tools Pane (⌘⌥B)")
-            }
         }
     }
 
@@ -316,6 +303,7 @@ struct TopTabBarView: View {
         case .splitCluster(let groupID, let members):
             if session.activeTab?.splitGroupID == groupID { return 2 }
             if members.contains(where: { session.tabDragController.isDraggedSubTab($0.id) }) { return 2 }
+            if members.contains(where: { $0.id == hoveredPaneID }) { return 1 }
             return 0
         }
     }
@@ -330,17 +318,17 @@ struct TopTabBarView: View {
         let isActive = session.activeTab?.splitGroupID == groupID
         let liveMembers = session.splitTabs(in: groupID)
         let dragController = session.tabDragController
+        let palette = isActive ? session.epubPalette(for: session.activeTab, systemIsDark: colorScheme == .dark) : nil
 
         return ZStack {
-            ChromeTabShape()
-                .fill(isActive ? AppSurfaceColors.focusedTabFill : AppSurfaceColors.unfocusedTabFill)
-                .overlay(
-                    ChromeTabOutlineShape()
-                        .stroke(
-                            AppSurfaceColors.tabOutlineStroke.opacity(isActive ? 1.0 : 0.45),
-                            lineWidth: isActive ? 1 : 0.75
-                        )
-                )
+            if isActive {
+                ChromeTabShape()
+                    .fill(palette?.background ?? AppSurfaceColors.focusedTabFill)
+                    .overlay(
+                        ChromeTabOutlineShape()
+                            .stroke(AppSurfaceColors.tabOutlineStroke, lineWidth: 1)
+                    )
+            }
 
             HStack(spacing: Self.splitSlotInnerGap) {
                 ForEach(members) { tab in
@@ -369,9 +357,10 @@ struct TopTabBarView: View {
                 }
             }
             .padding(.horizontal, Self.splitSlotInnerPadding)
-            .offset(y: -1.5)
+            .offset(y: -1)
+            .environment(\.colorScheme, palette?.colorScheme ?? colorScheme)
         }
-        .frame(width: width, height: 34)
+        .frame(width: width, height: Self.tabHeight)
         .zIndex(isClusterDragged ? 100 : (isActive ? 2 : 0))
     }
 
@@ -385,10 +374,10 @@ struct TopTabBarView: View {
                 session.selectTab(tab.id)
             } label: {
                 HStack(spacing: 4) {
-                    FileTypeIconView(kind: tab.kind, url: tab.fileURL, size: 10.5, isDimmed: !isFocused)
+                    FileTypeIconView(kind: tab.kind, url: tab.fileURL, size: 10.5)
                     Text(tab.title)
                         .font(.system(size: 11.5, weight: isFocused ? .semibold : .regular))
-                        .foregroundStyle(isFocused ? .primary : .secondary)
+                        .foregroundStyle(.primary)
                         .lineLimit(1)
                     Spacer(minLength: 0)
                     if isDirty {
@@ -401,13 +390,14 @@ struct TopTabBarView: View {
                 }
                 .padding(.leading, 7)
                 .padding(.trailing, 6)
-                .frame(width: width, height: 26)
+                .opacity(Self.contentOpacity(isActive: isFocused, isHovered: isHovered, highContrast: contrast == .increased))
+                .frame(width: width, height: 22)
                 .background(
                     RoundedRectangle(cornerRadius: 6)
                         .fill(
                             isFocused
-                                ? AppSurfaceColors.focusedTabFill
-                                : (isHovered ? AppSurfaceColors.unfocusedTabHoverFill : Color.clear)
+                                ? (session.epubPalette(for: tab, systemIsDark: colorScheme == .dark)?.background ?? AppSurfaceColors.focusedTabFill)
+                                : (isHovered ? AppSurfaceColors.sidebarButtonHoverFill : Color.clear)
                         )
                 )
                 .overlay(
@@ -419,7 +409,6 @@ struct TopTabBarView: View {
                             lineWidth: isFocused ? 0.75 : 0
                         )
                 )
-                .opacity(isFocused ? 1.0 : (isHovered ? 0.78 : 0.54))
                 .contentShape(RoundedRectangle(cornerRadius: 6))
             }
             .buttonStyle(.plain)
@@ -442,7 +431,7 @@ struct TopTabBarView: View {
             }
             .buttonStyle(.plain)
             .padding(.trailing, 6)
-            .opacity(isFocused ? 0.85 : (isHovered ? 0.72 : 0.35))
+            .opacity(isFocused || isHovered ? 0.85 : 0)
             .help("Close Pane from Split")
             .onGeometryChange(for: CGRect.self) { proxy in
                 proxy.frame(in: .named("previewTitleBar"))
@@ -465,7 +454,6 @@ struct TopTabBarView: View {
 
     private func chromeTabItem(
         _ tab: TabState,
-        nextSingleTab: TabState?,
         width: CGFloat,
         isDragged: Bool = false
     ) -> some View {
@@ -473,10 +461,8 @@ struct TopTabBarView: View {
         let isHovered = hoveredTabID == tab.id
         let isDirty = session.pdfDirtyTabs.contains(tab.id) || session.markdownDirtyTabs.contains(tab.id)
         let tag = session.tag(for: tab.filePath)
-
-        let nextIsActive = nextSingleTab?.id == session.uiState.activeTabID
-        let nextIsHovered = nextSingleTab?.id == hoveredTabID
-        let showTrailingSeparator = !isDragged && !isActive && !isHovered && !nextIsActive && !nextIsHovered && nextSingleTab != nil
+        let palette = isActive ? session.epubPalette(for: tab, systemIsDark: colorScheme == .dark) : nil
+        let contentScheme = palette?.colorScheme ?? colorScheme
 
         return ZStack(alignment: .trailing) {
             Button {
@@ -486,20 +472,15 @@ struct TopTabBarView: View {
                     if tab.isPinned {
                         Image(systemName: "pin.fill")
                             .font(.system(size: 8.5, weight: .semibold))
-                            .foregroundStyle(session.headerColor.swiftUIColor)
+                            .foregroundStyle(.secondary)
                             .help("Pinned tab")
                     }
 
-                    FileTypeIconView(
-                        kind: tab.kind,
-                        url: tab.fileURL,
-                        size: 11.5,
-                        isDimmed: !isActive
-                    )
+                    FileTypeIconView(kind: tab.kind, url: tab.fileURL, size: 11.5)
 
                     Text(tab.title)
                         .font(.system(size: 12, weight: isActive ? .medium : .regular))
-                        .foregroundStyle(isActive ? .primary : .secondary)
+                        .foregroundStyle(Color.primary.opacity(isActive && activeState == .inactive ? 0.75 : 1))
                         .lineLimit(1)
 
                     Spacer(minLength: 2)
@@ -523,30 +504,32 @@ struct TopTabBarView: View {
                 }
                 .padding(.leading, 13)
                 .padding(.trailing, 10)
-                .offset(y: -1.5)
-                .frame(width: width, height: 34)
+                .opacity(Self.contentOpacity(isActive: isActive, isHovered: isHovered, highContrast: contrast == .increased))
+                .offset(y: -1)
+                .environment(\.colorScheme, contentScheme)
+                .frame(width: width, height: Self.tabHeight)
                 .background(
                     Group {
                         if isActive {
                             ChromeTabShape()
-                                .fill(AppSurfaceColors.focusedTabFill)
+                                .fill(palette?.background ?? AppSurfaceColors.focusedTabFill)
                                 .overlay(
                                     ChromeTabOutlineShape()
                                         .stroke(AppSurfaceColors.tabOutlineStroke, lineWidth: 1)
                                 )
-                        } else {
-                            ChromeTabShape()
-                                .fill(isHovered ? AppSurfaceColors.unfocusedTabHoverFill : AppSurfaceColors.unfocusedTabFill)
-                                .overlay(
-                                    ChromeTabOutlineShape()
-                                        .stroke(AppSurfaceColors.tabOutlineStroke.opacity(0.45), lineWidth: 0.75)
-                                )
+                        } else if isHovered || isDragged {
+                            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                .fill(AppSurfaceColors.sidebarButtonHoverFill)
+                                .padding(.horizontal, 4)
+                                .padding(.top, 2)
+                                .padding(.bottom, 4)
                         }
                     }
                 )
                 .contentShape(ChromeTabShape())
             }
             .buttonStyle(.plain)
+            .help(tab.title)
             .accessibilityAction(named: "Move Left") {
                 session.moveTabStep(tab.id, direction: -1)
             }
@@ -568,8 +551,9 @@ struct TopTabBarView: View {
                     .contentShape(Circle())
             }
             .buttonStyle(.plain)
-            .opacity(isActive || isHovered ? 0.85 : 0.40)
-            .offset(y: -1.5)
+            .environment(\.colorScheme, contentScheme)
+            .opacity(isActive || isHovered ? 0.85 : 0)
+            .offset(y: -1)
             .padding(.trailing, 12)
             .onGeometryChange(for: CGRect.self) { proxy in
                 proxy.frame(in: .named("previewTitleBar"))
@@ -577,14 +561,6 @@ struct TopTabBarView: View {
                 if !session.tabDragController.isDragging && !session.tabDragController.isSettling {
                     session.tabDragController.closeButtonFramesInTitleBar[tab.id] = frame
                 }
-            }
-
-            if showTrailingSeparator {
-                Rectangle()
-                    .fill(Color.primary.opacity(0.12))
-                    .frame(width: 1, height: 15)
-                    .padding(.trailing, 4)
-                    .allowsHitTesting(false)
             }
         }
         .background(MiddleClickAction { session.requestCloseTab(tab.id) })
@@ -596,6 +572,56 @@ struct TopTabBarView: View {
         }
         .contextMenu {
             TabContextMenu(session: session, tab: tab)
+        }
+    }
+}
+
+/// The strip behind the tabs: the same Liquid Glass as the side panels, shaded darker than the document
+/// so the focused tab stands out.
+private struct TabStripGlass: ViewModifier {
+    let isFullScreen: Bool
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+
+    func body(content: Content) -> some View {
+        let corner = AppGlassLayout.workspaceIslandShape.cornerSize.height
+        let shape = UnevenRoundedRectangle(topLeadingRadius: corner, topTrailingRadius: corner, style: .circular)
+        if isFullScreen {
+            // `FullScreenNavigationView` lays one sheet of glass under this bar and the menu bar's space.
+            content
+        } else if reduceTransparency {
+            content.clipShape(shape).background(Color(nsColor: AppSurfaceColors.tabStripTrackBackground), in: shape)
+        } else {
+            content.clipShape(shape).background { ClippedGlass(cornerRadius: corner).clipShape(shape) }
+        }
+    }
+}
+
+/// Glass whose lower edge is cut off. Glass draws a bright rim over whatever it holds, which along the bottom of
+/// the strip is a line between the focused tab and its document. SwiftUI's `glassEffect` ignores `clipShape`.
+private struct ClippedGlass: NSViewRepresentable {
+    let cornerRadius: CGFloat
+
+    func makeNSView(context: Context) -> ClipView { ClipView(cornerRadius: cornerRadius) }
+    func updateNSView(_ view: ClipView, context: Context) {}
+
+    final class ClipView: NSView {
+        private let glass = NSGlassEffectView()
+
+        init(cornerRadius: CGFloat) {
+            super.init(frame: .zero)
+            clipsToBounds = true
+            glass.cornerRadius = cornerRadius
+            addSubview(glass)
+        }
+
+        @available(*, unavailable) required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+        override func layout() {
+            super.layout()
+            let overhang = glass.cornerRadius * 2
+            glass.frame = NSRect(x: 0, y: -overhang, width: bounds.width, height: bounds.height + overhang)
         }
     }
 }

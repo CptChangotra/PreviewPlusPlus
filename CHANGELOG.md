@@ -2,6 +2,54 @@
 
 All notable changes to **Preview++** are documented in this file.
 
+## [2.0] - 20-12-2026 (Build 1)
+
+### Your documents, your agents, one window
+- **Terminal (`⌘J`)**: A real terminal opens right under your document, already in your workspace folder. Click the new terminal button above your document, or press `⌥⌘T` for another tab.
+- **Put the terminal where you like it**: `⌘J` opens it at the bottom and `⌥⌘J` on the right. You can also drag its top row from one side to the other. Right-clicking the terminal works too. Preview++ remembers the place. The pencil and terminal buttons above your document switch between your tools and the terminal.
+- **Bring your own agent**: Run the coding agent you already use beside your lecture slides and notes. It works on the same files you have open, and your note updates while it writes.
+- **Built for agents**: The `ppp` command is ready in every terminal, so your agent can work with Preview++ too.
+
+### Ask ChatGPT, Claude or Gemini, for free
+- **Ask button**: Stuck on something you are reading? Click the new button beside the terminal. Preview++ copies your document and opens ChatGPT, Claude or Gemini in your browser. Press `⌘V` and type your question. No API key needed.
+- **Works with every file**: You get the whole PDF if it is short and the chapter you are in if it is long, the chapter of your book, your whole note or text file, or the words in your image. Scans work too.
+- **Select text to ask about it**: Your selection is added to the copied text, so the answer is about that part and still knows the rest.
+- **You decide what is sent**: Nothing leaves your Mac until you paste it. Pick the site or turn Ask off in **Settings**.
+
+### Markdown, redesigned in Liquid Glass
+- **Your note is the whole page**: Text runs from top to bottom, and every button floats above it in small pieces of Liquid Glass.
+- **One pane instead of two**: No more source on the left and preview on the right. Math, tables, images, and code blocks show up right where you write them. Switch between **Edit** and **Read Only** with `⌘⌥←` / `⌘⌥→`.
+- **Paste from chatbots without the mess**: Read Only closes up the extra blank lines. Your file stays as it is.
+- **Peek at a linked note**: Hold `⌘` and point at a `[[link]]` to see the file without opening it, just like in the left pane.
+- **Click a `#tag`** to see every file that uses it.
+- **Line numbers and Vim motions**: Both are off by default. Turn them on in **Settings → Markdown**. Vim works in notes, text, RTF and JSON files, scrolls your PDFs, books and images, and moves between panes and folders. `⌘K` lists every key.
+
+### Less switching between apps
+- **Picture in Picture (`⌃⌘P`)**: Keep your lecture slides in a small floating window while you work in another app. You can scroll and resize it.
+- **Split panes by dragging**: Pull a tab to the left or right side of your document to read both side by side. In `⌃Tab`, press `S` to split or `W` to close.
+
+### Easier PDFs
+- **Better dark mode**: Photos keep their real colours, and dark mode only changes the tab you are in.
+- **Sign with a picture**: Import your signature from a PNG, photo, or scan. The paper background is removed for you.
+- **Change View**: One click switches between single page, two pages, and continuous scrolling.
+
+### A calmer look
+- **Liquid Glass tabs**: The tab bar is now real glass, and your open tab flows straight into your document.
+- **More room for your document**: PDFs, books and images fill the window from top to bottom too, with narrower scroll bars.
+- **Search that feels the same everywhere**: `⌘⇧F`, `⌃Tab` and `⌘T` now look consistent to each other.
+- **New Document (`⌘⌥N`)** opens in the same Liquid Glass panel.
+- **Knowledge Graph button** at the top of the left sidebar.
+
+### Changed & Fixed
+- The PDF Text Box shortcut is now `⌃⌘T`, because `⌥⌘T` opens a new terminal tab.
+- The New Document button now shows its real shortcut, `⌘⌥N`.
+- Three and four split panes fit the window properly, and their tab names stay readable.
+- Math no longer disappears in split panes, and it lines up with the text in headings.
+- Clicking a `[[wikilink]]` opens the note again.
+- Switching tabs is faster.
+- Preview++ now tells you when something could not be saved, such as a book highlight, signature, tag or group, and warns you at launch if it cannot open your library.
+- Preview++ is now licensed under GPL-3.0-or-later. Versions up to 1.4.0 (Build 4) stay under MIT.
+
 ## [1.4.0] - 19-12-2026 (Build 4)
 
 ### Performance & Energy Efficiency

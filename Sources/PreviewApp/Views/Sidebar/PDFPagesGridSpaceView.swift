@@ -572,7 +572,7 @@ private struct PDFPageGridCardView: View {
 
         VStack(spacing: 4) {
             PDFThumbnailImage(
-                page: page, document: doc, size: CGSize(width: 110, height: 145),
+                session: session, tab: tab, page: page, document: doc, size: CGSize(width: 110, height: 145),
                 revision: session.pdfRevisions[tab.id, default: 0]
             )
                 .frame(height: 104)

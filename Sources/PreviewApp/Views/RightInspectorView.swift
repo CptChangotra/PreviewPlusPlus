@@ -90,6 +90,7 @@ struct RightInspectorView: View {
             )
         }
         .scrollContentBackground(.hidden)
+        .tint(session.headerColor.swiftUIColor)
         .foregroundStyle(AppSurfaceColors.sidebarLabel)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
@@ -103,25 +104,14 @@ struct RightInspectorView: View {
             sectionHeader("Status Tag")
             HStack(spacing: 4) {
                 ForEach([DocumentTag.todo, .doing, .done]) { tag in
-                    let isSelected = currentTag == tag
-                    Button {
+                    ChromeButton(
+                        title: tag.displayName,
+                        symbol: tag.symbolName,
+                        isSelected: currentTag == tag,
+                        tint: tag.swiftUIColor
+                    ) {
                         session.setTagForActiveDocument(tag)
-                    } label: {
-                        HStack(spacing: 4) {
-                            Image(systemName: tag.symbolName)
-                                .font(.system(size: 10))
-                            Text(tag.displayName)
-                                .font(.system(size: 11, weight: isSelected ? .semibold : .regular))
-                        }
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 5)
-                        .background(
-                            RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                .fill(isSelected ? tag.swiftUIColor.opacity(0.20) : AppSurfaceColors.sidebarButtonFill)
-                        )
-                        .foregroundStyle(isSelected ? tag.swiftUIColor : AppSurfaceColors.sidebarLabel)
                     }
-                    .buttonStyle(.plain)
                     .help("Tag as \(tag.displayName) (\(shortcuts[tag] ?? ""))")
                 }
             }
@@ -134,42 +124,29 @@ struct RightInspectorView: View {
         VStack(alignment: .leading, spacing: 4) {
             sectionHeader("History & View")
             HStack(spacing: 4) {
-                Button {
+                ChromeButton(title: "Undo", symbol: "arrow.uturn.backward") {
                     session.undoActiveDocument()
-                } label: {
-                    Label("Undo", systemImage: "arrow.uturn.backward")
-                        .font(.system(size: 11))
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 5)
-                        .background(RoundedRectangle(cornerRadius: 6).fill(AppSurfaceColors.sidebarButtonFill))
                 }
-                .buttonStyle(.plain)
                 .disabled(!session.canUndoActiveDocument)
                 .help("Undo (⌘Z)")
 
-                Button {
+                ChromeButton(title: "Redo", symbol: "arrow.uturn.forward") {
                     session.redoActiveDocument()
-                } label: {
-                    Label("Redo", systemImage: "arrow.uturn.forward")
-                        .font(.system(size: 11))
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 5)
-                        .background(RoundedRectangle(cornerRadius: 6).fill(AppSurfaceColors.sidebarButtonFill))
                 }
-                .buttonStyle(.plain)
                 .disabled(!session.canRedoActiveDocument)
                 .help("Redo (⌘⇧Z)")
             }
 
             if tab.kind == .pdf {
                 compactActionRow(
-                    icon: "sidebar.squares.left",
-                    title: "Page Thumbnails",
-                    shortcut: "⌘⌥P",
-                    isActive: session.isPDFThumbnailsVisible
+                    icon: session.pdfDisplayMode.symbolName,
+                    title: "Change View",
+                    shortcut: "⌘⌥←/→",
+                    helpText: "Now: \(session.pdfDisplayModeName). Click for the next one."
                 ) {
-                    session.isPDFThumbnailsVisible.toggle()
+                    session.cyclePDFDisplayMode(by: 1)
                 }
+                .accessibilityValue(session.pdfDisplayModeName)
             }
             if tab.kind == .pdf || tab.kind == .epub {
                 compactActionRow(icon: "plus.magnifyingglass", title: "Zoom In", shortcut: "⌘+") {
@@ -208,7 +185,7 @@ struct RightInspectorView: View {
             compactActionRow(
                 icon: "textbox",
                 title: "Text Box",
-                shortcut: "⌘⌥T",
+                shortcut: "⌃⌘T",
                 isActive: session.pdfInteractionMode == .freeText,
                 isDisabled: readOnly,
                 helpText: readOnlyHelp
@@ -245,13 +222,14 @@ struct RightInspectorView: View {
             }
             if session.pdfInteractionMode == .eraseInk {
                 VStack(alignment: .leading, spacing: 6) {
-                    Picker("Eraser Mode", selection: $session.pdfEraserMode) {
+                    HStack(spacing: 4) {
                         ForEach(PDFEraserMode.allCases) { mode in
-                            Text(mode.displayName).tag(mode)
+                            ChromeButton(title: mode.displayName, isSelected: session.pdfEraserMode == mode) {
+                                session.pdfEraserMode = mode
+                            }
                         }
                     }
-                    .pickerStyle(.segmented)
-                    .labelsHidden()
+                    .accessibilityElement(children: .contain)
                     .accessibilityLabel("Eraser Mode")
 
                     if session.pdfEraserMode == .partial {
@@ -267,7 +245,6 @@ struct RightInspectorView: View {
                         }
                     }
                 }
-                .padding(.horizontal, 4)
                 .padding(.vertical, 2)
             }
         }
@@ -356,6 +333,11 @@ struct RightInspectorView: View {
                     }
                 }
             }
+            compactActionRow(icon: "photo.badge.plus", title: "Import Signature…", helpText: "Use a PNG, photo or scan of your signature") {
+                if let url = SignatureImage.chooseFile() {
+                    Task { await session.importSignature(from: url) }
+                }
+            }
         }
     }
 
@@ -393,83 +375,82 @@ struct RightInspectorView: View {
             HStack {
                 sectionHeader("Markdown Mode")
                 Spacer()
-                KeycapShortcutView(shortcut: "⌘⇧P", isActive: false)
+                KeycapShortcutView(shortcut: "⌘⌥←/→")
             }
-            Picker("Mode", selection: Binding(
-                get: { session.markdownViewMode(for: tab.id) },
-                set: { session.setMarkdownViewMode($0, for: tab.id) }
-            )) {
+            HStack(spacing: 4) {
                 ForEach(MarkdownViewMode.allCases) { mode in
-                    Text(mode.displayName)
-                        .foregroundStyle(AppSurfaceColors.sidebarLabel)
-                        .tag(mode)
+                    ChromeButton(
+                        title: mode.displayName,
+                        symbol: mode.symbolName,
+                        isSelected: session.markdownViewMode(for: tab.id) == mode
+                    ) {
+                        session.setMarkdownViewMode(mode, for: tab.id)
+                    }
+                    .help("\(mode.displayName) (⌘⌥←/→ to switch)")
                 }
             }
-            .pickerStyle(.segmented)
-            .labelsHidden()
 
             HStack {
                 sectionHeader("Content Width")
                 Spacer()
-                KeycapShortcutView(shortcut: "⌃⌘W", isActive: session.markdownContentWidth(for: tab.id) == .fullWidth)
+                KeycapShortcutView(shortcut: "⌃⌘W")
             }
             .padding(.top, 2)
-            Picker("Content Width", selection: Binding(
-                get: { session.markdownContentWidth(for: tab.id) },
-                set: { session.setMarkdownContentWidth($0, for: tab.id) }
-            )) {
+            HStack(spacing: 4) {
                 ForEach(MarkdownContentWidth.allCases) { width in
-                    Text(width.displayName)
-                        .foregroundStyle(AppSurfaceColors.sidebarLabel)
-                        .tag(width)
+                    ChromeButton(
+                        title: width.displayName,
+                        symbol: width.symbolName,
+                        isSelected: session.markdownContentWidth(for: tab.id) == width
+                    ) {
+                        session.setMarkdownContentWidth(width, for: tab.id)
+                    }
+                    .help("\(width.displayName) (⌃⌘W to switch)")
                 }
             }
-            .pickerStyle(.segmented)
-            .labelsHidden()
 
-            sectionHeader("Format & Insert")
-                .padding(.top, 4)
+            if session.markdownViewMode(for: tab.id) == .edit {
+                sectionHeader("Format & Insert")
+                    .padding(.top, 4)
 
-            compactActionRow(icon: "wand.and.stars", title: "Auto-Format", shortcut: "⌘⌥⇧F") {
-                session.autoFormatActiveMarkdown()
-            }
-            compactActionRow(
-                icon: "bold",
-                title: "Bold",
-                shortcut: "⌘⇧B",
-                isActive: session.armedMarkdownFormat == .bold
-            ) {
-                session.triggerMarkdownFormat(.bold)
-            }
-            compactActionRow(
-                icon: "italic",
-                title: "Italic",
-                shortcut: "⌘I",
-                isActive: session.armedMarkdownFormat == .italic
-            ) {
-                session.triggerMarkdownFormat(.italic)
-            }
-            compactActionRow(
-                icon: "chevron.left.forwardslash.chevron.right",
-                title: "Inline Code",
-                shortcut: "⌘⇧C",
-                isActive: session.armedMarkdownFormat == .inlineCode
-            ) {
-                session.triggerMarkdownFormat(.inlineCode)
-            }
-            compactActionRow(icon: "curlybraces.square", title: "Code Block",
-                             helpText: "Insert a fenced code block or wrap the selection") {
-                session.armedMarkdownFormat = nil
-                if session.markdownViewMode(for: tab.id) == .preview {
-                    session.setMarkdownViewMode(.split, for: tab.id)
+                compactActionRow(icon: "wand.and.stars", title: "Auto-Format", shortcut: "⌘⌥⇧F") {
+                    session.autoFormatActiveMarkdown()
                 }
-                session.markdownController(for: tab.id).insertCodeBlock()
-            }
-            compactActionRow(icon: "checklist", title: "Checklist (- [ ] )", shortcut: "⌘⇧L") {
-                session.markdownController(for: tab.id).insertPrefixAtCurrentLine("- [ ] ")
-            }
-            compactActionRow(icon: "tablecells", title: "Insert Table", shortcut: "⌘⇧K") {
-                session.markdownController(for: tab.id).insertSnippet("\n| Column 1 | Column 2 |\n| --- | --- |\n|  |  |\n")
+                compactActionRow(
+                    icon: "bold",
+                    title: "Bold",
+                    shortcut: "⌘⇧B",
+                    isActive: session.armedMarkdownFormat == .bold
+                ) {
+                    session.triggerMarkdownFormat(.bold)
+                }
+                compactActionRow(
+                    icon: "italic",
+                    title: "Italic",
+                    shortcut: "⌘I",
+                    isActive: session.armedMarkdownFormat == .italic
+                ) {
+                    session.triggerMarkdownFormat(.italic)
+                }
+                compactActionRow(
+                    icon: "chevron.left.forwardslash.chevron.right",
+                    title: "Inline Code",
+                    shortcut: "⌘⇧C",
+                    isActive: session.armedMarkdownFormat == .inlineCode
+                ) {
+                    session.triggerMarkdownFormat(.inlineCode)
+                }
+                compactActionRow(icon: "curlybraces.square", title: "Code Block",
+                                 helpText: "Insert a fenced code block or wrap the selection") {
+                    session.armedMarkdownFormat = nil
+                    session.markdownController(for: tab.id).insertCodeBlock()
+                }
+                compactActionRow(icon: "checklist", title: "Checklist (- [ ] )", shortcut: "⌘⇧L") {
+                    session.markdownController(for: tab.id).insertPrefixAtCurrentLine("- [ ] ")
+                }
+                compactActionRow(icon: "tablecells", title: "Insert Table", shortcut: "⌘⇧K") {
+                    session.markdownController(for: tab.id).insertSnippet("\n| Column 1 | Column 2 |\n| --- | --- |\n|  |  |\n")
+                }
             }
             compactActionRow(icon: "printer", title: "Print…", shortcut: "⌘P") {
                 session.printActiveDocument()
@@ -480,11 +461,7 @@ struct RightInspectorView: View {
     // MARK: - Backlinks (Linked Mentions)
 
     private func backlinksSection(for tab: TabState) -> some View {
-        let mentions = session.activeBacklinks()
-        let grouped = Dictionary(grouping: mentions) { $0.sourceURL }
-        let orderedSources = grouped.keys.sorted {
-            $0.deletingPathExtension().lastPathComponent.localizedStandardCompare($1.deletingPathExtension().lastPathComponent) == .orderedAscending
-        }
+        let mentions = session.activeLinkIndex?.cachedBacklinks(for: tab.fileURL) ?? []
 
         return VStack(alignment: .leading, spacing: 6) {
             Divider().opacity(0.45)
@@ -519,55 +496,7 @@ struct RightInspectorView: View {
                         .foregroundStyle(.secondary)
                         .padding(.vertical, 4)
                 } else {
-                    VStack(alignment: .leading, spacing: 6) {
-                        ForEach(orderedSources, id: \.path) { sourceURL in
-                            if let groupMentions = grouped[sourceURL], let first = groupMentions.first {
-                                VStack(alignment: .leading, spacing: 4) {
-                                    HStack(spacing: 5) {
-                                        Image(systemName: "doc.text")
-                                            .font(.system(size: 10))
-                                            .foregroundStyle(Color.accentColor)
-                                        Text(first.sourceTitle)
-                                            .font(.system(size: 11.5, weight: .semibold))
-                                            .lineLimit(1)
-                                        Spacer()
-                                        Text("\(groupMentions.count)")
-                                            .font(.system(size: 9.5, design: .monospaced))
-                                            .foregroundStyle(.secondary)
-                                    }
-                                    .help(first.relativePath)
-
-                                    ForEach(groupMentions) { mention in
-                                        Button {
-                                            let commandHeld = NSEvent.modifierFlags.contains(.command)
-                                            session.openBacklink(mention, inNewTab: commandHeld)
-                                        } label: {
-                                            HStack(alignment: .top, spacing: 6) {
-                                                Text("L\(mention.lineNumber)")
-                                                    .font(.system(size: 9.5, design: .monospaced))
-                                                    .foregroundStyle(.secondary)
-                                                    .frame(minWidth: 26, alignment: .leading)
-                                                Text(mention.snippet)
-                                                    .font(.system(size: 11))
-                                                    .foregroundStyle(.primary.opacity(0.88))
-                                                    .lineLimit(2)
-                                                    .multilineTextAlignment(.leading)
-                                            }
-                                            .frame(maxWidth: .infinity, alignment: .leading)
-                                            .padding(.horizontal, 7)
-                                            .padding(.vertical, 4)
-                                            .background(
-                                                RoundedRectangle(cornerRadius: 5, style: .continuous)
-                                                    .fill(AppSurfaceColors.sidebarButtonFill)
-                                            )
-                                        }
-                                        .buttonStyle(.plain)
-                                        .help("Open \(first.relativePath):\(mention.lineNumber) (⌘Click for new tab)")
-                                    }
-                                }
-                            }
-                        }
-                    }
+                    MentionRows(mentions: mentions) { session.openBacklink($0, inNewTab: $1) }
                 }
             }
         }
@@ -582,7 +511,7 @@ struct RightInspectorView: View {
 
     private func sharedMarkupHeaderAndColorPicker() -> some View {
         let usesDarkPages = session.activeTab?.kind == .pdf
-            && pdfPageAppearance.usesDarkPages(systemIsDark: colorScheme == .dark)
+            && session.usesDarkPDFPages(for: session.activeTab, default: pdfPageAppearance, systemIsDark: colorScheme == .dark)
         return HStack {
             sectionHeader("Annotate")
             Spacer()
@@ -742,7 +671,7 @@ struct RightInspectorView: View {
             HStack(spacing: 8) {
                 Image(systemName: icon)
                     .font(.system(size: 12))
-                    .foregroundStyle(isActive ? Color.accentColor.opacity(0.76) : AppSurfaceColors.sidebarLabel)
+                    .foregroundStyle(isActive ? session.headerColor.swiftUIColor.readableLabel : AppSurfaceColors.sidebarLabel)
                     .frame(width: 18)
                 Text(title)
                     .font(.system(size: 12))
@@ -757,7 +686,7 @@ struct RightInspectorView: View {
             .padding(.vertical, 5.5)
             .background(
                 RoundedRectangle(cornerRadius: 6, style: .continuous)
-                    .fill(isActive ? Color.accentColor.opacity(0.14) : Color.clear)
+                    .fill(isActive ? session.headerColor.swiftUIColor.opacity(ChromeButton.selectedFillOpacity) : Color.clear)
             )
             .opacity(isDisabled ? 0.45 : 1.0)
             .contentShape(Rectangle())
@@ -814,6 +743,29 @@ private struct MiniPageStylePreview: View {
                 }
             }
             .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
+        }
+    }
+}
+
+/// Linked mentions flattened to one lazy row each: a heading per source note, then its mentions.
+enum BacklinkRow: Identifiable {
+    case source(BacklinkMention, count: Int)
+    case mention(BacklinkMention)
+
+    var id: String {
+        switch self {
+        case .source(let first, _): "source:" + first.sourceURL.path
+        case .mention(let mention): "mention:\(mention.sourceURL.path):\(mention.rangeLocation)"
+        }
+    }
+
+    /// Keeps the index's stable order, including same-name notes in different folders.
+    static func rows(for mentions: [BacklinkMention]) -> [BacklinkRow] {
+        let grouped = Dictionary(grouping: mentions) { $0.sourceURL }
+        var seen = Set<URL>()
+        return mentions.flatMap { mention -> [BacklinkRow] in
+            guard seen.insert(mention.sourceURL).inserted, let group = grouped[mention.sourceURL] else { return [] }
+            return [.source(mention, count: group.count)] + group.map(BacklinkRow.mention)
         }
     }
 }

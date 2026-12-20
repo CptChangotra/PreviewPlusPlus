@@ -8,17 +8,21 @@ extension MarkdownHTMLRenderer {
             .replacingOccurrences(of: "\r", with: "\n")
         var lines = normalized.components(separatedBy: "\n")
 
-        // Strip YAML frontmatter if present at top of file
+        let originalCount = lines.count
+        var properties = ""
         if lines.first?.trimmingCharacters(in: .whitespaces) == "---",
            let endIdx = lines.dropFirst().firstIndex(where: { $0.trimmingCharacters(in: .whitespaces) == "---" }) {
+            properties = MarkdownFrontMatter.html(lines[0...endIdx].joined(separator: "\n"), expanded: false)
             lines = Array(lines.dropFirst(endIdx + 1))
         }
 
+        let start = originalCount - lines.count + 1
+        var lineNumbers: [Int] = []
         var footnotes: [(String, String)] = []
         var references: [String: String] = [:]
         var filteredLines: [String] = []
         var activeFence: (marker: Character, length: Int)?
-        for line in lines {
+        for (index, line) in lines.enumerated() {
             if Task.isCancelled { return "" }
             let trimmed = line.trimmingCharacters(in: .whitespaces)
             let marker = trimmed.first
@@ -43,12 +47,13 @@ extension MarkdownHTMLRenderer {
                     continue
                 }
             }
+            lineNumbers.append(index + start)
             filteredLines.append(line)
         }
 
         var headingOccurrences: [String: Int] = [:]
         let detailsCounter = MarkdownHTMLSanitizer.DetailsCounter()
-        var result = renderBlocks(filteredLines, references: references, depth: 0, headings: &headingOccurrences, detailsCounter: detailsCounter)
+        var result = properties + renderBlocks(filteredLines, lineNumbers: lineNumbers, references: references, depth: 0, headings: &headingOccurrences, detailsCounter: detailsCounter)
         if !footnotes.isEmpty {
             result += "\n<div class=\"footnotes\"><ol>"
             for (id, body) in footnotes {
@@ -62,6 +67,7 @@ extension MarkdownHTMLRenderer {
 
     private func renderBlocks(
         _ lines: [String],
+        lineNumbers: [Int] = [],
         references: [String: String],
         depth: Int,
         headings: inout [String: Int],
@@ -83,6 +89,14 @@ extension MarkdownHTMLRenderer {
 
         while i < lines.count {
             if Task.isCancelled { return "" }
+            let first = i
+            let output = html.count
+            defer {
+                if context.mapsSourceLines, lineNumbers.indices.contains(first), output < html.count,
+                   html[output].first == "<", let end = html[output].firstIndex(where: { $0 == ">" || $0 == " " }) {
+                    html[output].insert(contentsOf: " data-md-line=\"\(lineNumbers[first])\"", at: end)
+                }
+            }
             let line = lines[i]
             let trimmed = line.trimmingCharacters(in: .whitespaces)
 
@@ -94,12 +108,14 @@ extension MarkdownHTMLRenderer {
 
             // Display math block $$...$$
             if trimmed.hasPrefix("$$") {
-                if trimmed.count > 4 && trimmed.hasSuffix("$$") {
+                if trimmed.count >= 4 && trimmed.hasSuffix("$$") {
                     let inner = String(trimmed.dropFirst(2).dropLast(2)).trimmingCharacters(in: .whitespaces)
-                    html.append(renderMath(inner, display: true))
+                    html.append(inner.isEmpty ? "<pre>\(escapeHTML(line))</pre>" : renderMath(inner, display: true))
                     i += 1
                     continue
                 }
+                let mathStart = i
+                var closed = false
                 var mathLines: [String] = []
                 let afterOpen = String(trimmed.dropFirst(2))
                 if !afterOpen.isEmpty { mathLines.append(afterOpen) }
@@ -107,6 +123,7 @@ extension MarkdownHTMLRenderer {
                 while i < lines.count {
                     let mt = lines[i].trimmingCharacters(in: .whitespaces)
                     if mt.hasSuffix("$$") {
+                        closed = true
                         let beforeClose = String(mt.dropLast(2))
                         if !beforeClose.isEmpty { mathLines.append(beforeClose) }
                         i += 1
@@ -116,7 +133,11 @@ extension MarkdownHTMLRenderer {
                     i += 1
                 }
                 let tex = mathLines.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
-                html.append(renderMath(tex, display: true))
+                if closed && !tex.isEmpty {
+                    html.append(renderMath(tex, display: true))
+                } else {
+                    html.append("<pre>\(escapeHTML(lines[mathStart..<i].joined(separator: "\n")))</pre>")
+                }
                 continue
             }
 
@@ -125,16 +146,24 @@ extension MarkdownHTMLRenderer {
             if fenceLength >= 3 && (fenceMarker != "`" || !trimmed.dropFirst(fenceLength).contains("`")) {
                 let language = trimmed.dropFirst(fenceLength).split(whereSeparator: \.isWhitespace).first.map(String.init) ?? ""
                 var codeLines: [String] = []
+                var closed = false
                 i += 1
                 while i < lines.count {
                     let candidate = lines[i].trimmingCharacters(in: .whitespaces)
                     let ticks = candidate.prefix(while: { $0 == fenceMarker }).count
                     if ticks >= fenceLength && candidate.dropFirst(ticks).allSatisfy(\.isWhitespace) {
+                        closed = true
                         i += 1
                         break
                     }
                     codeLines.append(lines[i])
                     i += 1
+                }
+                guard closed, codeLines.count <= 2000, codeLines.contains(where: { !$0.allSatisfy(\.isWhitespace) }) else {
+                    let source = escapeHTML(lines[first..<i].joined(separator: "\n"))
+                    let label = codeLines.count > 2000 ? "<small>Too large to render</small>" : ""
+                    html.append("\(label)<pre>\(source)</pre>")
+                    continue
                 }
                 if language.lowercased() == "mermaid" {
                     html.append("<pre class=\"mermaid\">\(escapeHTML(codeLines.joined(separator: "\n")))</pre>")
@@ -241,15 +270,21 @@ extension MarkdownHTMLRenderer {
                    first.hasPrefix("[!"),
                    let closeBracket = first.firstIndex(of: "]") {
                     let kind = String(first[first.index(first.startIndex, offsetBy: 2)..<closeBracket]).lowercased()
-                    let customTitle = String(first[first.index(after: closeBracket)...]).trimmingCharacters(in: .whitespaces)
+                    let suffix = first[first.index(after: closeBracket)...]
+                    let foldable = suffix.first == "-" || suffix.first == "+"
+                    let customTitle = String(suffix.dropFirst(foldable ? 1 : 0)).trimmingCharacters(in: .whitespaces)
                     let title = customTitle.isEmpty ? kind.capitalized : customTitle
                     let body = renderBlocks(Array(quoteLines.dropFirst()), references: references, depth: depth + 1, headings: &headings, detailsCounter: detailsCounter)
-                    html.append("""
-                    <div class="callout callout-\(escapeHTML(kind))">
-                        <div class="callout-title">\(escapeHTML(title))</div>
-                        <div class="callout-body">\(body)</div>
-                    </div>
-                    """)
+                    let callout = MarkdownCallout(kind: kind)
+                    let css = "callout callout-\(escapeHTML(kind)) tone-\(callout)"
+                    let heading = callout.icon + "<span>\(renderInline(title, references: references, detailsCounter: detailsCounter))</span>"
+                    let content = "<div class=\"callout-body\">\(body)</div>"
+                    if foldable {
+                        let open = suffix.first == "+" ? " open" : ""
+                        html.append("<details class=\"\(css)\"\(open)><summary class=\"callout-title\">\(heading)\(MarkdownCallout.foldIcon)</summary>\(content)</details>")
+                        continue
+                    }
+                    html.append("<div class=\"\(css)\"><div class=\"callout-title\">\(heading)</div>\(content)</div>")
                 } else {
                     html.append("<blockquote>\(renderBlocks(quoteLines, references: references, depth: depth + 1, headings: &headings, detailsCounter: detailsCounter))</blockquote>")
                 }
@@ -290,7 +325,10 @@ extension MarkdownHTMLRenderer {
                 }
                 i += 1
             }
-            let displayed = paragraph.joined(separator: " ")
+            let displayed = paragraph.enumerated().map { index, fragment in
+                guard index > 0, !paragraph[index - 1].hasSuffix("<br>\n") else { return fragment }
+                return (context.style.strictBreaks ? " " : "<br>\n") + fragment
+            }.joined()
             if let level = setextLevel {
                 html.append(renderHeading(level, text: headingSource.joined(separator: " "), displayed: displayed, headings: &headings))
             } else {
@@ -410,10 +448,7 @@ extension MarkdownHTMLRenderer {
     }
 
     private func splitTableRow(_ line: String) -> [String] {
-        var working = line.trimmingCharacters(in: .whitespaces)
-        if working.hasPrefix("|") { working.removeFirst() }
-        if working.hasSuffix("|") { working.removeLast() }
-        return working.split(separator: "|", omittingEmptySubsequences: false).map { $0.trimmingCharacters(in: .whitespaces) }
+        MarkdownParsedTable.splitRow(line)
     }
 
     // MARK: - Block HTML & Blank-Line Markdown Support

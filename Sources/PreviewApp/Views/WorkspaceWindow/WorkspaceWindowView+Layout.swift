@@ -40,9 +40,9 @@ extension WorkspaceWindowView {
                 session.toggleLeftSidebar()
             } label: {
                 Image(systemName: "sidebar.leading")
-                    .font(.system(size: 13))
+                    .font(.system(size: 12.5))
                     .foregroundStyle(.primary)
-                    .frame(width: 26, height: 26)
+                    .frame(width: 22, height: 22)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.borderless)
@@ -60,15 +60,11 @@ extension WorkspaceWindowView {
     func contentSurface(shape: RoundedRectangle) -> some View {
         VStack(spacing: 0) {
             if !session.isFullScreen {
-                VStack(spacing: 0) {
-                    TopTabBarView(
-                        session: session,
-                        showLeftSidebarControls: !session.uiState.isLeftSidebarVisible
-                    ) {
-                        showNewWorkspaceSheet = true
-                    }
-
-                    contentNavigationBar
+                TopTabBarView(
+                    session: session,
+                    showLeftSidebarControls: !session.uiState.isLeftSidebarVisible
+                ) {
+                    showNewWorkspaceSheet = true
                 }
                 .transition(.move(edge: .top).combined(with: .opacity))
             }
@@ -78,6 +74,9 @@ extension WorkspaceWindowView {
                     .onAppear { session.availableCanvasWidth = geo.size.width }
                     .onChange(of: geo.size.width) { _, newWidth in
                         session.availableCanvasWidth = newWidth
+                    }
+                    .overlay(alignment: .top) {
+                        if !session.isFullScreen { contentNavigationBar(canvasWidth: geo.size.width).transition(.opacity) }
                     }
             }
             .overlay(alignment: .topTrailing) {
@@ -89,107 +88,105 @@ extension WorkspaceWindowView {
                             session.textBoxInspectorFrame = frame
                         }
                         .onDisappear { session.textBoxInspectorFrame = .zero }
-                        .padding(.top, session.isFullScreen ? fullScreenToolbarBottom + 12 : 44)
+                        .padding(.top, session.isFullScreen ? fullScreenToolbarBottom + 12 : toolbarInset)
                         .padding(.trailing, 8)
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+            // Behind the document only, so the glass tab strip has the window behind it.
+            .background(Color(nsColor: AppSurfaceColors.contentIslandBackground))
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color(nsColor: AppSurfaceColors.contentIslandBackground))
         .clipShape(session.isFullScreen ? AnyShape(Rectangle()) : AnyShape(shape))
         .overlay {
             if !session.isFullScreen {
+                // The stronger grey line belongs to the bottom of the tab strip alone.
                 shape.strokeBorder(AppSurfaceColors.islandBorderStroke, lineWidth: 1)
                     .allowsHitTesting(false)
             }
         }
     }
 
-    private var contentNavigationBar: some View {
-        HStack(spacing: 8) {
-            NavigationPillView(session: session)
-            Spacer(minLength: 0)
-            if let tab = session.activeTab,
-               tab.kind == .markdown,
-               session.markdownViewMode(for: tab.id) != .edit {
-                let isFullWidth = session.markdownContentWidth(for: tab.id) == .fullWidth
-                Button {
-                    session.toggleActiveMarkdownContentWidth()
-                } label: {
-                    HStack(spacing: 4) {
-                        Image(systemName: isFullWidth ? "arrow.right.and.line.vertical.and.arrow.left" : "arrow.left.and.right")
-                            .font(.system(size: 10.5, weight: .medium))
-                        Text(isFullWidth ? "Full Width" : "Readable")
-                            .font(.system(size: 11, weight: .medium, design: .rounded))
+    /// How far documents rest below the top of the canvas so the floating pills never cover their start.
+    var toolbarInset: CGFloat { session.isFullScreen ? 0 : AppGlassLayout.toolbarInset }
+
+    /// The pills float straight over the document: there is no bar behind them.
+    ///
+    /// Widths are worked out here rather than with `ViewThatFits`, which builds and measures every
+    /// candidate, glass included, and alone cost a third of each tab switch.
+    private func contentNavigationBar(canvasWidth: CGFloat) -> some View {
+        let isMarkdown = session.activeTab?.kind == .markdown
+        let free = canvasWidth - 20
+        let isCompact = free < (isMarkdown ? 692 : 382)
+        let breadcrumbSpace = free - ToolbarMetrics.navigationWidth - 24
+            - (isCompact ? ToolbarMetrics.compactControlsWidth : ToolbarMetrics.controlsWidth)
+        return GlassEffectContainer(spacing: 4) {
+            HStack(spacing: 8) {
+                NavigationPillView(session: session)
+                    .fixedSize()
+                    .trackingToolbarFrame("navigation", in: dropTargetFrames)
+                    .layoutPriority(1)
+                if showMarkdownBreadcrumb, isMarkdown, let tab = session.activeTab, !tab.isUntitled, breadcrumbSpace >= 90 {
+                    markdownBreadcrumb(for: tab, maxWidth: breadcrumbSpace)
+                        .trackingToolbarFrame("breadcrumb", in: dropTargetFrames)
+                }
+                Spacer(minLength: 0)
+                    .layoutPriority(-1)
+                WorkspaceDocumentControls(session: session, isCompact: isCompact)
+                    .fixedSize()
+                    .trackingToolbarFrame("controls", in: dropTargetFrames)
+                    .layoutPriority(1)
+            }
+        }
+        .environment(\.colorScheme, session.epubPalette(for: session.activeTab, systemIsDark: colorScheme == .dark)?.colorScheme ?? colorScheme)
+        .padding(.horizontal, 10)
+        .padding(.top, AppGlassLayout.toolbarMargin)
+    }
+
+    private func markdownBreadcrumb(for tab: TabState, maxWidth: CGFloat) -> some View {
+        let root = session.workspace.rootURL?.standardizedFileURL
+        let inside = session.isTabInsideWorkspace(tab)
+        var path = [tab.fileURL.standardizedFileURL]
+        var folder = tab.fileURL.deletingLastPathComponent().standardizedFileURL
+        while folder.path != "/" && folder != root && path.count < 64 {
+            path.insert(folder, at: 0)
+            if !inside { break }
+            folder.deleteLastPathComponent()
+        }
+        // Drop the folders before squeezing the file name: that is the part worth reading.
+        if ToolbarMetrics.breadcrumbWidth(path) > maxWidth { path = Array(path.suffix(1)) }
+        return breadcrumbPill(path, inside: inside)
+            .frame(maxWidth: maxWidth, alignment: .leading)
+            .fixedSize(horizontal: ToolbarMetrics.breadcrumbWidth(path) <= maxWidth, vertical: false)
+    }
+
+    private func breadcrumbPill(_ path: [URL], inside: Bool) -> some View {
+        HStack(spacing: 5) {
+            ForEach(path, id: \.self) { item in
+                if item != path.first {
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 7.5, weight: .semibold))
+                        .foregroundStyle(.tertiary)
+                        .accessibilityHidden(true)
+                }
+                Button(item.lastPathComponent) {
+                    if inside {
+                        if !session.uiState.isLeftSidebarVisible { session.toggleLeftSidebar() }
+                        session.revealInSidebar(item)
+                    } else {
+                        NSWorkspace.shared.activateFileViewerSelecting([item])
                     }
-                    .padding(.horizontal, 9)
-                    .frame(height: 24)
-                    .foregroundStyle(isFullWidth ? Color.accentColor.opacity(0.9) : Color.secondary)
-                    .background(
-                        Capsule()
-                            .fill(isFullWidth ? Color.accentColor.opacity(0.10) : Color.primary.opacity(0.05))
-                    )
-                    .overlay(
-                        Capsule()
-                            .strokeBorder(
-                                isFullWidth ? Color.accentColor.opacity(0.22) : Color.primary.opacity(0.08),
-                                lineWidth: 0.75
-                            )
-                    )
-                    .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel("Toggle Full Width")
-                .help("Toggle Content Width: Readable / Full width (⌃⌘W)")
+                .foregroundStyle(item == path.last ? .primary : .secondary)
+                .lineLimit(1)
+                .truncationMode(.middle)
+                .help(item.path)
             }
-            WorkspaceDocumentControls(session: session)
         }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 6)
-        .background(Color(nsColor: AppSurfaceColors.contentIslandBackground))
-    }
-
-    func rightIsland(width: CGFloat, shape: RoundedRectangle) -> some View {
-        VStack(spacing: 0) {
-            rightIslandHeader
-            Divider().opacity(0.35)
-            RightInspectorView(
-                session: session,
-                onRequestSlideInSheet: { session.isSlideInSheetPresented = true },
-                onRequestSignaturePad: { session.isSignaturePadPresented = true }
-            )
-        }
-        .frame(width: width)
-        .frame(maxHeight: .infinity)
-        .modifier(SidePanelSurface(shape: shape))
-    }
-
-    private var rightIslandHeader: some View {
-        HStack(spacing: 6) {
-            Text("Inspector")
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(.secondary)
-            Spacer()
-            Button {
-                session.toggleRightInspector()
-            } label: {
-                Image(systemName: "sidebar.trailing")
-                    .font(.system(size: 13))
-                    .foregroundStyle(.primary)
-                    .frame(width: 26, height: 26)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.borderless)
-            .accessibilityLabel("Hide Tools Inspector")
-            .help("Hide Tools Pane (⌘⌥B)")
-            .registerTitleBarRegion(.control)
-        }
-        .padding(.leading, 14)
-        .padding(.trailing, 8)
-        .frame(height: AppGlassLayout.headerHeight)
-        .contentShape(Rectangle())
-        .registerTitleBarRegion(.bar)
+        .font(.system(size: 11.5, weight: .medium))
+        .padding(.horizontal, 11)
+        .modifier(ToolbarGlassPill())
     }
 
     @ViewBuilder
@@ -206,10 +203,8 @@ extension WorkspaceWindowView {
                             .frame(width: resolved.width)
                             .frame(maxHeight: .infinity)
                             .overlay(alignment: .top) {
-                                if layout.visiblePanes.count > 1, session.uiState.focusedPaneID == resolved.id {
-                                    session.headerColor.swiftUIColor.opacity(0.65)
-                                        .frame(height: 1.5)
-                                        .allowsHitTesting(false)
+                                if layout.visiblePanes.count > 1, session.uiState.focusedPaneID == resolved.id, !session.isSidebarFocused {
+                                    FocusedPaneLine(color: session.headerColor.swiftUIColor)
                                 }
                             }
                             .contentShape(Rectangle())
@@ -228,10 +223,13 @@ extension WorkspaceWindowView {
                             })
                         if index + 1 < layout.visiblePanes.count {
                             SplitPaneResizeDivider(
-                                onDragDelta: { deltaX in
-                                    session.updatePaneWeightsAfterDrag(leftIndex: index, deltaX: deltaX, commit: false)
+                                onDrag: { distance in
+                                    let start = splitDragStart ?? session.resolvedSplitLayout.visiblePanes
+                                    splitDragStart = start
+                                    session.updatePaneWeightsAfterDrag(leftIndex: index, deltaX: distance, from: start, commit: false)
                                 },
                                 onEnded: {
+                                    splitDragStart = nil
                                     session.commitSplitPaneDrag()
                                 }
                             )
@@ -242,15 +240,29 @@ extension WorkspaceWindowView {
                 if !layout.hiddenPanes.isEmpty {
                     parkedPanesPill(hiddenPanes: layout.hiddenPanes)
                         .padding(10)
+                        .padding(.top, toolbarInset)
                 }
+            }
+            .overlay { TabDropPreview(controller: session.tabDragController, accent: session.headerColor.swiftUIColor) }
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("workspaceWindow")) } action: { frame in
+                dropTargetFrames.canvasFrame = frame
+                session.tabDragController.dropFrames = dropTargetFrames
             }
         }
     }
 
     func focusClickedPane(_ paneID: UUID) {
-        guard !session.isQuickOpenPresented, !session.isWorkspaceSwitcherPresented,
-              !session.isTabSwitcherPresented else { return }
+        guard !session.isEntryPanelOpen, !session.isWorkspaceSwitcherPresented,
+              !session.isTabSwitcherPresented, !isToolbarClick else { return }
         session.focusPane(paneID)
+    }
+
+    /// Documents watch every click inside their bounds. The pills float over them but act on the
+    /// focused pane, so a click on a pill must not focus the pane underneath first.
+    private var isToolbarClick: Bool {
+        guard let event = NSApp.currentEvent, event.type == .leftMouseDown, let window = event.window else { return false }
+        let point = CGPoint(x: event.locationInWindow.x, y: window.frame.height - event.locationInWindow.y)
+        return dropTargetFrames.toolbarFrames.values.contains { $0.contains(point) }
     }
 
     private func parkedPanesPill(hiddenPanes: [SplitPaneState]) -> some View {
@@ -262,7 +274,7 @@ extension WorkspaceWindowView {
                 }
             }
         } label: {
-            Label("\(hiddenPanes.count) parked (min \(Int(session.minimumPaneWidth)) pt)", systemImage: "rectangle.stack")
+            Label("\(hiddenPanes.count) more", systemImage: "rectangle.split.3x1")
                 .font(.caption2.weight(.medium))
                 .padding(.horizontal, 9)
                 .padding(.vertical, 4)
@@ -270,6 +282,28 @@ extension WorkspaceWindowView {
         }
         .menuStyle(.borderlessButton)
         .fixedSize()
-        .help("Widen the window or hide a sidebar to show parked split panes")
+        .accessibilityLabel("\(hiddenPanes.count) split panes that do not fit")
+        .help("Widen the window or hide a side pane to see every split pane")
+    }
+}
+
+private extension View {
+    func trackingToolbarFrame(_ name: String, in frames: DropTargetFramesBox) -> some View {
+        onGeometryChange(for: CGRect.self) { $0.frame(in: .named("workspaceWindow")) } action: { frames.toolbarFrames[name] = $0 }
+            .onDisappear { frames.toolbarFrames[name] = nil }
+    }
+}
+
+/// Sizes of the fixed parts of the toolbar row.
+private enum ToolbarMetrics {
+    static let navigationWidth: CGFloat = 150
+    static let controlsWidth: CGFloat = 432
+    static let compactControlsWidth: CGFloat = 262
+
+    @MainActor
+    static func breadcrumbWidth(_ path: [URL]) -> CGFloat {
+        let attributes: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: 11.5, weight: .medium)]
+        let text = path.reduce(CGFloat.zero) { $0 + ceil(($1.lastPathComponent as NSString).size(withAttributes: attributes).width) }
+        return text + CGFloat(path.count - 1) * 16 + 24
     }
 }

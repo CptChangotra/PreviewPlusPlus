@@ -78,6 +78,7 @@ struct TextBoxSettingsView: View {
 }
 
 struct TextBoxFormatControls: View {
+    @Environment(\.chromeTint) private var chromeTint
     @Binding var style: TextBoxStyle
     var inspection: WorkspaceSessionController.TextBoxInspectionState? = nil
     var conflictNotice: String? = nil
@@ -265,7 +266,7 @@ struct TextBoxFormatControls: View {
             }
             .padding(.horizontal, 6)
             .padding(.vertical, 3)
-            .background(isCurrent ? Color.accentColor.opacity(0.14) : Color.clear, in: RoundedRectangle(cornerRadius: 4))
+            .background(isCurrent ? chromeTint.opacity(0.14) : Color.clear, in: RoundedRectangle(cornerRadius: 4))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -509,12 +510,12 @@ struct TextBoxFormatControls: View {
             Image(systemName: symbol)
                 .frame(width: 28, height: 22)
                 .background(
-                    active ? Color.accentColor.opacity(0.22) : Color(nsColor: .controlBackgroundColor),
+                    active ? chromeTint.opacity(0.22) : Color(nsColor: .controlBackgroundColor),
                     in: RoundedRectangle(cornerRadius: 5)
                 )
                 .overlay {
                     RoundedRectangle(cornerRadius: 5)
-                        .strokeBorder(active ? Color.accentColor : strokeHighlightColor, lineWidth: active ? 1.5 : strokeHairlineWidth)
+                        .strokeBorder(active ? chromeTint : strokeHighlightColor, lineWidth: active ? 1.5 : strokeHairlineWidth)
                 }
         }
         .buttonStyle(.plain)
@@ -573,7 +574,7 @@ struct TextBoxFormatControls: View {
                             .foregroundStyle(.secondary)
                         if isNoneSelected {
                             Circle()
-                                .strokeBorder(Color.accentColor, lineWidth: 2)
+                                .strokeBorder(chromeTint, lineWidth: 2)
                                 .frame(width: 23, height: 23)
                         }
                     }
@@ -675,12 +676,12 @@ struct TextBoxFormatControls: View {
                 }
                 .frame(minWidth: 56, minHeight: 22)
                 .background(
-                    effectiveBorderEnabled ? Color.accentColor.opacity(0.2) : Color(nsColor: .controlBackgroundColor),
+                    effectiveBorderEnabled ? chromeTint.opacity(0.2) : Color(nsColor: .controlBackgroundColor),
                     in: RoundedRectangle(cornerRadius: 5)
                 )
                 .overlay {
                     RoundedRectangle(cornerRadius: 5)
-                        .strokeBorder(effectiveBorderEnabled ? Color.accentColor : strokeHighlightColor, lineWidth: effectiveBorderEnabled ? 1.5 : strokeHairlineWidth)
+                        .strokeBorder(effectiveBorderEnabled ? chromeTint : strokeHighlightColor, lineWidth: effectiveBorderEnabled ? 1.5 : strokeHairlineWidth)
                 }
             }
             .buttonStyle(.plain)
@@ -970,6 +971,7 @@ struct TextBoxFormatControls: View {
 // MARK: - Subcomponents
 
 private struct ColorSwatchDot: View {
+    @Environment(\.chromeTint) private var chromeTint
     let color: NSColor
     let isSelected: Bool
     let highContrast: Bool
@@ -989,7 +991,7 @@ private struct ColorSwatchDot: View {
                     .font(.system(size: 9, weight: .bold))
                     .foregroundStyle(checkmarkColor)
                 Circle()
-                    .strokeBorder(Color.accentColor, lineWidth: 2)
+                    .strokeBorder(chromeTint, lineWidth: 2)
                     .frame(width: 23, height: 23)
             }
         }

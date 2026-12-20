@@ -83,6 +83,7 @@ extension WorkspaceSessionController {
         let old = epubChapterIndices[tabID, default: 0]
         epubChapterIndices[tabID] = chapterIndex
         if old != chapterIndex {
+            epubSelectedTexts.removeValue(forKey: tabID)
             epubLiveCFIs.removeValue(forKey: tabID)
             epubLiveScrollOffsets.removeValue(forKey: tabID)
             epubLiveScrollRatios.removeValue(forKey: tabID)

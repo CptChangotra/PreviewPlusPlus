@@ -41,7 +41,13 @@ enum TabBarEntry: Identifiable, Equatable {
         let minimumWidth = 72 * count
             + TopTabBarView.splitSlotInnerGap * (count - 1)
             + 2 * TopTabBarView.splitSlotInnerPadding
-        return max(tabWidth, minimumWidth)
+        return max(tabWidth * widthShare, minimumWidth)
+    }
+
+    /// How many tabs wide the entry is while there is room. The names in a split stay readable that way.
+    var widthShare: CGFloat {
+        guard case .splitCluster(_, let members) = self else { return 1 }
+        return max(1, CGFloat(members.count) * 0.65)
     }
 
     static func build(from tabs: [TabState]) -> [TabBarEntry] {
@@ -103,6 +109,16 @@ enum TabStripDragMath {
         return nil
     }
 
+    /// The side of a pane a tab would open on, or nil over the middle of it, where a drop does nothing.
+    static func splitZone(at point: CGPoint, panes: [(id: UUID, frame: CGRect)]) -> PaneDropZone? {
+        guard let pane = panes.first(where: { $0.frame.contains(point) }) else { return nil }
+        let edge = pane.frame.width * 0.35
+        guard point.x < pane.frame.minX + edge || point.x > pane.frame.maxX - edge else { return nil }
+        let (left, right) = pane.frame.divided(atDistance: pane.frame.width / 2, from: .minXEdge)
+        let after = point.x > pane.frame.midX
+        return PaneDropZone(paneID: pane.id, after: after, rect: after ? right : left)
+    }
+
     /// Resolves a title-bar click inside an entry or the small horizontal gap between adjacent entries.
     static func hitEntryID(
         at point: CGPoint,
@@ -129,6 +145,21 @@ enum TabStripDragMath {
     }
 }
 
+struct PaneDropZone: Equatable {
+    let paneID: UUID
+    let after: Bool
+    /// In window coordinates, measured from the top left.
+    let rect: CGRect
+}
+
+/// A tab held over the documents.
+struct TabCanvasDrop: Equatable {
+    var point: CGPoint
+    var label: String
+    var symbol: String
+    var zone: PaneDropZone?
+}
+
 /// Manages 60fps AppKit-driven live tab dragging, neighbor spring offsets, edge auto-scroll, and Esc cancel.
 @MainActor
 @Observable
@@ -143,6 +174,10 @@ final class TabStripDragController {
         let startScreenPoint: NSPoint
         let startWindowPointX: CGFloat
         var pointerOffsetInItem: CGFloat
+        /// The tab that was pressed, even once its whole split group moves with it.
+        let pressedTabID: UUID
+        /// The tab shown while the pressed one is held over the documents, so that it can be dropped beside it.
+        let partnerTabID: UUID?
         let initialTabs: [TabState]
         let initialActiveTabID: UUID?
         let initialFocusedPaneID: UUID?
@@ -161,6 +196,7 @@ final class TabStripDragController {
     private(set) var activeTarget: DragTarget?
     private(set) var draggedOffsetX: CGFloat = 0
     private(set) var frozenEntries: [TabBarEntry]?
+    private(set) var canvasDrop: TabCanvasDrop?
     private(set) var frozenTabWidth: CGFloat = TopTabBarView.standardTabWidth
 
     @ObservationIgnored var isStripInteractive = false
@@ -172,6 +208,7 @@ final class TabStripDragController {
     @ObservationIgnored var subTabFramesInTitleBar: [UUID: CGRect] = [:]
     @ObservationIgnored var closeButtonFramesInTitleBar: [UUID: CGRect] = [:]
     @ObservationIgnored weak var scrollView: NSScrollView?
+    @ObservationIgnored weak var dropFrames: DropTargetFramesBox?
 
     @ObservationIgnored private var dragSession: ActiveDragSession?
     @ObservationIgnored private var autoScrollTimer: Timer?
@@ -180,6 +217,8 @@ final class TabStripDragController {
     @ObservationIgnored private weak var activeSession: WorkspaceSessionController?
 
     private static let dragThreshold: CGFloat = 4.0
+    /// How far below the strip a tab must be pulled, so that a crooked drag along the strip stays a reorder.
+    private static let canvasMargin: CGFloat = 36
     private static let autoScrollMargin: CGFloat = 34.0
     private static let settleDuration: TimeInterval = 0.20
 
@@ -274,8 +313,17 @@ final class TabStripDragController {
         // Clean up any prior settle before starting a new interaction.
         cancelSettleImmediately()
 
+        let previousTabID = session.activeTab?.id
         // Focus immediately on mouseDown (standard browser tab feel, before drag threshold).
         session.selectTab(selectedTabID)
+        // A tab already in the split moves within it. Any other joins what was open before it was pressed.
+        let partnerID: UUID? = if case .subTab = target {
+            nil
+        } else if let previousTabID, previousTabID != selectedTabID {
+            previousTabID
+        } else {
+            session.orderedTabsForSwitcher.first { $0.id != selectedTabID }?.id
+        }
 
         let frozenSlots = slots(for: liveEntries, tabWidth: liveTabWidth)
         let currentScrollX = scrollView?.contentView.bounds.origin.x ?? 0
@@ -307,6 +355,8 @@ final class TabStripDragController {
             startScreenPoint: screenPoint,
             startWindowPointX: point.x,
             pointerOffsetInItem: pointerOffset,
+            pressedTabID: selectedTabID,
+            partnerTabID: partnerID,
             initialTabs: session.tabs,
             initialActiveTabID: session.uiState.activeTabID,
             initialFocusedPaneID: session.uiState.focusedPaneID,
@@ -348,7 +398,43 @@ final class TabStripDragController {
             dragSession = current
         }
 
+        let point = CGPoint(x: windowPoint.x, y: window.frame.height - windowPoint.y)
+        if updateCanvasDrop(at: point, session: session) { return }
         updateDragPosition(windowPointX: windowPoint.x, session: session)
+    }
+
+    /// Returns true while the tab is held over the documents, where it no longer moves along the strip.
+    private func updateCanvasDrop(at point: CGPoint, session: WorkspaceSessionController) -> Bool {
+        guard let current = dragSession, let dropFrames,
+              let pressed = session.tabs.first(where: { $0.id == current.pressedTabID }) else { return false }
+        var area = dropFrames.canvasFrame
+        area.origin.y += Self.canvasMargin
+        area.size.height -= Self.canvasMargin
+        let isMember = pressed.splitGroupID != nil
+        guard area.contains(point) else {
+            if canvasDrop != nil {
+                canvasDrop = nil
+                if !isMember { session.activateTab(pressed.id) }
+            }
+            return false
+        }
+        if canvasDrop == nil, !isMember, let partner = current.partnerTabID {
+            session.activateTab(partner)
+        }
+        var drop = TabCanvasDrop(point: point, label: pressed.title, symbol: pressed.kind.systemImage)
+        if !isMember, current.partnerTabID == nil {
+            drop.label = "Open another file to split"
+        } else if !isMember, session.panes.count >= session.maxVisiblePaneCount {
+            drop.label = "No room for another pane"
+            drop.symbol = "rectangle.split.3x1"
+        } else {
+            let frames = session.resolvedSplitLayout.visiblePanes.compactMap { pane in
+                dropFrames.paneFrames[pane.id].map { (id: pane.id, frame: $0) }
+            }
+            drop.zone = TabStripDragMath.splitZone(at: point, panes: frames.filter { $0.id != pressed.id })
+        }
+        if canvasDrop != drop { canvasDrop = drop }
+        return true
     }
 
     func handleMouseUp(session: WorkspaceSessionController) {
@@ -358,6 +444,16 @@ final class TabStripDragController {
 
         if current.cancelledByEsc || !current.hasCrossedThreshold {
             return
+        }
+
+        if let drop = canvasDrop {
+            canvasDrop = nil
+            let pressedID = current.pressedTabID
+            if let zone = drop.zone, session.splitTab(pressedID, beside: zone.paneID, after: zone.after) {
+                finishSettleImmediately()
+                return
+            }
+            session.activateTab(pressedID)
         }
 
         // Animate dragged item smoothly into its live resting slot.
@@ -403,6 +499,10 @@ final class TabStripDragController {
     func cancelDrag(session: WorkspaceSessionController) -> Bool {
         guard var current = dragSession else { return false }
         stopAutoScrollTimer()
+        if canvasDrop != nil {
+            canvasDrop = nil
+            session.activateTab(current.pressedTabID)
+        }
         current.cancelledByEsc = true
         dragSession = current
 
@@ -643,6 +743,7 @@ final class TabStripDragController {
         guard let current = dragSession,
               current.hasCrossedThreshold,
               !current.cancelledByEsc,
+              canvasDrop == nil,
               let scrollView,
               let documentView = scrollView.documentView,
               let session = activeSession,

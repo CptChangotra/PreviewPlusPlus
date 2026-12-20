@@ -8,6 +8,8 @@ import WebKit
 public struct MarkdownWorkspaceView: View {
     @Binding public var text: String
     public let title: String
+    private let fileURL: URL?
+    @State private var locked = false
     public let baseDirectoryURL: URL?
     public var workspaceRootURL: URL?
     public var allowedImageRoots: [URL]?
@@ -30,16 +32,28 @@ public struct MarkdownWorkspaceView: View {
     public var onAsyncImageInsert: (([URL], Data?, NSRange, NSTextView) -> Void)?
     public var onPasteImages: (([ImagePastePayload], NSRange, NSTextView) -> Void)?
     public var onImagePasteError: ((String) -> Void)?
-    public var onRenderedImageDrop: (([URL], Data?) -> Void)?
     public var onBlockedImageDropOrPaste: (() -> Void)?
     public var onEnableRemoteContent: (() -> Void)?
     public var onDocumentClick: (() -> Void)?
 
+    @AppStorage("markdown.title") private var showTitle = true
+    @Environment(\.isPictureInPicture) private var isPictureInPicture
+    @AppStorage("markdown.status") private var showStatus = true
+    @AppStorage("markdown.family") private var family = "System"
+    @AppStorage("markdown.size") private var size = 16.0
+    @AppStorage("markdown.width") private var width = 700.0
+    @AppStorage("markdown.strictBreaks") private var strict = false
+    @AppStorage("markdown.spelling") private var spelling = false
+    @AppStorage(MarkdownLineNumbers.key) private var lineNumbers = MarkdownLineNumbers.off
+    @AppStorage("markdown.vim") private var vim = false
+    private let backlinks: Int?
+    private let onRename: ((String) -> String?)?
     @State private var activeCompletions: MarkdownCompletionMatch?
 
     public init(
         text: Binding<String>,
         title: String,
+        fileURL: URL? = nil,
         baseDirectoryURL: URL? = nil,
         workspaceRootURL: URL? = nil,
         allowedImageRoots: [URL]? = nil,
@@ -62,13 +76,17 @@ public struct MarkdownWorkspaceView: View {
         onAsyncImageInsert: (([URL], Data?, NSRange, NSTextView) -> Void)? = nil,
         onPasteImages: (([ImagePastePayload], NSRange, NSTextView) -> Void)? = nil,
         onImagePasteError: ((String) -> Void)? = nil,
-        onRenderedImageDrop: (([URL], Data?) -> Void)? = nil,
         onBlockedImageDropOrPaste: (() -> Void)? = nil,
         onEnableRemoteContent: (() -> Void)? = nil,
-        onDocumentClick: (() -> Void)? = nil
+        onDocumentClick: (() -> Void)? = nil,
+        backlinks: Int? = nil,
+        onRename: ((String) -> String?)? = nil
     ) {
+        self.backlinks = backlinks
+        self.onRename = onRename
         self._text = text
         self.title = title
+        self.fileURL = fileURL
         self.baseDirectoryURL = baseDirectoryURL
         self.workspaceRootURL = workspaceRootURL
         self.allowedImageRoots = allowedImageRoots
@@ -91,27 +109,32 @@ public struct MarkdownWorkspaceView: View {
         self.onAsyncImageInsert = onAsyncImageInsert
         self.onPasteImages = onPasteImages
         self.onImagePasteError = onImagePasteError
-        self.onRenderedImageDrop = onRenderedImageDrop
         self.onBlockedImageDropOrPaste = onBlockedImageDropOrPaste
         self.onEnableRemoteContent = onEnableRemoteContent
         self.onDocumentClick = onDocumentClick
     }
 
     public var body: some View {
-        let inlineTitle = MarkdownPDFExporter.cleanTitleBaseName(from: title)
+        let readOnly = locked || viewMode == .readOnly
+        let inlineTitle = showTitle ? MarkdownPDFExporter.cleanTitleBaseName(from: title) : nil
         let editorView = MarkdownEditorView(
             text: $text,
             inlineTitle: inlineTitle,
+            onRename: readOnly ? nil : onRename,
+            readOnly: readOnly,
+            renderHTML: renderHTML,
             workspaceFileNames: workspaceFileNames,
             controller: controller,
             armedFormat: armedFormat,
             isInsideWorkspace: isInsideWorkspace,
+            highlightMode: .livePreview,
             livePreviewImages: livePreviewImages,
             loadRemoteImages: loadRemoteImages,
             assetRevision: assetRevision,
             noteBaseDirectory: baseDirectoryURL,
             noteWorkspaceRoot: workspaceRootURL,
             onResolveImage: resolveImageURL,
+            resolveLinkMeta: resolveLinkMeta,
             onLinkClick: onLinkClick,
             onImageAction: onImageAction,
             onCompletionMatchChanged: { match in
@@ -145,9 +168,6 @@ public struct MarkdownWorkspaceView: View {
             onWikiLink: onWikiLink,
             onLinkClick: onLinkClick,
             onSelectMissingImageSyntax: { syntax in
-                if viewMode == .preview {
-                    viewMode = .split
-                }
                 if let tv = controller.textView {
                     let ns = tv.string as NSString
                     let range = ns.range(of: syntax)
@@ -164,105 +184,60 @@ public struct MarkdownWorkspaceView: View {
         .pdfEmbedCallbacks(
             onOpen: { url in onImageAction?(.openInNewTab(url)) },
             onResize: { embed, height in
+                guard !readOnly else { return }
                 let source = text as NSString
                 guard embed.range.upperBound <= source.length, source.substring(with: embed.range) == embed.source else { return }
                 text = source.replacingCharacters(in: embed.range, with: embed.resizing(to: height))
             },
             onEdit: { embed in
-                if viewMode == .preview { viewMode = .split }
                 controller.revealTextMatch(embed.range)
             }
         )
 
         ZStack(alignment: .bottomLeading) {
-            if viewMode == .split {
-                MarkdownSplitEditorView(editor: editorView, preview: previewView)
-                    .onDrop(of: [UTType.fileURL, UTType.image, UTType.png, UTType.tiff], isTargeted: nil) { providers in
-                        handleRenderedViewDrop(providers: providers)
-                    }
-            } else if viewMode == .edit {
-                editorView
-            } else {
-                previewView
-                    .onDrop(of: [UTType.fileURL, UTType.image, UTType.png, UTType.tiff], isTargeted: nil) { providers in
-                        handleRenderedViewDrop(providers: providers)
-                    }
+            MarkdownSplitEditorView(
+                editor: editorView,
+                preview: previewView,
+                showsPreview: false
+            )
+            .task(id: fileURL) {
+                guard let fileURL else { locked = false; return }
+                let result = await Task.detached(priority: .utility) {
+                    let info = try? fileURL.resourceValues(forKeys: [.isWritableKey, .isUserImmutableKey, .isSystemImmutableKey])
+                    return info?.isWritable == false || info?.isUserImmutable == true || info?.isSystemImmutable == true
+                }.value
+                if !Task.isCancelled { locked = result }
+            }
+            .overlay(alignment: .bottomTrailing) {
+                if showStatus && !isPictureInPicture {
+                    MarkdownStatusView(text: text, controller: controller, backlinks: backlinks)
+                        .padding(.vertical, 14)
+                        // Clear of the scroll bar, which can always be visible.
+                        .padding(.trailing, 28)
+                }
+            }
+            .onChange(of: readOnly) { _, isReading in
+                if isReading { activeCompletions = nil }
             }
 
-            if viewMode == .edit || viewMode == .split {
-                if let match = activeCompletions, !match.items.isEmpty {
-                    completionPopover(match: match)
-                        .padding(14)
-                } else if let armedFormat {
-                    HStack(spacing: 6) {
-                        Text("\(armedFormat.displayName) Armed — select text to apply")
-                            .font(.caption.weight(.medium))
-                            .foregroundStyle(Color.accentColor)
-                        Button("Done") {
-                            self.armedFormat = nil
-                        }
-                        .font(.caption)
-                        .buttonStyle(.link)
-                    }
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 5)
-                    .glassEffect(.regular, in: Capsule())
+            if !readOnly, let match = activeCompletions, !match.items.isEmpty {
+                completionPopover(match: match)
                     .padding(14)
-                }
-            }
-        }
-    }
-
-    private func handleRenderedViewDrop(providers: [NSItemProvider]) -> Bool {
-        let imageProviders = providers.filter {
-            $0.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier)
-                || $0.hasItemConformingToTypeIdentifier(UTType.image.identifier)
-        }
-        guard !imageProviders.isEmpty else { return false }
-        guard isInsideWorkspace else {
-            DispatchQueue.main.async { onBlockedImageDropOrPaste?() }
-            return true
-        }
-        Task { @MainActor in
-            var droppedURLs: [URL] = []
-            var rawData: Data?
-            for provider in imageProviders {
-                if provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) {
-                    if let url = await loadDroppedFileURL(from: provider),
-                       WorkspaceLinkParser.isImageExtension(url.pathExtension) {
-                        droppedURLs.append(url)
+            } else if !readOnly, let armedFormat {
+                HStack(spacing: 6) {
+                    Text("\(armedFormat.displayName) Armed — select text to apply")
+                        .font(.caption.weight(.medium))
+                    Button("Done") {
+                        self.armedFormat = nil
                     }
-                } else if provider.hasItemConformingToTypeIdentifier(UTType.png.identifier) {
-                    rawData = await loadDroppedData(from: provider, type: UTType.png.identifier)
-                } else if provider.hasItemConformingToTypeIdentifier(UTType.image.identifier) {
-                    rawData = await loadDroppedData(from: provider, type: UTType.image.identifier)
+                    .font(.caption.weight(.semibold))
+                    .buttonStyle(.plain)
+                    .foregroundStyle(.tint)
                 }
-            }
-            if !droppedURLs.isEmpty || rawData != nil {
-                onRenderedImageDrop?(droppedURLs, rawData)
-            }
-        }
-        return true
-    }
-
-    private func loadDroppedFileURL(from provider: NSItemProvider) async -> URL? {
-        await withCheckedContinuation { continuation in
-            provider.loadItem(forTypeIdentifier: UTType.fileURL.identifier, options: nil) { item, _ in
-                if let data = item as? Data, let url = URL(dataRepresentation: data, relativeTo: nil) {
-                    continuation.resume(returning: url)
-                } else if let url = item as? URL {
-                    continuation.resume(returning: url)
-                } else {
-                    continuation.resume(returning: nil)
-                }
-            }
-        }
-    }
-
-    private func loadDroppedData(from provider: NSItemProvider, type: String) async -> Data? {
-        await withCheckedContinuation { continuation in
-            provider.loadDataRepresentation(forTypeIdentifier: type) { data, _ in
-                continuation.resume(returning: data)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 5)
+                .glassEffect(.regular, in: Capsule())
+                .padding(14)
             }
         }
     }
@@ -309,6 +284,7 @@ public struct MarkdownWorkspaceView: View {
     }
 
     private func applyCompletion(_ item: MarkdownCompletionItem, replaceRange: NSRange) {
+        guard viewMode == .edit, !locked else { return }
         if let textView = controller.textView {
             textView.insertText(item.insertText, replacementRange: replaceRange)
             let newCursor = max(0, replaceRange.location + (item.insertText as NSString).length - item.cursorBacktrack)

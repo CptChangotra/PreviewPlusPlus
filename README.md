@@ -6,7 +6,7 @@
 
 <p align="center">
   What if Apple Preview and Obsidian had a kid together? <strong>Preview++</strong><br />
-  Built in <strong>Swift 6</strong> with <strong>zero dependencies</strong>.<br />
+  Built in <strong>Swift 6</strong> and fully <strong>native</strong>.<br />
   Native PDF annotator, Markdown/LaTeX workspace, EPUB reader, and image viewer</strong>.<br />
   Annotate lecture slides on the left, write <code>.md</code> / LaTeX / Mermaid notes on the right - <strong>no context/app switching!</strong><br />
   Preview++ knows the multiple courses you do and remembers what files you work with - <strong>time saver!</strong><br />
@@ -16,7 +16,7 @@
 
 <p align="center">
   <a href="https://github.com/CptChangotra/PreviewPlusPlus/actions/workflows/ci.yml"><img src="https://github.com/CptChangotra/PreviewPlusPlus/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="License: MIT" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0--or--later-blue.svg" alt="License: GPL-3.0-or-later" /></a>
   <img src="https://img.shields.io/badge/macOS-26%2B-lightgrey" alt="macOS 26+" />
   <img src="https://img.shields.io/badge/Swift-6.2-orange" alt="Swift 6" />
 </p>
@@ -52,7 +52,7 @@ Obsidian lacks PDF annotation, ships ~525 MiB of Electron overhead, and requires
   </tr>
   <tr>
     <td align="center" width="50%">
-      <img src="resources/readme/md_viewer.png" alt="Markdown Split Editor & Live LaTeX Preview" width="100%" /><br />
+      <img src="resources/readme/md_viewer.png" alt="Markdown Editor & Live LaTeX Preview" width="100%" /><br />
       <sub><strong>Markdown &amp; Live LaTeX Preview</strong> — Syntax highlighting alongside WebKit math</sub>
     </td>
     <td align="center" width="50%">
@@ -69,12 +69,12 @@ Obsidian lacks PDF annotation, ships ~525 MiB of Electron overhead, and requires
 | Annotate, edit, sign & redact PDFs | ✅ | ✅ | ❌ |
 | Native Markdown, LaTeX & offline Mermaid | ✅ | ❌ | ✅ |
 | Edit PDFs side-by-side with Markdown notes | ✅ | ❌ | ❌ |
-| Built-in EPUB reader & image viewer | ✅ | ❌ | ❌ |
+| Built-in EPUB reader | ✅ | ❌ | ❌ |
 | Instant independent windows (zero vault) | ✅ | ✅ | ❌ |
-| Numbered workspaces, groups & split panes | ✅ | ❌ | ❌ |
+| Numbered workspaces, groups & split panes | ✅ | ❌ | ✅ |
 | Native Swift 6 macOS app (no Electron) | ✅ | ✅ | ❌ |
 | Official [Raycast](https://www.raycast.com/cptchangotra/previewplusplus) integration | ✅ | ❌ | ✅ |
-| App bundle size (`du -sk`) | ~27 MiB univ. | ~7.6 MiB | ~525 MiB |
+| App bundle size (`du -sk`) | ~50 MiB univ. | ~7.6 MiB | ~525 MiB |
 | Cold open PDF to window (3-run median) | **~344 ms** | ~457 ms | vault required |
 | Resident memory (RSS) | ~227 MiB | ~190 MiB | ~513 MiB |
 
@@ -105,22 +105,25 @@ Also integrates with [Raycast & Tinycast](https://www.raycast.com/cptchangotra/p
 ### Native macOS 26 Liquid Glass Workspace
 - **Three Floating Islands**: Concentric Liquid Glass panels for Folders/Spaces (left), Tabs + Document Canvas (center), and Tools Inspector (right), with dynamic Light/Dark sync (including automatic Light/Dark app icon) plus High Contrast and Reduce Transparency support.
 - **Independent Windows First, Workspaces When You Need Them**: Double-click any file in Finder or open via `ppp` for an instant standalone window (auto-closes when the last tab closes). Or organize multi-folder spaces with numbered workspaces (`1–9`), nested persistent groups, `⌘T` Quick Open (workspace, group, or Mac-wide Spotlight search), `⌘⇧F` full-workspace content search, Command-hover sidebar file previews, and `⌘⇧T` LIFO restore for closed tabs and whole windows across restarts.
-- **Persistent Split Panes & Live Tab Dragging**: Pair any documents side-by-side (`⌘\`)—such as a lecture PDF on the left and Markdown/LaTeX notes on the right—with subdivided split tabs, draggable dividers, narrow-window overflow parking, and smooth 60fps horizontal tab reordering.
+- **Persistent Split Panes & Live Tab Dragging**: Pair any documents side-by-side (`⌘\`)—such as a lecture PDF on the left and Markdown/LaTeX notes on the right—with three or four panes when the window is wide enough. Drag a tab to the left or right side of a document to split it there, or press `S` on it in the `⌃Tab` switcher.
 - **Native Sidebar File Operations**: Nested file/folder creation, inline rename, Finder-compatible Copy/Paste & Duplicate, **Get Info**, **Share…**, **Open in Terminal**, `FSEvents` live disk sync, and Trash with `⌘Z` undo.
+- **Built-in Terminal (`⌘J` at the bottom, `⌥⌘J` on the right, or the terminal button beside the pencil above the document)**: Your own login shell under the document or in the right island. The shortcuts move it between the two. You can also drag its top row, or right-click it and choose a place. It stays where you put it. It starts in the workspace folder with `ppp` on its path, so coding agents can work on the open files.
+- **Picture in Picture (`⌃⌘P`)**: Keep any document in a small floating window that you can scroll and resize while you work elsewhere.
 
 ### Full PDF Studio
-- **Continuous Armed Tools (`Esc` to Exit)**: Highlight, Underline, Strikethrough, Sticky Note (with live popover preview), Text Box (resizable with font picker, swatch palettes, presets, and alignment controls), Freehand Ink + undoable Eraser, Shapes, and saved Trackpad Signatures. Cycle colors live with `⌥↑` / `⌥↓`.
+- **Continuous Armed Tools (`Esc` to Exit)**: Highlight, Underline, Strikethrough, Sticky Note (with live popover preview), Text Box (resizable with font picker, swatch palettes, presets, and alignment controls), Freehand Ink + undoable Eraser, Shapes, and saved Signatures (drawn, or imported from a transparent PNG, photo or scan with the paper removed). Cycle colors live with `⌥↑` / `⌥↓`.
 - **Drag, Paste & Non-Destructive Image Cropping**: Reposition sticky notes, text boxes, stamps, ink strokes, and shapes within or across pages with alignment snapping and `⌘Z` / `⌘⇧Z` Undo & Redo. Paste or insert images directly onto pages with move, resize, rotate, and non-destructive crop.
 - **True Redaction, Page Composition & On-Device OCR**: Mark regions and **Export Redacted Copy** (rasterizes marked pixels cleanly and strips selectable text, annotations, and metadata while leaving the original untouched). Insert **Blank / Ruled / Grid** study pages, **Slide In** pages from other PDFs, **Merge** PDFs, rotate/delete pages, search scanned PDFs and images via on-device **Vision OCR**, search inline (`⌘F`), and autosave safely.
 - **Glitch-Free Auto-Fit & Conflict Protection**: Per-tab Back/Forward history (`⌘←` / `⌘→`), Fit Width / Fit Height zoom modes that smoothly refit on window and split resize, and SHA-256 safe disk-conflict handling (**Overwrite** or seamless clean reload).
 
 ### Markdown, LaTeX, Knowledge Graph, EPUB & Images
-- **Distraction-Free `~80ch` Markdown + LaTeX Editor**: Custom **Ayu MiDas** syntax highlighting for headings, `==highlights==`, tags, callouts, footnotes, `$...$` / `$$...$$` math, fenced code blocks, `[[wikilinks]]`, slash commands (`/h1`–`/hr`), smart list continuation, and LaTeX/code-block-aware spell check.
-- **Split WebKit Preview, Offline Diagrams & Embedded PDFs**: Switch seamlessly between **Edit**, **Split**, and **Preview** (`⌘⇧P`), paste or drop images directly into `attachments/`, render [MathJax](https://www.mathjax.org/) ([Apache-2.0](Sources/PreviewMarkdown/Resources/MathJax-LICENSE.txt)) and [Mermaid](https://mermaid.js.org/) ([MIT](Sources/PreviewMarkdown/Resources/Mermaid-LICENSE.txt)) offline, embed interactive PDF blocks inline, and print paginated Markdown (`⌘P`).
+- **Distraction-Free `~80ch` Markdown + LaTeX Editor**: Muted **Ayu Mirage** syntax highlighting for headings, `==highlights==`, tags, callouts, footnotes, `$...$` / `$$...$$` math, fenced code blocks, `[[wikilinks]]`, slash commands (`/h1`–`/hr`), smart list continuation, and LaTeX/code-block-aware spell check. Line numbers (absolute or hybrid) and Vim motions can be turned on in **Settings → Markdown**. With Vim on, text, RTF and JSON files have it too, and PDFs, EPUBs and images scroll with `H` / `J` / `K` / `L`, `⌃D` / `⌃U`, `gg` / `G` and `12G` for page 12. `⌃W` then `H` / `L` moves between the left pane and split panes, `J` / `K` / `H` / `L` walk through files and folders, and `⌘K` lists every Vim key. Read Only closes up extra blank lines.
+- **Markdown reading, offline diagrams and embedded PDFs** — Switch between **Edit** and **Read Only** (`⌘⇧P`), paste or drop images directly into `attachments/`, render [MathJax](https://www.mathjax.org/) ([Apache-2.0](Sources/PreviewMarkdown/Resources/MathJax-LICENSE.txt)) and [Mermaid](https://mermaid.js.org/) ([MIT](Sources/PreviewMarkdown/Resources/Mermaid-LICENSE.txt)) offline, embed interactive PDF blocks inline, and print paginated Markdown (`⌘P`).
 - **Copy with Source** in Highlights & Notes copies one PDF or EPUB annotation from its context menu. The copy button collects all visible text annotations. Paste into a workspace note to jump back to the page or chapter. Independent links use the filename for notes saved alongside the original. Files outside the workspace get a plain source label to keep private paths out of notes.
-- **Outline & Tasks** jumps to a heading or task. In Edit and Split modes, click a checkbox to complete or reopen a task. Undo works as it does in the editor.
-- **Wikilinks, Backlinks & Interactive Knowledge Graph (`⌘⌥⇧G`)**: Off-main-thread workspace indexing resolves `[[Note#Heading|Alias]]` links, populates **Linked Mentions** backlinks in the Right Inspector, and powers a native force-directed Knowledge Graph with global/local depth modes, magnetic hover, golden edge pulses, dynamic neighborhood spacing, prioritized labels, idle frame pausing, Reduce Motion support, search, filters, and persisted node positions.
+- **Outline & Tasks** jumps to a heading or task. In Edit mode, click a checkbox to complete or reopen a task. Undo works as it does in the editor.
+- **Wikilinks, Backlinks & Interactive Knowledge Graph (`⌘⌥⇧G`)**: Off-main-thread workspace indexing resolves `[[Note#Heading|Alias]]` links, follows them with a single click (`⌘`-click for a new tab, `⌘`-hover for a preview), populates **Linked Mentions** backlinks in the Right Inspector, and powers a native force-directed Knowledge Graph with global/local depth modes, magnetic hover, golden edge pulses, dynamic neighborhood spacing, prioritized labels, idle frame pausing, search, filters, and persisted node positions. Click a `#tag` to see every file that uses it.
 - **EPUB, Images & Privacy AI Toggle**: Built-in EPUB reader with ordered spine/chapter navigation, fast image viewer with auto-fit & rotation, per-workspace `todo` / `doing` / `done` status tags, and a dedicated **AI Off / On** kill-switch.
+- **Ask ChatGPT, Claude or Gemini**: The button beside the terminal copies your document's text with its source and page numbers, then opens the site in your browser. Press `⌘V` and type your question. A short PDF is copied whole and a long one by chapter, scans included. For other files it takes the EPUB chapter, the whole note or text file, or the text in an image. Select text first to ask about that part. Up to 40,000 characters are copied, so it fits free accounts. Nothing is sent until you paste it, no API key is needed, and PDFs that disallow copying are respected. Change the site or turn it off in **Settings**. To copy only a quote with its source, for example for a notebook that already has your files, use **Copy with Source** (`⌃⌘C`).
 
 ## `ppp` CLI
 
@@ -177,20 +180,23 @@ Edits autosave automatically across documents.
 | `⌘⇧E` | Export a PDF document as PDF… |
 | `⌘1`–`⌘9` | Switch to Tab 1–9 |
 | `⌃Tab` / `⌃⇧Tab` | Open Tab Switcher (Next / Previous Tab) |
+| `W` / `S` in the Tab Switcher | Close the Highlighted Tab / Open It in a Split Pane |
 | `⌃⇧←` / `⌃⇧→` | Move Active Tab or Split Group Left / Right |
 | `⌘←` / `⌘→` *(also `⌘ö` / `⌘ä`)* | Navigate Back / Forward (per-tab page, chapter & section history) |
 | `⌘\` / `⌘⇧\` | Split Focused Pane / Close Focused Split Pane |
 | `⌃⌘G` | New Group from Current Context |
 | `⌘⇧1` / `⌘⇧2` / `⌘⇧3` | Tag Active Document as `todo` / `doing` / `done` |
-| `⌘B` / `⌘⌥B` | Toggle Left Island / Right Tools Inspector Island |
+| `⌘B` / `⌘⌥B` | Toggle Left Island / Right Island (tools or terminal) |
 | `⌥1`–`⌥5` | Switch Left Island Space (Files, Pages Grid, Highlights & Notes, Table of Sections, Vertical Tabs) |
 | `⌘⌥⇧G` | Open Workspace Knowledge Graph |
+| `⌘J` / `⌥⌘J` / `⌥⌘T` | Terminal at the Bottom / Terminal on the Right / New Terminal Tab |
+| `⌃⌘P` | Picture in Picture |
 
 ### Zoom, Find, Undo & Sidebar File Ops
 | Shortcut | Action |
 | --- | --- |
-| `⌘+` / `⌘-` | Zoom In / Zoom Out (PDF & Image) |
-| `⌘0` / `⌘⌥W` | Zoom to Fit Width |
+| `⌘+` / `⌘-` | Zoom In / Zoom Out (Markdown text size too) |
+| `⌘0` / `⌘⌥W` | Zoom to Fit Width (100% in Markdown & EPUB) |
 | `⌘⌥0` / `⌘⌥H` | Fit Height |
 | `⌘L` / `⌘R` | Rotate Left / Rotate Right (PDF & Image) |
 | `⌘F` / `⌘G` / `⌘⇧G` | Find / Find Next / Find Previous |
@@ -208,11 +214,10 @@ Edits autosave automatically across documents.
 | `⌘↑` / `⌘↓` | Previous / Next PDF Page *(or EPUB Chapter)* |
 | `←` / `→` | Previous / Next PDF Page |
 | `↑` / `↓` | Scroll up / down in continuous layouts, previous / next page in paginated layouts |
-| `⌘⌥←` / `⌘⌥→` | Cycle PDF Display Mode *(or Previous / Next EPUB Chapter)* |
-| `⌘⌥P` | Toggle PDF Page Thumbnails |
-| `⌃⌘⇧D` | Toggle PDF Dark Mode |
+| `⌘⌥←` / `⌘⌥→` | Change View: single, continuous, two pages, two pages continuous *(or Previous / Next EPUB Chapter)* |
+| `⌃⌘⇧D` | Toggle Dark PDF Pages (this tab only) |
 | `⌘⇧H` / `⌘⇧U` / `⌘⇧X` | Highlight / Underline / Strikethrough |
-| `⌘⇧M` / `⌘⌥T` / `⌘⇧D` | Sticky Note / Text Box / Freehand Ink |
+| `⌘⇧M` / `⌃⌘T` / `⌘⇧D` | Sticky Note / Text Box / Freehand Ink |
 | `⌃E` / `⌘⇧R` | Eraser / Mark Redaction |
 | `⌘⌥G` / `⌘⇧I` | Sign PDF / Insert Image onto Page |
 | `⌘⌥L` / `⌘⌥R` | Rotate Selected PDF Image Left / Right |
@@ -225,7 +230,7 @@ Edits autosave automatically across documents.
 ### Markdown Editor
 | Shortcut | Action |
 | --- | --- |
-| `⌘⇧P` | Cycle Edit / Split / WebKit Preview Mode |
+| `⌘⌥←` / `⌘⌥→` *(or `⌘⇧P`)* | Switch Edit / Read Only |
 | `⌘⌥⇧F` | Auto-Format Document |
 | `⌘⇧B` / `⌘I` / `⌘⇧C` | Bold / Italic / Inline Code |
 | `⌘⇧L` / `⌘⇧K` | Insert Checklist (`- [ ] `) / Table |
@@ -241,7 +246,7 @@ See [Architecture.md](Architecture.md) for the full module map and data flow, [C
 
 ## Architecture & Engineering
 
-Preview++ is structured as a modular Swift 6 package (`PreviewPlusPlusKit`) with **8 targets** and **7 test suites** (`PreviewCoreTests`, `PreviewPDFTests`, `PreviewMarkdownTests`, `PreviewEPUBTests`, `PreviewAITests`, `PreviewAppTests`, `PreviewIntegrationTests`):
+Preview++ is structured as a modular Swift 6 package (`PreviewPlusPlusKit`) with **9 targets** and **8 test suites** (`PreviewTerminalTests`, `PreviewCoreTests`, `PreviewPDFTests`, `PreviewMarkdownTests`, `PreviewEPUBTests`, `PreviewAITests`, `PreviewAppTests`, `PreviewIntegrationTests`):
 
 ```mermaid
 flowchart TD
@@ -260,6 +265,7 @@ flowchart TD
     App --> EPUB
     App --> IMG
     App --> AI
+    App --> Term["PreviewTerminal"]
 
     CLI --> Core
     CLI --> PDF
@@ -274,7 +280,7 @@ flowchart TD
 
 ### Key Technical Decisions
 
-- **Zero third-party Swift dependencies**: Built directly on Apple system frameworks (`SwiftUI`, `AppKit`, `PDFKit`, `WebKit`, `Vision`, `CoreServices`, `Observation`) and `libsqlite3`. Only `mathjax-tex-svg.js` ([Apache-2.0](Sources/PreviewMarkdown/Resources/MathJax-LICENSE.txt)) and `mermaid.min.js` ([MIT](Sources/PreviewMarkdown/Resources/Mermaid-LICENSE.txt)) are bundled for offline WebKit rendering.
+- **Native Swift**: Built directly on Apple system frameworks (`SwiftUI`, `AppKit`, `PDFKit`, `WebKit`, `Vision`, `CoreServices`, `Observation`) and `libsqlite3`, with Apple's [swift-markdown](https://github.com/swiftlang/swift-markdown) reading Markdown. Only `mathjax-tex-svg.js` ([Apache-2.0](Sources/PreviewMarkdown/Resources/MathJax-LICENSE.txt)) and `mermaid.min.js` ([MIT](Sources/PreviewMarkdown/Resources/Mermaid-LICENSE.txt)) are bundled for offline WebKit rendering.
 - **Custom SQLite WAL persistence** ([`SQLiteDatabase.swift`](Sources/PreviewCore/SQLiteDatabase.swift)): Lightweight C `sqlite3` wrapper using WAL journaling and prepared-statement batching (`executeBatch`) for workspaces, groups, tabs, tags, and cross-restart restore history.
 - **Live disk sync & conflict safety** ([`WorkspaceFileWatcher.swift`](Sources/PreviewCore/WorkspaceFileWatcher.swift), [`DocumentFileVersion.swift`](Sources/PreviewCore/DocumentFileVersion.swift)): Native `FSEvents` directory watching with write-echo suppression and SHA-256 content digests to prevent false "changed on disk" prompts.
 - **True rasterized PDF redaction** ([`PDFRedaction.swift`](Sources/PreviewPDF/PDFRedaction.swift)): Renders marked pages through CoreGraphics with page-rotation transforms, bounded working memory (`autoreleasepool` and DPI cap), and atomic temp-file replacement so underlying text, annotations, and metadata are stripped.
@@ -288,3 +294,10 @@ swift build -c release
 DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer swift test
 ./scripts/install.sh
 ```
+
+## License
+
+- **v2.0 and later:** Licensed under [GPL-3.0-or-later](LICENSE).
+- **Up to v1.4.0 (Build 4):** These versions, up to commit [`f602116`](https://github.com/CptChangotra/PreviewPlusPlus/commit/f602116e50704c6548a982181608a66ae923d9cb), remain under the MIT License.
+- **Trademarks:** The Preview++ name, logo, and app icon are reserved. See [TRADEMARKS.md](TRADEMARKS.md).
+- **Third-party libraries:** Includes `swift-markdown` (Apache 2.0). See [NOTICE.md](NOTICE.md).

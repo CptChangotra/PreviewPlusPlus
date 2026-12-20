@@ -38,6 +38,9 @@ public struct PlainTextEditorView: NSViewRepresentable {
     public var isEditable: Bool
     public var controller: MarkdownEditorController?
     public var onDocumentClick: (() -> Void)?
+    var onEditReadOnly: (() -> Void)?
+    @Environment(\.documentTopInset) private var topInset
+    @AppStorage("markdown.vim") private var vim = false
 
     public init(
         text: Binding<String>,
@@ -63,6 +66,12 @@ public struct PlainTextEditorView: NSViewRepresentable {
         self.onRichTextChange = onChange
     }
 
+    func onEditReadOnly(_ action: @escaping () -> Void) -> Self {
+        var view = self
+        view.onEditReadOnly = action
+        return view
+    }
+
     public func makeCoordinator() -> Coordinator {
         Coordinator(parent: self)
     }
@@ -73,7 +82,7 @@ public struct PlainTextEditorView: NSViewRepresentable {
         scrollView.hasVerticalScroller = true
         scrollView.hasHorizontalScroller = false
         scrollView.drawsBackground = true
-        scrollView.backgroundColor = NSColor.textBackgroundColor
+        scrollView.backgroundColor = MarkdownStyle.background
 
         let textView = PlainTextNSTextView()
         textView.isRichText = richDocument != nil
@@ -89,7 +98,7 @@ public struct PlainTextEditorView: NSViewRepresentable {
         textView.layoutManager?.allowsNonContiguousLayout = true
         textView.textContainerInset = NSSize(width: 28, height: 24)
         textView.font = NSFont.monospacedSystemFont(ofSize: 13.5, weight: .regular)
-        textView.backgroundColor = NSColor.textBackgroundColor
+        textView.backgroundColor = MarkdownStyle.background
         textView.insertionPointColor = NSColor.controlAccentColor
         textView.autoresizingMask = [.width]
         textView.isVerticallyResizable = true
@@ -101,6 +110,8 @@ public struct PlainTextEditorView: NSViewRepresentable {
             controller.attachEditor(textView, text: text, richStorage: richDocument?.storage)
         } else {
             textView.string = text
+            textView.setSelectedRange(NSRange(location: 0, length: 0))
+            controller?.readingTextView = textView
         }
         if let richDocument {
             textView.usesFontPanel = true
@@ -113,7 +124,9 @@ public struct PlainTextEditorView: NSViewRepresentable {
         }
         textView.delegate = context.coordinator
         scrollView.documentView = textView
+        scrollView.setDocumentTopInset(topInset)
         context.coordinator.textView = textView
+        applyVim(to: textView)
 
         if isEditable || richDocument != nil {
             controller?.editorDidMount()
@@ -126,7 +139,8 @@ public struct PlainTextEditorView: NSViewRepresentable {
         let wasJSON = context.coordinator.parent.isJSON
         context.coordinator.parent = self
         context.coordinator.clickMonitor?.onClick = onDocumentClick
-        guard let textView = scrollView.documentView as? NSTextView else { return }
+        scrollView.setDocumentTopInset(topInset)
+        guard let textView = scrollView.documentView as? PlainTextNSTextView else { return }
 
         if textView.isEditable != isEditable {
             textView.isEditable = isEditable
@@ -134,6 +148,7 @@ public struct PlainTextEditorView: NSViewRepresentable {
         if isEditable || richDocument != nil {
             controller?.textView = textView
         }
+        applyVim(to: textView)
         // The RTF buffer is the text view’s live storage. Reapplying syntax styling would erase its runs.
         if richDocument != nil { return }
         let currentIsDark = textView.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
@@ -153,6 +168,12 @@ public struct PlainTextEditorView: NSViewRepresentable {
         } else if appearanceChanged || wasJSON != isJSON {
             context.coordinator.applyStyling(to: textView)
         }
+    }
+
+    private func applyVim(to textView: PlainTextNSTextView) {
+        // A picture in picture has no controller, and only shows the text.
+        textView.setVim(vim && controller != nil)
+        textView.vim?.onEditReadOnly = onEditReadOnly
     }
 
     public static func dismantleNSView(_ scrollView: NSScrollView, coordinator: Coordinator) {
@@ -266,12 +287,23 @@ public struct PlainTextEditorView: NSViewRepresentable {
     }
 }
 
-final class PlainTextNSTextView: NSTextView {
-    var isolatedUndoManager = UndoManager()
-    override var undoManager: UndoManager? { isolatedUndoManager }
+final class PlainTextNSTextView: VimTextView {
+    override var navigatesReadOnlyText: Bool { true }
+    override var editorController: MarkdownEditorController? { (delegate as? PlainTextEditorView.Coordinator)?.parent.controller }
+
+    override func drawBackground(in rect: NSRect) {
+        super.drawBackground(in: rect)
+        drawBlockCursor()
+    }
 
     override func setFrameSize(_ newSize: NSSize) {
+        // NSTextView recenters on its caret when its width changes; text at the top stays there.
+        let scroll = enclosingScrollView
+        let wasAtTop = scroll.map { abs($0.contentView.bounds.minY - $0.topOrigin.y) < 1 } ?? false
         super.setFrameSize(newSize)
+        if wasAtTop, let scroll, abs(scroll.contentView.bounds.minY - scroll.topOrigin.y) >= 1 {
+            scroll.contentView.scroll(to: scroll.topOrigin)
+        }
         let maxLineWidth: CGFloat = 760
         let targetInsetX = max(28, floor((newSize.width - maxLineWidth) / 2))
         if abs(textContainerInset.width - targetInsetX) > 1 {
@@ -304,6 +336,10 @@ public struct PlainTextWorkspaceView: View {
     }
 
     public var body: some View {
+        editor.overlay(alignment: .bottomTrailing) { VimModePill(controller: controller) }
+    }
+
+    @ViewBuilder private var editor: some View {
         if isJSON {
             let formattedResult = JSONDocumentFormatter.prettyPrint(text)
             let isValidJSON: Bool = {
@@ -320,16 +356,28 @@ public struct PlainTextWorkspaceView: View {
             }()
             let displayingFormatted = showFormattedJSON && isValidJSON
 
-            VStack(spacing: 0) {
-                HStack(spacing: 10) {
-                    Picker("View", selection: $showFormattedJSON) {
-                        Text("Formatted").tag(true)
-                        Text("Raw").tag(false)
-                    }
-                    .pickerStyle(.segmented)
-                    .labelsHidden()
-                    .frame(width: 170)
+            PlainTextEditorView(
+                text: displayingFormatted ? .constant(formattedText) : $text,
+                isJSON: true,
+                isEditable: !displayingFormatted,
+                controller: controller,
+                onDocumentClick: onDocumentClick
+            )
+            .onEditReadOnly { if displayingFormatted { editRaw() } }
+            .id(displayingFormatted)
+            .overlay(alignment: .bottomLeading) {
+                HStack(spacing: 8) {
+                    jsonButton(
+                        displayingFormatted ? "Raw" : "Formatted",
+                        symbol: displayingFormatted ? "text.alignleft" : "list.bullet.indent",
+                        help: displayingFormatted ? "Show and edit the file as written" : "Show the file neatly indented"
+                    ) { showFormattedJSON = !displayingFormatted }
                     .disabled(!isValidJSON)
+
+                    jsonButton("Format File", symbol: "curlybraces", help: "Format JSON file in place (⌘⌥⇧F)") {
+                        applyFormatInPlace(formattedText)
+                    }
+                    .disabled(!isValidJSON || text == formattedText)
 
                     if let errorMessage {
                         Label(errorMessage, systemImage: "exclamationmark.triangle")
@@ -337,32 +385,12 @@ public struct PlainTextWorkspaceView: View {
                             .foregroundStyle(.orange)
                             .lineLimit(1)
                             .truncationMode(.tail)
+                            .padding(.horizontal, 11)
+                            .modifier(ToolbarGlassPill())
+                            .help(errorMessage)
                     }
-
-                    Spacer()
-
-                    Button {
-                        applyFormatInPlace(formattedText)
-                    } label: {
-                        Label("Format", systemImage: "curlybraces")
-                    }
-                    .buttonStyle(.borderless)
-                    .font(.caption.weight(.medium))
-                    .disabled(!isValidJSON || text == formattedText)
-                    .help("Format JSON file in place (⌘⌥⇧F)")
                 }
-                .padding(.horizontal, 14)
-                .padding(.vertical, 8)
-                Divider().opacity(0.45)
-
-                PlainTextEditorView(
-                    text: displayingFormatted ? .constant(formattedText) : $text,
-                    isJSON: true,
-                    isEditable: !displayingFormatted,
-                    controller: controller,
-                    onDocumentClick: onDocumentClick
-                )
-                .id(displayingFormatted)
+                .padding(14)
             }
         } else {
             PlainTextEditorView(
@@ -373,6 +401,33 @@ public struct PlainTextWorkspaceView: View {
                 onDocumentClick: onDocumentClick
             )
         }
+    }
+
+    /// The indented text is only a picture of the file, so Vim's editing keys lead to the file as written.
+    private func editRaw() {
+        let window = controller.vimTextView?.window
+        showFormattedJSON = false
+        Task {
+            for _ in 0..<20 {
+                try? await Task.sleep(for: .milliseconds(25))
+                if let view = controller.textView, view.window != nil, view.window === window {
+                    window?.makeFirstResponder(view)
+                    return
+                }
+            }
+        }
+    }
+
+    private func jsonButton(_ title: String, symbol: String, help: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Label(title, systemImage: symbol)
+                .font(.system(size: 11.5, weight: .medium))
+                .padding(.horizontal, 11)
+                .modifier(ToolbarGlassPill())
+        }
+        .buttonStyle(.plain)
+        .fixedSize()
+        .help(help)
     }
 
     private func applyFormatInPlace(_ formatted: String) {

@@ -120,17 +120,17 @@ extension AppCoordinator {
 
             switch kind {
             case .pdf:
-                targetSession.pendingNewDocumentDirectory = dirURL
-                targetSession.preferredNewDocumentType = .pdf
-                targetSession.pendingNewDocumentName = fileName ?? ""
-                targetSession.isNewDocumentSheetPresented = true
+                targetSession.presentNewDocumentPanel(.pdf, named: fileName ?? "", in: dirURL)
             case .rtf:
                 targetSession.pendingNewDocumentDirectory = dirURL
                 targetSession.createNewRTFDocument(named: fileName ?? "Untitled")
             case .markdown:
-                if let created = try? fileSystem.createMarkdownNote(named: fileName ?? "Untitled", in: dirURL) {
+                do {
+                    let created = try fileSystem.createMarkdownNote(named: fileName ?? "Untitled", in: dirURL)
                     targetSession.refreshFileTree()
                     targetSession.openFile(created)
+                } catch {
+                    targetSession.showStatus("Failed to create note: \(error.localizedDescription)", duration: 6)
                 }
             }
             let targetKey = windowKey(for: targetSession)

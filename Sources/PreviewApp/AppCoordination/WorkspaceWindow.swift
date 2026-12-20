@@ -10,7 +10,8 @@ import SwiftUI
 final class WorkspaceWindow: NSWindow, NSWindowDelegate {
     weak var session: WorkspaceSessionController?
     var onFullScreenTransitionFailed: (() -> Void)?
-    var onTitleChanged: (() -> Void)?
+    /// The title bar was laid out again: its title, edited dot, file or style changed.
+    var onTitleBarChanged: (() -> Void)?
     var onLayoutCompleted: (() -> Void)?
     private var consumesTextBoxDismissal = false
     private var titleBarDrag: (mouse: NSPoint, origin: NSPoint)?
@@ -18,8 +19,21 @@ final class WorkspaceWindow: NSWindow, NSWindowDelegate {
     override var title: String {
         didSet {
             guard title != oldValue else { return }
-            onTitleChanged?()
+            onTitleBarChanged?()
         }
+    }
+
+    // AppKit puts the traffic lights back where it wants them after each of these, without reporting every button it moves.
+    override var isDocumentEdited: Bool {
+        didSet { onTitleBarChanged?() }
+    }
+
+    override var representedURL: URL? {
+        didSet { onTitleBarChanged?() }
+    }
+
+    override var styleMask: NSWindow.StyleMask {
+        didSet { onTitleBarChanged?() }
     }
 
     override func layoutIfNeeded() {

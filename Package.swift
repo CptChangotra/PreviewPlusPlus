@@ -14,7 +14,11 @@ let package = Package(
         .library(name: "PreviewMarkdown", targets: ["PreviewMarkdown"]),
         .library(name: "PreviewEPUB", targets: ["PreviewEPUB"]),
         .library(name: "PreviewImage", targets: ["PreviewImage"]),
+        .library(name: "PreviewTerminal", targets: ["PreviewTerminal"]),
         .library(name: "PreviewAI", targets: ["PreviewAI"])
+    ],
+    dependencies: [
+        .package(url: "https://github.com/swiftlang/swift-markdown.git", exact: "0.7.3")
     ],
     targets: [
         .target(
@@ -30,7 +34,7 @@ let package = Package(
         ),
         .target(
             name: "PreviewMarkdown",
-            dependencies: ["PreviewCore"],
+            dependencies: ["PreviewCore", .product(name: "Markdown", package: "swift-markdown")],
             resources: [.copy("Resources/mermaid.min.js"), .copy("Resources/Mermaid-LICENSE.txt"),
                         .copy("Resources/mathjax-tex-svg.js"), .copy("Resources/MathJax-LICENSE.txt")]
         ),
@@ -40,6 +44,10 @@ let package = Package(
         ),
         .target(
             name: "PreviewImage",
+            dependencies: ["PreviewCore"]
+        ),
+        .target(
+            name: "PreviewTerminal",
             dependencies: ["PreviewCore"]
         ),
         .target(
@@ -54,6 +62,7 @@ let package = Package(
                 "PreviewMarkdown",
                 "PreviewEPUB",
                 "PreviewImage",
+                "PreviewTerminal",
                 "PreviewAI"
             ],
             exclude: ["Resources"]
@@ -76,11 +85,16 @@ let package = Package(
         ),
         .testTarget(
             name: "PreviewMarkdownTests",
-            dependencies: ["PreviewMarkdown", "PreviewCore"]
+            dependencies: ["PreviewMarkdown", "PreviewCore"],
+            resources: [.copy("Fixtures")]
         ),
         .testTarget(
             name: "PreviewEPUBTests",
             dependencies: ["PreviewEPUB", "PreviewCore"]
+        ),
+        .testTarget(
+            name: "PreviewTerminalTests",
+            dependencies: ["PreviewTerminal"]
         ),
         .testTarget(
             name: "PreviewAITests",

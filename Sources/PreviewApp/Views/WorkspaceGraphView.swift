@@ -3,7 +3,8 @@ import PreviewCore
 import SwiftUI
 
 struct WorkspaceGraphView: View {
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// The graph always moves, whatever the system's Reduce Motion setting says: its motion is how it reads.
+    private let reduceMotion = false
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.colorScheme) private var colorScheme
     @Environment(AppCoordinator.self) private var coordinator
@@ -26,6 +27,8 @@ struct WorkspaceGraphView: View {
         activeNoteURL.map { WorkspaceScopeGate.resolveCanonicalURL($0).path }
     }
 
+    @Environment(\.documentTopInset) private var topInset
+
     var body: some View {
         ZStack(alignment: .topLeading) {
             if isVoiceOverTableMode {
@@ -36,6 +39,7 @@ struct WorkspaceGraphView: View {
 
             controlBar
                 .padding(12)
+                .padding(.top, topInset)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(backgroundColor)
@@ -54,9 +58,6 @@ struct WorkspaceGraphView: View {
             controller.setReduceMotion(reduceMotion)
             controller.setVisibility(viewVisible: true)
             rebuild(fitAfter: true)
-        }
-        .onChange(of: reduceMotion) { _, newValue in
-            controller.setReduceMotion(newValue)
         }
         .onDisappear {
             controller.setVisibility(viewVisible: false)
@@ -95,11 +96,7 @@ struct WorkspaceGraphView: View {
         colorScheme == .dark
     }
 
-    private var backgroundColor: Color {
-        isDark
-            ? Color(red: 0.059, green: 0.059, blue: 0.071) // #0f0f12
-            : Color(red: 0.965, green: 0.961, blue: 0.949) // #f6f5f2
-    }
+    private var backgroundColor: Color { Color(nsColor: AppSurfaceColors.contentIslandBackground) }
 
     // MARK: - Canvas Rendering
 
@@ -158,14 +155,15 @@ struct WorkspaceGraphView: View {
 
     private var controlBar: some View {
         HStack(spacing: 8) {
-            Picker("Scope", selection: $filters.isLocalMode) {
-                Text("Global").tag(false)
-                Text("Local").tag(true)
-            }
-            .labelsHidden()
-            .pickerStyle(.segmented)
-            .controlSize(.small)
-            .fixedSize()
+            PillSegments(
+                options: [false, true],
+                selection: filters.isLocalMode,
+                title: { $0 ? "Local" : "Global" },
+                symbol: { $0 ? "scope" : "globe" },
+                help: { $0 ? "Show links around the current note" : "Show the whole workspace" },
+                select: { filters.isLocalMode = $0 }
+            )
+            .accessibilityElement(children: .contain)
             .accessibilityLabel("Scope")
 
             if filters.isLocalMode {
@@ -296,7 +294,7 @@ struct WorkspaceGraphView: View {
                 openGraphNode(node, inBackground: isCmd)
             }
         }
-        .padding(.top, 52)
+        .padding(.top, 52 + topInset)
     }
 
     // MARK: - Helpers
@@ -369,15 +367,7 @@ private struct GraphRenderCanvas: View {
     let now: TimeInterval
     let frameRevision: UInt64
 
-    private var backgroundColor: Color {
-        isDark
-            ? Color(red: 0.059, green: 0.059, blue: 0.071)
-            : Color(red: 0.965, green: 0.961, blue: 0.949)
-    }
-
-    private var vignetteCenterColor: Color {
-        Color(red: 0.105, green: 0.108, blue: 0.145)
-    }
+    private var backgroundColor: Color { Color(nsColor: AppSurfaceColors.contentIslandBackground) }
 
     private var defaultNodeColor: Color {
         isDark
@@ -432,7 +422,7 @@ private struct GraphRenderCanvas: View {
             )
             controller.syncIdleStateIfNeeded()
 
-            drawBackground(in: &ctx, size: size)
+            ctx.fill(Path(CGRect(origin: .zero, size: size)), with: .color(backgroundColor))
 
             let pan = controller.animator.panOffset
             let zoom = controller.animator.zoomScale
@@ -703,27 +693,6 @@ private struct GraphRenderCanvas: View {
                 }
             }
         }
-    }
-
-    private func drawBackground(in ctx: inout GraphicsContext, size: CGSize) {
-        let fullRect = CGRect(origin: .zero, size: size)
-        ctx.fill(Path(fullRect), with: .color(backgroundColor))
-        guard isDark else { return }
-        let radius = max(size.width, size.height) * 0.78
-        let vignette = Gradient(stops: [
-            .init(color: vignetteCenterColor.opacity(0.65), location: 0.0),
-            .init(color: vignetteCenterColor.opacity(0.20), location: 0.50),
-            .init(color: backgroundColor.opacity(0.0), location: 1.0)
-        ])
-        ctx.fill(
-            Path(fullRect),
-            with: .radialGradient(
-                vignette,
-                center: CGPoint(x: size.width * 0.5, y: size.height * 0.5),
-                startRadius: 0,
-                endRadius: max(100, radius)
-            )
-        )
     }
 
     private func zoomScaleFactor(_ zoom: CGFloat) -> CGFloat {

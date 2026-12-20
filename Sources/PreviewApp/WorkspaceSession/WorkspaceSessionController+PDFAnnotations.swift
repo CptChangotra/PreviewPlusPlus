@@ -47,6 +47,23 @@ extension WorkspaceSessionController {
         }
     }
 
+    /// Saves an image of a signature and gets it ready to place, so importing leads straight to signing.
+    public func importSignature(from url: URL) async {
+        do {
+            let png = try await SignatureImage.load(url)
+            let name = url.deletingPathExtension().lastPathComponent
+            let problem = coordinator.saveNewSignature(name: name, pngData: png)
+            if editablePDFDocument() != nil, let saved = coordinator.savedSignatures.first {
+                armSignaturePlacement(saved)
+            } else {
+                showStatus("Saved signature “\(name)”")
+            }
+            if let problem { showStatus(problem, duration: 6) }
+        } catch {
+            showStatus(error.localizedDescription, duration: 6)
+        }
+    }
+
     public func toggleSignaturePlacement(_ signature: SavedSignature) {
         if pdfInteractionMode == .placeSignature && pendingSignatureForPlacement?.id == signature.id {
             deactivateCurrentPDFTool()
@@ -170,7 +187,7 @@ extension WorkspaceSessionController {
     func annotationIndicatorColor(usesDarkPages: Bool) -> NSColor {
         let color = activeAnnotationCursorColor
         guard pdfInteractionMode == .freeText else { return color }
-        return PDFPageAppearance.textBoxDisplayColor(color, usesDarkPages: usesDarkPages)
+        return PDFPageAppearance.displayColor(color, usesDarkPages: usesDarkPages)
     }
 
     public func activePDFAnnotations() -> [PDFAnnotationEntry] {
@@ -320,7 +337,9 @@ extension WorkspaceSessionController {
     public func placeSignature(_ signature: SavedSignature, at point: CGPoint, onPageAt pageIndex: Int) {
         guard let (tab, doc) = editablePDFDocument(),
               let previousPage = doc.page(at: pageIndex) else { return }
-        let rect = CGRect(x: point.x - 90, y: point.y - 35, width: 180, height: 70)
+        let pixels = NSBitmapImageRep(data: signature.pngData).map { CGSize(width: $0.pixelsWide, height: $0.pixelsHigh) } ?? .zero
+        let size = SignatureImage.placementSize(for: pixels)
+        let rect = CGRect(x: point.x - size.width / 2, y: point.y - size.height / 2, width: size.width, height: size.height)
         do {
             let newPage = try coordinator.pdfEngine.embedSignature(signature, onPageAt: pageIndex, pageRect: rect, in: doc)
             registerPageReplacementUndo(oldPage: previousPage, newPage: newPage, at: pageIndex, actionName: "Sign PDF", doc: doc, tabID: tab.id)

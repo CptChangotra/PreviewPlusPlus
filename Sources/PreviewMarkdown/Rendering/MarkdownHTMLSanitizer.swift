@@ -1,7 +1,7 @@
 import Foundation
 import PreviewCore
 
-/// Zero-dependency, regex-free HTML tokenizer and strict allowlist DOM sanitizer for Markdown previews and PDF export.
+/// Native, regex-free HTML tokenizer and strict allowlist DOM sanitizer for Markdown previews and PDF export.
 public enum MarkdownHTMLSanitizer {
     public final class DetailsCounter: @unchecked Sendable {
         private var current = 0

@@ -10,40 +10,33 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 struct SplitPaneResizeDivider: View {
-    var onDragDelta: (CGFloat) -> Void
+    @Environment(\.chromeTint) private var chromeTint
+    /// Called with the distance from where the drag began.
+    var onDrag: (CGFloat) -> Void
     var onEnded: () -> Void = {}
 
     @State var isActive = false
-    @State private var lastTranslationX: CGFloat = 0
 
     var body: some View {
-        ZStack {
-            Rectangle()
-                .fill(isActive ? Color.accentColor.opacity(0.60) : Color.primary.opacity(0.08))
-                .frame(width: isActive ? 2 : 1)
-                .allowsHitTesting(false)
-            ResizeCursorDragHandle(
-                onActiveChanged: { isActive = $0 },
-                onDrag: { totalDelta in
-                    let step = totalDelta - lastTranslationX
-                    lastTranslationX = totalDelta
-                    onDragDelta(step)
-                },
-                onEnded: {
-                    lastTranslationX = 0
-                    onEnded()
-                }
-            )
-            .frame(width: 6)
+        // The layout leaves one point between panes. Anything wider would push the outer panes off the
+        // edges, more with every pane, so the line and its handle lie over the panes instead.
+        Color.primary.opacity(0.08)
+            .frame(width: SplitPaneLayoutCalculator.defaultDividerWidth)
             .frame(maxHeight: .infinity)
-        }
-        .frame(width: 5)
-        .frame(maxHeight: .infinity)
-        .zIndex(50)
+            .overlay {
+                if isActive { chromeTint.opacity(0.60).frame(width: 2).allowsHitTesting(false) }
+            }
+            .overlay {
+                ResizeCursorDragHandle(onActiveChanged: { isActive = $0 }, onDrag: onDrag, onEnded: onEnded)
+                    .frame(width: 7)
+                    .frame(maxHeight: .infinity)
+            }
+            .zIndex(50)
     }
 }
 
 struct PaneResizeDivider: View {
+    @Environment(\.chromeTint) private var chromeTint
     var width: CGFloat = AppGlassLayout.islandGap
     let isLeading: Bool
     var onDrag: (CGFloat) -> Void
@@ -55,7 +48,7 @@ struct PaneResizeDivider: View {
         ZStack {
             if isActive {
                 Capsule()
-                    .fill(Color.accentColor.opacity(0.65))
+                    .fill(chromeTint.opacity(0.65))
                     .frame(width: 2.5, height: 36)
                     .allowsHitTesting(false)
             }

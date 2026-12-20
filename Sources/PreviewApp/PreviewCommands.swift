@@ -1,5 +1,6 @@
 import AppKit
 import PDFKit
+import PreviewAI
 import PreviewCore
 import PreviewPDF
 import SwiftUI
@@ -205,7 +206,7 @@ struct PreviewCommands: Commands {
             .disabled(activeKind != .pdf && activeKind?.isEditableText != true && activeKind != .image)
 
             Button("Find in Workspace…") {
-                activeSession?.isWorkspaceContentSearchPresented = true
+                activeSession?.toggleWorkspaceContentSearch()
             }
             .keyboardShortcut("f", modifiers: [.command, .shift])
             .disabled(activeSession == nil)
@@ -229,15 +230,41 @@ struct PreviewCommands: Commands {
             }
             .keyboardShortcut("b", modifiers: .command)
 
-            Button("Toggle Tools Inspector") {
+            Button("Toggle Right Island") {
                 activeSession?.toggleRightInspector()
             }
             .keyboardShortcut("b", modifiers: [.command, .option])
 
+            Button("Toggle Terminal at the Bottom") {
+                activeSession?.toggleTerminal(at: .bottom)
+            }
+            .keyboardShortcut("j", modifiers: .command)
+            .disabled(activeSession == nil)
+
+            Button("Toggle Terminal on the Right") {
+                activeSession?.toggleTerminal(at: .right)
+            }
+            .keyboardShortcut("j", modifiers: [.command, .option])
+            .disabled(activeSession == nil)
+
+            TerminalPlacementPicker(session: activeSession)
+                .disabled(activeSession == nil)
+
+            Button("New Terminal Tab") {
+                activeSession?.openTerminalTab()
+            }
+            .keyboardShortcut("t", modifiers: [.command, .option])
+            .disabled(activeSession == nil)
+
+            Button("Picture in Picture") {
+                activeSession?.togglePictureInPicture()
+            }
+            .keyboardShortcut("p", modifiers: [.control, .command])
+            .disabled(activeSession?.canShowPictureInPicture != true)
+
             Button("Toggle PDF Thumbnails") {
                 activeSession?.isPDFThumbnailsVisible.toggle()
             }
-            .keyboardShortcut("p", modifiers: [.command, .option])
             .disabled(activeKind != .pdf)
 
             Divider()
@@ -344,7 +371,7 @@ struct PreviewCommands: Commands {
             Button("Text Box") {
                 activeSession?.togglePDFInteractionMode(.freeText)
             }
-            .keyboardShortcut("t", modifiers: [.command, .option])
+            .keyboardShortcut("t", modifiers: [.control, .command])
             .disabled(activeKind != .pdf)
 
             Button("Freehand Draw (Ink)") {
@@ -468,9 +495,13 @@ struct PreviewCommands: Commands {
         }
 
         CommandGroup(after: .toolbar) {
-            Toggle("PDF Dark Mode", isOn: Binding(
-                get: { pdfPageAppearance.usesDarkPages(systemIsDark: colorScheme == .dark) },
-                set: { pdfPageAppearance = $0 ? .alwaysDark : .alwaysLight }
+            Toggle("Dark Pages in This Tab", isOn: Binding(
+                get: {
+                    activeSession?.usesDarkPDFPages(
+                        for: activeSession?.activeTab, default: pdfPageAppearance, systemIsDark: colorScheme == .dark
+                    ) ?? false
+                },
+                set: { activeSession?.setActivePDFDarkPages($0) }
             ))
             .keyboardShortcut("d", modifiers: [.control, .command, .shift])
             .disabled(activeKind != .pdf)
@@ -481,20 +512,20 @@ struct PreviewCommands: Commands {
                 activeSession?.zoomActiveDocument(by: 0.25)
             }
             .keyboardShortcut("+", modifiers: .command)
-            .disabled(activeKind != .pdf && activeKind != .image && activeKind != .epub)
+            .disabled(activeSession?.canZoomActiveDocument != true)
 
             Button("Zoom Out") {
                 activeSession?.zoomActiveDocument(by: -0.25)
             }
             .keyboardShortcut("-", modifiers: .command)
-            .disabled(activeKind != .pdf && activeKind != .image && activeKind != .epub)
+            .disabled(activeSession?.canZoomActiveDocument != true)
 
-            Button(activeKind == .epub ? "Actual Size (100%)" : "Fit Width") {
-                if activeKind == .epub { activeSession?.zoomActiveDocument(by: nil, reset: true) }
+            Button(activeKind == .epub || activeKind == .markdown ? "Actual Size (100%)" : "Fit Width") {
+                if activeKind == .epub || activeKind == .markdown { activeSession?.zoomActiveDocument(by: nil, reset: true) }
                 else { activeSession?.zoomToFitWidth() }
             }
             .keyboardShortcut("0", modifiers: .command)
-            .disabled(activeKind != .pdf && activeKind != .image && activeKind != .epub)
+            .disabled(activeSession?.canZoomActiveDocument != true)
 
             Button("Fit Height") {
                 activeSession?.zoomToFitHeight()
@@ -505,7 +536,7 @@ struct PreviewCommands: Commands {
             Button("Actual Size (100%)") {
                 activeSession?.zoomActiveDocument(by: nil, reset: true)
             }
-            .disabled(activeKind != .pdf && activeKind != .image && activeKind != .epub)
+            .disabled(activeSession?.canZoomActiveDocument != true)
 
             Button("Fit Width (Alias)") {
                 activeSession?.zoomToFitWidth()
@@ -639,14 +670,20 @@ struct PreviewCommands: Commands {
                 activeSession?.disarmAllTools()
             }
 
-            Button("AI Features (coming soon! let vaasu know you want it!)") {}
-                .disabled(true)
+            ForEach(coordinator.askChoices) { provider in
+                Button("Ask \(provider.displayName)") {
+                    coordinator.chooseAskProvider(provider)
+                    activeSession?.ask(provider)
+                }
+                .disabled(activeSession == nil || activeSession?.askBlockedReason != nil
+                          || activeSession?.isWorkspaceContentSearchPresented == true)
+            }
         }
     }
 
     @ViewBuilder
     private var markdownCommands: some View {
-        Button("Cycle View Mode (Edit / Split / Preview)") {
+        Button("Toggle Edit / Read Only") {
             activeSession?.cycleMarkdownViewMode()
         }
         .keyboardShortcut("p", modifiers: [.command, .shift])
@@ -656,7 +693,7 @@ struct PreviewCommands: Commands {
             activeSession?.autoFormatActiveMarkdown()
         }
         .keyboardShortcut("f", modifiers: [.command, .option, .shift])
-        .disabled(activeKind != .markdown && activeKind != .json)
+        .disabled(activeSession?.canEditActiveMarkdown != true && activeKind != .json)
 
         Divider()
 
@@ -664,19 +701,19 @@ struct PreviewCommands: Commands {
             activeSession?.triggerMarkdownFormat(.bold)
         }
         .keyboardShortcut("b", modifiers: [.command, .shift])
-        .disabled(activeKind != .markdown)
+        .disabled(activeSession?.canEditActiveMarkdown != true)
 
         Button("Italic (Apply / Arm Selection)") {
             activeSession?.triggerMarkdownFormat(.italic)
         }
         .keyboardShortcut("i", modifiers: .command)
-        .disabled(activeKind != .markdown)
+        .disabled(activeSession?.canEditActiveMarkdown != true)
 
         Button("Inline Code (Apply / Arm Selection)") {
             activeSession?.triggerMarkdownFormat(.inlineCode)
         }
         .keyboardShortcut("c", modifiers: [.command, .shift])
-        .disabled(activeKind != .markdown)
+        .disabled(activeSession?.canEditActiveMarkdown != true)
 
         Divider()
 
@@ -684,12 +721,12 @@ struct PreviewCommands: Commands {
             activeSession?.activeMarkdownController?.insertPrefixAtCurrentLine("- [ ] ")
         }
         .keyboardShortcut("l", modifiers: [.command, .shift])
-        .disabled(activeKind != .markdown)
+        .disabled(activeSession?.canEditActiveMarkdown != true)
 
         Button("Insert Table") {
             activeSession?.activeMarkdownController?.insertSnippet("\n| Column 1 | Column 2 |\n| --- | --- |\n|  |  |\n")
         }
         .keyboardShortcut("k", modifiers: [.command, .shift])
-        .disabled(activeKind != .markdown)
+        .disabled(activeSession?.canEditActiveMarkdown != true)
     }
 }
