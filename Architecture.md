@@ -124,7 +124,7 @@ macOS 26 Liquid Glass desktop shell composing all feature packages:
 ## Key Architectural Patterns & Invariants
 
 ### 1. Unified Window & Session Model
-Both standalone independent windows (Finder double-click, `ppp <file>`, `⌘⇧N`) and full workspace/group windows share `WorkspaceSessionController` and `WorkspaceWindowView`. Independent windows auto-close cleanly when their last tab closes, while workspace and group windows persist tabs, `splitGroupID` clusters, zoom modes, layout state, and UI state to SQLite.
+Both standalone Solo windows (Finder double-click, `ppp <file>`, `⌘⇧N`) and full workspace/group windows share `WorkspaceSessionController` and `WorkspaceWindowView`. Solo windows auto-close cleanly when their last tab closes, while workspace and group windows persist tabs, `splitGroupID` clusters, zoom modes, layout state, and UI state to SQLite.
 
 ### 2. Apple-Native First, Bounded Custom Layers
 Preview++ defaults to native Apple frameworks first and isolates custom layers only where native APIs have concrete gaps:

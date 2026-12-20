@@ -466,7 +466,7 @@ extension WorkspaceWindowView {
 
                     if !independentGroups.isEmpty {
                         HStack {
-                            Text("INDEPENDENT GROUPS")
+                            Text("SOLO GROUPS")
                                 .font(.system(size: 9.5, weight: .semibold))
                                 .tracking(0.5)
                                 .foregroundStyle(.tertiary)
@@ -641,7 +641,7 @@ extension WorkspaceWindowView {
             } label: {
                 HStack(spacing: 4) {
                     KeycapTokenChip(token: "Esc", isActive: false)
-                    Text("for independent")
+                    Text("for Solo")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }

@@ -229,9 +229,7 @@ extension WorkspaceSessionController {
         resolvedOriginalURL: URL? = nil,
         openedFromCacheURL: URL? = nil
     ) {
-        if isWorkspaceAutoOpenActive {
-            becomeIndependentWindow()
-        }
+        leaveWorkspaceAutoOpen()
 
         let targetOriginalURL = (resolvedOriginalURL ?? snapshot.fileURL).standardizedFileURL
         let fromCache = openedFromCacheURL != nil

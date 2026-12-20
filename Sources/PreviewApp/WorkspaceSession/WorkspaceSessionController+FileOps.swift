@@ -160,7 +160,7 @@ extension WorkspaceSessionController {
             }
         } else if kind == .unsupported {
             // Independent windows have no persistent workspace or destination folder.
-            if isWorkspaceAutoOpenActive { becomeIndependentWindow() }
+            leaveWorkspaceAutoOpen()
             if !externalFilePaths.contains(file.path) { externalFilePaths.append(file.path) }
         } else if kind == .pdf {
             receiveDroppedPDF(file, targetPaneID: nil)

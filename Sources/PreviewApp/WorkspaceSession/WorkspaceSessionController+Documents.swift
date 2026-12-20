@@ -13,9 +13,7 @@ extension WorkspaceSessionController {
         allowOutsideWorkspacePrompt: Bool = true,
         targetPaneID: UUID? = nil
     ) {
-        if isWorkspaceAutoOpenActive {
-            becomeIndependentWindow()
-        }
+        leaveWorkspaceAutoOpen()
         var standardized = url.standardizedFileURL
         if FileManager.default.fileExists(atPath: standardized.path),
            !coordinator.fileSystem.checkFileReadAccess(at: standardized) {
@@ -289,9 +287,7 @@ extension WorkspaceSessionController {
     }
 
     public func receiveDroppedPDF(_ url: URL, targetPaneID: UUID? = nil) {
-        if isWorkspaceAutoOpenActive {
-            becomeIndependentWindow()
-        }
+        leaveWorkspaceAutoOpen()
         let file = url.standardizedFileURL
         guard file.isFileURL, DocumentKind.detect(for: file) == .pdf else { return }
 
@@ -421,7 +417,7 @@ extension WorkspaceSessionController {
 
     @discardableResult
     public func openUntitledMarkdownTab(title: String = "Untitled.md", initialText: String = "") -> TabState {
-        if isWorkspaceAutoOpenActive { becomeIndependentWindow() }
+        leaveWorkspaceAutoOpen()
         let tabID = UUID()
         let tab = TabState(
             id: tabID,
@@ -587,14 +583,12 @@ extension WorkspaceSessionController {
     }
 
     public func createUntitledMarkdownNote() {
-        if isWorkspaceAutoOpenActive { becomeIndependentWindow() }
+        leaveWorkspaceAutoOpen()
         createNewMarkdownNote()
     }
 
     public func presentNewDocumentPopup() {
-        if isWorkspaceAutoOpenActive {
-            becomeIndependentWindow()
-        }
+        leaveWorkspaceAutoOpen()
         presentNewDocumentPanel()
     }
 
@@ -711,9 +705,7 @@ extension WorkspaceSessionController {
     }
 
     public func openFilePanel() {
-        if isWorkspaceAutoOpenActive {
-            becomeIndependentWindow()
-        }
+        leaveWorkspaceAutoOpen()
         let panel = NSOpenPanel()
         panel.canChooseFiles = true
         panel.canChooseDirectories = false

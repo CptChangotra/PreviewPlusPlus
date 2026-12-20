@@ -194,6 +194,11 @@ extension WorkspaceSessionController {
         }
     }
 
+    /// Commits to a Solo window if the startup countdown is still pending; otherwise no-op.
+    func leaveWorkspaceAutoOpen() {
+        if isWorkspaceAutoOpenActive { becomeIndependentWindow() }
+    }
+
     public func stayIndependentWindow() {
         becomeIndependentWindow()
         openPendingWorkspaceFiles()
