@@ -49,4 +49,4 @@ documentation/
 learn_swift/
 .agents/hooks.json
 .cursor/hooks.json
-*.png
+/promo

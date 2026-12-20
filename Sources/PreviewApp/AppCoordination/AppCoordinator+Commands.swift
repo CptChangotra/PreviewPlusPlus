@@ -78,7 +78,7 @@ extension AppCoordinator {
             let group: WorkspaceGroup
             if temporary {
                 group = WorkspaceGroup(
-                    name: groupName,
+                    name: NamePolicy.available(groupName, existing: names()),
                     workspaceID: matchedWorkspace?.id,
                     color: matchedWorkspace?.color ?? .amber,
                     filePaths: paths,

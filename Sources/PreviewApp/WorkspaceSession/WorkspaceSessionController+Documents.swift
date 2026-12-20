@@ -51,9 +51,9 @@ extension WorkspaceSessionController {
             This file is outside the current workspace folder:
             \(standardized.path)
 
-            Would you like to leave this workspace and open it independently, or add it persistently to “\(workspace.name)”?
+            Would you like to leave this workspace and open it in a Solo window, or add it persistently to “\(workspace.name)”?
             """
-            alert.addButton(withTitle: "Leave workspace and open this independently")
+            alert.addButton(withTitle: "Leave workspace and open this Solo")
             alert.addButton(withTitle: "Add this persistently to workspace")
             alert.addButton(withTitle: "Cancel")
 

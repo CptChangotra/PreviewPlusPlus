@@ -234,7 +234,7 @@ private struct SearchSettingsTab: View {
                         .font(.caption)
                         .foregroundStyle(.orange)
                 } else {
-                    Text("Choose which file formats show up in workspace, group, and independent Mac-wide search (⌘T).")
+                    Text("Choose which file formats show up in workspace, group, and Solo Mac-wide search (⌘T).")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -414,6 +414,8 @@ private struct WorkspacesSettingsTab: View {
         let groupCount = coordinator.groups(in: ws.id).count
         return Form {
             Section("Identity") {
+                let nameProblem = coordinator.nameProblem(draftName, excluding: ws.id)
+                let isUnchanged = draftName.trimmingCharacters(in: .whitespacesAndNewlines) == ws.name
                 HStack {
                     TextField("Name", text: $draftName)
                         .textFieldStyle(.roundedBorder)
@@ -423,9 +425,10 @@ private struct WorkspacesSettingsTab: View {
                     }
                     .disabled(
                         draftName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                            || draftName.trimmingCharacters(in: .whitespacesAndNewlines) == ws.name
+                            || isUnchanged || nameProblem != nil
                     )
                 }
+                NameProblemLabel(problem: isUnchanged ? nil : nameProblem)
 
                 LabeledContent("Color") {
                     HStack(spacing: 8) {
@@ -504,7 +507,8 @@ private struct WorkspacesSettingsTab: View {
 
     private func saveName(for ws: Workspace) {
         let trimmed = draftName.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty, trimmed != ws.name else { return }
+        guard !trimmed.isEmpty, trimmed != ws.name,
+              coordinator.nameProblem(trimmed, excluding: ws.id) == nil else { return }
         var updated = ws
         updated.name = trimmed
         coordinator.updateWorkspace(updated)
@@ -557,7 +561,7 @@ private struct PanelsAndViewsSettingsTab: View {
             if !settingsBinding.visibleSidebarSpaces.isEmpty {
                 Section("Default Left Pane Space") {
                     sidebarSpacePicker("Workspaces", keyPath: \.defaultWorkspaceSidebarSpace)
-                    sidebarSpacePicker("Independent Windows", keyPath: \.defaultIndependentSidebarSpace)
+                    sidebarSpacePicker("Solo Windows", keyPath: \.defaultIndependentSidebarSpace)
                 }
             }
 

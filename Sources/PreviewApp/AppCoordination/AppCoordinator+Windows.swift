@@ -327,6 +327,18 @@ extension AppCoordinator {
         panel.makeKeyAndOrderFront(nil)
     }
 
+    /// Offers the tour in `session` when it is empty, otherwise in a new window so open documents stay put.
+    func offerTutorial(from session: WorkspaceSessionController?) {
+        if let session, session.tabs.isEmpty {
+            session.cancelWorkspaceAutoOpen()
+            session.tutorialStep = .welcome
+            return
+        }
+        let id = createEmptyWindowID(startWorkspaceCountdown: false)
+        self.session(for: id).tutorialStep = .welcome
+        presentWindow(for: id)
+    }
+
     /// Opens a fresh independent window that counts down 5 seconds before defaulting to the previous workspace.
     public func createEmptyWindowID(startWorkspaceCountdown: Bool = true) -> UUID {
         createStartupWindowID(startWorkspaceCountdown: startWorkspaceCountdown)
@@ -334,7 +346,7 @@ extension AppCoordinator {
 
     public func createStartupWindowID(startWorkspaceCountdown: Bool = true) -> UUID {
         let id = UUID()
-        let ws = Workspace(id: id, name: "Independent", rootPath: nil, color: .slate, sortOrder: workspaces.count)
+        let ws = Workspace(id: id, name: NamePolicy.soloName, rootPath: nil, color: .slate, sortOrder: workspaces.count)
         let session = WorkspaceSessionController(
             workspace: ws,
             coordinator: self,
@@ -360,7 +372,7 @@ extension AppCoordinator {
 
     public func createTemporaryWindowID() -> UUID {
         let id = UUID()
-        let ws = Workspace(id: id, name: "Independent", rootPath: nil, color: .amber, sortOrder: workspaces.count)
+        let ws = Workspace(id: id, name: NamePolicy.soloName, rootPath: nil, color: .amber, sortOrder: workspaces.count)
         let session = WorkspaceSessionController(workspace: ws, coordinator: self, isTemporaryWindow: true)
         sessions[id] = session
         return id

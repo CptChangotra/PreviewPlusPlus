@@ -131,7 +131,7 @@ struct FolderContextMenu: View {
                 OpenWithAppHelper.openInTerminal(directoryURL: folderURL)
             }
 
-            Button("Open in New Window (Independent)", systemImage: "macwindow.badge.plus") {
+            Button("Open in New Window (Solo)", systemImage: "macwindow.badge.plus") {
                 coordinator.openDirectoryInNewIndependentWindow(folderURL)
             }
 
@@ -233,7 +233,7 @@ struct FileContextMenu: View {
                 session.openFileInSplitPane(fileURL)
             }
 
-            Button("Open in New Window (Independent)", systemImage: "macwindow.badge.plus") {
+            Button("Open in New Window (Solo)", systemImage: "macwindow.badge.plus") {
                 coordinator.openInNewIndependentWindow(fileURL, from: session)
             }
         }
@@ -453,7 +453,7 @@ struct TabContextMenu: View {
             }
         }
 
-        Button("Open in New Window (Independent)", systemImage: "macwindow.badge.plus") {
+        Button("Open in New Window (Solo)", systemImage: "macwindow.badge.plus") {
             coordinator.openInNewIndependentWindow(tab.fileURL, from: session)
         }
 

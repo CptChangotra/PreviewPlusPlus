@@ -19,6 +19,9 @@ public final class AppCoordinator {
     /// Why the saved library could not be opened. When set, this run uses a temporary store that is gone on quit.
     let libraryError: (any Error)?
 
+    /// True on a new install until the tour has been skipped or left.
+    var isOnboardingPending = false
+
     public var workspaces: [Workspace] = []
     public var groups: [WorkspaceGroup] = []
     public var appSettings: AppSettings
@@ -85,10 +88,12 @@ public final class AppCoordinator {
     ) {
         self.usesPersistentAppServices = usesPersistentAppServices
         self.foreignFileCache = foreignFileCache ?? ForeignFileCacheService()
+        var isNewLibrary = false
         do {
             let loadedStore = try openStore()
             let settings = (try? loadedStore.fetchSettings()) ?? AppSettings()
             var loadedWorkspaces = (try? loadedStore.fetchWorkspaces()) ?? []
+            isNewLibrary = loadedWorkspaces.isEmpty
             if loadedWorkspaces.isEmpty {
                 let created = try loadedStore.ensureDefaultWorkspace()
                 loadedWorkspaces = [created]
@@ -132,6 +137,12 @@ public final class AppCoordinator {
         }
         self.foreignFileCache.sweepOrphans(retaining: Set(sessions.keys))
         LocationPermissionPrompter.shared.restoreSavedBookmarks()
+
+        if libraryError == nil {
+            let onboarding = OnboardingState(defaults: .standard)
+            onboarding.noteLaunch(isNewLibrary: isNewLibrary)
+            isOnboardingPending = onboarding.isPending
+        }
 
         self.cliObserver = DistributedNotificationCenter.default().addObserver(
             forName: CLICommandQueue.notificationName,
@@ -210,6 +221,11 @@ public final class AppCoordinator {
         }
         persistOpenWorkspaceWindows()
         isTerminating = true
+    }
+
+    func finishOnboarding() {
+        isOnboardingPending = false
+        if usesPersistentAppServices { OnboardingState(defaults: .standard).finish() }
     }
 
     public func refreshRecentWelcomeLists() {

@@ -362,7 +362,7 @@ struct LeftSidebarView: View {
                 .foregroundStyle(.secondary)
             Text("No Workspace Folder Linked")
                 .font(.callout.weight(.medium))
-            Text("Preview++ opens files independently by default. Optionally link a folder to browse files.")
+            Text("Preview++ opens files in Solo windows by default. Optionally link a folder to browse files.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)

@@ -197,7 +197,7 @@ extension WorkspaceSessionController {
         }
         var updated = workspace
         updated.rootPath = granted.path
-        if updated.name == "Study Space" || updated.name == "Workspace" || updated.name == "Independent" {
+        if updated.name == "Study Space" || updated.name == "Workspace" || NamePolicy.reservedNames.contains(updated.name) {
             updated.name = granted.lastPathComponent
         }
         coordinator.updateWorkspace(updated)

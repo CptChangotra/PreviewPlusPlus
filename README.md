@@ -42,21 +42,21 @@ Obsidian lacks PDF annotation, ships ~525 MiB of Electron overhead, and requires
 <table>
   <tr>
     <td align="center" valign="top" width="50%">
-      <img src="resources/readme/tour/ai_terminal.png" alt="Terminal, AI and CLI" height="240" /><br />
+      <img src="resources/readme/tour/ai_terminal.png" alt="Terminal, AI and CLI" width="100%" /><br />
       <sub><strong>Terminal, Agents and CLI</strong> — Make use of the in-built CLI to work with your agents</sub>
     </td>
     <td align="center" valign="top" width="50%">
-      <img src="resources/readme/tour/tab-switcher.webp" alt="Ctrl+Tab Switcher when you have too many tabs open up" height="240" /><br />
+      <img src="resources/readme/tour/tab-switcher.webp" alt="Ctrl+Tab Switcher when you have too many tabs open up" width="100%" /><br />
       <sub><strong>Ctrl+Tab Switcher</strong> — When you have too many tabs open up</sub>
     </td>
   </tr>
   <tr>
     <td align="center" valign="top" width="50%">
-      <img src="website/assets/pip_full.png" alt="Hover over & Picture-in-Picture to save context switches" height="240" /><br />
+      <img src="resources/pip_full.png" alt="Hover over & Picture-in-Picture to save context switches" width="100%" /><br />
       <sub><strong>Hover over &amp; Picture-in-Picture</strong> — Save time and say goodbye to Context Switching!</sub>
     </td>
     <td align="center" valign="top" width="50%">
-      <img src="resources/readme/tour/split.webp" alt="Side-by-Side Split Panes & Subdivided Tabs" height="240" /><br />
+      <img src="resources/readme/tour/split.webp" alt="Side-by-Side Split Panes & Subdivided Tabs" width="100%" /><br />
       <sub><strong>Split Panes + PDF + Markdown</strong> — Annotate PDFs and write .md notes side by side!</sub>
     </td>
   </tr>
@@ -70,7 +70,7 @@ Obsidian lacks PDF annotation, ships ~525 MiB of Electron overhead, and requires
 | Native Markdown, LaTeX & offline Mermaid | ✅ | ❌ | ✅ |
 | Edit PDFs side-by-side with Markdown notes | ✅ | ❌ | ❌ |
 | Built-in EPUB reader | ✅ | ❌ | ❌ |
-| Instant independent windows (zero vault) | ✅ | ✅ | ❌ |
+| Instant Solo windows (zero vault) | ✅ | ✅ | ❌ |
 | Numbered workspaces, groups & split panes | ✅ | ❌ | ✅ |
 | Native Swift 6 macOS app (no Electron) | ✅ | ✅ | ❌ |
 | Official [Raycast](https://www.raycast.com/cptchangotra/previewplusplus) integration | ✅ | ❌ | ✅ |
@@ -104,7 +104,7 @@ Also integrates with [Raycast & Tinycast](https://www.raycast.com/cptchangotra/p
 
 ### Native macOS 26 Liquid Glass Workspace
 - **Three Floating Islands**: Concentric Liquid Glass panels for Folders/Spaces (left), Tabs + Document Canvas (center), and Tools Inspector (right), with dynamic Light/Dark sync (including automatic Light/Dark app icon) plus High Contrast and Reduce Transparency support.
-- **Independent Windows First, Workspaces When You Need Them**: Double-click any file in Finder or open via `ppp` for an instant standalone window (auto-closes when the last tab closes). Or organize multi-folder spaces with numbered workspaces (`1–9`), nested persistent groups, `⌘T` Quick Open (workspace, group, or Mac-wide Spotlight search), `⌘⇧F` full-workspace content search, Command-hover sidebar file previews, and `⌘⇧T` LIFO restore for closed tabs and whole windows across restarts.
+- **Solo Windows First, Workspaces When You Need Them**: Double-click any file in Finder or open via `ppp` for an instant Solo window (auto-closes when the last tab closes). Or organize multi-folder spaces with numbered workspaces (`1–9`), nested persistent groups, `⌘T` Quick Open (workspace, group, or Mac-wide Spotlight search), `⌘⇧F` full-workspace content search, Command-hover sidebar file previews, and `⌘⇧T` LIFO restore for closed tabs and whole windows across restarts.
 - **Persistent Split Panes & Live Tab Dragging**: Pair any documents side-by-side (`⌘\`)—such as a lecture PDF on the left and Markdown/LaTeX notes on the right—with three or four panes when the window is wide enough. Drag a tab to the left or right side of a document to split it there, or press `S` on it in the `⌃Tab` switcher.
 - **Native Sidebar File Operations**: Nested file/folder creation, inline rename, Finder-compatible Copy/Paste & Duplicate, **Get Info**, **Share…**, **Open in Terminal**, `FSEvents` live disk sync, and Trash with `⌘Z` undo.
 - **Built-in Terminal (`⌘J` at the bottom, `⌥⌘J` on the right, or the terminal button beside the pencil above the document)**: Your own login shell under the document or in the right island. The shortcuts move it between the two. You can also drag its top row, or right-click it and choose a place. It stays where you put it. It starts in the workspace folder with `ppp` on its path, so coding agents can work on the open files.
@@ -119,7 +119,7 @@ Also integrates with [Raycast & Tinycast](https://www.raycast.com/cptchangotra/p
 ### Markdown, LaTeX, Knowledge Graph, EPUB & Images
 - **Distraction-Free `~80ch` Markdown + LaTeX Editor**: Muted **Ayu Mirage** syntax highlighting for headings, `==highlights==`, tags, callouts, footnotes, `$...$` / `$$...$$` math, fenced code blocks, `[[wikilinks]]`, slash commands (`/h1`–`/hr`), smart list continuation, and LaTeX/code-block-aware spell check. Line numbers (absolute or hybrid) and Vim motions can be turned on in **Settings → Markdown**. With Vim on, text, RTF and JSON files have it too, and PDFs, EPUBs and images scroll with `H` / `J` / `K` / `L`, `⌃D` / `⌃U`, `gg` / `G` and `12G` for page 12. `⌃W` then `H` / `L` moves between the left pane and split panes, `J` / `K` / `H` / `L` walk through files and folders, and `⌘K` lists every Vim key. Read Only closes up extra blank lines.
 - **Markdown reading, offline diagrams and embedded PDFs** — Switch between **Edit** and **Read Only** (`⌘⇧P`), paste or drop images directly into `attachments/`, render [MathJax](https://www.mathjax.org/) ([Apache-2.0](Sources/PreviewMarkdown/Resources/MathJax-LICENSE.txt)) and [Mermaid](https://mermaid.js.org/) ([MIT](Sources/PreviewMarkdown/Resources/Mermaid-LICENSE.txt)) offline, embed interactive PDF blocks inline, and print paginated Markdown (`⌘P`).
-- **Copy with Source** in Highlights & Notes copies one PDF or EPUB annotation from its context menu. The copy button collects all visible text annotations. Paste into a workspace note to jump back to the page or chapter. Independent links use the filename for notes saved alongside the original. Files outside the workspace get a plain source label to keep private paths out of notes.
+- **Copy with Source** in Highlights & Notes copies one PDF or EPUB annotation from its context menu. The copy button collects all visible text annotations. Paste into a workspace note to jump back to the page or chapter. Links from Solo windows use the filename for notes saved alongside the original. Files outside the workspace get a plain source label to keep private paths out of notes.
 - **Outline & Tasks** jumps to a heading or task. In Edit mode, click a checkbox to complete or reopen a task. Undo works as it does in the editor.
 - **Wikilinks, Backlinks & Interactive Knowledge Graph (`⌘⌥⇧G`)**: Off-main-thread workspace indexing resolves `[[Note#Heading|Alias]]` links, follows them with a single click (`⌘`-click for a new tab, `⌘`-hover for a preview), populates **Linked Mentions** backlinks in the Right Inspector, and powers a native force-directed Knowledge Graph with global/local depth modes, magnetic hover, golden edge pulses, dynamic neighborhood spacing, prioritized labels, idle frame pausing, search, filters, and persisted node positions. Click a `#tag` to see every file that uses it.
 - **EPUB, Images & Privacy AI Toggle**: Built-in EPUB reader with ordered spine/chapter navigation, fast image viewer with auto-fit & rotation, per-workspace `todo` / `doing` / `done` status tags, and a dedicated **AI Off / On** kill-switch.
@@ -131,7 +131,7 @@ Also integrates with [Raycast & Tinycast](https://www.raycast.com/cptchangotra/p
 
 ```zsh
 ppp                                      # Launch Preview++
-ppp <file> [<file2> ...]                 # Open one or more files in one independent window
+ppp <file> [<file2> ...]                 # Open one or more files in one Solo window
 ppp list [folder]                        # List supported files as JSON
 ppp read <file>                          # Read document text as JSON
 ppp ocr <file>                           # Recognize text in a PDF or image as JSON
@@ -170,11 +170,11 @@ Edits autosave automatically across documents.
 | Shortcut | Action |
 | --- | --- |
 | `⌘N` | New Window (with 5s workspace switcher) |
-| `⌘⇧N` | New Independent Window |
+| `⌘⇧N` | New Solo Window |
 | `⌘⌥N` | New Document (`.md` or `.pdf`) |
 | `⌘O` / `⌘⇧O` | Open File / Open Workspace Folder |
 | `⌘T` | Quick Open in New Tab (`⌫` switches to Mac-wide search) |
-| `⌘W` | Close Active Tab *(closes independent window on last tab; closes window if empty)* |
+| `⌘W` | Close Active Tab *(closes Solo window on last tab; closes window if empty)* |
 | `⌘⇧T` | Reopen Closed Tab or Closed Window |
 | `⌘P` | Print… |
 | `⌘⇧E` | Export a PDF document as PDF… |
@@ -225,7 +225,7 @@ Edits autosave automatically across documents.
 | `⌘⌥2` / `⌘⌥3` | Insert Ruled / Grid Study Page |
 | `⌘⌥S` / `⌘⌥M` | Slide In Pages from PDF / Merge PDF… |
 | `⌘⌥⌫` | Delete Current PDF Page |
-| `Esc` | Disarm Active Tool / Close Popover / Stay Independent |
+| `Esc` | Disarm Active Tool / Close Popover / Stay Solo |
 
 ### Markdown Editor
 | Shortcut | Action |

@@ -19,7 +19,7 @@ extension WorkspaceWindowView {
             VStack(spacing: 5) {
                 Text("Preview++")
                     .font(.title2.weight(.semibold))
-                Text("Independent PDF reading, editing, and Markdown notes. Workspaces are optional.")
+                Text("PDF reading, editing, and Markdown notes. Workspaces are optional.")
                     .font(.callout)
                     .foregroundStyle(.secondary)
             }
@@ -89,7 +89,7 @@ extension WorkspaceWindowView {
             title: "Recent files",
             systemImage: "clock",
             count: coordinator.recentIndependentFiles.count,
-            emptyText: "Independent files you open will appear here."
+            emptyText: "Files you open in Solo windows will appear here."
         ) {
             ForEach(coordinator.recentIndependentFiles) { item in
                 HStack(spacing: 4) {
@@ -349,7 +349,7 @@ extension WorkspaceWindowView {
                     if let defaultBook {
                         "Opening “\(defaultBook.title)” in \(displaySec)s"
                     } else {
-                        "Books — Staying Independent in \(displaySec)s"
+                        "Books — Staying Solo in \(displaySec)s"
                     }
                 } else if choosingFileWorkspace {
                     "Open in a Workspace"
@@ -378,7 +378,7 @@ extension WorkspaceWindowView {
                                 .monospacedDigit()
                                 .lineLimit(1)
                             if choosingFileWorkspace {
-                                Text("Opening independently in \(displaySec)s unless you pick a workspace")
+                                Text("Opening Solo in \(displaySec)s unless you pick a workspace")
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
                                     .fixedSize(horizontal: false, vertical: true)
@@ -387,7 +387,7 @@ extension WorkspaceWindowView {
 
                         Spacer(minLength: 8)
 
-                        Button("Stay Independent") {
+                        Button("Stay Solo") {
                             session.stayIndependentWindow()
                         }
                         .font(.caption.weight(.medium))

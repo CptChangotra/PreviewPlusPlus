@@ -145,6 +145,18 @@ struct WorkspaceWindowView: View {
                     .zIndex(15)
             }
         }
+        // Below the palettes, so a step that opens one is never covered by the card.
+        .overlay(alignment: .bottom) {
+            ZStack {
+                if let step = session.tutorialStep {
+                    TutorialCardView(session: session, step: step)
+                        .padding(.bottom, 20)
+                        .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
+                }
+            }
+            .animation(reduceMotion ? .easeOut(duration: 0.15) : .spring(duration: 0.45, bounce: 0.2),
+                       value: session.tutorialStep)
+        }
         .overlay {
             if let entries = session.shortcutGuideEntries {
                 SearchPaletteOverlay(onDismiss: { session.shortcutGuideEntries = nil }) {
@@ -298,7 +310,7 @@ struct WorkspaceWindowView: View {
             }
         }
         .alert(
-            "Not available for independent files",
+            "Not available in Solo windows",
             isPresented: Binding(
                 get: { session.independentFileNotice != nil },
                 set: { if !$0 { session.independentFileNotice = nil } }

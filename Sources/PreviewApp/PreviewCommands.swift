@@ -52,6 +52,10 @@ struct PreviewCommands: Commands {
                 coordinator.toggleShortcutGuide(in: commandSession)
             }
             .keyboardShortcut("k", modifiers: .command)
+
+            Button("Take the Tour") {
+                coordinator.offerTutorial(from: commandSession)
+            }
         }
 
         CommandGroup(replacing: .appInfo) {
@@ -67,7 +71,7 @@ struct PreviewCommands: Commands {
             }
             .keyboardShortcut("n", modifiers: .command)
 
-            Button("New Independent Window") {
+            Button("New Solo Window") {
                 let id = coordinator.createTemporaryWindowID()
                 coordinator.presentWindow(for: id)
             }

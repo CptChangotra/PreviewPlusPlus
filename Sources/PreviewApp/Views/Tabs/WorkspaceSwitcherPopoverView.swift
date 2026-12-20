@@ -181,7 +181,7 @@ struct WorkspaceSwitcherPopoverView: View {
                                                 session.switchToGroup(group)
                                                 onDismiss()
                                             }
-                                            Button("Open in New Window (Independent)") {
+                                            Button("Open in New Window (Solo)") {
                                                 onDismiss()
                                                 DispatchQueue.main.async {
                                                     coordinator.openGroupInNewIndependentWindow(group)
@@ -221,7 +221,7 @@ struct WorkspaceSwitcherPopoverView: View {
                             .opacity(0.4)
                             .padding(.vertical, 3)
 
-                        sectionTitle("Independent Groups")
+                        sectionTitle("Solo Groups")
 
                         ForEach(independentGroups) { group in
                             let isGroupActive = session.activeGroup?.id == group.id
@@ -257,7 +257,7 @@ struct WorkspaceSwitcherPopoverView: View {
                                     session.switchToGroup(group)
                                     onDismiss()
                                 }
-                                Button("Open in New Window (Independent)") {
+                                Button("Open in New Window (Solo)") {
                                     onDismiss()
                                     DispatchQueue.main.async {
                                         coordinator.openGroupInNewIndependentWindow(group)

@@ -117,6 +117,8 @@ public final class WorkspaceSessionController {
     public var isQuickOpenPresented = false
     var quickOpenFocusRequest = 0
     var shortcutGuideEntries: [ShortcutGuideEntry]?
+    /// The step of the tour this window is on. `nil` when no tour is running.
+    var tutorialStep: TutorialStep?
     public var isWorkspaceSwitcherPresented = false
     public var workspacePillFrame: CGRect = .zero
 
@@ -399,7 +401,12 @@ public final class WorkspaceSessionController {
         }
 
         if startWorkspaceCountdown {
-            startWorkspaceAutoOpenCountdown()
+            // A first launch offers the tour instead of counting down to an empty workspace.
+            if coordinator.isOnboardingPending {
+                tutorialStep = .welcome
+            } else {
+                startWorkspaceAutoOpenCountdown()
+            }
         }
     }
 

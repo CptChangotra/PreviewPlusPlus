@@ -8,8 +8,9 @@ import SwiftUI
 
 extension AppCoordinator {
     public func createWorkspace(name: String, color: WorkspaceColor, rootURL: URL?) -> Workspace {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         let workspace = Workspace(
-            name: name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "Workspace" : name,
+            name: NamePolicy.available(trimmed.isEmpty ? "Workspace" : trimmed, existing: names()),
             rootPath: rootURL?.standardizedFileURL.path,
             color: color
         )
@@ -115,7 +116,21 @@ extension AppCoordinator {
         if usesPersistentAppServices { LocationPermissionPrompter.shared.saveBookmark(for: file) }
     }
 
+    /// Every workspace and group name, leaving out the item being named.
+    func names(excluding id: UUID? = nil) -> [String] {
+        workspaces.filter { $0.id != id }.map(\.name) + groups.filter { $0.id != id }.map(\.name)
+    }
+
+    public func nameProblem(_ name: String, excluding id: UUID? = nil) -> NamePolicy.Problem? {
+        NamePolicy.problem(with: name, existing: names(excluding: id))
+    }
+
     public func updateWorkspace(_ workspace: Workspace) {
+        var workspace = workspace
+        // Only a changed name is checked, so older duplicates can still be edited.
+        if workspace.name != workspaces.first(where: { $0.id == workspace.id })?.name {
+            workspace.name = NamePolicy.available(workspace.name, existing: names(excluding: workspace.id))
+        }
         do {
             try store.saveWorkspace(workspace)
             try reloadWorkspaces()
@@ -215,7 +230,7 @@ extension AppCoordinator {
     ) -> WorkspaceGroup {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         let group = WorkspaceGroup(
-            name: trimmed.isEmpty ? "Group" : trimmed,
+            name: NamePolicy.available(trimmed.isEmpty ? "Group" : trimmed, existing: names()),
             workspaceID: workspaceID,
             color: color,
             filePaths: filePaths,
@@ -228,6 +243,10 @@ extension AppCoordinator {
 
     @discardableResult
     public func updateGroup(_ group: WorkspaceGroup) -> Bool {
+        var group = group
+        if group.name != groups.first(where: { $0.id == group.id })?.name {
+            group.name = NamePolicy.available(group.name, existing: names(excluding: group.id))
+        }
         let saved = saveOrWarn("Could not save group “\(group.name)”.") { try store.saveGroup(group) }
         if let idx = groups.firstIndex(where: { $0.id == group.id }) {
             groups[idx] = group

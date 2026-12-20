@@ -15,6 +15,8 @@ struct NewWorkspaceSheet: View {
     @State private var color: WorkspaceColor = .sage
     @State private var folderURL: URL?
 
+    private var nameProblem: NamePolicy.Problem? { coordinator.nameProblem(name) }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             HStack(spacing: 8) {
@@ -30,6 +32,7 @@ struct NewWorkspaceSheet: View {
                     .foregroundStyle(.secondary)
                 TextField("e.g., CS201 Algorithms", text: $name)
                     .textFieldStyle(.roundedBorder)
+                NameProblemLabel(problem: nameProblem)
             }
 
             VStack(alignment: .leading, spacing: 6) {
@@ -74,7 +77,7 @@ struct NewWorkspaceSheet: View {
                         if panel.runModal() == .OK {
                             folderURL = panel.url
                             if name.isEmpty, let chosen = panel.url {
-                                name = chosen.lastPathComponent
+                                name = NamePolicy.available(chosen.lastPathComponent, existing: coordinator.names())
                             }
                         }
                     }
@@ -91,7 +94,10 @@ struct NewWorkspaceSheet: View {
                     dismiss()
                 }
                 .keyboardShortcut(.defaultAction)
-                .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && folderURL == nil)
+                .disabled(
+                    nameProblem != nil
+                        || (name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && folderURL == nil)
+                )
             }
         }
         .padding(20)
@@ -461,6 +467,8 @@ struct NewGroupSheet: View {
     @State private var includeOpenTabs = true
     @FocusState private var isNameFocused: Bool
 
+    private var nameProblem: NamePolicy.Problem? { coordinator.nameProblem(name) }
+
     private var isIndependentContext: Bool {
         session.isTemporaryWindow || session.activeGroup?.isIndependent == true
             || !coordinator.isPersistedWorkspace(session.workspace.id)
@@ -483,6 +491,7 @@ struct NewGroupSheet: View {
                     .textFieldStyle(.roundedBorder)
                     .focused($isNameFocused)
                     .onSubmit { createGroup() }
+                NameProblemLabel(problem: nameProblem)
             }
 
             VStack(alignment: .leading, spacing: 6) {
@@ -491,7 +500,7 @@ struct NewGroupSheet: View {
                     .foregroundStyle(.secondary)
                 if isIndependentContext {
                     Picker("Workspace", selection: $selectedWorkspaceID) {
-                        Text("Independent").tag(nil as UUID?)
+                        Text(NamePolicy.soloName).tag(nil as UUID?)
                         ForEach(coordinator.workspaces) { workspace in
                             Text(workspace.name).tag(Optional(workspace.id))
                         }
@@ -501,7 +510,7 @@ struct NewGroupSheet: View {
                 } else {
                     Picker("Scope", selection: $scope) {
                         Text("Inside \(session.workspace.name)").tag(GroupScopeChoice.inWorkspace)
-                        Text("Independent Group").tag(GroupScopeChoice.independent)
+                        Text("Solo Group").tag(GroupScopeChoice.independent)
                     }
                     .pickerStyle(.segmented)
                     .labelsHidden()
@@ -509,7 +518,7 @@ struct NewGroupSheet: View {
                     Text(
                         scope == .inWorkspace
                             ? "Shows as \(session.workspace.name) >> \(name.isEmpty ? "Group" : name)"
-                            : "Independent collection — shows as \(name.isEmpty ? "Group" : name) only"
+                            : "Solo group — shows as \(name.isEmpty ? "Group" : name) only"
                     )
                     .font(.caption2)
                     .foregroundStyle(.secondary)
@@ -552,7 +561,7 @@ struct NewGroupSheet: View {
                     createGroup()
                 }
                 .keyboardShortcut(.defaultAction)
-                .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || nameProblem != nil)
             }
         }
         .padding(20)
@@ -565,7 +574,7 @@ struct NewGroupSheet: View {
 
     private func createGroup() {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return }
+        guard !trimmed.isEmpty, nameProblem == nil else { return }
         guard !session.tabs.isEmpty else {
             dismiss()
             session.showStatus("Tabs require atleast 1 tab", duration: 3.0)
@@ -587,6 +596,18 @@ struct NewGroupSheet: View {
         )
         dismiss()
         session.switchToGroup(created)
+    }
+}
+
+struct NameProblemLabel: View {
+    let problem: NamePolicy.Problem?
+
+    var body: some View {
+        if let problem {
+            Text(problem.message)
+                .font(.caption)
+                .foregroundStyle(.red)
+        }
     }
 }
 

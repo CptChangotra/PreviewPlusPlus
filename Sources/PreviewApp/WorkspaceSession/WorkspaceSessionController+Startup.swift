@@ -188,7 +188,7 @@ extension WorkspaceSessionController {
         activeGroup = nil
         sidebarSpace = coordinator.appSettings.defaultIndependentSidebarSpace
         if !coordinator.isPersistedWorkspace(workspace.id) {
-            workspace.name = "Independent"
+            workspace.name = NamePolicy.soloName
             workspace.rootPath = nil
             workspace.color = .amber
         }
@@ -197,6 +197,6 @@ extension WorkspaceSessionController {
     public func stayIndependentWindow() {
         becomeIndependentWindow()
         openPendingWorkspaceFiles()
-        showStatus("Staying in independent window")
+        showStatus("Staying in Solo window")
     }
 }
