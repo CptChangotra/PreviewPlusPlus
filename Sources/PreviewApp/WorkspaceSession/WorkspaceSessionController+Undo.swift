@@ -21,7 +21,7 @@ extension WorkspaceSessionController {
         if activeEditableTextViewUndoManager?.canUndo == true {
             return true
         }
-        guard let tab = activeTab else { return false }
+        guard !activeMarkdownIsReadOnly, let tab = activeTab else { return false }
         switch tab.kind {
         case .pdf, .epub:
             return pdfUndoManagers[tab.id]?.canUndo ?? false
@@ -34,7 +34,7 @@ extension WorkspaceSessionController {
 
     public var canUndoActiveDocument: Bool {
         _ = undoStateVersion
-        return hasDocumentUndo || !trashedUndoStack.isEmpty
+        return hasDocumentUndo || (!activeMarkdownIsReadOnly && !trashedUndoStack.isEmpty)
     }
 
     public var canRedoActiveDocument: Bool {
@@ -42,7 +42,7 @@ extension WorkspaceSessionController {
         if activeEditableTextViewUndoManager?.canRedo == true {
             return true
         }
-        guard let tab = activeTab else { return false }
+        guard !activeMarkdownIsReadOnly, let tab = activeTab else { return false }
         switch tab.kind {
         case .pdf, .epub:
             return pdfUndoManagers[tab.id]?.canRedo ?? false
@@ -59,6 +59,7 @@ extension WorkspaceSessionController {
             undoStateVersion += 1
             return
         }
+        guard !activeMarkdownIsReadOnly else { return }
         if hasDocumentUndo, let tab = activeTab {
             switch tab.kind {
             case .pdf, .epub:
@@ -86,7 +87,7 @@ extension WorkspaceSessionController {
             undoStateVersion += 1
             return
         }
-        guard let tab = activeTab else { return }
+        guard !activeMarkdownIsReadOnly, let tab = activeTab else { return }
         switch tab.kind {
         case .pdf, .epub:
             guard let manager = pdfUndoManagers[tab.id], manager.canRedo else { return }

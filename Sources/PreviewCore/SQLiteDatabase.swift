@@ -27,7 +27,7 @@ public enum SQLiteValue: Sendable {
 
 private let sqliteTransient = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
 
-/// Minimal, zero-dependency native SQLite3 wrapper optimized for low memory and battery footprint.
+/// Minimal native SQLite3 wrapper optimized for low memory and battery footprint.
 public final class SQLiteDatabase: @unchecked Sendable {
     private var db: OpaquePointer?
     private let queue = DispatchQueue(label: "com.previewplusplus.sqlite", qos: .userInitiated)

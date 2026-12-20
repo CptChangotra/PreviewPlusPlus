@@ -15,7 +15,7 @@ If you use coding agents or LLMs, **write the specification and list every concr
 - **AI is just a syntax writer, not a decision maker.** You own the architecture, trade-offs, edge cases, file boundaries, and final review—never let an AI make unreviewed design or architectural decisions.
 - Point your agent to [AGENTS.md](AGENTS.md) so it strictly follows Preview++'s engineering rules:
   - Apple-native APIs first (custom code only when native frameworks demonstrably fall short)
-  - Zero third-party Swift package dependencies (`dependencies: []` in [Package.swift](Package.swift))
+  - Native Swift only (no new packages in [Package.swift](Package.swift))
   - Efficiency (no main-thread blocking, minimal SwiftUI invalidation, low memory)
   - Proactive regression hunting and `XCTest` coverage
 

@@ -192,6 +192,7 @@ struct VerticalTabsSpaceView: View {
                 .fill(isHovered ? AppSurfaceColors.sidebarButtonFill : Color.clear)
         )
         .contentShape(Rectangle())
+        .help(tab.title)
         .onHover { hovering in
             withAnimation(.easeOut(duration: 0.14)) {
                 if hovering || hoveredTabID == tab.id {

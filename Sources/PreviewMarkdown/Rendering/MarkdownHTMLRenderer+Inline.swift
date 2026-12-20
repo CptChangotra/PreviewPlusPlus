@@ -108,7 +108,7 @@ extension MarkdownHTMLRenderer {
                 let (altText, widthPt) = splitAltWidth(unescapeHTML(rawAlt))
                 return protect(renderImageElement(destination: unescapeHTML(url), alt: escapeHTML(altText), widthPt: widthPt, isWikilink: false, rawSyntax: unescapeHTML(groups[0])))
             }
-            let label = renderEmphasis(groups[2])
+            let label = MarkdownStructure.renderEmphasis(groups[2])
             let unescapedDest = unescapeHTML(url)
             let lower = unescapedDest.lowercased()
             if lower.hasPrefix("https://") || lower.hasPrefix("http://") || lower.hasPrefix("mailto:") || unescapedDest.hasPrefix("#") {
@@ -124,7 +124,7 @@ extension MarkdownHTMLRenderer {
         result = replacingRegex(#"\[([^\[\]]+)\]\[([^\[\]]*)\]"#, in: result) { groups in
             let key = referenceKey(groups[2].isEmpty ? groups[1] : groups[2])
             guard let target = references[key], let url = safeDestination(escapeHTML(target), image: false) else { return groups[0] }
-            return protect("<a href=\"\(url)\">\(renderEmphasis(groups[1]))</a>")
+            return protect("<a href=\"\(url)\">\(MarkdownStructure.renderEmphasis(groups[1]))</a>")
         }
         result = replacingRegex(#"&lt;((?:https?://|mailto:)[^\s<>]+?)&gt;"#, in: result) { groups in
             guard let url = safeDestination(groups[1], image: false) else { return groups[0] }
@@ -152,7 +152,7 @@ extension MarkdownHTMLRenderer {
         }
         result = replacingRegex(#"==([^=]+)=="#, in: result) { "<mark>\($0[1])</mark>" }
         result = replacingRegex(#"(?<!\S)#([A-Za-z][A-Za-z0-9_/-]*)"#, in: result) { "<span class=\"tag\">#\($0[1])</span>" }
-        result = renderEmphasis(result)
+        result = MarkdownStructure.renderEmphasis(result)
         // Fragments may contain earlier tokens, so expand references in reverse insertion order.
         for (index, fragment) in protected.enumerated().reversed() {
             result = result.replacingOccurrences(of: "\u{0007}\(index)\u{0007}", with: fragment)
@@ -270,23 +270,6 @@ extension MarkdownHTMLRenderer {
         components.path = file.standardizedFileURL.path
         return components.string.map(escapeHTML)
     }
-
-    private func renderEmphasis(_ text: String) -> String {
-        var result = text
-        for (pattern, before, after) in Self.emphasis {
-            result = replacingRegex(pattern, in: result) { "\(before)\($0[1])\(after)" }
-        }
-        return result
-    }
-
-    private static let emphasis: [(String, String, String)] = [
-        (#"\*\*\*([^*]+)\*\*\*"#, "<em><strong>", "</strong></em>"),
-        (#"\*\*([^*]+)\*\*"#, "<strong>", "</strong>"),
-        (#"(?<![\p{L}\p{N}_])__([^_]+)__(?![\p{L}\p{N}_])"#, "<strong>", "</strong>"),
-        (#"(?<![\p{L}\p{N}_])_([^_]+)_(?![\p{L}\p{N}_])"#, "<em>", "</em>"),
-        (#"\*([^*]+)\*"#, "<em>", "</em>"),
-        (#"~~([^~]+)~~"#, "<del>", "</del>")
-    ]
 
     private static let inlineMarkers: Set<UInt8> = [33, 35, 36, 42, 60, 61, 91, 92, 95, 96, 126]
 

@@ -25,46 +25,38 @@ extension MarkdownHTMLRenderer {
         <style>
         :root {
             color-scheme: light dark;
-            --bg: #faf9f6;
-            --surface: #f2f0ea;
-            --text: #25272a;
-            --muted: #666b73;
-            --border: rgba(0, 0, 0, 0.09);
-            --accent: #3d6b82;
-            --code-bg: rgba(120, 130, 140, 0.11);
-            --quote-bar: #2563eb;
-            --quote-bg: rgba(37, 99, 235, 0.11);
+            --bg: Canvas;
+            --surface: color-mix(in srgb, CanvasText 6%, Canvas);
+            --text: color-mix(in srgb, CanvasText 87%, Canvas);
+            --muted: color-mix(in srgb, CanvasText 60%, Canvas);
+            --border: color-mix(in srgb, CanvasText 12%, transparent);
+            --accent: \(context.accent);
+            --code-bg: color-mix(in srgb, CanvasText 8%, transparent);
+            --quote-bar: color-mix(in srgb, CanvasText 26%, transparent);
         }
-        @media (prefers-color-scheme: dark) {
+        @media (prefers-contrast: more) {
             :root {
-                --bg: #181a1c;
-                --surface: #202326;
-                --text: #e3e5e8;
-                --muted: #9aa1aa;
-                --border: rgba(255, 255, 255, 0.10);
-                --accent: #74a9c4;
-                --code-bg: rgba(255, 255, 255, 0.08);
-                --quote-bar: #4f9cf9;
-                --quote-bg: rgba(79, 156, 249, 0.17);
+                --border: color-mix(in srgb, CanvasText 40%, transparent);
+                --quote-bar: color-mix(in srgb, CanvasText 60%, transparent);
             }
         }
         * { box-sizing: border-box; }
         body {
             margin: 0;
-            padding: 36px 40px 64px;
+            padding: 24px 24px 64px;
             overflow-x: clip;
-            background: var(--bg);
+            background: transparent;
             color: var(--text);
-            font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", sans-serif;
-            font-size: 15px;
-            line-height: 1.68;
+            font-family: \(context.style.cssFamily);
+            font-size: \(context.style.size)px;
+            line-height: 1.5;
             -webkit-font-smoothing: antialiased;
         }
         body[data-content-width="full"] {
-            padding: 36px 24px 64px;
+            padding: 24px 24px 64px;
         }
         main {
-            max-width: 74ch;
+            max-width: \(context.style.readableWidth)px;
             margin: 0 auto;
             min-width: 0;
             overflow-wrap: break-word;
@@ -74,37 +66,41 @@ extension MarkdownHTMLRenderer {
         }
         h1, h2, h3, h4, h5, h6 {
             font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", sans-serif;
-            line-height: 1.28;
-            letter-spacing: -0.015em;
-            margin: 1.4em 0 0.55em;
-            font-weight: 650;
+            line-height: 1.25;
+            margin: 1.4em 0 0.5em;
+            font-weight: 700;
         }
-        h1 { font-size: 1.85em; border-bottom: 1px solid var(--border); padding-bottom: 0.3em; margin-top: 0.2em; }
-        h1.note-title { font-size: 2em; margin: 0 0 0.5em; border: 0; padding: 0; overflow-wrap: anywhere; }
-        h2 { font-size: 1.45em; }
-        h3 { font-size: 1.2em; }
-        p { margin: 0.75em 0; }
-        a { color: var(--accent); text-decoration: none; overflow-wrap: anywhere; }
-        a:hover { text-decoration: underline; }
+        \(MarkdownStyle.headingScale.enumerated().map { "h\($0.offset + 1) { font-size: \($0.element)em; }" }.joined(separator: "\n"))
+        h6 { color: var(--muted); }
+        main > :first-child { margin-top: 0; }
+        h1.note-title { overflow-wrap: anywhere; }
+        p { margin: 1em 0; }
+        a {
+            color: var(--accent);
+            text-decoration: underline;
+            text-decoration-color: color-mix(in srgb, currentColor 40%, transparent);
+            text-underline-offset: 2px;
+            overflow-wrap: anywhere;
+        }
+        a:hover { text-decoration-color: currentColor; }
         code {
             font-family: "SF Mono", ui-monospace, Menlo, monospace;
-            font-size: 0.88em;
+            font-size: 0.875em;
             background: var(--code-bg);
-            padding: 0.15em 0.38em;
-            border-radius: 5px;
+            padding: 1px 4px;
+            -webkit-box-decoration-break: clone;
+            border-radius: 4px;
         }
         blockquote {
             margin: 1em 0;
-            padding: 10px 16px;
-            border-left: 4px solid var(--quote-bar);
-            background: var(--quote-bg);
-            border-radius: 0 10px 10px 0;
+            padding: 0 0 0 17px;
+            border-left: 3px solid var(--quote-bar);
             color: var(--text);
         }
         blockquote > :first-child { margin-top: 0; }
         blockquote > :last-child { margin-bottom: 0; }
         ul, ol { padding-left: 1.5em; margin: 0.65em 0; }
-        li { margin: 0.3em 0; }
+        li { margin: 0.25em 0; }
         li.task-item { list-style: none; margin-left: -1.35em; }
         li.task-item input { margin-right: 0.5em; accent-color: var(--accent); }
         hr { border: none; border-top: 1px solid var(--border); margin: 1.8em 0; }
@@ -128,7 +124,7 @@ extension MarkdownHTMLRenderer {
             border: 0;
             border-right: 1px solid var(--border);
             border-bottom: 1px solid var(--border);
-            padding: 8px 12px;
+            padding: 6px 12px;
             text-align: left;
         }
         th:last-child, td:last-child {
@@ -155,13 +151,7 @@ extension MarkdownHTMLRenderer {
             font-size: 0.88em;
             margin: 0.45em 0;
         }
-        .wikilink {
-            color: var(--accent);
-            background: var(--code-bg);
-            padding: 0.1em 0.35em;
-            border-radius: 4px;
-            font-weight: 500;
-        }
+        .wikilink { color: var(--accent); }
         .wikilink.unresolved, a.unresolved {
             opacity: 0.68;
             background: transparent;
@@ -170,14 +160,14 @@ extension MarkdownHTMLRenderer {
             padding: 0 0.12em;
         }
         mark {
-            background: rgba(255, 224, 102, 0.45);
+            background: color-mix(in srgb, var(--accent) 20%, transparent);
             color: inherit;
             padding: 0.05em 0.22em;
             border-radius: 3px;
         }
         .tag {
             color: var(--accent);
-            background: rgba(61, 107, 130, 0.12);
+            background: color-mix(in srgb, var(--accent) 10%, transparent);
             padding: 0.08em 0.45em;
             border-radius: 999px;
             font-size: 0.85em;
@@ -195,29 +185,42 @@ extension MarkdownHTMLRenderer {
             font-size: 1.04em;
             padding: 0 2px;
         }
-        .callout {
-            margin: 1em 0;
-            padding: 12px 14px;
+        .callout, details.callout {
+            --callout-color: \(MarkdownCallout.note.tone.css);
+            margin: 1.1em 0;
+            padding: 14px 16px;
+            border: 0;
             border-radius: 8px;
-            border-left: 4px solid var(--callout-color, var(--accent));
-            background: var(--surface);
+            background: color-mix(in srgb, var(--callout-color) 18%, transparent);
         }
-        .callout-title {
-            font-weight: 600;
-            margin-bottom: 6px;
-            color: var(--callout-color, var(--accent));
+        @media (prefers-contrast: more) { .callout, details.callout { border: 1px solid var(--callout-color); } }
+        \(MarkdownCallout.allCases.map { ".callout.tone-\($0) { --callout-color: \($0.tone.css); }" }.joined(separator: "\n"))
+        .callout-title, details[open] > summary.callout-title {
             display: flex;
             align-items: center;
-            gap: 6px;
+            gap: 8px;
+            margin: 0;
+            font-weight: 600;
+            color: var(--callout-color);
+            list-style: none;
         }
-        .callout-tip { --callout-color: #2f9e73; }
-        .callout-warning, .callout-caution { --callout-color: #d97724; }
-        .callout-important { --callout-color: #8b5cf6; }
-        .callout-note, .callout-info { --callout-color: #3b82f6; }
-        .callout-note {
-            border-left: none;
-            background: color-mix(in srgb, var(--callout-color) 16%, var(--surface));
+        .callout-title::-webkit-details-marker { display: none; }
+        .callout-icon, .callout-fold {
+            flex: none;
+            width: 1em;
+            height: 1em;
+            fill: none;
+            stroke: currentColor;
+            stroke-width: 1.5;
+            stroke-linecap: round;
+            stroke-linejoin: round;
         }
+        .callout-fold { width: 0.8em; height: 0.8em; opacity: 0.7; }
+        details[open] > summary > .callout-fold { transform: rotate(90deg); }
+        .callout-body:empty { display: none; }
+        .callout-body { margin-top: 8px; }
+        .callout-body > :first-child { margin-top: 0; }
+        .callout-body > :last-child { margin-bottom: 0; }
         .footnotes {
             margin-top: 2em;
             padding-top: 1em;

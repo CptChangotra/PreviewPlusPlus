@@ -42,8 +42,8 @@ private func makeChromeTabPath(
 
 /// Chrome-style protruding tab shape: rounded at the top, flaring outward smoothly onto the bottom seam.
 struct ChromeTabShape: Shape {
-    var topRadius: CGFloat = 9
-    var flareRadius: CGFloat = 7
+    var topRadius: CGFloat = 8
+    var flareRadius: CGFloat = 6
 
     func path(in rect: CGRect) -> Path {
         makeChromeTabPath(in: rect, topRadius: topRadius, flareRadius: flareRadius, closed: true)
@@ -52,8 +52,8 @@ struct ChromeTabShape: Shape {
 
 /// Top + side outline only (omitting the bottom seam) so the active Chrome tab blends into the canvas.
 struct ChromeTabOutlineShape: Shape {
-    var topRadius: CGFloat = 9
-    var flareRadius: CGFloat = 7
+    var topRadius: CGFloat = 8
+    var flareRadius: CGFloat = 6
 
     func path(in rect: CGRect) -> Path {
         makeChromeTabPath(in: rect, topRadius: topRadius, flareRadius: flareRadius, closed: false)

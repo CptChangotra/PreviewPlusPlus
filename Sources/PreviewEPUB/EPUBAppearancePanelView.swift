@@ -185,7 +185,7 @@ public struct EPUBAppearancePanelView: View {
                 if theme == .auto {
                     HStack(spacing: 0) {
                         Color.white
-                        Color(epubHex: "#0E0E10")
+                        Color(epubHex: EPUBTheme.night.palette().backgroundHex)
                     }
                     .frame(height: 22)
                     .overlay(
@@ -227,17 +227,5 @@ public struct EPUBAppearancePanelView: View {
             hoverPreviewTheme = hovering ? theme : (hoverPreviewTheme == theme ? nil : hoverPreviewTheme)
         }
         .accessibilityLabel("\(theme.displayName) theme")
-    }
-}
-
-private extension Color {
-    init(epubHex: String) {
-        let cleaned = epubHex.trimmingCharacters(in: CharacterSet.alphanumerics.inverted)
-        var rgb: UInt64 = 0
-        Scanner(string: cleaned).scanHexInt64(&rgb)
-        let r = Double((rgb >> 16) & 0xFF) / 255.0
-        let g = Double((rgb >> 8) & 0xFF) / 255.0
-        let b = Double(rgb & 0xFF) / 255.0
-        self.init(.sRGB, red: r, green: g, blue: b, opacity: 1.0)
     }
 }

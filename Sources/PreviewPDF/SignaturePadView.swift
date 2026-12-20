@@ -1,12 +1,14 @@
 import AppKit
 import SwiftUI
 
-/// Minimal native signature pad for capturing crisp trackpad/mouse signatures as transparent PNGs.
+/// Captures a signature as a transparent PNG: drawn with the trackpad or mouse, or imported from an image.
 public struct SignaturePadView: View {
     @State private var strokes: [[CGPoint]] = []
     @State private var currentStroke: [CGPoint] = []
     @State private var signatureName: String = "My Signature"
     @State private var canvasSize: CGSize = CGSize(width: 360, height: 140)
+    @State private var imported: Data?
+    @State private var importError: String?
 
     public var onSave: (String, Data) -> Void
     public var onCancel: () -> Void
@@ -26,14 +28,20 @@ public struct SignaturePadView: View {
 
             ZStack {
                 RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .fill(Color(nsColor: .textBackgroundColor))
+                    .fill(.white)
                 RoundedRectangle(cornerRadius: 10, style: .continuous)
                     .strokeBorder(Color.secondary.opacity(0.25), lineWidth: 1)
 
-                if strokes.isEmpty && currentStroke.isEmpty {
-                    Text("Sign here with trackpad or mouse")
+                if let imported, let image = NSImage(data: imported) {
+                    Image(nsImage: image)
+                        .resizable()
+                        .scaledToFit()
+                        .padding(14)
+                        .accessibilityLabel("Imported signature")
+                } else if strokes.isEmpty && currentStroke.isEmpty {
+                    Text("Sign here, or drop an image of your signature")
                         .font(.callout)
-                        .foregroundStyle(.tertiary)
+                        .foregroundStyle(Color.black.opacity(0.4))
                 }
 
                 Canvas { context, _ in
@@ -46,7 +54,7 @@ public struct SignaturePadView: View {
                         }
                         context.stroke(
                             path,
-                            with: .color(.primary),
+                            with: .color(.black),
                             style: StrokeStyle(lineWidth: 2.5, lineCap: .round, lineJoin: .round)
                         )
                     }
@@ -54,6 +62,7 @@ public struct SignaturePadView: View {
                 .gesture(
                     DragGesture(minimumDistance: 0)
                         .onChanged { value in
+                            imported = nil
                             currentStroke.append(value.location)
                         }
                         .onEnded { _ in
@@ -65,13 +74,31 @@ public struct SignaturePadView: View {
                 )
             }
             .frame(width: canvasSize.width, height: canvasSize.height)
+            .dropDestination(for: URL.self) { urls, _ in
+                guard let url = urls.first else { return false }
+                importImage(at: url)
+                return true
+            }
+
+            if let importError {
+                Text(importError)
+                    .font(.caption)
+                    .foregroundStyle(.red)
+            }
 
             HStack {
                 Button("Clear") {
                     strokes.removeAll()
                     currentStroke.removeAll()
+                    imported = nil
+                    importError = nil
                 }
-                .disabled(strokes.isEmpty)
+                .disabled(strokes.isEmpty && imported == nil)
+
+                Button("Import Image…") {
+                    if let url = SignatureImage.chooseFile() { importImage(at: url) }
+                }
+                .help("Use a PNG, photo or scan of your signature")
 
                 Spacer()
 
@@ -79,17 +106,31 @@ public struct SignaturePadView: View {
                     .keyboardShortcut(.cancelAction)
 
                 Button("Save Signature") {
-                    if let png = renderPNGData() {
+                    if let png = imported ?? renderPNGData() {
                         let cleanName = signatureName.trimmingCharacters(in: .whitespacesAndNewlines)
                         onSave(cleanName.isEmpty ? "Signature" : cleanName, png)
                     }
                 }
                 .keyboardShortcut(.defaultAction)
-                .disabled(strokes.isEmpty)
+                .disabled(strokes.isEmpty && imported == nil)
             }
         }
         .padding(20)
         .frame(width: 400)
+    }
+
+    private func importImage(at url: URL) {
+        Task {
+            do {
+                let png = try await SignatureImage.load(url)
+                strokes.removeAll()
+                currentStroke.removeAll()
+                imported = png
+                importError = nil
+            } catch {
+                importError = error.localizedDescription
+            }
+        }
     }
 
     private func renderPNGData() -> Data? {

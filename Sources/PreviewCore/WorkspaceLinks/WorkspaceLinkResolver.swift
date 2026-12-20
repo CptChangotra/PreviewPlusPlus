@@ -46,6 +46,29 @@ public struct IndexedFileEntry: Codable, Equatable, Sendable {
     public let outgoingLinks: [MarkdownParsedLink]
     public let embeddedImageDestinations: [String]
     public let headings: [MarkdownHeadingInfo]
+    public let tags: [MarkdownParsedTag]
+
+    /// Every use of `tag` in this file. Case is ignored, and `#project` also finds `#project/app`.
+    public func mentions(ofTag tag: String) -> [BacklinkMention] {
+        Self.mentions(ofTag: tag, in: tags, path: path, relativePath: relativePath)
+    }
+
+    public static func mentions(
+        ofTag tag: String, in tags: [MarkdownParsedTag], path: String, relativePath: String
+    ) -> [BacklinkMention] {
+        let wanted = tag.lowercased()
+        let source = URL(fileURLWithPath: path)
+        var lines = Set<Int>()
+        return tags.compactMap { found in
+            let name = found.name.lowercased()
+            // Twice on one line is still one place to go.
+            guard name == wanted || name.hasPrefix(wanted + "/"), lines.insert(found.lineNumber).inserted else { return nil }
+            return BacklinkMention(
+                sourceURL: source, sourceTitle: source.deletingPathExtension().lastPathComponent, relativePath: relativePath,
+                lineNumber: found.lineNumber, snippet: found.snippet, headingAnchor: nil, rangeLocation: found.rangeLocation
+            )
+        }
+    }
 }
 
 /// Thread-safe immutable snapshot used for off-main-thread Markdown link & image rendering.

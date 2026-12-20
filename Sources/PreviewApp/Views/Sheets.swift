@@ -255,14 +255,15 @@ enum NewDocumentType: String, CaseIterable, Identifiable {
     var id: String { rawValue }
 }
 
-struct NewDocumentSheet: View {
-    @Environment(\.dismiss) private var dismiss
-    @Bindable var session: WorkspaceSessionController
+/// Shown in a `SearchPaletteOverlay`, because glass only picks up the document behind it inside the same window.
+struct NewDocumentPanel: View {
+    static let width: CGFloat = 370
+    let session: WorkspaceSessionController
 
     @State private var selectedType: NewDocumentType = .markdown
     @State private var fileName: String = ""
     @State private var pdfStyle: PDFBlankPageStyle = .ruled
-    @FocusState private var isNameFocused: Bool
+    @State private var focusRequest = 0
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -307,19 +308,23 @@ struct NewDocumentSheet: View {
                 }
             }
 
-            TextField(
-                selectedType == .markdown ? "Note name (e.g., Lecture 5)" : "PDF name (e.g., Scratchpad)",
-                text: $fileName
+            // The palettes' field, which takes the keyboard from a PDF or an editor underneath.
+            QuickOpenSearchField(
+                text: $fileName,
+                placeholder: selectedType == .markdown ? "Note name (e.g., Lecture 5)" : "PDF name (e.g., Scratchpad)",
+                focusRequest: focusRequest,
+                isPresented: { session.isNewDocumentPanelPresented },
+                onStep: { _ in },
+                onSubmit: { _ in createAndDismiss() },
+                onCancel: dismiss
             )
-            .textFieldStyle(.roundedBorder)
-            .focused($isNameFocused)
-            .onSubmit {
-                createAndDismiss()
-            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 8)
+            .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
 
             HStack {
                 Spacer()
-                Button("Cancel") { dismiss() }
+                Button("Cancel", action: dismiss)
                     .keyboardShortcut(.cancelAction)
                 Button("Create .\(selectedType.rawValue)") {
                     createAndDismiss()
@@ -328,17 +333,15 @@ struct NewDocumentSheet: View {
             }
         }
         .padding(18)
-        .frame(width: 350)
         .background(NewDocumentTabKeyMonitor {
             selectedType = selectedType == .markdown ? .pdf : .markdown
-            isNameFocused = true
+            focusRequest += 1
         })
         .onAppear {
             selectedType = (session.preferredNewDocumentType == .pdf) ? .pdf : .markdown
             if !session.pendingNewDocumentName.isEmpty {
                 fileName = session.pendingNewDocumentName
             }
-            isNameFocused = true
         }
         .onDisappear {
             session.preferredNewDocumentType = .markdown
@@ -383,7 +386,11 @@ struct NewDocumentSheet: View {
         .buttonStyle(.plain)
     }
 
+    private func dismiss() { session.isNewDocumentPanelPresented = false }
+
     private func createAndDismiss() {
+        // Return can reach both the field and the default button.
+        guard session.isNewDocumentPanelPresented else { return }
         let targetName = fileName.trimmingCharacters(in: .whitespacesAndNewlines)
         let resolvedName = targetName.isEmpty ? "Untitled" : targetName
         dismiss()
@@ -637,7 +644,7 @@ private struct PDFPageStyleLivePreview: View {
                 .foregroundStyle(.secondary)
                 .padding(.horizontal, 8)
                 .padding(.vertical, 3)
-                .background(.thinMaterial, in: Capsule())
+                .glassEffect(.regular, in: Capsule())
         }
     }
 }

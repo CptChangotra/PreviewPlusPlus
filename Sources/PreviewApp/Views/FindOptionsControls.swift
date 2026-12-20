@@ -2,6 +2,7 @@ import PreviewCore
 import SwiftUI
 
 struct FindOptionsControls: View {
+    @Environment(\.chromeTint) private var chromeTint
     @Binding var options: DocumentFindOptions
 
     var body: some View {
@@ -22,7 +23,7 @@ struct FindOptionsControls: View {
                 .frame(minWidth: 22, minHeight: 20)
         }
         .buttonStyle(.borderless)
-        .background(value.wrappedValue ? Color.accentColor.opacity(0.23) : .clear, in: RoundedRectangle(cornerRadius: 4))
+        .background(value.wrappedValue ? chromeTint.opacity(0.23) : .clear, in: RoundedRectangle(cornerRadius: 4))
         .keyboardShortcut(key, modifiers: [.option, .command])
         .accessibilityLabel(label)
         .accessibilityAddTraits(value.wrappedValue ? .isSelected : [])

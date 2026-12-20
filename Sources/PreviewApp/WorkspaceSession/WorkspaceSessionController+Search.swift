@@ -56,7 +56,6 @@ extension WorkspaceSessionController {
         case .filename:
             break
         case .markdown(let range):
-            if tab.kind == .markdown, markdownViewMode(for: tab.id) == .preview { setMarkdownViewMode(.split, for: tab.id) }
             isFindPresented = false
             markdownController(for: tab.id).revealTextMatch(range)
         case .epub(let chapter, let request):
@@ -83,15 +82,22 @@ extension WorkspaceSessionController {
 
     func focusQuickOpen() {
         shortcutGuideEntries = nil
+        isNewDocumentPanelPresented = false
+        isWorkspaceContentSearchPresented = false
         isQuickOpenPresented = true
         quickOpenFocusRequest += 1
     }
 
+    func toggleWorkspaceContentSearch() {
+        isQuickOpenPresented = false
+        isNewDocumentPanelPresented = false
+        isWorkspaceSwitcherPresented = false
+        shortcutGuideEntries = nil
+        isWorkspaceContentSearchPresented.toggle()
+    }
+
     public func openFind() {
         guard let tab = activeTab, [.pdf, .markdown, .text, .rtf, .json, .image].contains(tab.kind) else { return }
-        if tab.kind == .markdown, markdownViewMode(for: tab.id) == .preview {
-            setMarkdownViewMode(.split, for: tab.id)
-        }
         isFindPresented = true
         findFocusRequest += 1
     }

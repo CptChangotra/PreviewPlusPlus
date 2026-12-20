@@ -23,62 +23,52 @@ public struct CodeToken: Sendable, Equatable {
     }
 }
 
-/// Pure-Swift code tokenizer and Ayu MiDas palette provider shared by the editor and HTML preview.
+/// Shared code tokenizer and Ayu Mirage styling.
 public enum CodeSyntaxHighlighter {
-    // MARK: - Ayu MiDas Palette
-
-    /// CSS colors matching the Ayu MiDas scheme (Ayu Dark editor `#0d1017` + Ayu Mirage `#1f2430` chrome + warm gold accents).
     public static let htmlCSS: String = """
         pre {
-            background: #0d1017;
-            color: #cbccc6;
-            border: 1px solid #1f2430;
-            border-radius: 12px;
-            padding: 14px 16px;
+            background: color-mix(in srgb, CanvasText 6%, transparent);
+            color: \(MarkdownPalette.code(nil).css);
+            border-radius: 8px;
+            padding: 16px 18px;
+            font-size: 0.875em;
             overflow-x: auto;
-            margin: 1em 0;
+            margin: 1.25em 0;
         }
         pre code {
             background: transparent;
-            color: #cbccc6;
+            color: inherit;
             padding: 0;
-            font-size: 0.86em;
-            line-height: 1.54;
+            font-size: 1em;
+            line-height: 1.5;
         }
-        .code-comment { color: #636d7a; font-style: italic; }
-        .code-keyword { color: #ff8f40; font-weight: 500; }
-        .code-string { color: #aad94c; }
-        .code-function { color: #ffb454; }
-        .code-type { color: #59c2ff; }
-        .code-number { color: #d2a6ff; }
-        .code-property { color: #f07178; }
-        .code-operator { color: #f29668; }
-        .code-punctuation { color: #8a9199; }
+        .code-comment { font-style: italic; }
+        .code-keyword { font-weight: 600; }
+        \(CodeTokenKind.allCases.map { ".\(cssClass(for: $0)) { color: \(MarkdownPalette.code($0).css); }" }.joined(separator: "\n"))
         .code-block {
             position: relative;
-            margin: 1em 0;
+            margin: 1.25em 0;
         }
         .code-block > pre {
             margin: 0;
-            padding-top: 40px;
         }
         .code-language {
             position: absolute;
-            top: 8px;
-            left: 16px;
+            top: 11px;
+            right: 42px;
             height: 28px;
             display: flex;
             align-items: center;
             font: 500 11.5px/1 -apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif;
             letter-spacing: 0.03em;
-            color: rgba(235, 235, 245, 0.56);
+            color: var(--muted);
             user-select: none;
             pointer-events: none;
         }
         .copy-code {
             appearance: none;
             position: absolute;
-            top: 8px;
+            top: 11px;
             right: 8px;
             display: grid;
             place-items: center;
@@ -88,7 +78,7 @@ public enum CodeSyntaxHighlighter {
             border: none;
             border-radius: 6px;
             background: transparent;
-            color: rgba(235, 235, 245, 0.62);
+            color: var(--muted);
             cursor: pointer;
         }
         .copy-code-icon {
@@ -110,63 +100,26 @@ public enum CodeSyntaxHighlighter {
             white-space: nowrap;
         }
         .copy-code:hover, .copy-code:focus-visible {
-            color: #ebebf5;
-            background: rgba(255, 255, 255, 0.08);
+            color: var(--text);
+            background: var(--code-bg);
         }
-        .copy-code:active { background: rgba(255, 255, 255, 0.15); }
-        .copy-code:focus-visible { outline: 2px solid #74a9c4; outline-offset: 2px; }
+        .copy-code:active { background: var(--border); }
+        .copy-code:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
         @media (prefers-contrast: more) {
-            .copy-code, .code-language { color: white; }
+            .copy-code, .code-language { color: CanvasText; }
         }
         @media print {
             .copy-code, .code-language { display: none; }
-            .code-block > pre { padding-top: 14px; }
-            pre {
-                background: #f5f6f8;
-                color: #1f2430;
-                border-color: #d6dbe2;
-            }
-            pre code { color: #1f2430; }
-            .code-comment { color: #636d7a; }
-            .code-keyword { color: #cf5800; }
-            .code-string { color: #528000; }
-            .code-function { color: #9c6200; }
-            .code-type { color: #0b75c9; }
-            .code-number { color: #7c46c9; }
-            .code-property { color: #c93e45; }
-            .code-operator { color: #b8532a; }
-            .code-punctuation { color: #5c6370; }
         }
         """
 
+    /// Adapts to the drawing appearance.
+    public static func markdownColor(for kind: CodeTokenKind?) -> NSColor {
+        MarkdownPalette.code(kind).color
+    }
+
     public static func nsColor(for kind: CodeTokenKind?, isDarkAppearance: Bool) -> NSColor {
-        if isDarkAppearance {
-            switch kind {
-            case .none: return hexColor(0xC7C9CE)
-            case .comment: return hexColor(0x6E7682)
-            case .string: return hexColor(0x9BB87A)
-            case .keyword: return hexColor(0xD99666)
-            case .function: return hexColor(0xD6B178)
-            case .type: return hexColor(0x7FB0D4)
-            case .number: return hexColor(0xB5A1D6)
-            case .property: return hexColor(0xCC8A8E)
-            case .operatorToken: return hexColor(0xC9967B)
-            case .punctuation: return hexColor(0x8A9199)
-            }
-        } else {
-            switch kind {
-            case .none: return hexColor(0x242936)
-            case .comment: return hexColor(0x6C7680)
-            case .string: return hexColor(0x528000)
-            case .keyword: return hexColor(0xCF5800)
-            case .function: return hexColor(0xA86900)
-            case .type: return hexColor(0x0B75C9)
-            case .number: return hexColor(0x7C46C9)
-            case .property: return hexColor(0xC93E45)
-            case .operatorToken: return hexColor(0xC25D30)
-            case .punctuation: return hexColor(0x5C6370)
-            }
-        }
+        MarkdownPalette.code(kind).resolved(isDark: isDarkAppearance)
     }
 
     public static func codeBlockBackgroundNSColor(isDarkAppearance: Bool) -> NSColor {

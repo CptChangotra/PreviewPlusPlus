@@ -32,6 +32,7 @@ enum SideIslandOverlay {
 extension WorkspaceSessionController {
     public func toggleLeftSidebar() {
         isSidebarInteractionActive = false
+        isSidebarFocused = false
         if isFullScreen {
             leftSidebarOverlay.toggle()
             return
@@ -40,14 +41,44 @@ extension WorkspaceSessionController {
         saveUIState()
     }
 
-    public func toggleRightInspector() {
+    var isRightIslandOpen: Bool {
+        isFullScreen ? rightInspectorOverlay.isVisible : uiState.isRightInspectorVisible
+    }
+
+    func setRightIslandOpen(_ isOpen: Bool) {
         isSidebarInteractionActive = false
-        if isFullScreen {
-            rightInspectorOverlay.toggle()
+        rightInspectorOverlay = isFullScreen && isOpen ? .pinned : .hidden
+        guard !isFullScreen, uiState.isRightInspectorVisible != isOpen else { return }
+        uiState.isRightInspectorVisible = isOpen
+        saveUIState()
+    }
+
+    /// Opens or closes the right island with whatever it showed last: the tools or the terminal.
+    public func toggleRightInspector() {
+        let showsTerminal = rightIslandShowsTerminal
+        if isRightIslandOpen {
+            setRightIslandOpen(false)
+            if showsTerminal { returnFocusFromTerminal() }
+        } else if showsTerminal {
+            showTerminal()
+        } else {
+            setRightIslandOpen(true)
+        }
+    }
+
+    var areToolsVisible: Bool { isRightIslandOpen && !rightIslandShowsTerminal }
+
+    /// The pencil: shows the tools in the right island, or closes it when they are already there.
+    func toggleTools() {
+        if areToolsVisible {
+            setRightIslandOpen(false)
             return
         }
-        uiState.isRightInspectorVisible.toggle()
-        saveUIState()
+        if rightIslandShowsTerminal {
+            returnFocusFromTerminal()
+            terminalPanel.isVisible = false
+        }
+        setRightIslandOpen(true)
     }
 
     public func setTagFilter(_ tag: DocumentTag?) {
@@ -86,16 +117,12 @@ extension WorkspaceSessionController {
     }
 
     public func updateLeftSidebarScrollOffset(_ offsetY: Double) {
-        let clamped = max(0, offsetY)
-        guard abs(uiState.leftScrollOffsetY - clamped) > 1.0 else { return }
-        uiState.leftScrollOffsetY = clamped
+        guard recordScrollOffset(offsetY, at: \.leftScrollOffsetY) else { return }
         scheduleUIStateSave()
     }
 
     public func updateRightInspectorScrollOffset(_ offsetY: Double) {
-        let clamped = max(0, offsetY)
-        guard abs(uiState.rightScrollOffsetY - clamped) > 1.0 else { return }
-        uiState.rightScrollOffsetY = clamped
+        guard recordScrollOffset(offsetY, at: \.rightScrollOffsetY) else { return }
         scheduleUIStateSave()
     }
 
@@ -119,21 +146,37 @@ extension WorkspaceSessionController {
         lastSelectedSidebarPath = paths.last
     }
 
-    func visibleSidebarNodePaths() -> [String] {
-        var result: [String] = []
-        func walk(_ nodes: [FileTreeNode]) {
+    var activeSidebarPath: String? {
+        activeTab.map { $0.fileURL.standardizedFileURL.path }
+    }
+
+    struct VisibleSidebarRow: Identifiable {
+        let node: FileTreeNode
+        let depth: Int
+        var id: String { node.id }
+    }
+
+    // One LazyVStack child per visible node. Nesting a whole expanded directory
+    // in a VStack caused SwiftUI to instantiate every descendant at once.
+    func visibleSidebarRows() -> [VisibleSidebarRow] {
+        let expanded = expandedFolderPaths
+        let showAll = uiState.activeTagFilter != nil
+        var rows: [VisibleSidebarRow] = []
+        func walk(_ nodes: [FileTreeNode], depth: Int) {
             for node in nodes where node.isDirectory {
-                result.append(node.url.standardizedFileURL.path)
-                if isFolderExpanded(node.url) {
-                    walk(node.children)
-                }
+                rows.append(VisibleSidebarRow(node: node, depth: depth))
+                if showAll || expanded.contains(node.id) { walk(node.children, depth: depth + 1) }
             }
             for node in nodes where !node.isDirectory {
-                result.append(node.url.standardizedFileURL.path)
+                rows.append(VisibleSidebarRow(node: node, depth: depth))
             }
         }
-        walk(fileTree)
-        return result
+        walk(fileTree, depth: 0)
+        return rows
+    }
+
+    func visibleSidebarNodePaths() -> [String] {
+        visibleSidebarRows().map(\.id)
     }
 
     func handleSidebarSelectionClick(for node: FileTreeNode, modifiers: NSEvent.ModifierFlags) {

@@ -25,7 +25,7 @@ struct TabSwitcherOverlayView: View {
 
     var body: some View {
         ZStack {
-            Color.black.opacity(0.24)
+            Color.black.opacity(0.22)
                 .ignoresSafeArea()
                 .onTapGesture {
                     session.cancelTabSwitcher()
@@ -50,25 +50,22 @@ struct TabSwitcherOverlayView: View {
 
                 Divider().opacity(0.45)
 
-                HStack(spacing: 16) {
-                    hintPill(keys: "⌃Tab", label: "Next")
-                    hintPill(keys: "⌃⇧Tab", label: "Previous")
-                    hintPill(keys: "Release ⌃", label: "Open")
+                HStack(spacing: 14) {
+                    PaletteHint(keys: "⌃Tab", label: "Next")
+                    PaletteHint(keys: "⌃⇧Tab", label: "Previous")
+                    PaletteHint(keys: "Release ⌃", label: "Open")
+                    PaletteHint(keys: "W", label: "Close Tab")
+                    PaletteHint(keys: "S", label: "Split")
                     Spacer()
-                    hintPill(keys: "Esc", label: "Cancel")
+                    PaletteHint(keys: "Esc", label: "Cancel")
                 }
-                .padding(.horizontal, 14)
-                .padding(.vertical, 8)
-                .background(Color.primary.opacity(0.03))
+                .padding(.horizontal, 12)
+                .padding(.vertical, 7)
             }
             .frame(width: 680)
-            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-            .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .strokeBorder(AppSurfaceColors.islandBorderStroke, lineWidth: 1)
-            )
-            .shadow(color: .black.opacity(0.32), radius: 24, y: 12)
+            // The same glass as quick open, search and the shortcut guide.
+            .modifier(SearchPaletteSurface())
+            .shadow(color: .black.opacity(0.24), radius: 28, y: 12)
         }
         .task(id: selectedTab?.id) {
             guard let tab = selectedTab, preview?.id != tab.id else { return }
@@ -131,11 +128,7 @@ struct TabSwitcherOverlayView: View {
                             .padding(.vertical, 7)
                             .background(
                                 RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                    .fill(isSelected ? session.headerColor.swiftUIColor.opacity(0.20) : Color.clear)
-                            )
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                    .strokeBorder(isSelected ? session.headerColor.swiftUIColor.opacity(0.45) : Color.clear, lineWidth: 1)
+                                    .fill(isSelected ? session.headerColor.swiftUIColor.opacity(0.16) : Color.clear)
                             )
                             .contentShape(Rectangle())
                         }
@@ -201,8 +194,6 @@ struct TabSwitcherOverlayView: View {
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .padding(14)
                     }
-                    .background(Color.primary.opacity(0.03), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                    .padding(12)
 
                 case .image:
                     if let preview, preview.id == tab.id {
@@ -251,19 +242,6 @@ struct TabSwitcherOverlayView: View {
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-        }
-    }
-
-    private func hintPill(keys: String, label: String) -> some View {
-        HStack(spacing: 5) {
-            Text(keys)
-                .font(.system(size: 10, weight: .semibold, design: .rounded))
-                .padding(.horizontal, 6)
-                .padding(.vertical, 2)
-                .background(Color.primary.opacity(0.10), in: RoundedRectangle(cornerRadius: 4, style: .continuous))
-            Text(label)
-                .font(.caption2)
-                .foregroundStyle(.secondary)
         }
     }
 

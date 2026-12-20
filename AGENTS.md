@@ -1,6 +1,6 @@
 # AGENTS.md — Engineering Guide for Preview++
 
-This repository implements **Preview++**, a native macOS **26.0+ (Tahoe)** PDF annotator, Markdown/LaTeX workspace, EPUB reader, image viewer, and `ppp` CLI built with **Swift 6.2** and **zero third-party Swift package dependencies**.
+This repository implements **Preview++**, a native macOS **26.0+ (Tahoe)** PDF annotator, Markdown/LaTeX workspace, EPUB reader, image viewer, and `ppp` CLI built in native **Swift 6.2**.
 
 Our job is to **make the user's life simpler**—that is one of our highest priorities alongside **staying all-native** and **staying fast**. All coding agents and human contributors should follow the same engineering model described here.
 
@@ -15,8 +15,8 @@ Our job is to **make the user's life simpler**—that is one of our highest prio
 - Design every feature, fix, and interaction to remove friction and cognitive load from the user's reading, annotation, and note-taking workflow.
 - Prefer smart defaults, obvious behavior, and fewer steps over extra settings, modal dialogs, or cluttered UI. If a change makes the interface noisier or forces the user to think harder, simplify it.
 
-### 1.2 All Native, Zero Third-Party Swift Dependencies
-- Keep `dependencies: []` in [Package.swift](Package.swift). Do not add external SwiftPM packages, Electron/Node/Python runtime dependencies, or remote CDNs.
+### 1.2 All Native Swift
+- Apple's `swift-markdown` is the only package in [Package.swift](Package.swift). You may add other SwiftPM packages with the user's permission. Electron/Node/Python runtimes, or remote CDNs are not permitted. The goal is to stay native.
 - Build on native Apple frameworks: `SwiftUI`, `AppKit`, `PDFKit`, `CoreGraphics`, `WebKit`, `Vision`, `ImageIO`, `CryptoKit`, `UniformTypeIdentifiers`, `CoreServices` (`FSEvents`), `SQLite3`, `Quartz`, `Observation`, and `Synchronization`.
 - The only bundled third-party assets are the offline JS renderers in `Sources/PreviewMarkdown/Resources/` (`mermaid.min.js` and `mathjax-tex-svg.js`, alongside their license files). Keep rendering 100% offline.
 

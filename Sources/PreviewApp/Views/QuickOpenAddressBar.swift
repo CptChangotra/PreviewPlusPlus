@@ -348,18 +348,7 @@ struct QuickOpenAddressBar: View {
         .contentShape(Rectangle())
     }
 
-    private func hint(_ keys: String, _ label: String) -> some View {
-        HStack(spacing: 4) {
-            Text(keys)
-                .font(.caption2.monospaced().weight(.medium))
-                .padding(.horizontal, 5)
-                .padding(.vertical, 1.5)
-                .background(Color.primary.opacity(0.07), in: RoundedRectangle(cornerRadius: 4))
-            Text(label)
-                .font(.caption2)
-                .foregroundStyle(.secondary)
-        }
-    }
+    private func hint(_ keys: String, _ label: String) -> some View { PaletteHint(keys: keys, label: label) }
 
     private func openSelected(inSplit: Bool, inNewTab: Bool = true) {
         let list = results

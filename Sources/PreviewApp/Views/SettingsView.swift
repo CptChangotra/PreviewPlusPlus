@@ -1,5 +1,7 @@
 import AppKit
+import PreviewAI
 import PreviewCore
+import PreviewMarkdown
 import PreviewPDF
 import SwiftUI
 
@@ -54,10 +56,38 @@ struct PreferencesSettingsView: View {
 }
 
 private struct MarkdownSettingsTab: View {
+    @AppStorage("markdown.family") private var family = "System"
+    @AppStorage("markdown.size") private var size = 16.0
+    @AppStorage("markdown.width") private var width = 700.0
+    @AppStorage("markdown.strictBreaks") private var strict = false
+    @AppStorage("markdown.spelling") private var spelling = false
+    @AppStorage(MarkdownLineNumbers.key) private var lineNumbers = MarkdownLineNumbers.off
+    @AppStorage("markdown.vim") private var vim = false
+    @AppStorage("markdown.title") private var title = true
+    @AppStorage("markdown.breadcrumb") private var breadcrumb = true
+    @AppStorage("markdown.status") private var status = true
     @Environment(AppCoordinator.self) private var coordinator
 
     var body: some View {
         Form {
+            Section("Editor") {
+                Picker("Body font", selection: $family) {
+                    ForEach(["System", "New York", "Monospace"], id: \.self) { Text($0) }
+                }
+                Slider(value: $size, in: 12...24, step: 1) { Text("Size (\(Int(size)) pt)") }
+                Slider(value: $width, in: 480...1100, step: 10) { Text("Readable width (\(Int(width)) pt)") }
+                Toggle("Strict line breaks", isOn: $strict)
+                Toggle("Check spelling while typing", isOn: $spelling)
+                Picker("Line numbers", selection: $lineNumbers) {
+                    ForEach(MarkdownLineNumbers.allCases, id: \.self) { Text($0.title).tag($0) }
+                }
+                .help("Hybrid shows the current line's number and counts the other lines from it.")
+                Toggle("Vim motions", isOn: $vim)
+                    .help("For notes, text, RTF and JSON files. The same keys scroll PDFs, books and images, and move between panes. ⌘K lists every key.")
+                Toggle("Show inline title", isOn: $title)
+                Toggle("Show breadcrumb", isOn: $breadcrumb)
+                Toggle("Show status bar", isOn: $status)
+            }
             Section("Pasted Images") {
                 Picker(
                     "Image paste folder",
@@ -548,7 +578,7 @@ private struct PanelsAndViewsSettingsTab: View {
             }
 
             Section("Appearance") {
-                Picker("PDF Page Appearance", selection: $pdfPageAppearance) {
+                Picker("Default PDF Page Appearance", selection: $pdfPageAppearance) {
                     ForEach(PDFPageAppearance.allCases) { appearance in
                         Text(appearance.title).tag(appearance)
                     }
@@ -568,15 +598,21 @@ private struct PanelsAndViewsSettingsTab: View {
             }
 
             Section("AI Features") {
-                VStack(alignment: .leading, spacing: 4) {
-                    Toggle("Enable AI Features", isOn: .constant(false))
-                        .disabled(true)
-                        .foregroundStyle(.secondary)
-                    Text("coming soon! let vaasu know you want it!")
-                        .font(.caption)
-                        .foregroundStyle(.tertiary)
+                Toggle("Enable AI Features", isOn: Binding(
+                    get: { coordinator.appSettings.isAIEnabled },
+                    set: { coordinator.setAskEnabled($0) }
+                ))
+                if coordinator.appSettings.isAIEnabled {
+                    Picker("Ask opens", selection: Binding(
+                        get: { coordinator.askProvider ?? .chatGPT },
+                        set: { coordinator.chooseAskProvider($0) }
+                    )) {
+                        ForEach(AskProvider.allCases) { provider in Text(provider.displayName).tag(provider) }
+                    }
                 }
-                .opacity(0.65)
+                Text("Ask copies your document, or the chapter if it is long, together with the text you selected, and opens the site in your browser. Nothing is sent until you paste it.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
             }
 
             Section {
@@ -672,11 +708,11 @@ struct AboutPreviewSectionView: View {
     @Environment(\.colorScheme) private var colorScheme
 
     private var appVersion: String {
-        (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "1.4.0"
+        (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "2.0"
     }
 
     private var buildNumber: String {
-        (Bundle.main.infoDictionary?["CFBundleVersion"] as? String) ?? "4"
+        (Bundle.main.infoDictionary?["CFBundleVersion"] as? String) ?? "1"
     }
 
     private var resolvedAppIcon: NSImage? {

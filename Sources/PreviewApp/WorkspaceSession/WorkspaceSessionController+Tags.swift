@@ -28,10 +28,12 @@ extension WorkspaceSessionController {
         } else {
             tagsByPath[normalized] = tag
         }
-        if let group = activeGroup {
-            try? coordinator.store.setGroupTag(tag, for: normalized, in: group.id)
-        } else {
-            try? coordinator.store.setTag(tag, for: normalized, in: workspace.id)
+        coordinator.saveOrWarn("Could not save the tag for \(source.lastPathComponent).", in: self) {
+            if let group = activeGroup {
+                try coordinator.store.setGroupTag(tag, for: normalized, in: group.id)
+            } else {
+                try coordinator.store.setTag(tag, for: normalized, in: workspace.id)
+            }
         }
         refreshFileTree()
     }

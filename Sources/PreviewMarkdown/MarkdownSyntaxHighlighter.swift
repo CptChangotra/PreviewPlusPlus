@@ -1,17 +1,72 @@
 import AppKit
 import Foundation
+import PreviewCore
 
 extension NSAttributedString.Key {
     static let markdownCodeBlock = Self("PreviewPlusPlus.MarkdownCodeBlock")
+    static let markdownCodeLanguage = Self("PreviewPlusPlus.MarkdownCodeLanguage")
     static let markdownMathBlock = Self("PreviewPlusPlus.MarkdownMathBlock")
     static let markdownBlockquote = Self("PreviewPlusPlus.MarkdownBlockquote")
     static let markdownInlineBackground = Self("PreviewPlusPlus.MarkdownInlineBackground")
+    static let markdownHorizontalRule = Self("PreviewPlusPlus.MarkdownHorizontalRule")
+}
+
+/// Spacing shared by every filled block in the editor. The fill is inset by `margin`
+/// from the block's line fragments, leaving `padding` between its edge and the text.
+enum MarkdownBlockMetrics {
+    static let margin: CGFloat = 8
+    static let padding: CGFloat = 14
+    static let inset: CGFloat = 18
+    static let quoteIndent: CGFloat = 20
+    static let chipPadding: CGFloat = 3
+    /// Padding inside a chip's trailing edge plus the gap after it.
+    static let chipGap: CGFloat = 5
+
+    static func fence(_ height: CGFloat) -> NSParagraphStyle {
+        let style = NSMutableParagraphStyle()
+        style.minimumLineHeight = height + margin
+        style.maximumLineHeight = height + margin
+        return style
+    }
+
+    @MainActor
+    static func pad(_ storage: NSTextStorage, range: NSRange, lineHeight: CGFloat, collapsedFences: Bool) {
+        let style = NSMutableParagraphStyle()
+        style.minimumLineHeight = lineHeight
+        style.firstLineHeadIndent = inset
+        style.headIndent = inset
+        style.tailIndent = -inset
+        storage.addAttribute(.paragraphStyle, value: style, range: range)
+        guard !collapsedFences else { return }
+        let ns = storage.string as NSString
+        let first = NSIntersectionRange(ns.lineRange(for: NSRange(location: range.location, length: 0)), range)
+        let last = NSIntersectionRange(ns.lineRange(for: NSRange(location: max(range.location, range.upperBound - 1), length: 0)), range)
+        let top = style.mutableCopy() as! NSMutableParagraphStyle
+        top.paragraphSpacingBefore = margin + padding
+        if NSEqualRanges(first, last) { top.paragraphSpacing = margin + padding }
+        storage.addAttribute(.paragraphStyle, value: top, range: first)
+        guard !NSEqualRanges(first, last) else { return }
+        let bottom = style.mutableCopy() as! NSMutableParagraphStyle
+        bottom.paragraphSpacing = margin + padding
+        storage.addAttribute(.paragraphStyle, value: bottom, range: last)
+    }
+}
+
+/// Controls how `MarkdownSyntaxHighlighter` renders syntax markers and styling.
+public enum MarkdownEditorHighlightMode: String, Sendable, Equatable {
+    /// Editor-only live preview: hides Markdown syntax markers when the cursor is outside
+    /// each element and reveals them when the cursor enters or overlaps it.
+    case livePreview
+    /// Split-pane raw source mode: keeps all Markdown syntax visible in monospace with
+    /// VS Code-inspired syntax coloring.
+    case rawSource
 }
 
 public enum MarkdownTokenKind: String, Sendable {
     case heading1
     case heading2
     case heading3OrMore
+    case boldItalic
     case bold
     case italic
     case strikethrough
@@ -21,12 +76,17 @@ public enum MarkdownTokenKind: String, Sendable {
     case listMarker
     case checkbox
     case link
+    case image
     case wikilink
     case highlight
     case tag
     case callout
     case horizontalRule
     case math
+    case footnote
+    case htmlTag
+    case htmlComment
+    case escape
 }
 
 public struct MarkdownToken: Sendable, Equatable {
@@ -44,38 +104,45 @@ public final class MarkdownSyntaxHighlighter: @unchecked Sendable {
     private struct CompiledRule {
         let kind: MarkdownTokenKind
         let regex: NSRegularExpression
+        let isLineLevel: Bool
     }
 
     private let rules: [CompiledRule]
+    private let inlineCodeRegex: NSRegularExpression?
 
     public init() {
-        let specs: [(MarkdownTokenKind, String, NSRegularExpression.Options)] = [
-            (.heading1, #"^#\s+.*$"#, [.anchorsMatchLines]),
-            (.heading2, #"^##\s+.*$"#, [.anchorsMatchLines]),
-            (.heading3OrMore, #"^#{3,6}\s+.*$"#, [.anchorsMatchLines]),
-            (.horizontalRule, #"^([-*_]){3,}\s*$"#, [.anchorsMatchLines]),
-            (.blockquote, #"^>\s?.*$"#, [.anchorsMatchLines]),
-            (.callout, #"^>\s?\[![A-Za-z]+\].*$"#, [.anchorsMatchLines]),
-            (.checkbox, #"^\s*[-*]\s+\[[ xX]\]"#, [.anchorsMatchLines]),
-            (.listMarker, #"^\s*(?:[-*]|\d+\.)\s+"#, [.anchorsMatchLines]),
-            (.inlineCode, #"(?<!`)(`+)(?!`)(.+?)(?<!`)\1(?!`)"#, []),
-            (.bold, #"\*\*[^*\n]+\*\*|__[^_\n]+__"#, []),
-            (.italic, #"(?<!\*)\*(?!\*)[^*\n]+(?<!\*)\*(?!\*)"#, []),
-            (.highlight, "==[^=\\n]+==", []),
-            (.strikethrough, #"~~[^~\n]+~~"#, []),
-            (.wikilink, #"\[\[[^\]\n]+\]\]"#, []),
-            (.tag, #"(?<!\S)#[A-Za-z][A-Za-z0-9_/-]*"#, []),
-            (.link, #"\[[^\]\n]+\]\([^\)\n]+\)"#, []),
-            (.math, #"\$\$[\s\S]*?\$\$|\$[^$\n]+\$"#, [])
+        let specs: [(MarkdownTokenKind, String, NSRegularExpression.Options, Bool)] = [
+            (.heading1, #"^#\s+.*$"#, [.anchorsMatchLines], true),
+            (.heading2, #"^##\s+.*$"#, [.anchorsMatchLines], true),
+            (.heading3OrMore, #"^#{3,6}\s+.*$"#, [.anchorsMatchLines], true),
+            (.horizontalRule, #"^([-*_]){3,}\s*$"#, [.anchorsMatchLines], true),
+            (.blockquote, #"^>\s?.*$"#, [.anchorsMatchLines], true),
+            (.callout, #"^>\s?\[![A-Za-z]+\].*$"#, [.anchorsMatchLines], true),
+            (.checkbox, #"^[ \t]*[-*+][ \t]+\[[ xX]\]"#, [.anchorsMatchLines], true),
+            (.listMarker, #"^[ \t]*(?:[-*+]|\d+\.)[ \t]+"#, [.anchorsMatchLines], true),
+            (.highlight, "==[^=\\n]+==", [], false),
+            (.image, #"!\[[^\]\n]*\]\([^\)\n]+\)|!\[\[[^\]\n]+\]\]"#, [], false),
+            (.wikilink, #"(?<!\!)\[\[[^\]\n]+\]\]"#, [], false),
+            (.tag, WorkspaceLinkParser.tagPattern, [], false),
+            (.link, #"(?<!\!)\[[^\]\n]+\]\([^\)\n]+\)"#, [], false),
+            (.footnote, #"\[\^[^\]\n]+\]"#, [], false),
+            (.math, #"\$\$[\s\S]*?\$\$|\$(?:[^\s$\n][^$\n]*?[^\s$\n]|[^\s$\n])\$"#, [], false),
+            (.htmlTag, #"</?[A-Za-z][A-Za-z0-9:-]*(?:\s+[^>\n]*)?>"#, [], false),
+            (.htmlComment, #"<!--[\s\S]*?-->"#, [], false)
         ]
 
-        self.rules = specs.compactMap { kind, pattern, options in
+        self.inlineCodeRegex = try? NSRegularExpression(pattern: #"(?<!`)(`+)(?!`)(.+?)(?<!`)\1(?!`)"#, options: [])
+        self.rules = specs.compactMap { kind, pattern, options, isLineLevel in
             guard let regex = try? NSRegularExpression(pattern: pattern, options: options) else { return nil }
-            return CompiledRule(kind: kind, regex: regex)
+            return CompiledRule(kind: kind, regex: regex, isLineLevel: isLineLevel)
         }
     }
 
     private static let latexCommandRegex = try? NSRegularExpression(pattern: #"\\[A-Za-z@]+"#, options: [])
+    private static let escapeRegex = try? NSRegularExpression(pattern: #"\\[!-/:-@\[-`{-~]"#)
+    private static let identifiers = try? NSRegularExpression(
+        pattern: #"[\p{L}\p{N}_]+(?:[./_-][\p{L}\p{N}_]+)+|[\p{L}]*\d[\p{L}\p{N}]*|\p{L}*\p{Ll}\p{Lu}\p{L}*"#
+    )
     private static let urlRegex = try? NSRegularExpression(pattern: #"https?://[^\s\)\]>]+"#, options: [])
 
     /// Returns character ranges (LaTeX commands like `\chevron`, math blocks, code blocks, wikilinks, URLs)
@@ -86,6 +153,11 @@ public final class MarkdownSyntaxHighlighter: @unchecked Sendable {
 
         var ranges = tokenize(text).compactMap { token -> NSRange? in
             switch token.kind {
+            case .link:
+                let link = (text as NSString).substring(with: token.range) as NSString
+                let split = link.range(of: "](")
+                guard split.location != NSNotFound else { return token.range }
+                return NSRange(location: token.range.location + split.upperBound, length: link.length - split.upperBound)
             case .math, .inlineCode, .fencedCodeBlock, .wikilink:
                 return token.range
             default:
@@ -93,6 +165,10 @@ public final class MarkdownSyntaxHighlighter: @unchecked Sendable {
             }
         }
 
+        if let yaml = MarkdownFrontMatter.range(in: text) { ranges.append(yaml) }
+        Self.identifiers?.enumerateMatches(in: text, range: fullRange) { match, _, _ in
+            if let match { ranges.append(match.range) }
+        }
         Self.latexCommandRegex?.enumerateMatches(in: text, options: [], range: fullRange) { match, _, _ in
             if let match { ranges.append(match.range) }
         }
@@ -209,17 +285,68 @@ public final class MarkdownSyntaxHighlighter: @unchecked Sendable {
         let codeBlockRanges = scanCodeBlockRanges(in: text)
         var tokens = codeBlockRanges.map { MarkdownToken(kind: .fencedCodeBlock, range: $0) }
 
+        var inlineCodeRanges: [NSRange] = []
+        inlineCodeRegex?.enumerateMatches(in: text, options: [], range: fullRange) { match, _, _ in
+            guard let match else { return }
+            let range = match.range
+            if !codeBlockRanges.contains(where: { NSIntersectionRange($0, range).length > 0 }) {
+                inlineCodeRanges.append(range)
+            }
+        }
+
+        var protectedInlineRanges = inlineCodeRanges
+        var deferredInlineTokens: [MarkdownToken] = []
+
         for rule in rules {
             rule.regex.enumerateMatches(in: text, options: [], range: fullRange) { match, _, _ in
                 guard let match else { return }
                 let range = match.range
-                let insideCodeBlock = codeBlockRanges.contains { NSIntersectionRange($0, range).length > 0 }
-                if !insideCodeBlock {
+                if codeBlockRanges.contains(where: { NSIntersectionRange($0, range).length > 0 }) {
+                    return
+                }
+                if !rule.isLineLevel && rule.kind != .math && rule.kind != .htmlComment {
+                    if isBlockedByProtectedRange(range, protectedRanges: protectedInlineRanges) {
+                        return
+                    }
+                }
+                if rule.kind == .math || rule.kind == .htmlComment {
+                    if inlineCodeRanges.contains(where: { NSIntersectionRange($0, range).length > 0 }) {
+                        return
+                    }
+                    protectedInlineRanges.append(range)
+                    deferredInlineTokens.append(MarkdownToken(kind: rule.kind, range: range))
+                } else {
                     tokens.append(MarkdownToken(kind: rule.kind, range: range))
                 }
             }
         }
+
+        for token in MarkdownStructure.parse(text).emphasis
+            where !isBlockedByProtectedRange(token.range, protectedRanges: protectedInlineRanges)
+                && !codeBlockRanges.contains(where: { NSIntersectionRange($0, token.range).length > 0 }) {
+            tokens.append(token)
+        }
+        // A backslash that keeps a character literal, as in `A\*`.
+        Self.escapeRegex?.enumerateMatches(in: text, range: fullRange) { match, _, _ in
+            guard let range = match?.range,
+                  !isBlockedByProtectedRange(range, protectedRanges: protectedInlineRanges),
+                  !codeBlockRanges.contains(where: { NSIntersectionRange($0, range).length > 0 }) else { return }
+            tokens.append(MarkdownToken(kind: .escape, range: range))
+        }
+        tokens.append(contentsOf: deferredInlineTokens)
+        tokens.append(contentsOf: inlineCodeRanges.map { MarkdownToken(kind: .inlineCode, range: $0) })
         return tokens
+    }
+
+    private func isBlockedByProtectedRange(_ range: NSRange, protectedRanges: [NSRange]) -> Bool {
+        for protected in protectedRanges {
+            guard NSIntersectionRange(protected, range).length > 0 else { continue }
+            let rangeWrapsProtected = range.location < protected.location && range.upperBound > protected.upperBound
+            if !rangeWrapsProtected {
+                return true
+            }
+        }
+        return false
     }
 
     @MainActor
@@ -227,75 +354,156 @@ public final class MarkdownSyntaxHighlighter: @unchecked Sendable {
         to textStorage: NSTextStorage,
         baseFont: NSFont = .monospacedSystemFont(ofSize: 14, weight: .regular),
         cursorLocation: Int? = nil,
+        selectedRange: NSRange? = nil,
+        otherSelections: [NSRange] = [],
         isDarkAppearance: Bool = true,
-        roundedCodeBlocks: Bool = false
+        roundedCodeBlocks: Bool = false,
+        mode: MarkdownEditorHighlightMode = .livePreview,
+        parsedTokens: [MarkdownToken]? = nil
     ) {
         let text = textStorage.string
         let fullRange = NSRange(location: 0, length: (text as NSString).length)
         guard fullRange.length > 0 else { return }
 
         let paragraphStyle = NSMutableParagraphStyle()
-        paragraphStyle.lineHeightMultiple = 1.35
-
-        let baseColor = NSColor.labelColor
-        let mutedColor = NSColor.secondaryLabelColor
-        let accentBlue = NSColor.systemBlue
-        let sageGreen = NSColor(calibratedRed: 0.32, green: 0.58, blue: 0.44, alpha: 1.0)
-        let warmAmber = NSColor(calibratedRed: 0.75, green: 0.52, blue: 0.24, alpha: 1.0)
-        let codeBackground = roundedCodeBlocks
-            ? NSColor(calibratedWhite: isDarkAppearance ? 1 : 0, alpha: 0.065)
-            : NSColor.quaternaryLabelColor.withAlphaComponent(0.14)
-        let inlineBackground: NSAttributedString.Key = roundedCodeBlocks ? .markdownInlineBackground : .backgroundColor
-        let highlightBackground = NSColor.systemYellow.withAlphaComponent(0.30)
+        paragraphStyle.minimumLineHeight = baseFont.pointSize * 1.5
 
         textStorage.beginEditing()
         textStorage.setAttributes([
             .font: baseFont,
-            .foregroundColor: baseColor,
+            .foregroundColor: NSColor.labelColor.withAlphaComponent(0.87),
             .paragraphStyle: paragraphStyle
         ], range: fullRange)
 
-        let monoFont = NSFont.monospacedSystemFont(ofSize: max(12, baseFont.pointSize - 0.5), weight: .regular)
-        let hiddenSyntaxFont = NSFont.systemFont(ofSize: 1)
-        let tokens = tokenize(text)
+        let tokens = parsedTokens ?? tokenize(text)
+        switch mode {
+        case .livePreview:
+            applyLivePreviewHighlighting(
+                tokens: tokens,
+                to: textStorage,
+                text: text,
+                baseFont: baseFont,
+                cursorLocation: cursorLocation,
+                selectedRange: selectedRange,
+                otherSelections: otherSelections,
+                isDarkAppearance: isDarkAppearance,
+                roundedCodeBlocks: roundedCodeBlocks
+            )
+        case .rawSource:
+            applyRawSourceHighlighting(
+                tokens: tokens,
+                to: textStorage,
+                text: text,
+                baseFont: baseFont,
+                isDarkAppearance: isDarkAppearance,
+                roundedCodeBlocks: roundedCodeBlocks
+            )
+        }
 
+        textStorage.endEditing()
+    }
+
+    private func isCursorInside(tokenRange: NSRange, cursorLocation: Int?, selectedRange: NSRange?) -> Bool {
+        if let sel = selectedRange, sel.location != NSNotFound {
+            return sel.location <= tokenRange.upperBound && sel.upperBound >= tokenRange.location
+        }
+        guard let loc = cursorLocation else { return true }
+        return loc >= tokenRange.location && loc <= tokenRange.upperBound
+    }
+
+    @MainActor
+    private func applyLivePreviewHighlighting(
+        tokens: [MarkdownToken],
+        to textStorage: NSTextStorage,
+        text: String,
+        baseFont: NSFont,
+        cursorLocation: Int?,
+        selectedRange: NSRange?,
+        otherSelections: [NSRange],
+        isDarkAppearance: Bool,
+        roundedCodeBlocks: Bool
+    ) {
+        let ns = text as NSString
+        let baseColor = NSColor.labelColor
+        let mutedColor = NSColor.secondaryLabelColor
+        let linkColor = MarkdownPalette.link
+        let softUnderline = linkColor.withAlphaComponent(0.4)
+        let codeColor = NSColor.labelColor
+        let markerColor = NSColor.labelColor.withAlphaComponent(NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast ? 0.8 : 0.5)
+        let commentColor = CodeSyntaxHighlighter.markdownColor(for: .comment)
+        let codeBackground = roundedCodeBlocks
+            ? NSColor(calibratedWhite: isDarkAppearance ? 1 : 0, alpha: 0.08)
+            : NSColor.quaternaryLabelColor.withAlphaComponent(0.14)
+        let inlineBackground: NSAttributedString.Key = roundedCodeBlocks ? .markdownInlineBackground : .backgroundColor
+        let highlightBackground = linkColor.withAlphaComponent(0.22)
+
+        let monoFont = NSFont.monospacedSystemFont(ofSize: baseFont.pointSize * 0.875, weight: .regular)
+        let boldFont = NSFontManager.shared.convert(baseFont, toHaveTrait: .boldFontMask)
+        let italicDescriptor = baseFont.fontDescriptor.withSymbolicTraits(.italic)
+        let italicFont = NSFont(descriptor: italicDescriptor, size: baseFont.pointSize) ?? baseFont
+        let boldItalicDescriptor = boldFont.fontDescriptor.withSymbolicTraits(.italic)
+        let boldItalicFont = NSFont(descriptor: boldItalicDescriptor, size: baseFont.pointSize) ?? boldFont
+        let hiddenSyntaxFont = NSFont.systemFont(ofSize: 1)
+
+        let collapsedLineStyle = NSMutableParagraphStyle()
+        collapsedLineStyle.minimumLineHeight = 0
+        collapsedLineStyle.maximumLineHeight = 1
+        collapsedLineStyle.lineHeightMultiple = 1.0
+        collapsedLineStyle.lineSpacing = 0
+        collapsedLineStyle.paragraphSpacing = 0
+        collapsedLineStyle.paragraphSpacingBefore = 0
+
+        // Consecutive `>` lines share one uninterrupted bar.
+        var quoteStart = 0
+        var quoteEnd = -2
         for token in tokens {
-            let cursorInside = cursorLocation.map { loc in
-                loc >= token.range.location && loc <= token.range.upperBound
-            } ?? true
+            let cursorInside = isCursorInside(tokenRange: token.range, cursorLocation: cursorLocation, selectedRange: selectedRange)
+                || otherSelections.contains { isCursorInside(tokenRange: token.range, cursorLocation: nil, selectedRange: $0) }
 
             switch token.kind {
-            case .heading1:
+            case .heading1, .heading2, .heading3OrMore:
+                let level = min(6, max(1, ns.substring(with: token.range).prefix { $0 == "#" }.count))
+                let size = baseFont.pointSize * MarkdownStyle.headingScale[level - 1]
+                let paragraph = NSMutableParagraphStyle()
+                paragraph.minimumLineHeight = size * 1.25
+                let followsBlank = token.range.location >= 2 && ns.character(at: token.range.location - 2) == 10
+                paragraph.paragraphSpacingBefore = token.range.location == 0 ? 0 : max(0, size * 1.4 - (followsBlank ? baseFont.pointSize * 1.5 : 0))
+                paragraph.paragraphSpacing = token.range.upperBound + 1 < ns.length && ns.character(at: token.range.upperBound + 1) == 10 ? 0 : size * 0.5
                 textStorage.addAttributes([
-                    .font: NSFont.systemFont(ofSize: baseFont.pointSize + 7, weight: .bold),
-                    .foregroundColor: NSColor.labelColor
+                    .font: NSFont.systemFont(ofSize: size, weight: .bold),
+                    .foregroundColor: level == 6 ? mutedColor : baseColor,
+                    .paragraphStyle: paragraph
                 ], range: token.range)
-            case .heading2:
-                textStorage.addAttributes([
-                    .font: NSFont.systemFont(ofSize: baseFont.pointSize + 4, weight: .semibold),
-                    .foregroundColor: NSColor.labelColor
-                ], range: token.range)
-            case .heading3OrMore:
-                textStorage.addAttributes([
-                    .font: NSFont.systemFont(ofSize: baseFont.pointSize + 1.5, weight: .semibold),
-                    .foregroundColor: mutedColor
-                ], range: token.range)
+                styleHeadingPrefix(in: textStorage, ns: ns, range: token.range, cursorInside: cursorInside,
+                                   hiddenFont: hiddenSyntaxFont, mutedColor: markerColor)
+            case .boldItalic:
+                textStorage.addAttribute(.font, value: boldItalicFont, range: token.range)
+                if !cursorInside {
+                    dimDelimiters(in: textStorage, range: token.range, markerLength: 3, font: hiddenSyntaxFont)
+                } else {
+                    tintDelimiters(in: textStorage, range: token.range, markerLength: 3, color: mutedColor)
+                }
             case .bold:
-                textStorage.addAttribute(.font, value: NSFont.monospacedSystemFont(ofSize: baseFont.pointSize, weight: .bold), range: token.range)
+                textStorage.addAttribute(.font, value: boldFont, range: token.range)
                 if !cursorInside {
                     dimDelimiters(in: textStorage, range: token.range, markerLength: 2, font: hiddenSyntaxFont)
+                } else {
+                    tintDelimiters(in: textStorage, range: token.range, markerLength: 2, color: mutedColor)
                 }
             case .italic:
-                let italicDescriptor = baseFont.fontDescriptor.withSymbolicTraits(.italic)
-                let italicFont = NSFont(descriptor: italicDescriptor, size: baseFont.pointSize) ?? baseFont
                 textStorage.addAttribute(.font, value: italicFont, range: token.range)
                 if !cursorInside {
                     dimDelimiters(in: textStorage, range: token.range, markerLength: 1, font: hiddenSyntaxFont)
+                } else {
+                    tintDelimiters(in: textStorage, range: token.range, markerLength: 1, color: mutedColor)
                 }
             case .highlight:
-                textStorage.addAttribute(.backgroundColor, value: highlightBackground, range: token.range)
+                textStorage.addAttribute(inlineBackground, value: highlightBackground, range: token.range)
+                if roundedCodeBlocks { spaceChip(in: textStorage, ns: ns, range: token.range) }
                 if !cursorInside {
                     dimDelimiters(in: textStorage, range: token.range, markerLength: 2, font: hiddenSyntaxFont)
+                } else {
+                    tintDelimiters(in: textStorage, range: token.range, markerLength: 2, color: mutedColor)
                 }
             case .strikethrough:
                 textStorage.addAttributes([
@@ -306,100 +514,346 @@ public final class MarkdownSyntaxHighlighter: @unchecked Sendable {
                     dimDelimiters(in: textStorage, range: token.range, markerLength: 2, font: hiddenSyntaxFont)
                 }
             case .inlineCode:
-                textStorage.addAttributes([
-                    .font: monoFont,
-                    inlineBackground: codeBackground,
-                    .foregroundColor: sageGreen
-                ], range: token.range)
-                // Keep opening and closing backtick runs visible (softly muted) so delimiters
-                // never vanish or shift the line when moving away from inline code.
-                let span = (text as NSString).substring(with: token.range)
+                let span = ns.substring(with: token.range)
                 let markerLength = span.prefix { $0 == "`" }.count
+                let sampleLoc = min(token.range.location + markerLength, max(0, token.range.upperBound - 1))
+                let outerFont = textStorage.attribute(.font, at: sampleLoc, effectiveRange: nil) as? NSFont
+                let outerTraits = outerFont?.fontDescriptor.symbolicTraits ?? []
+                let codeFont: NSFont
+                if outerTraits.contains(.bold) && outerTraits.contains(.italic) {
+                    let boldMono = NSFont.monospacedSystemFont(ofSize: monoFont.pointSize, weight: .bold)
+                    codeFont = NSFont(descriptor: boldMono.fontDescriptor.withSymbolicTraits(.italic), size: monoFont.pointSize) ?? boldMono
+                } else if outerTraits.contains(.bold) {
+                    codeFont = NSFont.monospacedSystemFont(ofSize: monoFont.pointSize, weight: .bold)
+                } else if outerTraits.contains(.italic) {
+                    codeFont = NSFont(descriptor: monoFont.fontDescriptor.withSymbolicTraits(.italic), size: monoFont.pointSize) ?? monoFont
+                } else {
+                    codeFont = monoFont
+                }
+                textStorage.addAttributes([
+                    .font: codeFont,
+                    inlineBackground: codeBackground,
+                    .foregroundColor: codeColor
+                ], range: token.range)
+                if roundedCodeBlocks { spaceChip(in: textStorage, ns: ns, range: token.range) }
                 if markerLength > 0 && token.range.length > markerLength * 2 {
-                    let mutedMarker = sageGreen.withAlphaComponent(0.55)
-                    textStorage.addAttribute(.foregroundColor, value: mutedMarker,
-                                             range: NSRange(location: token.range.location, length: markerLength))
-                    textStorage.addAttribute(.foregroundColor, value: mutedMarker,
-                                             range: NSRange(location: token.range.upperBound - markerLength, length: markerLength))
+                    if !cursorInside {
+                        dimDelimiters(in: textStorage, range: token.range, markerLength: markerLength, font: hiddenSyntaxFont)
+                    } else {
+                        tintDelimiters(in: textStorage, range: token.range, markerLength: markerLength,
+                                       color: codeColor.withAlphaComponent(0.55))
+                    }
                 }
             case .fencedCodeBlock:
+                let block = ns.substring(with: token.range)
+                let lines = block.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline)
+                let opening = lines.first?.trimmingCharacters(in: .whitespaces) ?? ""
+                let fenced = opening.hasPrefix("```") || opening.hasPrefix("~~~")
+                let body = lines.dropLast(block.last?.isNewline == true ? 1 : 0)
+                    .dropFirst(fenced ? 1 : 0).dropLast(fenced ? 1 : 0)
+                let tooLong = body.count > 2000
+                let empty = fenced && body.allSatisfy { $0.allSatisfy(\.isWhitespace) }
+                if tooLong || empty {
+                    textStorage.addAttribute(.font, value: monoFont, range: token.range)
+                    if tooLong { textStorage.addAttribute(.toolTip, value: "Too large to render", range: token.range) }
+                    continue
+                }
                 applyFencedCodeBlockHighlighting(
                     in: textStorage,
-                    fullNSString: text as NSString,
+                    fullNSString: ns,
                     range: token.range,
                     monoFont: monoFont,
                     isDarkAppearance: isDarkAppearance,
-                    rounded: roundedCodeBlocks
+                    rounded: roundedCodeBlocks,
+                    collapseFences: !cursorInside,
+                    hiddenFont: hiddenSyntaxFont,
+                    collapsedLineStyle: collapsedLineStyle,
+                    rawSourceStyle: false
                 )
             case .blockquote:
-                if roundedCodeBlocks {
+                if token.range.location != quoteEnd + 1 { quoteStart = token.range.location }
+                let lineStart = token.range.location == quoteEnd + 1 ? quoteEnd : token.range.location
+                quoteEnd = token.range.upperBound
+                let paragraph = NSMutableParagraphStyle()
+                paragraph.minimumLineHeight = baseFont.pointSize * 1.5
+                paragraph.headIndent = MarkdownBlockMetrics.quoteIndent
+                // The revealed marker hangs in the indent, so the text itself never shifts.
+                let marker = ns.substring(with: leadingBlockquotePrefixRange(ns: ns, in: token.range) ?? NSRange())
+                let hanging = cursorInside ? (marker as NSString).size(withAttributes: [.font: baseFont]).width : 0
+                paragraph.firstLineHeadIndent = max(0, MarkdownBlockMetrics.quoteIndent - hanging)
+                textStorage.addAttributes([.foregroundColor: baseColor, .paragraphStyle: paragraph], range: token.range)
+                textStorage.addAttribute(.markdownBlockquote, value: quoteStart,
+                                         range: NSRange(location: lineStart, length: token.range.upperBound - lineStart))
+                styleBlockquotePrefix(in: textStorage, ns: ns, range: token.range, cursorInside: cursorInside,
+                                      hiddenFont: hiddenSyntaxFont, mutedColor: markerColor)
+            case .callout:
+                // The rendered box carries the color. Its source reads as ordinary quoted text.
+                textStorage.addAttribute(.font, value: boldFont, range: token.range)
+                styleCalloutSyntax(in: textStorage, ns: ns, range: token.range, cursorInside: cursorInside,
+                                   hiddenFont: hiddenSyntaxFont, mutedColor: markerColor)
+            case .horizontalRule:
+                if !cursorInside && roundedCodeBlocks {
                     textStorage.addAttributes([
-                        .foregroundColor: baseColor,
-                        .markdownBlockquote: token.range.location
+                        .font: hiddenSyntaxFont,
+                        .foregroundColor: NSColor.clear,
+                        .markdownHorizontalRule: token.range.location
                     ], range: token.range)
                 } else {
-                    textStorage.addAttributes([
-                        .foregroundColor: baseColor,
-                        .backgroundColor: Self.blockquoteBackground(isDarkAppearance: isDarkAppearance)
-                    ], range: token.range)
+                    textStorage.addAttribute(.foregroundColor, value: markerColor, range: token.range)
                 }
-            case .callout:
-                textStorage.addAttributes([
-                    .foregroundColor: accentBlue,
-                    .font: NSFont.monospacedSystemFont(ofSize: baseFont.pointSize, weight: .semibold),
-                    .backgroundColor: accentBlue.withAlphaComponent(0.08)
-                ], range: token.range)
-            case .listMarker, .checkbox, .horizontalRule:
-                textStorage.addAttribute(.foregroundColor, value: warmAmber, range: token.range)
+            case .listMarker, .checkbox:
+                let line = ns.lineRange(for: token.range)
+                if let item = MarkdownList(ns.substring(with: line)) {
+                    item.style(in: textStorage, line: line, font: baseFont, color: markerColor)
+                }
             case .tag:
                 textStorage.addAttributes([
-                    .foregroundColor: accentBlue,
-                    .backgroundColor: accentBlue.withAlphaComponent(0.10)
+                    .foregroundColor: linkColor,
+                    inlineBackground: linkColor.withAlphaComponent(0.12)
                 ], range: token.range)
-            case .link, .wikilink:
+                if roundedCodeBlocks { spaceChip(in: textStorage, ns: ns, range: token.range) }
+            case .link:
                 textStorage.addAttributes([
-                    .foregroundColor: accentBlue,
-                    .underlineStyle: NSUnderlineStyle.single.rawValue
+                    .foregroundColor: linkColor,
+                    .underlineStyle: NSUnderlineStyle.single.rawValue,
+                    .underlineColor: softUnderline
                 ], range: token.range)
-                if token.kind == .wikilink && !cursorInside {
-                    dimDelimiters(in: textStorage, range: token.range, markerLength: 2, font: hiddenSyntaxFont)
+                if !cursorInside {
+                    collapseLinkDelimiters(in: textStorage, ns: ns, range: token.range, font: hiddenSyntaxFont)
+                }
+            case .image:
+                textStorage.addAttribute(.foregroundColor, value: mutedColor, range: token.range)
+            case .wikilink:
+                textStorage.addAttributes([
+                    .foregroundColor: linkColor,
+                    .underlineStyle: NSUnderlineStyle.single.rawValue,
+                    .underlineColor: softUnderline
+                ], range: token.range)
+                if !cursorInside {
+                    collapseWikilinkDelimiters(in: textStorage, ns: ns, range: token.range, font: hiddenSyntaxFont)
+                }
+            case .footnote:
+                textStorage.addAttribute(.foregroundColor, value: linkColor, range: token.range)
+                if !cursorInside && token.range.length > 3 {
+                    textStorage.addAttribute(.superscript, value: 1, range: token.range)
+                    collapseRange(in: textStorage, range: NSRange(location: token.range.location, length: 2), font: hiddenSyntaxFont)
+                    collapseRange(in: textStorage, range: NSRange(location: token.range.upperBound - 1, length: 1), font: hiddenSyntaxFont)
                 }
             case .math:
-                textStorage.addAttribute(.foregroundColor, value: Self.mathForeground(isDarkAppearance: isDarkAppearance), range: token.range)
-                if roundedCodeBlocks,
-                   (text as NSString).rangeOfCharacter(from: .newlines, options: [], range: token.range).location != NSNotFound {
+                let source = ns.substring(with: token.range)
+                if source.trimmingCharacters(in: CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: "$"))).isEmpty {
+                    textStorage.addAttribute(.font, value: monoFont, range: token.range)
+                    continue
+                }
+                let mathFG = Self.mathForeground(isDarkAppearance: isDarkAppearance)
+                textStorage.addAttribute(.foregroundColor, value: mathFG, range: token.range)
+                let isMultiline = ns.rangeOfCharacter(from: .newlines, options: [], range: token.range).location != NSNotFound
+                if roundedCodeBlocks && isMultiline {
                     textStorage.addAttribute(.markdownMathBlock, value: token.range.location, range: token.range)
                 } else {
                     textStorage.addAttribute(inlineBackground, value: Self.mathBackground(isDarkAppearance: isDarkAppearance), range: token.range)
                 }
+                styleMathDelimiters(in: textStorage, ns: ns, range: token.range, cursorInside: cursorInside,
+                                    hiddenFont: hiddenSyntaxFont, collapsedLineStyle: collapsedLineStyle,
+                                    mutedColor: mathFG.withAlphaComponent(0.55))
+            case .escape:
+                let slash = NSRange(location: token.range.location, length: 1)
+                if cursorInside {
+                    textStorage.addAttribute(.foregroundColor, value: markerColor, range: slash)
+                } else {
+                    collapseRange(in: textStorage, range: slash, font: hiddenSyntaxFont)
+                }
+            case .htmlTag:
+                textStorage.addAttribute(.foregroundColor,
+                                         value: CodeSyntaxHighlighter.markdownColor(for: .property)
+                                             .withAlphaComponent(cursorInside ? 1.0 : 0.6),
+                                         range: token.range)
+            case .htmlComment:
+                textStorage.addAttributes([
+                    .foregroundColor: commentColor.withAlphaComponent(cursorInside ? 1.0 : 0.45),
+                    .font: italicFont
+                ], range: token.range)
+                if !cursorInside && token.range.length > 7 {
+                    collapseRange(in: textStorage, range: NSRange(location: token.range.location, length: 4), font: hiddenSyntaxFont)
+                    collapseRange(in: textStorage, range: NSRange(location: token.range.upperBound - 3, length: 3), font: hiddenSyntaxFont)
+                }
             }
         }
+    }
 
-        textStorage.endEditing()
+    @MainActor
+    private func applyRawSourceHighlighting(
+        tokens: [MarkdownToken],
+        to textStorage: NSTextStorage,
+        text: String,
+        baseFont: NSFont,
+        isDarkAppearance: Bool,
+        roundedCodeBlocks: Bool
+    ) {
+        let ns = text as NSString
+        let punctuationColor = VSCodeMarkdownPalette.color(.punctuation, isDark: isDarkAppearance)
+        let boldFont = NSFontManager.shared.convert(baseFont, toHaveTrait: .boldFontMask)
+        let semiboldFont = NSFont.monospacedSystemFont(ofSize: baseFont.pointSize, weight: .semibold)
+        let italicDescriptor = baseFont.fontDescriptor.withSymbolicTraits(.italic)
+        let italicFont = NSFont(descriptor: italicDescriptor, size: baseFont.pointSize) ?? baseFont
+        let boldItalicDescriptor = boldFont.fontDescriptor.withSymbolicTraits(.italic)
+        let boldItalicFont = NSFont(descriptor: boldItalicDescriptor, size: baseFont.pointSize) ?? boldFont
+        let inlineCodeBG = isDarkAppearance
+            ? NSColor(srgbRed: 1, green: 1, blue: 1, alpha: 0.08)
+            : NSColor(srgbRed: 0, green: 0, blue: 0, alpha: 0.06)
+        let highlightBG = NSColor.systemYellow.withAlphaComponent(isDarkAppearance ? 0.24 : 0.30)
+
+        for token in tokens {
+            switch token.kind {
+            case .heading1, .heading2, .heading3OrMore:
+                let headingColor = VSCodeMarkdownPalette.color(.heading, isDark: isDarkAppearance)
+                textStorage.addAttributes([
+                    .font: boldFont,
+                    .foregroundColor: headingColor
+                ], range: token.range)
+                if let prefix = leadingHeadingPrefixRange(ns: ns, in: token.range) {
+                    textStorage.addAttribute(.foregroundColor, value: headingColor.withAlphaComponent(0.70), range: prefix)
+                }
+            case .boldItalic:
+                textStorage.addAttributes([
+                    .font: boldItalicFont,
+                    .foregroundColor: VSCodeMarkdownPalette.color(.bold, isDark: isDarkAppearance)
+                ], range: token.range)
+                tintDelimiters(in: textStorage, range: token.range, markerLength: 3, color: punctuationColor)
+            case .bold:
+                textStorage.addAttributes([
+                    .font: boldFont,
+                    .foregroundColor: VSCodeMarkdownPalette.color(.bold, isDark: isDarkAppearance)
+                ], range: token.range)
+                tintDelimiters(in: textStorage, range: token.range, markerLength: 2, color: punctuationColor)
+            case .italic:
+                textStorage.addAttributes([
+                    .font: italicFont,
+                    .foregroundColor: VSCodeMarkdownPalette.color(.italic, isDark: isDarkAppearance)
+                ], range: token.range)
+                tintDelimiters(in: textStorage, range: token.range, markerLength: 1, color: punctuationColor)
+            case .highlight:
+                textStorage.addAttribute(.backgroundColor, value: highlightBG, range: token.range)
+                tintDelimiters(in: textStorage, range: token.range, markerLength: 2, color: punctuationColor)
+            case .strikethrough:
+                textStorage.addAttributes([
+                    .strikethroughStyle: NSUnderlineStyle.single.rawValue,
+                    .foregroundColor: punctuationColor
+                ], range: token.range)
+            case .inlineCode:
+                let codeColor = VSCodeMarkdownPalette.color(.inlineCode, isDark: isDarkAppearance)
+                let span = ns.substring(with: token.range)
+                let markerLength = span.prefix { $0 == "`" }.count
+                let sampleLoc = min(token.range.location + markerLength, max(0, token.range.upperBound - 1))
+                let outerFont = textStorage.attribute(.font, at: sampleLoc, effectiveRange: nil) as? NSFont
+                let outerTraits = outerFont?.fontDescriptor.symbolicTraits ?? []
+                let codeFont: NSFont = outerTraits.contains(.bold)
+                    ? NSFont.monospacedSystemFont(ofSize: baseFont.pointSize, weight: .bold)
+                    : baseFont
+                textStorage.addAttributes([
+                    .font: codeFont,
+                    .foregroundColor: codeColor,
+                    .backgroundColor: inlineCodeBG
+                ], range: token.range)
+                if markerLength > 0 && token.range.length > markerLength * 2 {
+                    tintDelimiters(in: textStorage, range: token.range, markerLength: markerLength, color: punctuationColor)
+                }
+            case .fencedCodeBlock:
+                applyFencedCodeBlockHighlighting(
+                    in: textStorage,
+                    fullNSString: ns,
+                    range: token.range,
+                    monoFont: baseFont,
+                    isDarkAppearance: isDarkAppearance,
+                    rounded: false,
+                    collapseFences: false,
+                    hiddenFont: baseFont,
+                    collapsedLineStyle: nil,
+                    rawSourceStyle: true
+                )
+            case .blockquote:
+                let quoteColor = VSCodeMarkdownPalette.color(.blockquote, isDark: isDarkAppearance)
+                textStorage.addAttributes([
+                    .foregroundColor: quoteColor,
+                    .font: italicFont
+                ], range: token.range)
+                if let prefix = leadingBlockquotePrefixRange(ns: ns, in: token.range) {
+                    textStorage.addAttribute(.foregroundColor,
+                                             value: VSCodeMarkdownPalette.color(.listMarker, isDark: isDarkAppearance),
+                                             range: prefix)
+                }
+            case .callout:
+                let calloutColor = VSCodeMarkdownPalette.color(.tag, isDark: isDarkAppearance)
+                textStorage.addAttributes([
+                    .foregroundColor: VSCodeMarkdownPalette.color(.heading, isDark: isDarkAppearance),
+                    .font: semiboldFont
+                ], range: token.range)
+                let raw = ns.substring(with: token.range) as NSString
+                let markerRange = raw.range(of: #"\[![A-Za-z]+\]"#, options: .regularExpression)
+                if markerRange.location != NSNotFound {
+                    textStorage.addAttribute(.foregroundColor, value: calloutColor,
+                                             range: NSRange(location: token.range.location + markerRange.location, length: markerRange.length))
+                }
+                if let prefix = leadingBlockquotePrefixRange(ns: ns, in: token.range) {
+                    textStorage.addAttribute(.foregroundColor, value: punctuationColor, range: prefix)
+                }
+            case .listMarker, .checkbox:
+                textStorage.addAttribute(.foregroundColor,
+                                         value: VSCodeMarkdownPalette.color(.listMarker, isDark: isDarkAppearance),
+                                         range: token.range)
+            case .horizontalRule:
+                textStorage.addAttribute(.foregroundColor,
+                                         value: VSCodeMarkdownPalette.color(.heading, isDark: isDarkAppearance),
+                                         range: token.range)
+            case .tag:
+                textStorage.addAttribute(.foregroundColor,
+                                         value: VSCodeMarkdownPalette.color(.tag, isDark: isDarkAppearance),
+                                         range: token.range)
+            case .link:
+                colorLinkToken(in: textStorage, ns: ns, range: token.range, isImage: false, isDark: isDarkAppearance)
+            case .image:
+                let raw = ns.substring(with: token.range)
+                if raw.hasPrefix("![[") {
+                    colorWikilinkToken(in: textStorage, ns: ns, range: token.range, isEmbed: true, isDark: isDarkAppearance)
+                } else {
+                    colorLinkToken(in: textStorage, ns: ns, range: token.range, isImage: true, isDark: isDarkAppearance)
+                }
+            case .wikilink:
+                colorWikilinkToken(in: textStorage, ns: ns, range: token.range, isEmbed: false, isDark: isDarkAppearance)
+            case .footnote:
+                textStorage.addAttribute(.foregroundColor,
+                                         value: VSCodeMarkdownPalette.color(.language, isDark: isDarkAppearance),
+                                         range: token.range)
+            case .math:
+                let mathColor = VSCodeMarkdownPalette.color(.math, isDark: isDarkAppearance)
+                textStorage.addAttribute(.foregroundColor, value: mathColor, range: token.range)
+                let raw = ns.substring(with: token.range)
+                let delimLen = (raw.hasPrefix("$$") && raw.hasSuffix("$$") && token.range.length > 4) ? 2 : 1
+                if token.range.length > delimLen * 2 {
+                    tintDelimiters(in: textStorage, range: token.range, markerLength: delimLen, color: punctuationColor)
+                }
+            case .htmlTag:
+                textStorage.addAttribute(.foregroundColor,
+                                         value: VSCodeMarkdownPalette.color(.htmlTag, isDark: isDarkAppearance),
+                                         range: token.range)
+            case .htmlComment:
+                textStorage.addAttributes([
+                    .foregroundColor: VSCodeMarkdownPalette.color(.blockquote, isDark: isDarkAppearance),
+                    .font: italicFont
+                ], range: token.range)
+            case .escape:
+                textStorage.addAttribute(.foregroundColor, value: punctuationColor,
+                                         range: NSRange(location: token.range.location, length: 1))
+            }
+        }
     }
 
     @MainActor static func mathForeground(isDarkAppearance: Bool) -> NSColor {
-        isDarkAppearance
-            ? NSColor(srgbRed: 0.74, green: 0.67, blue: 0.86, alpha: 1.0)
-            : .systemPurple
+        MarkdownPalette.code(.number).resolved(isDark: isDarkAppearance)
     }
 
     @MainActor static func mathBackground(isDarkAppearance: Bool) -> NSColor {
-        isDarkAppearance
-            ? NSColor(srgbRed: 0.74, green: 0.66, blue: 0.90, alpha: 0.055)
-            : .systemPurple.withAlphaComponent(0.07)
-    }
-
-    @MainActor static func blockquoteBackground(isDarkAppearance: Bool) -> NSColor {
-        isDarkAppearance
-            ? NSColor(srgbRed: 0.31, green: 0.61, blue: 0.98, alpha: 0.17)
-            : NSColor(srgbRed: 0.15, green: 0.39, blue: 0.92, alpha: 0.11)
-    }
-
-    @MainActor static func blockquoteAccentBar(isDarkAppearance: Bool) -> NSColor {
-        isDarkAppearance
-            ? NSColor(srgbRed: 0.31, green: 0.61, blue: 0.98, alpha: 1.0)
-            : NSColor(srgbRed: 0.15, green: 0.39, blue: 0.92, alpha: 1.0)
+        mathForeground(isDarkAppearance: isDarkAppearance).withAlphaComponent(isDarkAppearance ? 0.055 : 0.07)
     }
 
     @MainActor
@@ -409,9 +863,13 @@ public final class MarkdownSyntaxHighlighter: @unchecked Sendable {
         range: NSRange,
         monoFont: NSFont,
         isDarkAppearance: Bool,
-        rounded: Bool
+        rounded: Bool,
+        collapseFences: Bool,
+        hiddenFont: NSFont,
+        collapsedLineStyle: NSParagraphStyle?,
+        rawSourceStyle: Bool
     ) {
-        let baseForeground = CodeSyntaxHighlighter.nsColor(for: nil, isDarkAppearance: isDarkAppearance)
+        let baseForeground = CodeSyntaxHighlighter.markdownColor(for: nil)
         textStorage.addAttributes([
             .font: monoFont,
             .foregroundColor: baseForeground
@@ -426,22 +884,57 @@ public final class MarkdownSyntaxHighlighter: @unchecked Sendable {
         let rawBlock = ns.substring(with: range)
         let blockNS = rawBlock as NSString
         guard blockNS.length > 0 else { return }
+        if rounded {
+            let first = rawBlock.drop { $0.isWhitespace }.first
+            let fenced = first == "`" || first == "~"
+            MarkdownBlockMetrics.pad(textStorage, range: range, lineHeight: monoFont.pointSize * 1.5,
+                                     collapsedFences: fenced && collapseFences)
+        }
 
         var language = ""
         var bodyStart = 0
         var bodyEnd = blockNS.length
 
         let firstLineRange = blockNS.lineRange(for: NSRange(location: 0, length: 0))
-        let firstTrimmed = blockNS.substring(with: firstLineRange).trimmingCharacters(in: .whitespacesAndNewlines)
+        let firstLine = blockNS.substring(with: firstLineRange)
+        let firstTrimmed = firstLine.trimmingCharacters(in: .whitespacesAndNewlines)
         let fenceChar = firstTrimmed.first
         let fenceLen = fenceChar.map { ch in firstTrimmed.prefix { $0 == ch }.count } ?? 0
 
         if let fenceChar, (fenceChar == "`" || fenceChar == "~"), fenceLen >= 3 {
             language = firstTrimmed.dropFirst(fenceLen).trimmingCharacters(in: .whitespaces)
-            let mutedFence = CodeSyntaxHighlighter.nsColor(for: .comment, isDarkAppearance: isDarkAppearance)
-            let openingDocRange = NSRange(location: range.location + firstLineRange.location, length: firstLineRange.length)
-            textStorage.addAttribute(.foregroundColor, value: mutedFence, range: openingDocRange)
+            let opening = NSRange(location: range.location + firstLineRange.location, length: firstLineRange.length)
             bodyStart = NSMaxRange(firstLineRange)
+
+            if collapseFences {
+                var attrs: [NSAttributedString.Key: Any] = [
+                    .font: hiddenFont,
+                    .foregroundColor: NSColor.clear
+                ]
+                if rounded {
+                    attrs[.paragraphStyle] = MarkdownBlockMetrics.fence(MarkdownBlockMetrics.padding)
+                } else if let collapsedLineStyle { attrs[.paragraphStyle] = collapsedLineStyle }
+                textStorage.addAttributes(attrs, range: opening)
+                if rounded && !language.isEmpty {
+                    textStorage.addAttribute(.markdownCodeLanguage, value: language, range: range)
+                }
+            } else {
+                let mutedFence = rawSourceStyle
+                    ? VSCodeMarkdownPalette.color(.punctuation, isDark: isDarkAppearance)
+                    : CodeSyntaxHighlighter.markdownColor(for: .comment)
+                textStorage.addAttribute(.foregroundColor, value: mutedFence, range: opening)
+                if rawSourceStyle && !language.isEmpty {
+                    let firstLineNS = firstLine as NSString
+                    let langSearchStart = min(firstLineNS.length, firstLine.prefix { $0.isWhitespace }.count + fenceLen)
+                    let langRange = firstLineNS.range(of: language, options: [], range: NSRange(location: langSearchStart, length: firstLineNS.length - langSearchStart))
+                    if langRange.location != NSNotFound {
+                        textStorage.addAttributes([
+                            .foregroundColor: VSCodeMarkdownPalette.color(.language, isDark: isDarkAppearance),
+                            .font: NSFont.monospacedSystemFont(ofSize: monoFont.pointSize, weight: .medium)
+                        ], range: NSRange(location: opening.location + langRange.location, length: langRange.length))
+                    }
+                }
+            }
 
             if bodyStart < blockNS.length {
                 let lastCharIdx = max(bodyStart, blockNS.length - 1)
@@ -451,8 +944,22 @@ public final class MarkdownSyntaxHighlighter: @unchecked Sendable {
                     let closeLen = lastTrimmed.prefix { $0 == fenceChar }.count
                     if closeLen >= fenceLen && lastTrimmed.dropFirst(closeLen).allSatisfy(\.isWhitespace) {
                         bodyEnd = lastLineRange.location
-                        let closingDocRange = NSRange(location: range.location + lastLineRange.location, length: lastLineRange.length)
-                        textStorage.addAttribute(.foregroundColor, value: mutedFence, range: closingDocRange)
+                        let closing = NSRange(location: range.location + lastLineRange.location, length: lastLineRange.length)
+                        if collapseFences {
+                            var attrs: [NSAttributedString.Key: Any] = [
+                                .font: hiddenFont,
+                                .foregroundColor: NSColor.clear
+                            ]
+                            if rounded {
+                                attrs[.paragraphStyle] = MarkdownBlockMetrics.fence(MarkdownBlockMetrics.padding)
+                            } else if let collapsedLineStyle { attrs[.paragraphStyle] = collapsedLineStyle }
+                            textStorage.addAttributes(attrs, range: closing)
+                        } else {
+                            let mutedFence = rawSourceStyle
+                                ? VSCodeMarkdownPalette.color(.punctuation, isDark: isDarkAppearance)
+                                : CodeSyntaxHighlighter.markdownColor(for: .comment)
+                            textStorage.addAttribute(.foregroundColor, value: mutedFence, range: closing)
+                        }
                     }
                 }
             }
@@ -474,7 +981,7 @@ public final class MarkdownSyntaxHighlighter: @unchecked Sendable {
                 length: codeToken.range.length
             )
             guard NSMaxRange(docRange) <= NSMaxRange(range) else { continue }
-            let color = CodeSyntaxHighlighter.nsColor(for: codeToken.kind, isDarkAppearance: isDarkAppearance)
+            let color = CodeSyntaxHighlighter.markdownColor(for: codeToken.kind)
             textStorage.addAttribute(.foregroundColor, value: color, range: docRange)
             if codeToken.kind == .keyword {
                 textStorage.addAttribute(.font, value: keywordFont, range: docRange)
@@ -484,16 +991,332 @@ public final class MarkdownSyntaxHighlighter: @unchecked Sendable {
         }
     }
 
+    // MARK: - Delimiter & Prefix Helpers
+
+    /// Leaves room beside an inline chip so its padding doesn't run into the words around it.
+    private func spaceChip(in storage: NSTextStorage, ns: NSString, range: NSRange) {
+        let source = ns.substring(with: range)
+        let marker = source.hasPrefix("==") ? 2 : source.prefix { $0 == "`" }.count
+        let last = range.upperBound - 1
+        storage.addAttribute(.kern, value: MarkdownBlockMetrics.chipGap, range: NSRange(location: last, length: 1))
+        if marker > 0, last - marker >= range.location {
+            storage.addAttribute(.kern, value: MarkdownBlockMetrics.chipGap, range: NSRange(location: last - marker, length: 1))
+        }
+        if range.location > 0, ns.character(at: range.location - 1) != 10 {
+            storage.addAttribute(.kern, value: MarkdownBlockMetrics.chipPadding, range: NSRange(location: range.location - 1, length: 1))
+        }
+    }
+
+    private func leadingHeadingPrefixRange(ns: NSString, in range: NSRange) -> NSRange? {
+        let raw = ns.substring(with: range)
+        let hashCount = raw.prefix { $0 == "#" }.count
+        guard hashCount > 0 else { return nil }
+        let spaceCount = raw.dropFirst(hashCount).prefix { $0 == " " || $0 == "\t" }.count
+        let len = min(range.length, hashCount + spaceCount)
+        return len > 0 && len < range.length ? NSRange(location: range.location, length: len) : nil
+    }
+
+    private func leadingBlockquotePrefixRange(ns: NSString, in range: NSRange) -> NSRange? {
+        let raw = ns.substring(with: range)
+        guard raw.hasPrefix(">") else { return nil }
+        let spaceCount = raw.dropFirst(1).prefix { $0 == " " || $0 == "\t" }.count
+        let len = min(range.length, 1 + spaceCount)
+        return len > 0 ? NSRange(location: range.location, length: len) : nil
+    }
+
+    @MainActor
+    private func styleHeadingPrefix(
+        in textStorage: NSTextStorage,
+        ns: NSString,
+        range: NSRange,
+        cursorInside: Bool,
+        hiddenFont: NSFont,
+        mutedColor: NSColor
+    ) {
+        guard let prefix = leadingHeadingPrefixRange(ns: ns, in: range) else { return }
+        if !cursorInside {
+            collapseRange(in: textStorage, range: prefix, font: hiddenFont)
+        } else {
+            textStorage.addAttribute(.foregroundColor, value: mutedColor, range: prefix)
+        }
+    }
+
+    @MainActor
+    private func styleBlockquotePrefix(
+        in textStorage: NSTextStorage,
+        ns: NSString,
+        range: NSRange,
+        cursorInside: Bool,
+        hiddenFont: NSFont,
+        mutedColor: NSColor
+    ) {
+        guard let prefix = leadingBlockquotePrefixRange(ns: ns, in: range) else { return }
+        if !cursorInside {
+            collapseRange(in: textStorage, range: prefix, font: hiddenFont)
+        } else {
+            textStorage.addAttribute(.foregroundColor, value: mutedColor, range: prefix)
+        }
+    }
+
+    @MainActor
+    private func styleCalloutSyntax(
+        in textStorage: NSTextStorage,
+        ns: NSString,
+        range: NSRange,
+        cursorInside: Bool,
+        hiddenFont: NSFont,
+        mutedColor: NSColor
+    ) {
+        if let prefix = leadingBlockquotePrefixRange(ns: ns, in: range) {
+            if !cursorInside {
+                collapseRange(in: textStorage, range: prefix, font: hiddenFont)
+            } else {
+                textStorage.addAttribute(.foregroundColor, value: mutedColor, range: prefix)
+            }
+        }
+        let raw = ns.substring(with: range) as NSString
+        let marker = raw.range(of: #"\[![A-Za-z]+\]"#, options: .regularExpression)
+        guard marker.location != NSNotFound, marker.length > 3 else { return }
+        let openBracketBang = NSRange(location: range.location + marker.location, length: 2)
+        let closeBracket = NSRange(location: range.location + marker.upperBound - 1, length: 1)
+        if !cursorInside {
+            collapseRange(in: textStorage, range: openBracketBang, font: hiddenFont)
+            collapseRange(in: textStorage, range: closeBracket, font: hiddenFont)
+        } else {
+            textStorage.addAttribute(.foregroundColor, value: mutedColor, range: openBracketBang)
+            textStorage.addAttribute(.foregroundColor, value: mutedColor, range: closeBracket)
+        }
+    }
+
+    @MainActor
+    private func styleMathDelimiters(
+        in textStorage: NSTextStorage,
+        ns: NSString,
+        range: NSRange,
+        cursorInside: Bool,
+        hiddenFont: NSFont,
+        collapsedLineStyle: NSParagraphStyle,
+        mutedColor: NSColor
+    ) {
+        let raw = ns.substring(with: range)
+        let rawNS = raw as NSString
+        let isDisplay = raw.hasPrefix("$$") && raw.hasSuffix("$$") && rawNS.length > 4
+        let delimLen = isDisplay ? 2 : 1
+        guard range.length > delimLen * 2 else { return }
+
+        if cursorInside {
+            tintDelimiters(in: textStorage, range: range, markerLength: delimLen, color: mutedColor)
+            return
+        }
+
+        if isDisplay && rawNS.rangeOfCharacter(from: .newlines).location != NSNotFound {
+            let firstLine = rawNS.lineRange(for: NSRange(location: 0, length: 0))
+            let firstTrimmed = rawNS.substring(with: firstLine).trimmingCharacters(in: .whitespacesAndNewlines)
+            if firstTrimmed == "$$" {
+                textStorage.addAttributes([
+                    .font: hiddenFont,
+                    .foregroundColor: NSColor.clear,
+                    .paragraphStyle: collapsedLineStyle
+                ], range: NSRange(location: range.location + firstLine.location, length: firstLine.length))
+            } else {
+                collapseRange(in: textStorage, range: NSRange(location: range.location, length: 2), font: hiddenFont)
+            }
+
+            let lastLine = rawNS.lineRange(for: NSRange(location: max(0, rawNS.length - 1), length: 0))
+            let lastTrimmed = rawNS.substring(with: lastLine).trimmingCharacters(in: .whitespacesAndNewlines)
+            if lastLine.location > firstLine.location && lastTrimmed == "$$" {
+                textStorage.addAttributes([
+                    .font: hiddenFont,
+                    .foregroundColor: NSColor.clear,
+                    .paragraphStyle: collapsedLineStyle
+                ], range: NSRange(location: range.location + lastLine.location, length: lastLine.length))
+            } else {
+                collapseRange(in: textStorage, range: NSRange(location: range.upperBound - 2, length: 2), font: hiddenFont)
+            }
+        } else {
+            dimDelimiters(in: textStorage, range: range, markerLength: delimLen, font: hiddenFont)
+        }
+    }
+
+    @MainActor
+    private func collapseLinkDelimiters(in textStorage: NSTextStorage, ns: NSString, range: NSRange, font: NSFont) {
+        let raw = ns.substring(with: range) as NSString
+        let split = raw.range(of: "](")
+        guard split.location != NSNotFound, split.location > 1 else { return }
+        collapseRange(in: textStorage, range: NSRange(location: range.location, length: 1), font: font)
+        let tailStart = range.location + split.location
+        let tailLength = range.upperBound - tailStart
+        if tailLength > 0 {
+            collapseRange(in: textStorage, range: NSRange(location: tailStart, length: tailLength), font: font)
+        }
+    }
+
+    @MainActor
+    private func collapseWikilinkDelimiters(in textStorage: NSTextStorage, ns: NSString, range: NSRange, font: NSFont) {
+        guard range.length > 4 else { return }
+        let raw = ns.substring(with: range) as NSString
+        let pipe = raw.range(of: "|")
+        if pipe.location != NSNotFound && pipe.location >= 2 && pipe.upperBound < raw.length - 2 {
+            collapseRange(in: textStorage, range: NSRange(location: range.location, length: pipe.upperBound), font: font)
+            collapseRange(in: textStorage, range: NSRange(location: range.upperBound - 2, length: 2), font: font)
+        } else {
+            dimDelimiters(in: textStorage, range: range, markerLength: 2, font: font)
+        }
+    }
+
+    @MainActor
+    private func colorLinkToken(in textStorage: NSTextStorage, ns: NSString, range: NSRange, isImage: Bool, isDark: Bool) {
+        let punct = VSCodeMarkdownPalette.color(.punctuation, isDark: isDark)
+        let labelColor = VSCodeMarkdownPalette.color(.inlineCode, isDark: isDark)
+        let urlColor = VSCodeMarkdownPalette.color(.linkURL, isDark: isDark)
+        let raw = ns.substring(with: range) as NSString
+        let split = raw.range(of: "](")
+        guard split.location != NSNotFound else {
+            textStorage.addAttribute(.foregroundColor, value: urlColor, range: range)
+            return
+        }
+        let openOffset = isImage ? 2 : 1
+        if isImage {
+            textStorage.addAttribute(.foregroundColor, value: VSCodeMarkdownPalette.color(.heading, isDark: isDark),
+                                     range: NSRange(location: range.location, length: 1))
+        }
+        let openBracket = NSRange(location: range.location + (isImage ? 1 : 0), length: 1)
+        textStorage.addAttribute(.foregroundColor, value: punct, range: openBracket)
+        if split.location > openOffset {
+            textStorage.addAttribute(.foregroundColor, value: labelColor,
+                                     range: NSRange(location: range.location + openOffset, length: split.location - openOffset))
+        }
+        let closeBracketOpenParen = NSRange(location: range.location + split.location, length: 2)
+        textStorage.addAttribute(.foregroundColor, value: punct, range: closeBracketOpenParen)
+        let urlStart = range.location + split.upperBound
+        let urlLen = max(0, range.upperBound - 1 - urlStart)
+        if urlLen > 0 {
+            textStorage.addAttributes([
+                .foregroundColor: urlColor,
+                .underlineStyle: NSUnderlineStyle.single.rawValue
+            ], range: NSRange(location: urlStart, length: urlLen))
+        }
+        textStorage.addAttribute(.foregroundColor, value: punct, range: NSRange(location: range.upperBound - 1, length: 1))
+    }
+
+    @MainActor
+    private func colorWikilinkToken(in textStorage: NSTextStorage, ns: NSString, range: NSRange, isEmbed: Bool, isDark: Bool) {
+        let punct = VSCodeMarkdownPalette.color(.punctuation, isDark: isDark)
+        let targetColor = VSCodeMarkdownPalette.color(.language, isDark: isDark)
+        let aliasColor = VSCodeMarkdownPalette.color(.inlineCode, isDark: isDark)
+        let openLen = isEmbed ? 3 : 2
+        guard range.length > openLen + 2 else { return }
+        if isEmbed {
+            textStorage.addAttribute(.foregroundColor, value: VSCodeMarkdownPalette.color(.heading, isDark: isDark),
+                                     range: NSRange(location: range.location, length: 1))
+        }
+        textStorage.addAttribute(.foregroundColor, value: punct,
+                                 range: NSRange(location: range.location + (isEmbed ? 1 : 0), length: 2))
+        textStorage.addAttribute(.foregroundColor, value: punct,
+                                 range: NSRange(location: range.upperBound - 2, length: 2))
+        let innerRange = NSRange(location: range.location + openLen, length: range.length - openLen - 2)
+        let inner = ns.substring(with: innerRange) as NSString
+        let pipe = inner.range(of: "|")
+        if pipe.location != NSNotFound {
+            if pipe.location > 0 {
+                textStorage.addAttribute(.foregroundColor, value: targetColor,
+                                         range: NSRange(location: innerRange.location, length: pipe.location))
+            }
+            textStorage.addAttribute(.foregroundColor, value: punct,
+                                     range: NSRange(location: innerRange.location + pipe.location, length: 1))
+            let aliasStart = innerRange.location + pipe.upperBound
+            let aliasLen = max(0, innerRange.upperBound - aliasStart)
+            if aliasLen > 0 {
+                textStorage.addAttribute(.foregroundColor, value: aliasColor,
+                                         range: NSRange(location: aliasStart, length: aliasLen))
+            }
+        } else {
+            textStorage.addAttribute(.foregroundColor, value: targetColor, range: innerRange)
+        }
+    }
+
+    @MainActor
+    private func collapseRange(in textStorage: NSTextStorage, range: NSRange, font: NSFont) {
+        guard range.length > 0 else { return }
+        textStorage.addAttributes([
+            .markdownHidden: true,
+            .font: textStorage.layoutManagers.contains { $0.delegate is MarkdownEditorView.Coordinator } ? NSFont.systemFont(ofSize: 14) : font,
+            .foregroundColor: NSColor.clear
+        ], range: range)
+    }
+
     @MainActor
     private func dimDelimiters(in textStorage: NSTextStorage, range: NSRange, markerLength: Int, font: NSFont) {
         guard range.length > markerLength * 2 else { return }
-        let leading = NSRange(location: range.location, length: markerLength)
-        let trailing = NSRange(location: range.upperBound - markerLength, length: markerLength)
-        let attrs: [NSAttributedString.Key: Any] = [
-            .font: font,
-            .foregroundColor: NSColor.clear
-        ]
-        textStorage.addAttributes(attrs, range: leading)
-        textStorage.addAttributes(attrs, range: trailing)
+        collapseRange(in: textStorage, range: NSRange(location: range.location, length: markerLength), font: font)
+        collapseRange(in: textStorage, range: NSRange(location: range.upperBound - markerLength, length: markerLength), font: font)
+    }
+
+    @MainActor
+    private func tintDelimiters(in textStorage: NSTextStorage, range: NSRange, markerLength: Int, color: NSColor) {
+        guard range.length > markerLength * 2 else { return }
+        textStorage.addAttribute(.foregroundColor, value: color,
+                                 range: NSRange(location: range.location, length: markerLength))
+        textStorage.addAttribute(.foregroundColor, value: color,
+                                 range: NSRange(location: range.upperBound - markerLength, length: markerLength))
+    }
+}
+
+/// VS Code Dark+ / Light+ inspired color palette for raw Markdown split-pane editing.
+enum VSCodeMarkdownPalette {
+    enum Role {
+        case heading
+        case bold
+        case italic
+        case inlineCode
+        case math
+        case blockquote
+        case listMarker
+        case linkURL
+        case tag
+        case language
+        case htmlTag
+        case punctuation
+    }
+
+    static func color(_ role: Role, isDark: Bool) -> NSColor {
+        if isDark {
+            switch role {
+            case .heading: hex(0x569CD6)
+            case .bold: hex(0x569CD6)
+            case .italic: hex(0xD7BA7D)
+            case .inlineCode: hex(0xCE9178)
+            case .math: hex(0xC586C0)
+            case .blockquote: hex(0x6A9955)
+            case .listMarker: hex(0x6796E6)
+            case .linkURL: hex(0x3794FF)
+            case .tag: hex(0x4FC1FF)
+            case .language: hex(0x4EC9B0)
+            case .htmlTag: hex(0x569CD6)
+            case .punctuation: hex(0x808080)
+            }
+        } else {
+            switch role {
+            case .heading: hex(0x0451A5)
+            case .bold: hex(0x000080)
+            case .italic: hex(0x795E26)
+            case .inlineCode: hex(0xA31515)
+            case .math: hex(0xAF00DB)
+            case .blockquote: hex(0x008000)
+            case .listMarker: hex(0x0451A5)
+            case .linkURL: hex(0x0066BF)
+            case .tag: hex(0x0070C1)
+            case .language: hex(0x267F99)
+            case .htmlTag: hex(0x800000)
+            case .punctuation: hex(0x6E7781)
+            }
+        }
+    }
+
+    private static func hex(_ value: UInt32) -> NSColor {
+        let r = CGFloat((value >> 16) & 0xFF) / 255.0
+        let g = CGFloat((value >> 8) & 0xFF) / 255.0
+        let b = CGFloat(value & 0xFF) / 255.0
+        return NSColor(srgbRed: r, green: g, blue: b, alpha: 1.0)
     }
 }

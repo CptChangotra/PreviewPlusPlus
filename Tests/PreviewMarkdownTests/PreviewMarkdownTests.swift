@@ -1,4 +1,5 @@
 import AppKit
+import PreviewCore
 @testable import PreviewMarkdown
 import WebKit
 import XCTest
@@ -197,7 +198,7 @@ final class PreviewMarkdownTests: XCTestCase {
             XCTAssertNotNil(attribute(.markdownMathBlock, "y=x"))
             XCTAssertNil(attribute(.markdownInlineBackground, "$literal$"))
             XCTAssertNotNil(attribute(.markdownCodeBlock, "$literal$"))
-            XCTAssertNotNil(attribute(.backgroundColor, "focus"))
+            XCTAssertNotNil(attribute(.markdownInlineBackground, "focus"))
         }
         highlighter.applyHighlighting(to: storage)
         XCTAssertNil(attribute(.markdownMathBlock, "y=x"))
@@ -222,8 +223,8 @@ final class PreviewMarkdownTests: XCTestCase {
         layout.ensureLayout(for: container)
         let start = (view.string as NSString).range(of: "```swift")
         let glyph = layout.glyphRange(forCharacterRange: start, actualCharacterRange: nil).location
-        let top = view.textContainerOrigin.y + layout.lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil).minY
-        let left = view.textContainerOrigin.x - 3
+        let top = view.textContainerOrigin.y + layout.lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil).minY + MarkdownBlockMetrics.margin
+        let left = view.textContainerOrigin.x
 
         let bitmap = try XCTUnwrap(view.bitmapImageRepForCachingDisplay(in: view.bounds))
         view.cacheDisplay(in: view.bounds, to: bitmap)
@@ -263,7 +264,7 @@ final class PreviewMarkdownTests: XCTestCase {
         let ns = source as NSString
         highlighter.applyHighlighting(to: storage, cursorLocation: 0, isDarkAppearance: true, roundedCodeBlocks: true)
         let inlineBG = try XCTUnwrap(storage.attribute(.markdownInlineBackground, at: ns.range(of: "code").location, effectiveRange: nil) as? NSColor)
-        XCTAssertEqual(inlineBG.alphaComponent, 0.065, accuracy: 0.001)
+        XCTAssertEqual(inlineBG.alphaComponent, 0.08, accuracy: 0.001)
     }
 
     func testSyntaxHighlighterSkipsTokensInsideCodeBlocks() {
@@ -462,8 +463,8 @@ final class PreviewMarkdownTests: XCTestCase {
 
         // Prose and nested list prose must still be spell-checked
         XCTAssertFalse(ignored.contains { NSIntersectionRange($0, ns.range(of: "mispelledd")).length > 0 })
-        XCTAssertFalse(ignored.contains { NSIntersectionRange($0, ns.range(of: "proseWord")).length > 0 })
-        XCTAssertFalse(ignored.contains { NSIntersectionRange($0, ns.range(of: "normalWord")).length > 0 })
+        XCTAssertFalse(ignored.contains { NSIntersectionRange($0, ns.range(of: "Nested")).length > 0 })
+        XCTAssertFalse(ignored.contains { NSIntersectionRange($0, ns.range(of: "Multi")).length > 0 })
 
         // Verify Coordinator delegate filters .spelling, .grammar, and .correction inside code blocks
         let editor = MarkdownEditorView(text: .constant(md), controller: MarkdownEditorController())
@@ -506,6 +507,7 @@ final class PreviewMarkdownTests: XCTestCase {
         let ns = md as NSString
         let textView = MarkdownNSTextView(frame: NSRect(x: 0, y: 0, width: 400, height: 300))
         textView.string = md
+        textView.isContinuousSpellCheckingEnabled = true
         let editor = MarkdownEditorView(text: .constant(md), controller: MarkdownEditorController())
         let coordinator = editor.makeCoordinator()
         coordinator.applyHighlighting(to: textView, cursor: 0)
@@ -528,7 +530,7 @@ final class PreviewMarkdownTests: XCTestCase {
     }
 
     @MainActor
-    func testAyuMidasCodeSyntaxHighlightingInEditorAndHTMLPreview() {
+    func testSemanticCodeSyntaxHighlightingInEditorAndHTMLPreview() {
         let md = """
         ```swift
         // Build user
@@ -540,7 +542,7 @@ final class PreviewMarkdownTests: XCTestCase {
         """
 
         let html = MarkdownHTMLRenderer().renderDocument(md, title: "Code")
-        XCTAssertTrue(html.contains("background: #0d1017;"))
+        XCTAssertTrue(html.contains("background: color-mix(in srgb, CanvasText 6%, transparent);"))
         XCTAssertTrue(html.contains("<span class=\"code-comment\">// Build user</span>"))
         XCTAssertTrue(html.contains("<span class=\"code-keyword\">func</span>"))
         XCTAssertTrue(html.contains("<span class=\"code-function\">greetUser</span>"))
@@ -558,11 +560,11 @@ final class PreviewMarkdownTests: XCTestCase {
             return storage.attribute(.foregroundColor, at: r.location, effectiveRange: nil) as? NSColor
         }
 
-        XCTAssertEqual(fgColor(of: "func"), CodeSyntaxHighlighter.nsColor(for: .keyword, isDarkAppearance: true))
-        XCTAssertEqual(fgColor(of: "greetUser"), CodeSyntaxHighlighter.nsColor(for: .function, isDarkAppearance: true))
-        XCTAssertEqual(fgColor(of: "Int"), CodeSyntaxHighlighter.nsColor(for: .type, isDarkAppearance: true))
-        XCTAssertEqual(fgColor(of: "\"hi\""), CodeSyntaxHighlighter.nsColor(for: .string, isDarkAppearance: true))
-        XCTAssertEqual(fgColor(of: "// Build user"), CodeSyntaxHighlighter.nsColor(for: .comment, isDarkAppearance: true))
+        XCTAssertEqual(fgColor(of: "func"), CodeSyntaxHighlighter.markdownColor(for: .keyword))
+        XCTAssertEqual(fgColor(of: "greetUser"), CodeSyntaxHighlighter.markdownColor(for: .function))
+        XCTAssertEqual(fgColor(of: "Int"), CodeSyntaxHighlighter.markdownColor(for: .type))
+        XCTAssertEqual(fgColor(of: "\"hi\""), CodeSyntaxHighlighter.markdownColor(for: .string))
+        XCTAssertEqual(fgColor(of: "// Build user"), CodeSyntaxHighlighter.markdownColor(for: .comment))
     }
 
     func testRenderedMarkdownIncludesRoundedTableCSSRules() {
@@ -783,25 +785,47 @@ final class PreviewMarkdownTests: XCTestCase {
     }
 
     @MainActor
-    func testBlockquotesAreFilledAndSaturatedInEditorAndHTMLPreview() throws {
-        let md = "> Important note"
+    func testQuotesShowOnlyABarAndCalloutsCarryTheirSignatureFill() throws {
+        let md = "> First\n> Second\n\nText\n\n> Other"
         let storage = NSTextStorage(string: md)
         highlighter.applyHighlighting(to: storage, isDarkAppearance: true, roundedCodeBlocks: true)
-        XCTAssertNotNil(storage.attribute(.markdownBlockquote, at: 2, effectiveRange: nil))
-        let darkFG = try XCTUnwrap(storage.attribute(.foregroundColor, at: 2, effectiveRange: nil) as? NSColor)
-        XCTAssertEqual(darkFG, .labelColor)
+        var bar = NSRange()
+        let all = NSRange(location: 0, length: storage.length)
+        XCTAssertNotNil(storage.attribute(.markdownBlockquote, at: 0, longestEffectiveRange: &bar, in: all))
+        XCTAssertEqual(bar, (md as NSString).range(of: "> First\n> Second"), "consecutive lines share one bar")
+        XCTAssertNil(storage.attribute(.backgroundColor, at: 2, effectiveRange: nil))
+        XCTAssertNil(storage.attribute(.markdownInlineBackground, at: 2, effectiveRange: nil))
 
-        let darkBar = try XCTUnwrap(MarkdownSyntaxHighlighter.blockquoteAccentBar(isDarkAppearance: true).usingColorSpace(.sRGB))
-        let lightBar = try XCTUnwrap(MarkdownSyntaxHighlighter.blockquoteAccentBar(isDarkAppearance: false).usingColorSpace(.sRGB))
-        XCTAssertGreaterThan(darkBar.saturationComponent, 0.5)
-        XCTAssertGreaterThan(lightBar.saturationComponent, 0.5)
-        XCTAssertGreaterThan(MarkdownSyntaxHighlighter.blockquoteBackground(isDarkAppearance: true).alphaComponent, 0.12)
-        XCTAssertGreaterThan(MarkdownSyntaxHighlighter.blockquoteBackground(isDarkAppearance: false).alphaComponent, 0.08)
+        let html = MarkdownHTMLRenderer().renderDocument("> Quote\n\n> [!TIP] Title\n> Body\n\n> [!unknown]\n> Body")
+        XCTAssertFalse(html.contains("--quote-bg"))
+        XCTAssertTrue(html.contains("class=\"callout callout-tip tone-tip\""))
+        XCTAssertTrue(html.contains("class=\"callout callout-unknown tone-note\""))
+        XCTAssertTrue(html.contains(".callout.tone-tip { --callout-color: \(MarkdownCallout.tip.tone.css); }"))
+        XCTAssertTrue(html.contains("var(--callout-color) 18%"))
+    }
 
-        let html = MarkdownHTMLRenderer().renderDocument(md)
-        XCTAssertTrue(html.contains("--quote-bg:"))
-        XCTAssertTrue(html.contains("background: var(--quote-bg);"))
-        XCTAssertTrue(html.contains("color: var(--text);"))
+    @MainActor
+    func testPaletteStaysReadableAndUnsaturated() throws {
+        func contrast(_ a: CGFloat, _ b: CGFloat) -> CGFloat { (max(a, b) + 0.05) / (min(a, b) + 0.05) }
+        for dark in [true, false] {
+            let page = NSColor(srgbRed: dark ? 30 / 255 : 1, green: dark ? 30 / 255 : 1, blue: dark ? 30 / 255 : 1, alpha: 1)
+            for kind in CodeTokenKind.allCases {
+                let color = MarkdownPalette.code(kind).resolved(isDark: dark)
+                let surface = try XCTUnwrap(page.blended(withFraction: 0.06, of: dark ? .white : .black))
+                XCTAssertGreaterThan(contrast(MarkdownPalette.luminance(color), MarkdownPalette.luminance(surface)), 4.4, "\(kind) dark: \(dark)")
+            }
+            for callout in MarkdownCallout.allCases {
+                let color = callout.tone.resolved(isDark: dark)
+                let fill = try XCTUnwrap(page.blended(withFraction: 0.18, of: color))
+                XCTAssertGreaterThan(contrast(MarkdownPalette.luminance(color), MarkdownPalette.luminance(fill)), 4.5, "\(callout) dark: \(dark)")
+            }
+            for accent in [NSColor.systemBlue, .systemPurple, .systemPink, .systemRed, .systemOrange, .systemYellow, .systemGreen, .systemGray] {
+                let link = try XCTUnwrap(MarkdownPalette.softened(accent, isDark: dark).usingColorSpace(.sRGB))
+                let source = try XCTUnwrap(accent.usingColorSpace(.sRGB))
+                XCTAssertGreaterThanOrEqual(contrast(MarkdownPalette.luminance(link), MarkdownPalette.luminance(page)), 4.5)
+                XCTAssertLessThanOrEqual(link.saturationComponent, source.saturationComponent * 0.65 + 0.01)
+            }
+        }
     }
 
     @MainActor
@@ -839,24 +863,505 @@ final class PreviewMarkdownTests: XCTestCase {
     }
 
     @MainActor
-    func testInlineCodeDelimitersStayVisibleAndMutedWhenCursorMovesAway() throws {
+    func testInlineCodeDelimitersCollapseInEditorOnlyAndStayVisibleInSplitRawSource() throws {
         for source in ["Use `code` here", "Use ``code`` here"] {
             let ns = source as NSString
             let markerLen = source.contains("``") ? 2 : 1
             let storage = NSTextStorage(string: source)
-            highlighter.applyHighlighting(to: storage, cursorLocation: ns.length, isDarkAppearance: true, roundedCodeBlocks: true)
-
             let openRange = ns.range(of: String(repeating: "`", count: markerLen))
             let closeRange = ns.range(of: String(repeating: "`", count: markerLen), options: .backwards)
+
+            // Editor-only (.livePreview): cursor away hides backticks.
+            highlighter.applyHighlighting(to: storage, cursorLocation: ns.length, isDarkAppearance: true,
+                                          roundedCodeBlocks: true, mode: .livePreview)
             for idx in [openRange.location, openRange.upperBound - 1, closeRange.location, closeRange.upperBound - 1] {
                 let font = try XCTUnwrap(storage.attribute(.font, at: idx, effectiveRange: nil) as? NSFont)
                 let color = try XCTUnwrap(storage.attribute(.foregroundColor, at: idx, effectiveRange: nil) as? NSColor)
-                XCTAssertGreaterThan(font.pointSize, 10, "Backtick delimiter must not collapse for \(source)")
-                XCTAssertGreaterThan(color.alphaComponent, 0.4, "Backtick delimiter must stay visible for \(source)")
-                XCTAssertLessThan(color.alphaComponent, 0.8, "Backtick delimiter should be softly muted for \(source)")
+                XCTAssertEqual(font.pointSize, 1, "Expected collapsed backtick in livePreview for \(source)")
+                XCTAssertEqual(color, .clear)
             }
             XCTAssertNotNil(storage.attribute(.markdownInlineBackground, at: ns.range(of: "code").location, effectiveRange: nil))
+
+            // Editor-only (.livePreview): cursor inside reveals softly muted backticks.
+            highlighter.applyHighlighting(to: storage, cursorLocation: ns.range(of: "code").location, isDarkAppearance: true,
+                                          roundedCodeBlocks: true, mode: .livePreview)
+            for idx in [openRange.location, closeRange.location] {
+                let font = try XCTUnwrap(storage.attribute(.font, at: idx, effectiveRange: nil) as? NSFont)
+                let color = try XCTUnwrap(storage.attribute(.foregroundColor, at: idx, effectiveRange: nil) as? NSColor)
+                XCTAssertGreaterThan(font.pointSize, 10)
+                XCTAssertGreaterThan(color.alphaComponent, 0.4)
+            }
+
+            // Split-pane (.rawSource): backticks ALWAYS remain visible even when cursor is away.
+            highlighter.applyHighlighting(to: storage, cursorLocation: ns.length, isDarkAppearance: true,
+                                          roundedCodeBlocks: false, mode: .rawSource)
+            for idx in [openRange.location, closeRange.location] {
+                let font = try XCTUnwrap(storage.attribute(.font, at: idx, effectiveRange: nil) as? NSFont)
+                let color = try XCTUnwrap(storage.attribute(.foregroundColor, at: idx, effectiveRange: nil) as? NSColor)
+                XCTAssertEqual(font.pointSize, 14)
+                XCTAssertEqual(color, VSCodeMarkdownPalette.color(.punctuation, isDark: true))
+            }
         }
+    }
+
+    @MainActor
+    func testEditorOnlyHidesSyntaxForAllConstructsUntilCursorEnters() throws {
+        let md = """
+        # Title
+
+        ## Subtitle
+
+        ***both*** and _it_ and snake_case_word
+
+        ```swift
+        let x = 1
+        ```
+
+        $a + b$
+
+        $$
+        y = x
+        $$
+
+        > Quoted note
+
+        > [!note] Exam Tip
+
+        Visit [Example](https://example.com) and [[Target|Alias]] and ![pic](a.png)
+
+        Footnote[^1] <!-- secret -->
+
+        ---
+
+        `**not bold**`
+        """
+        let ns = md as NSString
+        let storage = NSTextStorage(string: md)
+
+        func fontAt(_ loc: Int) throws -> NSFont {
+            try XCTUnwrap(storage.attribute(.font, at: loc, effectiveRange: nil) as? NSFont)
+        }
+        func colorAt(_ loc: Int) throws -> NSColor {
+            try XCTUnwrap(storage.attribute(.foregroundColor, at: loc, effectiveRange: nil) as? NSColor)
+        }
+
+        // Tokenize invariants: no bold inside inline code, image is not a link, snake_case is not italic.
+        let tokens = highlighter.tokenize(md)
+        XCTAssertTrue(tokens.filter { $0.kind == .bold }.isEmpty)
+        XCTAssertEqual(tokens.filter { $0.kind == .boldItalic }.count, 1)
+        XCTAssertEqual(tokens.filter { $0.kind == .italic }.count, 1)
+        XCTAssertEqual(tokens.filter { $0.kind == .image }.count, 1)
+        XCTAssertEqual(tokens.filter { $0.kind == .link }.count, 1)
+        XCTAssertEqual(tokens.filter { $0.kind == .wikilink }.count, 1)
+        XCTAssertEqual(tokens.filter { $0.kind == .footnote }.count, 1)
+        XCTAssertEqual(tokens.filter { $0.kind == .htmlComment }.count, 1)
+
+        // Cursor far away from every construct (past EOF would still be on `**not bold**`, so use a non-matching gap).
+        let awayCursor = ns.range(of: "and snake_case_word").location + 2
+        highlighter.applyHighlighting(to: storage, cursorLocation: awayCursor, isDarkAppearance: true,
+                                      roundedCodeBlocks: true, mode: .livePreview)
+
+        // Headings hide `# ` / `## `
+        XCTAssertEqual(try fontAt(ns.range(of: "# Title").location).pointSize, 1)
+        XCTAssertGreaterThan(try fontAt(ns.range(of: "Title").location).pointSize, 18)
+        XCTAssertEqual(try fontAt(ns.range(of: "## Subtitle").location).pointSize, 1)
+
+        // Bold+italic & underscore italic hide delimiters
+        XCTAssertEqual(try fontAt(ns.range(of: "***both***").location).pointSize, 1)
+        XCTAssertEqual(try fontAt(ns.range(of: "_it_").location).pointSize, 1)
+
+        // Fenced code block collapses opening & closing fence lines and records language
+        let fenceOpen = ns.range(of: "```swift").location
+        let fenceClose = ns.range(of: "\n```\n").location + 1
+        XCTAssertEqual(try fontAt(fenceOpen).pointSize, 1)
+        XCTAssertEqual(try colorAt(fenceOpen), .clear)
+        XCTAssertEqual(try fontAt(fenceClose).pointSize, 1)
+        let collapsedPara = try XCTUnwrap(storage.attribute(.paragraphStyle, at: fenceOpen, effectiveRange: nil) as? NSParagraphStyle)
+        // The hidden fence line is only the padding above the code, with or without a language.
+        XCTAssertEqual(collapsedPara.maximumLineHeight, MarkdownBlockMetrics.padding + MarkdownBlockMetrics.margin)
+        XCTAssertEqual(storage.attribute(.markdownCodeLanguage, at: ns.range(of: "let x = 1").location, effectiveRange: nil) as? String, "swift")
+
+        // Inline math & display math collapse `$` and `$$`
+        let inlineMath = ns.range(of: "$a + b$")
+        XCTAssertEqual(try fontAt(inlineMath.location).pointSize, 1)
+        XCTAssertEqual(try fontAt(inlineMath.upperBound - 1).pointSize, 1)
+        XCTAssertGreaterThan(try fontAt(inlineMath.location + 1).pointSize, 10)
+        let displayOpen = ns.range(of: "$$\ny = x").location
+        let displayClose = ns.range(of: "y = x\n$$").upperBound - 1
+        XCTAssertEqual(try fontAt(displayOpen).pointSize, 1)
+        XCTAssertEqual(try fontAt(displayClose).pointSize, 1)
+
+        // Blockquote hides `> `
+        XCTAssertEqual(try fontAt(ns.range(of: "> Quoted note").location).pointSize, 1)
+        XCTAssertGreaterThan(try fontAt(ns.range(of: "Quoted note").location).pointSize, 10)
+
+        // Callout hides `> `, `[!`, and `]`
+        let callout = ns.range(of: "> [!note] Exam Tip")
+        XCTAssertEqual(try fontAt(callout.location).pointSize, 1)
+        XCTAssertEqual(try fontAt(ns.range(of: "[!note]").location).pointSize, 1)
+        XCTAssertEqual(try fontAt(ns.range(of: "[!note]").upperBound - 1).pointSize, 1)
+        XCTAssertGreaterThan(try fontAt(ns.range(of: "Exam Tip").location).pointSize, 10)
+
+        // Link hides `[` and `](url)`
+        let link = ns.range(of: "[Example](https://example.com)")
+        XCTAssertEqual(try fontAt(link.location).pointSize, 1)
+        XCTAssertEqual(try fontAt(ns.range(of: "](https://example.com)").location).pointSize, 1)
+        XCTAssertGreaterThan(try fontAt(ns.range(of: "Example").location).pointSize, 10)
+
+        // Wikilink with alias hides `[[Target|` and `]]`
+        let wiki = ns.range(of: "[[Target|Alias]]")
+        XCTAssertEqual(try fontAt(wiki.location).pointSize, 1)
+        XCTAssertEqual(try fontAt(ns.range(of: "Target").location).pointSize, 1)
+        XCTAssertEqual(try fontAt(wiki.upperBound - 1).pointSize, 1)
+        XCTAssertGreaterThan(try fontAt(ns.range(of: "Alias").location).pointSize, 10)
+
+        // Footnote hides `^`, HTML comment hides `<!--` and `-->`, HR draws custom rule
+        XCTAssertEqual(try fontAt(ns.range(of: "[^1]").location + 1).pointSize, 1)
+        XCTAssertEqual(try fontAt(ns.range(of: "<!-- secret -->").location).pointSize, 1)
+        let hrLoc = ns.range(of: "\n---\n").location + 1
+        XCTAssertEqual(try fontAt(hrLoc).pointSize, 1)
+        XCTAssertNotNil(storage.attribute(.markdownHorizontalRule, at: hrLoc, effectiveRange: nil))
+
+        // Selection overlap reveals the fenced code block fences
+        highlighter.applyHighlighting(to: storage, selectedRange: NSRange(location: fenceOpen + 2, length: 2),
+                                      isDarkAppearance: true, roundedCodeBlocks: true, mode: .livePreview)
+        XCTAssertGreaterThan(try fontAt(fenceOpen).pointSize, 10)
+        XCTAssertGreaterThan(try fontAt(fenceClose).pointSize, 10)
+        XCTAssertNil(storage.attribute(.markdownCodeLanguage, at: ns.range(of: "let x = 1").location, effectiveRange: nil))
+    }
+
+    @MainActor
+    func testSplitPaneRawSourceShowsAllMarkdownSyntaxWithVSCodeColors() throws {
+        let md = """
+        # Heading
+
+        **bold** *italic* `code` $x+1$
+
+        ```swift
+        let answer = 42
+        ```
+
+        > Quote line
+        > [!tip] Callout
+
+        - Item
+        [Link](https://example.com) [[Note|Alias]] #tag <!-- comment -->
+        ---
+        """
+        let ns = md as NSString
+        let storage = NSTextStorage(string: md)
+
+        for isDark in [true, false] {
+            highlighter.applyHighlighting(to: storage, cursorLocation: 0, isDarkAppearance: isDark,
+                                          roundedCodeBlocks: false, mode: .rawSource)
+
+            // Every single character stays full monospace 14 pt with visible non-clear color.
+            for idx in 0..<ns.length {
+                let font = try XCTUnwrap(storage.attribute(.font, at: idx, effectiveRange: nil) as? NSFont)
+                let color = try XCTUnwrap(storage.attribute(.foregroundColor, at: idx, effectiveRange: nil) as? NSColor)
+                XCTAssertEqual(font.pointSize, 14, "Raw source must never shrink syntax at index \(idx)")
+                XCTAssertNotEqual(color, .clear, "Raw source must never hide syntax at index \(idx)")
+            }
+
+            // No live-preview rounded block / rule overlay attributes in raw source mode.
+            for key: NSAttributedString.Key in [.markdownCodeBlock, .markdownMathBlock, .markdownBlockquote,
+                                                .markdownInlineBackground, .markdownCodeLanguage, .markdownHorizontalRule] {
+                var found = false
+                storage.enumerateAttribute(key, in: NSRange(location: 0, length: ns.length)) { value, _, stop in
+                    if value != nil {
+                        found = true
+                        stop.pointee = true
+                    }
+                }
+                XCTAssertFalse(found, "Unexpected live-preview attribute \(key.rawValue) in rawSource mode")
+            }
+
+            // VS Code colors applied cleanly across constructs.
+            let fg = { (needle: String) in
+                storage.attribute(.foregroundColor, at: ns.range(of: needle).location, effectiveRange: nil) as? NSColor
+            }
+            XCTAssertEqual(fg("Heading"), VSCodeMarkdownPalette.color(.heading, isDark: isDark))
+            XCTAssertEqual(fg("bold"), VSCodeMarkdownPalette.color(.bold, isDark: isDark))
+            XCTAssertEqual(fg("italic"), VSCodeMarkdownPalette.color(.italic, isDark: isDark))
+            XCTAssertEqual(fg("code"), VSCodeMarkdownPalette.color(.inlineCode, isDark: isDark))
+            XCTAssertEqual(fg("x+1"), VSCodeMarkdownPalette.color(.math, isDark: isDark))
+            XCTAssertEqual(fg("Quote line"), VSCodeMarkdownPalette.color(.blockquote, isDark: isDark))
+            XCTAssertEqual(fg("swift"), VSCodeMarkdownPalette.color(.language, isDark: isDark))
+            XCTAssertEqual(fg("https://example.com"), VSCodeMarkdownPalette.color(.linkURL, isDark: isDark))
+            XCTAssertEqual(fg("#tag"), VSCodeMarkdownPalette.color(.tag, isDark: isDark))
+            XCTAssertEqual(fg("<!-- comment -->"), VSCodeMarkdownPalette.color(.blockquote, isDark: isDark))
+            XCTAssertEqual(fg("---"), VSCodeMarkdownPalette.color(.heading, isDark: isDark))
+        }
+    }
+
+    @MainActor
+    func testSplitEditorKeepsLivePreviewAndOverlays() throws {
+        _ = NSApplication.shared
+        let sample = "# Title\n\n**bold** and `code`\n"
+        let liveEditor = MarkdownEditorView(text: .constant(sample), highlightMode: .livePreview, livePreviewImages: true)
+        let splitView = MarkdownSplitEditorView(
+            editor: liveEditor,
+            preview: MarkdownWebPreviewView(markdown: sample, title: "Test"),
+            showsPreview: true
+        )
+        let coordinator = splitView.makeCoordinator()
+        XCTAssertEqual(coordinator.editorCoordinator.parent.highlightMode, .livePreview)
+        XCTAssertTrue(coordinator.editorCoordinator.parent.livePreviewImages)
+
+        let tv = MarkdownNSTextView(frame: NSRect(x: 0, y: 0, width: 400, height: 300))
+        tv.string = sample
+        coordinator.editorCoordinator.textView = tv
+        coordinator.editorCoordinator.applyHighlighting(to: tv, cursor: (sample as NSString).length)
+        let storage = try XCTUnwrap(tv.textStorage)
+        let hashFont = try XCTUnwrap(storage.attribute(.font, at: 0, effectiveRange: nil) as? NSFont)
+        XCTAssertEqual(hashFont.pointSize, 1)
+        let boldStarFont = try XCTUnwrap(storage.attribute(.font, at: (sample as NSString).range(of: "**bold**").location, effectiveRange: nil) as? NSFont)
+        XCTAssertEqual(boldStarFont.pointSize, 1)
+    }
+
+    @MainActor
+    func testMarkdownTableParserHandlesAlignmentsEscapesCodeBlocksAndInvalidTables() throws {
+        let md = """
+        Intro
+
+        | Name | Score | Ratio |
+        | :--- | :---: | ---: |
+        | **Alice** | `10` | a \\| b |
+        | Bob | $x$ |  |
+
+        | HeaderOnly | Col2 |
+        | --- | --- |
+
+        ```markdown
+        | Not | A |
+        | --- | --- |
+        | Table | Here |
+        ```
+
+        | Missing | Delimiter |
+        | Row | Only |
+
+        | Mismatch | Cols |
+        | --- | --- | --- |
+        | 1 | 2 |
+
+        NoLeading | Second
+        --- | ---
+        L | R
+        """
+        let tables = MarkdownParsedTable.parse(markdown: md)
+        XCTAssertEqual(tables.count, 3)
+
+        let first = tables[0]
+        XCTAssertEqual(first.headers, ["Name", "Score", "Ratio"])
+        XCTAssertEqual(first.alignments, [.left, .center, .right])
+        XCTAssertEqual(first.rows.count, 2)
+        XCTAssertEqual(first.rows[0], ["**Alice**", "`10`", "a | b"])
+        XCTAssertEqual(first.rows[1], ["Bob", "$x$", ""])
+        let ns = md as NSString
+        XCTAssertEqual(ns.substring(with: NSRange(location: first.headerContentLocation, length: 4)), "Name")
+        XCTAssertFalse(ns.substring(with: first.range).hasSuffix("\n"))
+
+        XCTAssertEqual(tables[1].headers, ["HeaderOnly", "Col2"])
+        XCTAssertTrue(tables[1].rows.isEmpty)
+
+        let noLeading = tables[2]
+        XCTAssertEqual(noLeading.headers, ["NoLeading", "Second"])
+        XCTAssertEqual(noLeading.rows, [["L", "R"]])
+        XCTAssertEqual(ns.substring(with: NSRange(location: noLeading.headerContentLocation, length: 9)), "NoLeading")
+    }
+
+    @MainActor
+    func testEditorOnlyRendersTableInPlaceWhenCursorOutsideAndRevealsRawOnEditOrSplit() throws {
+        _ = NSApplication.shared
+        let md = """
+        Intro line
+
+        | Item | Price |
+        | :--- | ---: |
+        | **Apple** | `1.50` |
+        | Banana | $2$ |
+
+        Outro line
+        """
+        let ns = md as NSString
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 760, height: 600),
+                              styleMask: [.titled], backing: .buffered, defer: false)
+        let scrollView = NSScrollView(frame: window.contentView!.bounds)
+        scrollView.hasVerticalScroller = true
+        let editor = MarkdownEditorView(text: .constant(md), highlightMode: .livePreview, livePreviewImages: false)
+        let coord = editor.makeCoordinator()
+        let textView = editor.makeConfiguredTextView(coordinator: coord)
+        scrollView.documentView = textView
+        window.contentView = scrollView
+        coord.textView = textView
+        coord.observeScrollView(scrollView)
+        textView.setSelectedRange(NSRange(location: 0, length: 0))
+        coord.applyHighlighting(to: textView, cursor: 0)
+        coord.layoutVisibleImageCards()
+
+        let storage = try XCTUnwrap(textView.textStorage)
+        let headerLoc = ns.range(of: "| Item | Price |").location
+        let bodyLoc = ns.range(of: "| Banana | $2$ |").location
+        let sepLoc = ns.range(of: "| :--- | ---: |").location
+        let outroLoc = ns.range(of: "Outro line").location
+
+        // Cursor on intro -> table is rendered in place and raw lines are collapsed.
+        XCTAssertEqual(coord.activeTableViews.count, 1)
+        let tableView = try XCTUnwrap(coord.activeTableViews.values.first)
+        XCTAssertGreaterThan(tableView.frame.height, 60)
+        XCTAssertEqual((storage.attribute(.font, at: headerLoc, effectiveRange: nil) as? NSFont)?.pointSize, 1)
+        XCTAssertEqual(storage.attribute(.foregroundColor, at: headerLoc, effectiveRange: nil) as? NSColor, .clear)
+        let lastRowPara = try XCTUnwrap(storage.attribute(.paragraphStyle, at: bodyLoc, effectiveRange: nil) as? NSParagraphStyle)
+        XCTAssertGreaterThan(lastRowPara.paragraphSpacing, tableView.frame.height)
+
+        // Click rendered table -> moves caret into first header cell and reveals raw source.
+        tableView.onEditSource?(try XCTUnwrap(tableView.table))
+        XCTAssertEqual(textView.selectedRange().location, ns.range(of: "Item").location)
+        coord.applyHighlighting(to: textView, cursor: textView.selectedRange().location)
+        coord.layoutVisibleImageCards()
+        XCTAssertTrue(coord.activeTableViews.isEmpty)
+        XCTAssertEqual((storage.attribute(.font, at: headerLoc, effectiveRange: nil) as? NSFont)?.pointSize, MarkdownStyle().size * 0.9)
+
+        // Cursor on delimiter row or body row -> whole table stays raw.
+        for loc in [sepLoc + 2, bodyLoc + 3] {
+            textView.setSelectedRange(NSRange(location: loc, length: 0))
+            coord.applyHighlighting(to: textView, cursor: loc)
+            coord.layoutVisibleImageCards()
+            XCTAssertTrue(coord.activeTableViews.isEmpty)
+            XCTAssertNil(storage.attribute(.markdownHidden, at: ns.range(of: "**Apple**").location, effectiveRange: nil))
+            XCTAssertTrue(coord.placements.isEmpty)
+            XCTAssertEqual((storage.attribute(.font, at: headerLoc, effectiveRange: nil) as? NSFont)?.pointSize, MarkdownStyle().size * 0.9)
+        }
+
+        // Cursor on Outro line -> table renders in place again.
+        textView.setSelectedRange(NSRange(location: outroLoc, length: 0))
+        coord.applyHighlighting(to: textView, cursor: outroLoc)
+        coord.layoutVisibleImageCards()
+        XCTAssertEqual(coord.activeTableViews.count, 1)
+
+        // Selection overlapping any part of table -> raw source.
+        textView.setSelectedRange(NSRange(location: outroLoc - 2, length: 3))
+        coord.applyHighlighting(to: textView, cursor: outroLoc - 2)
+        coord.layoutVisibleImageCards()
+        XCTAssertTrue(coord.activeTableViews.isEmpty)
+
+        // Split-pane (.rawSource) -> never renders in-place table overlays.
+        textView.setSelectedRange(NSRange(location: 0, length: 0))
+        var rawEditor = editor
+        rawEditor.highlightMode = .rawSource
+        rawEditor.applyUpdates(to: textView, coordinator: coord)
+        coord.layoutVisibleImageCards()
+        XCTAssertTrue(coord.activeTableViews.isEmpty)
+        XCTAssertEqual((storage.attribute(.font, at: headerLoc, effectiveRange: nil) as? NSFont)?.pointSize, 14)
+        XCTAssertNotEqual(storage.attribute(.foregroundColor, at: headerLoc, effectiveRange: nil) as? NSColor, .clear)
+    }
+
+    @MainActor
+    func testInlineTableCellFormatterAndWideTableHorizontalLayout() throws {
+        let cell = MarkdownTableCellFormatter.attributedCell(
+            "**Bold** *it* `code` [site](https://example.com) [[Note|Alias]] $x$",
+            isHeader: false,
+            alignment: .center,
+            isDark: true
+        )
+        let plain = cell.string
+        XCTAssertTrue(plain.contains("Bold"))
+        XCTAssertTrue(plain.contains("it"))
+        XCTAssertTrue(plain.contains("code"))
+        XCTAssertTrue(plain.contains("site"))
+        XCTAssertTrue(plain.contains("Alias"))
+        XCTAssertTrue(plain.contains("x"))
+        XCTAssertFalse(plain.contains("**"))
+        XCTAssertFalse(plain.contains("https://"))
+        XCTAssertFalse(plain.contains("[["))
+
+        let cols = (1...10).map { "Column_\($0)_Name" }
+        let aligns = Array(repeating: MarkdownTableAlignment.left, count: 10)
+        let row = (1...10).map { "Long_Value_\($0)_Content" }
+        let wideTable = MarkdownParsedTable(
+            range: NSRange(location: 0, length: 10),
+            lineRanges: [NSRange(location: 0, length: 10)],
+            headers: cols,
+            alignments: aligns,
+            rows: [row],
+            headerContentLocation: 0
+        )
+        let layout = MarkdownTableLayout.measure(table: wideTable, availableWidth: 420, isDark: true)
+        XCTAssertGreaterThan(layout.totalSize.width, 420)
+        let view = InlineMarkdownTableView(frame: NSRect(x: 0, y: 0, width: 420, height: layout.totalSize.height))
+        view.configure(table: wideTable, layout: layout, isDark: true)
+        XCTAssertEqual(view.layer?.cornerRadius, 8)
+        XCTAssertEqual(view.layer?.borderWidth, 1)
+    }
+
+    @MainActor
+    func testTwoColumnTableUsesFullWidthWithoutEarlyWrapOnRightColumn() {
+        let table = MarkdownParsedTable(
+            range: NSRange(location: 0, length: 10),
+            lineRanges: [NSRange(location: 0, length: 10)],
+            headers: ["Component", "Description"],
+            alignments: [.left, .left],
+            rows: [[
+                "**Cards (`.phase-card`):**",
+                "This is a long description that should use the full remaining horizontal width of the table instead of wrapping early at 320 points with empty space on the right."
+            ]],
+            headerContentLocation: 0
+        )
+        let available: CGFloat = 670
+        let layout = MarkdownTableLayout.measure(table: table, availableWidth: available, isDark: true)
+        XCTAssertEqual(layout.columnWidths.count, 2)
+        XCTAssertEqual(layout.columnWidths.reduce(0, +), available, accuracy: 0.5)
+        XCTAssertGreaterThan(layout.columnWidths[1], 400, "Right column should receive all remaining space after compact left column")
+        XCTAssertLessThan(layout.columnWidths[0], 270, "Compact left column should keep its natural width")
+    }
+
+    @MainActor
+    func testBoldWrappingInlineCodeRendersBoldAndCodeInEditorSplitAndTableCells() throws {
+        let md = "**Cards (`.phase-card`):** and **Timeline (`.tl`):** and `**not bold**`"
+        let ns = md as NSString
+
+        // Tokenize: both outer bold spans exist, inner `**not bold**` inside inline code does NOT.
+        let tokens = highlighter.tokenize(md)
+        XCTAssertEqual(tokens.filter { $0.kind == .bold }.count, 2)
+        XCTAssertEqual(tokens.filter { $0.kind == .inlineCode }.count, 3)
+
+        let storage = NSTextStorage(string: md)
+        for mode: MarkdownEditorHighlightMode in [.livePreview, .rawSource] {
+            highlighter.applyHighlighting(to: storage, cursorLocation: ns.length, isDarkAppearance: true,
+                                          roundedCodeBlocks: mode == .livePreview, mode: mode)
+            for needle in ["Cards", "Timeline"] {
+                let font = try XCTUnwrap(storage.attribute(.font, at: ns.range(of: needle).location, effectiveRange: nil) as? NSFont)
+                XCTAssertTrue(font.fontDescriptor.symbolicTraits.contains(.bold), "Expected bold on \(needle) in \(mode)")
+            }
+            for code in [".phase-card", ".tl"] {
+                let idx = ns.range(of: code).location
+                let font = try XCTUnwrap(storage.attribute(.font, at: idx, effectiveRange: nil) as? NSFont)
+                XCTAssertTrue(font.fontDescriptor.symbolicTraits.contains(.bold), "Expected bold mono on \(code) in \(mode)")
+                XCTAssertTrue(font.fontDescriptor.symbolicTraits.contains(.monoSpace), "Expected mono on \(code) in \(mode)")
+            }
+            // Inner `**not bold**` must stay non-bold inline code.
+            let notBoldFont = try XCTUnwrap(storage.attribute(.font, at: ns.range(of: "not bold").location, effectiveRange: nil) as? NSFont)
+            XCTAssertFalse(notBoldFont.fontDescriptor.symbolicTraits.contains(.bold))
+        }
+
+        // In livePreview with cursor away, outer `**` and inner backticks collapse cleanly.
+        highlighter.applyHighlighting(to: storage, cursorLocation: ns.range(of: " and ").location + 1,
+                                      isDarkAppearance: true, roundedCodeBlocks: true, mode: .livePreview)
+        XCTAssertEqual((storage.attribute(.font, at: 0, effectiveRange: nil) as? NSFont)?.pointSize, 1)
+        XCTAssertEqual((storage.attribute(.font, at: ns.range(of: "`.phase-card`").location, effectiveRange: nil) as? NSFont)?.pointSize, 1)
+
+        // Rendered table cell keeps BOTH bold AND monospace background on `.phase-card`.
+        let cell = MarkdownTableCellFormatter.attributedCell("**Cards (`.phase-card`):**", isHeader: false, alignment: .left, isDark: true)
+        let cellNS = cell.string as NSString
+        XCTAssertEqual(cell.string, "Cards (.phase-card):")
+        let cardsFont = try XCTUnwrap(cell.attribute(.font, at: cellNS.range(of: "Cards").location, effectiveRange: nil) as? NSFont)
+        XCTAssertTrue(cardsFont.fontDescriptor.symbolicTraits.contains(.bold))
+        let codeIdx = cellNS.range(of: ".phase-card").location
+        let codeFont = try XCTUnwrap(cell.attribute(.font, at: codeIdx, effectiveRange: nil) as? NSFont)
+        XCTAssertTrue(codeFont.fontDescriptor.symbolicTraits.contains(.bold))
+        XCTAssertTrue(codeFont.fontDescriptor.symbolicTraits.contains(.monoSpace))
+        XCTAssertNotNil(cell.attribute(.backgroundColor, at: codeIdx, effectiveRange: nil))
     }
 
     @MainActor
@@ -916,7 +1421,7 @@ final class PreviewMarkdownTests: XCTestCase {
         let bitmap = try XCTUnwrap(view.bitmapImageRepForCachingDisplay(in: dirtyRect))
         view.cacheDisplay(in: dirtyRect, to: bitmap)
         let scale = CGFloat(bitmap.pixelsWide) / dirtyRect.width
-        let leftX = view.textContainerOrigin.x - 2
+        let leftX = view.textContainerOrigin.x + 1
         let sampleColor = try XCTUnwrap(bitmap.colorAt(x: Int(leftX * scale), y: Int(1 * scale)))
         let red = try XCTUnwrap(sampleColor.usingColorSpace(.sRGB)).redComponent
         XCTAssertGreaterThan(red, 0.14, "Expected filled flat side edge in partial repaint, got \(red)")
@@ -929,7 +1434,8 @@ final class PreviewMarkdownTests: XCTestCase {
         scrollView.hasVerticalScroller = true
         let textView = MarkdownNSTextView()
         let webView = NonScrollingMarkdownWebView(frame: .zero, configuration: WKWebViewConfiguration())
-        let contentView = MarkdownSplitContentView(textView: textView, webView: webView)
+        let contentView = MarkdownSplitContentView(textView: textView, showsPreview: true)
+        contentView.attachWebView(webView)
         scrollView.documentView = contentView
 
         textView.string = "Line 1\nLine 2\nLine 3"
@@ -951,6 +1457,25 @@ final class PreviewMarkdownTests: XCTestCase {
         // Shrinking preview height shrinks back cleanly to viewport/editor height.
         contentView.updatePreviewHeight(200)
         XCTAssertEqual(contentView.frame.height, expectedHeight, accuracy: 0.5)
+    }
+
+    @MainActor
+    func testChangingTheColumnWidthKeepsANoteAtItsTop() {
+        _ = NSApplication.shared
+        let scrollView = NSScrollView(frame: NSRect(x: 0, y: 0, width: 800, height: 300))
+        let textView = MarkdownNSTextView()
+        let contentView = MarkdownSplitContentView(textView: textView, showsPreview: false)
+        scrollView.documentView = contentView
+        textView.string = String(repeating: "A line long enough to wrap when the column narrows down.\n", count: 60)
+        contentView.updateLayout()
+        scrollView.contentView.scroll(to: .zero)
+
+        // AppKit scrolls a text view on its own during some width changes, such as a note opening
+        // in a narrow pane. Do it here every time so the test does not depend on window state.
+        contentView.onColumnChange = { scrollView.contentView.scroll(to: NSPoint(x: 0, y: 54)) }
+        scrollView.setFrameSize(NSSize(width: 380, height: 300))
+        contentView.updateLayout()
+        XCTAssertEqual(scrollView.contentView.bounds.minY, 0)
     }
 
     @MainActor
@@ -1019,7 +1544,8 @@ final class PreviewMarkdownTests: XCTestCase {
         splitScroll.backgroundColor = .textBackgroundColor
         let splitTV = editor.makeConfiguredTextView(coordinator: splitEditCoord)
         let splitWV = NonScrollingMarkdownWebView(frame: .zero, configuration: WKWebViewConfiguration())
-        let splitContent = MarkdownSplitContentView(textView: splitTV, webView: splitWV)
+        let splitContent = MarkdownSplitContentView(textView: splitTV, showsPreview: true)
+        splitContent.attachWebView(splitWV)
         splitScroll.documentView = splitContent
         splitEditCoord.textView = splitTV
         splitEditCoord.observeScrollView(splitScroll)
@@ -1031,6 +1557,16 @@ final class PreviewMarkdownTests: XCTestCase {
         splitContent.updateLayout()
         XCTAssertEqual(splitTV.string, sample)
         XCTAssertTrue(splitTV.textStorage === controller.documentStorage)
+
+        // Toggle back to Edit on the SAME content view — preserves textView identity, selection, and scroll.
+        splitTV.setSelectedRange(NSRange(location: 4, length: 5))
+        splitContent.setShowsPreview(false)
+        splitScroll.layoutSubtreeIfNeeded()
+        XCTAssertTrue(splitContent.textView === splitTV)
+        XCTAssertEqual(splitTV.string, sample)
+        XCTAssertEqual(splitTV.selectedRange(), NSRange(location: 4, length: 5))
+        XCTAssertTrue(splitWV.isHidden)
+        XCTAssertEqual(splitTV.frame.midX, splitScroll.contentView.bounds.midX, accuracy: 1.0)
 
         // Mount Edit again, THEN dismantle Split.
         let edit2Coord = editor.makeCoordinator()

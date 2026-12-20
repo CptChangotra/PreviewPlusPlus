@@ -6,17 +6,23 @@ import WebKit
 
 public struct MarkdownEditorView: NSViewRepresentable {
     @Binding public var text: String
+    var renderHTML = true
+    var readOnly = false
+    var style = MarkdownStyle()
+    var onRename: ((String) -> String?)?
     public var inlineTitle: String?
     public var workspaceFileNames: [String]
     public var controller: MarkdownEditorController?
     public var armedFormat: MarkdownArmedFormat?
     public var isInsideWorkspace: Bool
+    public var highlightMode: MarkdownEditorHighlightMode
     public var livePreviewImages: Bool
     public var loadRemoteImages: Bool
     public var assetRevision: Int
     public var noteBaseDirectory: URL?
     public var noteWorkspaceRoot: URL?
     public var onResolveImage: ((String, Bool) -> URL?)?
+    public var resolveLinkMeta: (@Sendable (String, Bool) -> MarkdownResolvedLinkMeta)?
     public var onLinkClick: ((MarkdownRenderedLinkClick) -> Void)?
     public var onImageAction: ((InlineImageContextAction) -> Void)?
     public var onCompletionMatchChanged: ((MarkdownCompletionMatch?) -> Void)?
@@ -31,16 +37,21 @@ public struct MarkdownEditorView: NSViewRepresentable {
     public init(
         text: Binding<String>,
         inlineTitle: String? = nil,
+        onRename: ((String) -> String?)? = nil,
+        readOnly: Bool = false,
+        renderHTML: Bool = true,
         workspaceFileNames: [String] = [],
         controller: MarkdownEditorController? = nil,
         armedFormat: MarkdownArmedFormat? = nil,
         isInsideWorkspace: Bool = true,
+        highlightMode: MarkdownEditorHighlightMode = .livePreview,
         livePreviewImages: Bool = true,
         loadRemoteImages: Bool = false,
         assetRevision: Int = 0,
         noteBaseDirectory: URL? = nil,
         noteWorkspaceRoot: URL? = nil,
         onResolveImage: ((String, Bool) -> URL?)? = nil,
+        resolveLinkMeta: (@Sendable (String, Bool) -> MarkdownResolvedLinkMeta)? = nil,
         onLinkClick: ((MarkdownRenderedLinkClick) -> Void)? = nil,
         onImageAction: ((InlineImageContextAction) -> Void)? = nil,
         onCompletionMatchChanged: ((MarkdownCompletionMatch?) -> Void)? = nil,
@@ -54,16 +65,21 @@ public struct MarkdownEditorView: NSViewRepresentable {
     ) {
         self._text = text
         self.inlineTitle = inlineTitle
+        self.onRename = onRename
+        self.renderHTML = renderHTML
+        self.readOnly = readOnly
         self.workspaceFileNames = workspaceFileNames
         self.controller = controller
         self.armedFormat = armedFormat
         self.isInsideWorkspace = isInsideWorkspace
+        self.highlightMode = highlightMode
         self.livePreviewImages = livePreviewImages
         self.loadRemoteImages = loadRemoteImages
         self.assetRevision = assetRevision
         self.noteBaseDirectory = noteBaseDirectory
         self.noteWorkspaceRoot = noteWorkspaceRoot
         self.onResolveImage = onResolveImage
+        self.resolveLinkMeta = resolveLinkMeta
         self.onLinkClick = onLinkClick
         self.onImageAction = onImageAction
         self.onCompletionMatchChanged = onCompletionMatchChanged
@@ -80,13 +96,32 @@ public struct MarkdownEditorView: NSViewRepresentable {
         Coordinator(parent: self)
     }
 
+    /// The same configuration without the document or the window behind it, so that an editor kept
+    /// off screen cannot hold either of them alive.
+    func detached() -> MarkdownEditorView {
+        MarkdownEditorView(
+            text: .constant(""),
+            inlineTitle: inlineTitle,
+            readOnly: readOnly,
+            renderHTML: renderHTML,
+            workspaceFileNames: workspaceFileNames,
+            isInsideWorkspace: isInsideWorkspace,
+            highlightMode: highlightMode,
+            livePreviewImages: livePreviewImages,
+            loadRemoteImages: loadRemoteImages,
+            assetRevision: assetRevision,
+            noteBaseDirectory: noteBaseDirectory,
+            noteWorkspaceRoot: noteWorkspaceRoot
+        )
+    }
+
     public func makeNSView(context: Context) -> NSScrollView {
         let scrollView = NSScrollView()
         context.coordinator.clickMonitor = DocumentClickMonitor(view: scrollView, onClick: onDocumentClick)
         scrollView.hasVerticalScroller = true
         scrollView.hasHorizontalScroller = false
         scrollView.drawsBackground = true
-        scrollView.backgroundColor = NSColor.textBackgroundColor
+        scrollView.backgroundColor = MarkdownStyle.background
 
         let textView = makeConfiguredTextView(coordinator: context.coordinator)
         scrollView.documentView = textView
@@ -130,34 +165,40 @@ public struct MarkdownEditorView: NSViewRepresentable {
         textView.isAutomaticQuoteSubstitutionEnabled = false
         textView.isAutomaticDashSubstitutionEnabled = false
         textView.isAutomaticTextReplacementEnabled = false
-        textView.isContinuousSpellCheckingEnabled = true
+        textView.isContinuousSpellCheckingEnabled = style.spelling && !readOnly
         // Estimated heights jump as TextKit lays out styled paragraphs during edits.
         textView.layoutManager?.allowsNonContiguousLayout = false
-        textView.textContainerInset = NSSize(width: 28, height: 24)
-        textView.font = NSFont.monospacedSystemFont(ofSize: 14, weight: .regular)
+        textView.layoutManager?.delegate = coordinator
+        textView.textContainerInset = NSSize(width: 24, height: 24)
+        textView.textContainer?.lineFragmentPadding = 0
+        textView.font = style.font
         // Match the trailing empty line to the highlighted paragraphs before the first click.
         let paragraphStyle = NSMutableParagraphStyle()
-        paragraphStyle.lineHeightMultiple = 1.35
+        paragraphStyle.minimumLineHeight = style.size * 1.5
         textView.defaultParagraphStyle = paragraphStyle
         textView.typingAttributes[.paragraphStyle] = paragraphStyle
-        textView.backgroundColor = NSColor.textBackgroundColor
+        textView.backgroundColor = MarkdownStyle.background
         textView.insertionPointColor = NSColor.controlAccentColor
         textView.autoresizingMask = [.width]
         textView.isVerticallyResizable = true
         textView.isHorizontallyResizable = false
         textView.textContainer?.widthTracksTextView = true
-        textView.setInlineTitle(inlineTitle)
+        textView.setInlineTitle(inlineTitle, size: style.size, rename: onRename)
 
-        textView.onPDFLinkHover = { [weak coordinator] point, command in
-            coordinator?.hoverPDFLink(at: point, command: command)
+        textView.onLinkHover = { [weak coordinator] point, command in
+            coordinator?.hoverLink(at: point, command: command)
         }
         if let controller {
             textView.isolatedUndoManager = controller.documentUndoManager
             controller.attachEditor(textView, text: text)
         } else {
             textView.string = text
+            // AppKit leaves the caret behind the last character.
+            textView.setSelectedRange(NSRange(location: 0, length: 0))
         }
+        textView.isEditable = !readOnly
         textView.delegate = coordinator
+        textView.applyEditorOptions(style)
         return textView
     }
 
@@ -169,16 +210,24 @@ public struct MarkdownEditorView: NSViewRepresentable {
     @MainActor
     func applyUpdates(to textView: NSTextView, coordinator: Coordinator) {
         let needsLiveRelayout =
-            coordinator.parent.isInsideWorkspace != isInsideWorkspace
+            coordinator.parent.style != style
+            || coordinator.parent.renderHTML != renderHTML
+            || coordinator.parent.readOnly != readOnly
+            || coordinator.parent.inlineTitle != inlineTitle
+            || coordinator.parent.isInsideWorkspace != isInsideWorkspace
+            || coordinator.parent.highlightMode != highlightMode
             || coordinator.parent.livePreviewImages != livePreviewImages
             || coordinator.parent.loadRemoteImages != loadRemoteImages
             || coordinator.parent.assetRevision != assetRevision
+        if coordinator.parent.style.spelling != style.spelling || coordinator.parent.readOnly != readOnly { textView.isContinuousSpellCheckingEnabled = style.spelling && !readOnly }
+        if textView.isEditable == readOnly { textView.isEditable = !readOnly }
         coordinator.parent = self
         coordinator.clickMonitor?.onClick = onDocumentClick
         let currentIsDark = textView.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
         let appearanceChanged = coordinator.lastIsDarkAppearance != currentIsDark
         if let mdTextView = textView as? MarkdownNSTextView {
-            mdTextView.setInlineTitle(inlineTitle)
+            mdTextView.applyEditorOptions(style)
+            mdTextView.setInlineTitle(inlineTitle, size: style.size, rename: onRename)
             mdTextView.onImageDrop = onImageDrop
             mdTextView.onAsyncImageInsert = onAsyncImageInsert
             mdTextView.onPasteImages = onPasteImages
@@ -204,8 +253,6 @@ public struct MarkdownEditorView: NSViewRepresentable {
             let selected = textView.selectedRange()
             coordinator.applyHighlighting(to: textView, cursor: selected.location)
             textView.setSelectedRange(selected)
-        } else {
-            coordinator.layoutVisibleImageCards()
         }
     }
 

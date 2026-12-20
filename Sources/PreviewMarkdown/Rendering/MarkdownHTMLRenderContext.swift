@@ -4,14 +4,20 @@ import PreviewCore
 public struct MarkdownResolvedLinkMeta: Equatable, Sendable {
     public let isResolved: Bool
     public let tooltipPath: String?
+    /// The file it leads to, shown when the link is ⌘-hovered.
+    public let url: URL?
 
-    public init(isResolved: Bool, tooltipPath: String? = nil) {
+    public init(isResolved: Bool, tooltipPath: String? = nil, url: URL? = nil) {
         self.isResolved = isResolved
         self.tooltipPath = tooltipPath
+        self.url = url
     }
 }
 
 public struct MarkdownHTMLRenderContext: Sendable {
+    var mapsSourceLines = false
+    var style = MarkdownStyle()
+    var accent = "-apple-system-control-accent"
     public let baseDirectoryURL: URL?
     public let workspaceRootURL: URL?
     public let isInsideWorkspace: Bool

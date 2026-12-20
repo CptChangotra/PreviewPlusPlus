@@ -6,9 +6,8 @@ import PDFKit
 struct PDFPageRendering: Sendable {
     let isDark: Bool
 
-    static let darkPaperLevel: CGFloat = 30.0 / 255.0
     static let darkPaperColor = CGColor(
-        srgbRed: darkPaperLevel, green: darkPaperLevel, blue: darkPaperLevel, alpha: 1
+        srgbRed: PDFDarkPalette.paper, green: PDFDarkPalette.paper, blue: PDFDarkPalette.paper, alpha: 1
     )
 
     func draw(_ page: PDFPage, to context: CGContext) {
@@ -16,102 +15,81 @@ struct PDFPageRendering: Sendable {
         // access main-actor view state while rendering.
         let box = PDFDisplayBox.cropBox
         // PDFPage applies the display-box transform when it draws. Use the same
-        // transform for the paper and the blend, including rotated and cropped pages.
+        // transform for the paper, including rotated and cropped pages.
         let pageTransform = page.transform(for: box)
         let paper = page.bounds(for: box).applying(pageTransform)
-        let white = CGColor(gray: 1, alpha: 1)
-
-        context.saveGState()
-        context.setFillColor(white)
-        context.fill(paper)
-
-        if isDark, drawDarkPagePreservingTextColors(page, box: box, paper: paper, transform: pageTransform, to: context) {
-            context.restoreGState()
-            return
-        }
-        page.draw(with: box, to: context)
 
         if isDark {
-            Self.applyDarkAppearance(
-                to: context, in: paper, preserving: PDFImageRegions.path(for: page), transform: pageTransform
-            )
-        }
-        context.restoreGState()
-    }
-
-    private func drawDarkPagePreservingTextColors(
-        _ page: PDFPage, box: PDFDisplayBox, paper: CGRect, transform: CGAffineTransform, to context: CGContext
-    ) -> Bool {
-        guard page.displaysAnnotations else { return false }
-        var pageAnnotations: [PDFAnnotation] = []
-        var coloredText: [PDFAnnotation] = []
-        for annotation in page.annotations where annotation.shouldDisplay {
-            if annotation.type == "FreeText", let color = annotation.fontColor,
-               PDFPageAppearance.preservesTextHue(color) {
-                coloredText.append(annotation)
-            } else {
-                pageAnnotations.append(annotation)
+            Self.drawDark(paper, preserving: PDFImageRegions.path(for: page), transform: pageTransform, to: context) {
+                page.draw(with: box, to: $0)
             }
+            return
         }
-        guard !coloredText.isEmpty else { return false }
-
-        // PDFKit draws the page and its annotations together. Draw the colored text
-        // after the dark-page blend so PDFKit can retain its native appearance stream.
-        context.clip(to: paper)
         context.saveGState()
-        context.concatenate(transform)
-        if let pageRef = page.pageRef {
-            context.drawPDFPage(pageRef)
-        }
-        context.restoreGState()
-
-        for annotation in pageAnnotations {
-            Self.drawAnnotation(annotation, box: box, transform: transform, in: context)
-        }
-
-        context.saveGState()
-        Self.applyDarkAppearance(to: context, in: paper, preserving: PDFImageRegions.path(for: page), transform: transform)
-        context.restoreGState()
-
-        for annotation in coloredText {
-            Self.drawAnnotation(annotation, box: box, transform: transform, in: context)
-        }
-        return true
-    }
-
-    private static func drawAnnotation(
-        _ annotation: PDFAnnotation, box: PDFDisplayBox, transform: CGAffineTransform, in context: CGContext
-    ) {
-        context.saveGState()
-        // Custom dashed drawing uses page coordinates directly without calling super.draw;
-        // native PDFAnnotation.draw(with:in:) applies page.transform(for: box) itself.
-        if (annotation as? PDFFreeTextBoxAnnotation)?.drawsDashedBorderInPageCoordinates == true {
-            context.concatenate(transform)
-        }
-        annotation.draw(with: box, in: context)
-        context.restoreGState()
-    }
-
-    // The caller restores the graphics state after applying the palette.
-    static func applyDarkAppearance(to context: CGContext, in paper: CGRect, preserving images: CGPath?, transform: CGAffineTransform) {
-        context.clip(to: paper)
-        var imageTransform = transform
-        if let images, !images.isEmpty,
-           let placedImages = images.copy(using: &imageTransform) {
-            context.beginPath()
-            context.addRect(paper)
-            context.addPath(placedImages)
-            context.clip(using: .evenOdd)
-        }
-
-        context.setBlendMode(.difference)
         context.setFillColor(CGColor(gray: 1, alpha: 1))
         context.fill(paper)
+        page.draw(with: box, to: context)
+        context.restoreGState()
+    }
 
-        // Lift inverted black to the paper color while retaining highlights and tonal detail.
-        context.setBlendMode(.screen)
-        context.setFillColor(darkPaperColor)
-        context.fill(paper)
+    /// Draws content on white into a bitmap that matches the target's pixels, remaps its colours and
+    /// copies it across. Quartz blend modes work on one channel at a time, so they can invert RGB but
+    /// cannot keep a hue, and PDFKit has no dark rendering of its own.
+    static func drawDark(
+        _ paper: CGRect, preserving images: CGPath?, transform: CGAffineTransform,
+        to context: CGContext, content: (CGContext) -> Void
+    ) {
+        let visible = context.boundingBoxOfClipPath.intersection(paper)
+        guard !visible.isEmpty, !visible.isInfinite else { return }
+        let toDevice = context.userSpaceToDeviceSpaceTransform
+        let device = visible.applying(toDevice).integral
+        context.saveGState()
+        defer { context.restoreGState() }
+        // Cover whole pixels: a soft edge would let PDFKit's white page show through as a hairline.
+        context.clip(to: device.applying(toDevice.inverted()))
+        guard device.width * device.height <= 120_000_000,
+              let width = Int(exactly: device.width), let height = Int(exactly: device.height),
+              let space = CGColorSpace(name: CGColorSpace.sRGB),
+              let bitmap = CGContext(
+                  data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0, space: space,
+                  bitmapInfo: CGImageAlphaInfo.noneSkipFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue
+              ), let data = bitmap.data else {
+            context.setFillColor(darkPaperColor)
+            context.fill(paper)
+            return
+        }
+        bitmap.setFillColor(CGColor(gray: 1, alpha: 1))
+        bitmap.fill(CGRect(x: 0, y: 0, width: width, height: height))
+        // Font smoothing thickens dark text on white. Inverted, the same text would read as bold.
+        bitmap.setShouldSmoothFonts(false)
+        bitmap.translateBy(x: -device.minX, y: -device.minY)
+        bitmap.concatenate(toDevice)
+        content(bitmap)
+        bitmap.flush()
+
+        var imageTransform = transform
+        let placedImages = images.flatMap { $0.isEmpty ? nil : $0.copy(using: &imageTransform) }
+        let original = placedImages == nil ? nil : bitmap.makeImage()
+        PDFDarkPalette.apply(
+            to: data.assumingMemoryBound(to: UInt32.self),
+            width: width, height: height, rowLength: bitmap.bytesPerRow / 4
+        )
+        guard let dark = bitmap.makeImage() else { return }
+
+        context.interpolationQuality = .none
+        let toUser = toDevice.inverted()
+        func place(_ image: CGImage) {
+            context.saveGState()
+            context.concatenate(toUser)
+            context.draw(image, in: device)
+            context.restoreGState()
+        }
+        place(dark)
+        if let placedImages, let original {
+            context.addPath(placedImages)
+            context.clip()
+            place(original)
+        }
     }
 }
 
@@ -144,24 +122,7 @@ public enum PDFPageAppearance: String, CaseIterable, Identifiable, Sendable {
     /// Applies the page renderer's palette to colors in controls and editable overlays.
     public static func displayColor(_ color: NSColor, usesDarkPages: Bool) -> NSColor {
         guard usesDarkPages, let rgb = color.usingColorSpace(.sRGB) else { return color }
-        let scale = 1 - PDFPageRendering.darkPaperLevel
-        return NSColor(
-            srgbRed: 1 - scale * rgb.redComponent,
-            green: 1 - scale * rgb.greenComponent,
-            blue: 1 - scale * rgb.blueComponent,
-            alpha: rgb.alphaComponent
-        )
-    }
-
-    public static func textBoxDisplayColor(_ color: NSColor, usesDarkPages: Bool) -> NSColor {
-        guard usesDarkPages, !preservesTextHue(color) else { return color }
-        return displayColor(color, usesDarkPages: true)
-    }
-
-    static func preservesTextHue(_ color: NSColor) -> Bool {
-        guard let rgb = color.usingColorSpace(.sRGB) else { return false }
-        let low = min(rgb.redComponent, rgb.greenComponent, rgb.blueComponent)
-        let high = max(rgb.redComponent, rgb.greenComponent, rgb.blueComponent)
-        return high - low > 1.0 / 255.0
+        let shown = PDFDarkPalette.color(.init(rgb.redComponent, rgb.greenComponent, rgb.blueComponent))
+        return NSColor(srgbRed: shown.x, green: shown.y, blue: shown.z, alpha: rgb.alphaComponent)
     }
 }

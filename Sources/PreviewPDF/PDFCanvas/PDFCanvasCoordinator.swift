@@ -212,15 +212,20 @@ extension PDFCanvasView {
 
         private static let defaultCanvasBackground = NSColor(name: nil) { appearance in
             if appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua {
-                return NSColor(calibratedRed: 0.094, green: 0.094, blue: 0.096, alpha: 1.0)
+                return NSColor(srgbRed: 30 / 255, green: 30 / 255, blue: 30 / 255, alpha: 1.0)
             }
             return NSColor(calibratedRed: 0.880, green: 0.880, blue: 0.886, alpha: 1.0)
         }
 
         private func updatePageAppearance(in pdfView: InteractivePDFView, refreshExistingTiles: Bool) {
-            let background = parent.usesDarkPages
-                ? NSColor(cgColor: PDFPageRendering.darkPaperColor) ?? .darkGray
-                : parent.canvasBackgroundColor ?? Self.defaultCanvasBackground
+            var background = parent.canvasBackgroundColor ?? Self.defaultCanvasBackground
+            if parent.usesDarkPages {
+                // Dark pages sit on the dark canvas even when the rest of the window is light.
+                let canvas = background
+                NSAppearance(named: .darkAqua)?.performAsCurrentDrawingAppearance {
+                    background = canvas.usingColorSpace(.sRGB) ?? canvas
+                }
+            }
             if pdfView.backgroundColor != background {
                 pdfView.backgroundColor = background
             }

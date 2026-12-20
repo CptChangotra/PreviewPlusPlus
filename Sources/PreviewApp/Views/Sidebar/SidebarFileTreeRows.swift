@@ -104,13 +104,13 @@ struct FileTreeRow: View {
     @Bindable var session: WorkspaceSessionController
     let dropTargetFrames: DropTargetFramesBox
 
-    private var stdPath: String { node.url.standardizedFileURL.path }
+    private var stdPath: String { node.id }
     var isSelected: Bool { session.selectedSidebarPaths.contains(stdPath) }
     private var isRenaming: Bool { session.renamingSidebarPath == stdPath }
 
     var body: some View {
         if node.isDirectory {
-            let isExpanded = session.isFolderExpanded(node.url)
+            let isExpanded = session.uiState.activeTagFilter != nil || session.expandedFolderPaths.contains(stdPath)
             let hasNestedDraft = session.pendingSidebarDraft?.parentDirectoryURL.standardizedFileURL.path == stdPath
             VStack(alignment: .leading, spacing: 1) {
                 if isRenaming {
@@ -125,6 +125,8 @@ struct FileTreeRow: View {
                                 session.toggleFolderExpanded(node.url)
                             }
                         }
+                        // Vim's keys carry on from the folder that was clicked.
+                        if session.isVimEnabled { session.focusSidebar() }
                     } label: {
                         HStack(spacing: 6) {
                             Image(systemName: isExpanded ? "chevron.down" : "chevron.right")
@@ -162,18 +164,13 @@ struct FileTreeRow: View {
                     }
                 }
 
-                if isExpanded || hasNestedDraft {
-                    if let draft = session.pendingSidebarDraft, hasNestedDraft {
-                        SidebarInlineDraftRow(draft: draft, depth: depth + 1, session: session)
-                            .id(draft.id)
-                    }
-                    ForEach(node.children) { child in
-                        FileTreeRow(node: child, depth: depth + 1, session: session, dropTargetFrames: dropTargetFrames)
-                    }
+                if let draft = session.pendingSidebarDraft, hasNestedDraft {
+                    SidebarInlineDraftRow(draft: draft, depth: depth + 1, session: session)
+                        .id(draft.id)
                 }
             }
         } else {
-            let tag = session.tag(for: node.url.path)
+            let tag = session.tagsByPath[stdPath] ?? .none
 
             if isRenaming {
                 inlineRenameRow(isDirectory: false)
@@ -184,6 +181,7 @@ struct FileTreeRow: View {
                     session.handleSidebarSelectionClick(for: node, modifiers: modifiers)
                     if node.canOpen && !modifiers.contains(.shift) && !modifiers.contains(.option) {
                         session.openFile(node.url, inNewTab: modifiers.contains(.command))
+                        session.isSidebarFocused = false
                     }
                 } label: {
                     HStack(spacing: 6) {
@@ -244,9 +242,9 @@ struct FileTreeRow: View {
 
     private var rowBackground: some View {
         let isActiveOpenFile = !node.isDirectory
-            && session.activeTab.map { URL(fileURLWithPath: $0.filePath).standardizedFileURL.path == stdPath } == true
+            && session.activeSidebarPath == stdPath
         let fill: Color = if isSelected {
-            session.headerColor.swiftUIColor.opacity(0.20)
+            session.headerColor.swiftUIColor.opacity(session.isSidebarFocused ? 0.34 : 0.20)
         } else if isActiveOpenFile {
             AppSurfaceColors.sidebarButtonHoverFill
         } else if isHovered {
@@ -314,8 +312,6 @@ struct FileTreeRow: View {
     }
 
     private func updateHover(_ hovering: Bool) {
-        withAnimation(.easeOut(duration: 0.14)) {
-            isHovered = hovering
-        }
+        if isHovered != hovering { isHovered = hovering }
     }
 }

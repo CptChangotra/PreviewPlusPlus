@@ -82,7 +82,7 @@ final class StudentWorkflowTests: XCTestCase {
             ], for: algoID)
             try store.saveUIState(WorkspaceUIState(workspaceID: algoID, activeTabID: packetTabID))
 
-            var settings = AppSettings(isAIEnabled: false, defaultMarkdownViewMode: .split, lastActiveWorkspaceID: algoID)
+            var settings = AppSettings(isAIEnabled: false, defaultMarkdownViewMode: .readOnly, lastActiveWorkspaceID: algoID)
             settings.isAIEnabled = false
             try store.saveSettings(settings)
         }

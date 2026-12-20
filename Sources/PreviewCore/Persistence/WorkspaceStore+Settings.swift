@@ -46,7 +46,8 @@ extension WorkspaceStore {
         let dict = Dictionary(uniqueKeysWithValues: rows)
         return AppSettings(
             isAIEnabled: dict["ai_enabled"] == "1",
-            defaultMarkdownViewMode: dict["md_view_mode"].flatMap(MarkdownViewMode.init(rawValue:)) ?? .split,
+            askProviderID: dict["ask_provider"].flatMap { $0.isEmpty ? nil : $0 },
+            defaultMarkdownViewMode: MarkdownViewMode.migrating(rawValue: dict["md_view_mode"]) ?? .edit,
             defaultWorkspaceSidebarSpace: dict["default_ws_sidebar_space"].flatMap(SidebarSpace.init(rawValue:)) ?? .directory,
             defaultIndependentSidebarSpace: dict["default_ind_sidebar_space"].flatMap(SidebarSpace.init(rawValue:)) ?? .outline,
             hiddenSidebarSpaces: Set((dict["hidden_sidebar_spaces"] ?? "").split(separator: ",")
@@ -79,6 +80,7 @@ extension WorkspaceStore {
         let searchKinds = DocumentKind.searchableKinds.filter(settings.searchKinds.contains)
         let values: [(String, String)] = [
             ("ai_enabled", settings.isAIEnabled ? "1" : "0"),
+            ("ask_provider", settings.askProviderID ?? ""),
             ("md_view_mode", settings.defaultMarkdownViewMode.rawValue),
             ("default_ws_sidebar_space", settings.defaultWorkspaceSidebarSpace.rawValue),
             ("default_ind_sidebar_space", settings.defaultIndependentSidebarSpace.rawValue),

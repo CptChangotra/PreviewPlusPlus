@@ -4,12 +4,16 @@ import Synchronization
 
 public final class InteractivePDFView: PDFView, NSMenuItemValidation {
     // PDFKit calls the page drawing hook from its tile workers.
-    private let usesDarkPages = Mutex(false)
+    let usesDarkPages = Mutex(false)
     weak var coordinator: PDFCanvasView.Coordinator?
     var isActivePane = false {
         didSet {
             if isActivePane && !oldValue { focusForReading() }
         }
+    }
+    /// Pages rest below this line and scroll under the controls floating above it.
+    var topInset: CGFloat = 0 {
+        didSet { if topInset != oldValue { applyTopInset() } }
     }
     var interactionMode: PDFInteractionMode = .browse
     var inkColor: NSColor = .systemBlue
@@ -49,6 +53,17 @@ public final class InteractivePDFView: PDFView, NSMenuItemValidation {
     var isOptionHeldForEraser = false
     var isPencilEraserActive = false
 
+    // PDFKit honors its scroll view's insets when it fits, centers and jumps to pages, but it
+    // can replace that scroll view when the document or the display mode changes.
+    func applyTopInset() {
+        documentView?.enclosingScrollView?.setDocumentTopInset(topInset)
+    }
+
+    /// The area a fitted page may use.
+    var unobscuredSize: CGSize {
+        CGSize(width: bounds.width, height: max(0, bounds.height - topInset))
+    }
+
     func setDarkPages(_ enabled: Bool, refreshExistingTiles: Bool) {
         let changed = usesDarkPages.withLock { isDark in
             guard isDark != enabled else { return false }
@@ -75,6 +90,7 @@ public final class InteractivePDFView: PDFView, NSMenuItemValidation {
 
     public override func layout() {
         super.layout()
+        applyTopInset()
         syncDarkPaperBackingLayers()
         updateInlineTextGeometry()
         positionTextBoxGrips()
@@ -164,11 +180,21 @@ public final class InteractivePDFView: PDFView, NSMenuItemValidation {
         let original = super.menu(for: event)
         guard document != nil else { return original }
         let menu = original ?? NSMenu()
-        if coordinator?.parent.onCopyWithSource != nil, document?.allowsCopying == true,
+        if let parent = coordinator?.parent, document?.allowsCopying == true,
            let selection = currentSelection, selection.string?.isEmpty == false {
-            let item = NSMenuItem(title: "Copy with Source", action: #selector(copySelectionWithSource), keyEquivalent: "")
-            item.target = self
-            menu.insertItem(item, at: 0)
+            var items: [NSMenuItem] = []
+            if parent.onCopyWithSource != nil {
+                items.append(NSMenuItem(title: "Copy with Source", action: #selector(copySelectionWithSource), keyEquivalent: ""))
+            }
+            for action in parent.selectionActions {
+                let item = NSMenuItem(title: action.title, action: #selector(performSelectionAction), keyEquivalent: "")
+                item.representedObject = action
+                items.append(item)
+            }
+            for (index, item) in items.enumerated() {
+                item.target = self
+                menu.insertItem(item, at: index)
+            }
         }
         appendImageContextMenuItems(to: menu, at: event.locationInWindow)
         if coordinator?.parent.onFitPage != nil {
@@ -202,6 +228,11 @@ public final class InteractivePDFView: PDFView, NSMenuItemValidation {
 
     @objc private func copySelectionWithSource() {
         if let currentSelection { coordinator?.parent.onCopyWithSource?(currentSelection) }
+    }
+
+    @objc private func performSelectionAction(_ sender: NSMenuItem) {
+        guard let currentSelection, let action = sender.representedObject as? PDFSelectionAction else { return }
+        action.perform(currentSelection)
     }
 
     @objc func fitContextMenuWidth() { coordinator?.parent.onFitPage?(.fitWidth) }

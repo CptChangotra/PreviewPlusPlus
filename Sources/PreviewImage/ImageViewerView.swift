@@ -9,6 +9,7 @@ public struct ImageViewerView: View {
     @Binding public var zoomMode: TabZoomMode
     @Binding public var rotationDegrees: Double
 
+    @Environment(\.documentTopInset) private var topInset
     @State private var loadedImage: NSImage?
     @State private var metadata: ImageMetadata?
     @State private var pinchBaseScale: Double?
@@ -29,6 +30,8 @@ public struct ImageViewerView: View {
 
 
     private let loader = ImageDocumentLoader()
+
+    @Environment(\.isPictureInPicture) private var isPictureInPicture
 
     public init(
         url: URL,
@@ -66,14 +69,15 @@ public struct ImageViewerView: View {
 
             if let image = loadedImage {
                 GeometryReader { proxy in
+                    let viewport = CGSize(width: proxy.size.width, height: max(1, proxy.size.height - topInset))
                     let natural = effectiveNaturalSize(for: image)
-                    let resolvedScale = resolvedScale(for: proxy.size, imageSize: natural)
+                    let resolvedScale = resolvedScale(for: viewport, imageSize: natural)
                     let displayWidth = max(40, natural.width * resolvedScale)
                     let displayHeight = max(40, natural.height * resolvedScale)
 
                     ScrollView([.horizontal, .vertical]) {
                         let rotated = abs(Int(rotationDegrees.rounded())) % 180 == 90
-                        SelectableImageView(image: image)
+                        SelectableImageView(url: url, image: image)
                             .overlay {
                                 GeometryReader { imageGeometry in
                                     let size = imageGeometry.size
@@ -90,7 +94,8 @@ public struct ImageViewerView: View {
                             .frame(width: rotated ? displayHeight : displayWidth, height: rotated ? displayWidth : displayHeight)
                             .rotationEffect(.degrees(rotationDegrees))
                             .frame(width: displayWidth, height: displayHeight)
-                            .frame(minWidth: proxy.size.width, minHeight: proxy.size.height)
+                            .frame(minWidth: viewport.width, minHeight: viewport.height)
+                            .padding(.top, topInset)
                     }
                     .gesture(
                         MagnifyGesture()
@@ -106,13 +111,13 @@ public struct ImageViewerView: View {
                             }
                     )
                     .onAppear {
-                        syncFitScaleIfNeeded(viewport: proxy.size, imageSize: natural)
+                        syncFitScaleIfNeeded(viewport: viewport, imageSize: natural)
                     }
-                    .onChange(of: proxy.size) { _, newSize in
+                    .onChange(of: viewport) { _, newSize in
                         syncFitScaleIfNeeded(viewport: newSize, imageSize: natural)
                     }
                     .onChange(of: zoomMode) { _, _ in
-                        syncFitScaleIfNeeded(viewport: proxy.size, imageSize: natural)
+                        syncFitScaleIfNeeded(viewport: viewport, imageSize: natural)
                     }
                 }
             } else {
@@ -123,7 +128,7 @@ public struct ImageViewerView: View {
                 )
             }
 
-            if let metadata {
+            if let metadata, !isPictureInPicture {
                 Text("\(metadata.pixelWidth) × \(metadata.pixelHeight) px • \(ByteCountFormatter.string(fromByteCount: metadata.fileSizeBytes, countStyle: .file))")
                     .font(.caption)
                     .foregroundStyle(.secondary)
