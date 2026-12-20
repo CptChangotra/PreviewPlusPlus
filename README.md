@@ -21,6 +21,10 @@
   <img src="https://img.shields.io/badge/Swift-6.2-orange" alt="Swift 6" />
 </p>
 
+<p align="center">
+  <a href="https://cptchangotra.github.io/PreviewPlusPlus/"><strong>Visit the Preview++ Website →</strong></a>
+</p>
+
 ## Quick Install
 
 Paste this in Terminal (Requires [Homebrew](https://brew.sh/)) and hit Return:
