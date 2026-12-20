@@ -259,7 +259,9 @@ extension WorkspaceSessionController {
     public func removeExternalFile(_ url: URL) {
         let stdPath = url.standardizedFileURL.path
         externalFilePaths.removeAll { $0 == stdPath }
-        try? coordinator.store.removeExternalFilePath(stdPath, from: workspace.id)
+        coordinator.saveOrWarn("Could not remove \(url.lastPathComponent). It will be back next time.", in: self) {
+            try coordinator.store.removeExternalFilePath(stdPath, from: workspace.id)
+        }
         refreshFileTree()
     }
 
@@ -285,8 +287,16 @@ extension WorkspaceSessionController {
             self.activeLinkIndex?.scheduleRebuild()
             MarkdownImageCache.shared.invalidateAll()
             self.markdownAssetRevision += 1
+            self.reloadVisibleDocumentsChangedOnDisk()
         }
         updateFileWatcher()
+    }
+
+    /// Shows what another program wrote, such as an agent in the terminal, without leaving the window.
+    /// Other tabs are checked when they are selected.
+    func reloadVisibleDocumentsChangedOnDisk() {
+        for tabID in Set(panes.compactMap(\.tabID)) { checkForExternalDocumentChange(tabID) }
+        pictures.forEach { $0.reloadIfChangedOnDisk() }
     }
 
     func updateFileWatcher() {
@@ -561,6 +571,7 @@ extension WorkspaceSessionController {
                     zoomMode: tab.zoomMode,
                     pdfLayout: tab.pdfLayout,
                     markdownLayout: tab.markdownLayout,
+                    pdfDarkPages: tab.pdfDarkPages,
                     epubChapterIndex: epubChapterIndices[tab.id],
                     orderIndex: idx,
                     splitGroupID: tab.splitGroupID,

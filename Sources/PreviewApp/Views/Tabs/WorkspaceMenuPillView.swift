@@ -26,7 +26,7 @@ struct WorkspaceMenuPillView: View {
                                 .foregroundStyle(.secondary)
                         }
                         Text(session.workspace.name)
-                            .font(.system(size: 12.5, weight: .semibold))
+                            .font(.system(size: 11.5, weight: .semibold))
                             .lineLimit(1)
                         Text(">>")
                             .font(.system(size: 11, weight: .semibold))
@@ -36,7 +36,7 @@ struct WorkspaceMenuPillView: View {
                         .font(.system(size: 12, weight: .semibold))
                         .frame(width: 14, height: 14, alignment: .center)
                     Text(group.name)
-                        .font(.system(size: isCompact ? 11.5 : 12.5, weight: .semibold))
+                        .font(.system(size: 11.5, weight: .semibold))
                         .lineLimit(1)
                         .truncationMode(.tail)
                 } else {
@@ -55,7 +55,7 @@ struct WorkspaceMenuPillView: View {
                             .font(.system(size: 11))
                     }
                     Text(session.workspace.name)
-                        .font(.system(size: isCompact ? 11.5 : 12.5, weight: .semibold))
+                        .font(.system(size: 11.5, weight: .semibold))
                         .lineLimit(1)
                         .truncationMode(.tail)
                 }
@@ -63,15 +63,15 @@ struct WorkspaceMenuPillView: View {
                     .font(.system(size: 8.5, weight: .semibold))
                     .foregroundStyle(.secondary)
             }
-            .padding(.horizontal, isCompact ? 8 : 10)
-            .padding(.vertical, 4)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 2.5)
             .background(
                 pillColor.opacity(0.20),
                 in: Capsule()
             )
             .overlay(
                 Capsule()
-                    .strokeBorder(pillColor.opacity(0.85), lineWidth: 1.5)
+                    .strokeBorder(pillColor.opacity(0.85), lineWidth: 1)
             )
         }
         .buttonStyle(.plain)

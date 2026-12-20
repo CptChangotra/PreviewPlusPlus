@@ -193,13 +193,16 @@ final class PreviewCoreTests: XCTestCase {
 
         var settings = try store.fetchSettings()
         XCTAssertFalse(settings.isAIEnabled)
+        XCTAssertNil(settings.askProviderID)
+        try store.saveSettings(settings)
+        XCTAssertNil(try store.fetchSettings().askProviderID)
         settings.isAIEnabled = true
-        settings.defaultMarkdownViewMode = .preview
+        settings.defaultMarkdownViewMode = .readOnly
         try store.saveSettings(settings)
 
         let reloaded = try store.fetchSettings()
         XCTAssertTrue(reloaded.isAIEnabled)
-        XCTAssertEqual(reloaded.defaultMarkdownViewMode, .preview)
+        XCTAssertEqual(reloaded.defaultMarkdownViewMode, .readOnly)
     }
 
     func testSplitPaneDynamicFittingAndMinimumWidthClamping() {
@@ -380,7 +383,7 @@ final class PreviewCoreTests: XCTestCase {
             try store.saveGroupUIState(WorkspaceUIState(workspaceID: wsGroupID, activeTabID: tab.id), for: wsGroupID)
             try store.setGroupTag(.doing, for: file1, in: wsGroupID)
 
-            let settings = AppSettings(isAIEnabled: false, defaultMarkdownViewMode: .split, lastActiveWorkspaceID: wsID, lastActiveGroupID: indGroupID)
+            let settings = AppSettings(isAIEnabled: false, defaultMarkdownViewMode: .readOnly, lastActiveWorkspaceID: wsID, lastActiveGroupID: indGroupID)
             try store.saveSettings(settings)
         }
 
@@ -672,7 +675,8 @@ final class PreviewCoreTests: XCTestCase {
             try store.saveSettings(
                 AppSettings(
                     isAIEnabled: true,
-                    defaultMarkdownViewMode: .preview,
+                    askProviderID: "claude",
+                    defaultMarkdownViewMode: .readOnly,
                     defaultWorkspaceSidebarSpace: .verticalTabs,
                     defaultIndependentSidebarSpace: .notes,
                     defaultShowLeftSidebar: false,
@@ -688,7 +692,8 @@ final class PreviewCoreTests: XCTestCase {
         let reopened = try WorkspaceStore(databaseURL: dbURL)
         let restored = try reopened.fetchSettings()
         XCTAssertTrue(restored.isAIEnabled)
-        XCTAssertEqual(restored.defaultMarkdownViewMode, .preview)
+        XCTAssertEqual(restored.askProviderID, "claude")
+        XCTAssertEqual(restored.defaultMarkdownViewMode, .readOnly)
         XCTAssertEqual(restored.defaultWorkspaceSidebarSpace, .verticalTabs)
         XCTAssertEqual(restored.defaultIndependentSidebarSpace, .notes)
         XCTAssertFalse(restored.defaultShowLeftSidebar)
@@ -1092,6 +1097,7 @@ final class PreviewCoreTests: XCTestCase {
         }
         XCTAssertEqual(EPUBTheme.auto.resolvedTheme(isSystemDark: false), .original)
         XCTAssertEqual(EPUBTheme.auto.resolvedTheme(isSystemDark: true), .night)
+        XCTAssertEqual(EPUBTheme.night.palette().backgroundHex, "#1E1E1E")
 
         var appearance = EPUBAppearanceSettings.default
         appearance.selectTheme(.paper)
@@ -1295,5 +1301,93 @@ final class PreviewCoreTests: XCTestCase {
         XCTAssertFalse(DocumentKind.pdf.isEditableText)
         XCTAssertTrue(DocumentKind.searchableKinds.contains(.text))
         XCTAssertTrue(DocumentKind.searchableKinds.contains(.json))
+    }
+
+    func testLegacyPreviewMarkdownModeMigratesToEditAndDefaultIsEdit() throws {
+        XCTAssertEqual(MarkdownViewMode.allCases, [.edit, .readOnly])
+        XCTAssertEqual(AppSettings().defaultMarkdownViewMode, .edit)
+        XCTAssertEqual(MarkdownViewMode.migrating(rawValue: "preview"), .edit)
+        XCTAssertEqual(MarkdownViewMode.migrating(rawValue: "edit"), .edit)
+        XCTAssertEqual(MarkdownViewMode.migrating(rawValue: "split"), .edit)
+        XCTAssertNil(MarkdownViewMode.migrating(rawValue: "unknown"))
+
+        // ClosedTabSnapshot JSON decoding migrates legacy "preview" -> .edit
+        let json = """
+        {
+          "filePath": "/tmp/note.md",
+          "title": "note.md",
+          "kind": "markdown",
+          "pdfPageIndex": 0,
+          "scrollOffsetY": 0,
+          "zoomScale": 1.0,
+          "orderIndex": 0,
+          "markdownLayout": "preview"
+        }
+        """
+        let decoded = try JSONDecoder().decode(ClosedTabSnapshot.self, from: Data(json.utf8))
+        XCTAssertEqual(decoded.markdownLayout, .edit)
+
+        // SQLite v17 -> v18 migration rewrites persisted 'preview' rows to 'edit'
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let dbURL = dir.appendingPathComponent("migrate_v18.sqlite")
+
+        let store = try WorkspaceStore(databaseURL: dbURL)
+        let ws = Workspace(name: "LegacyMD", rootPath: dir.path)
+        try store.saveWorkspace(ws)
+        let group = WorkspaceGroup(name: "GroupMD")
+        try store.saveGroup(group)
+        let wsTabID = UUID().uuidString
+        let grpTabID = UUID().uuidString
+        let db = try SQLiteDatabase(path: dbURL.path)
+        try db.execute("DELETE FROM schema_version WHERE version >= 18;")
+        try db.execute("""
+            INSERT INTO workspace_tabs (
+                id, workspace_id, file_path, title, kind, pdf_page_index, scroll_offset_y,
+                zoom_scale, is_pinned, order_index, last_accessed_at, markdown_layout
+            ) VALUES (?, ?, ?, ?, 'markdown', 0, 0, 1.0, 0, 0, 0, 'preview');
+            """, bindings: [.text(wsTabID), .text(ws.id.uuidString), .text("/tmp/a.md"), .text("a.md")])
+        try db.execute("""
+            INSERT INTO group_tabs (
+                id, group_id, file_path, title, kind, pdf_page_index, scroll_offset_y,
+                zoom_scale, is_pinned, order_index, last_accessed_at, markdown_layout
+            ) VALUES (?, ?, ?, ?, 'markdown', 0, 0, 1.0, 0, 0, 0, 'preview');
+            """, bindings: [.text(grpTabID), .text(group.id.uuidString), .text("/tmp/b.md"), .text("b.md")])
+        try db.execute("INSERT OR REPLACE INTO app_settings (key, value) VALUES ('md_view_mode', 'preview');")
+
+        let reopened = try WorkspaceStore(databaseURL: dbURL)
+        XCTAssertEqual(try reopened.fetchSettings().defaultMarkdownViewMode, .edit)
+        XCTAssertEqual(try reopened.fetchTabs(for: ws.id).first?.markdownLayout, .edit)
+        XCTAssertEqual(try reopened.fetchGroupTabs(for: group.id).first?.markdownLayout, .edit)
+    }
+
+    func testDarkPagesStayWithTheirTabAcrossReopenAndUpgradeFromV18() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let dbURL = dir.appendingPathComponent("v19.sqlite")
+        let ws = Workspace(name: "Dark", rootPath: dir.path)
+        let group = WorkspaceGroup(name: "DarkGroup")
+        do {
+            let store = try WorkspaceStore(databaseURL: dbURL)
+            try store.saveWorkspace(ws)
+            try store.saveGroup(group)
+            for table in ["workspace_tabs", "group_tabs"] {
+                try store.db.execute("ALTER TABLE \(table) DROP COLUMN pdf_dark_pages;")
+            }
+            try store.db.execute("DELETE FROM schema_version WHERE version >= 19;")
+        }
+        let tabs = [true, false, nil].enumerated().map { index, dark in
+            TabState(workspaceID: ws.id, filePath: "/tmp/\(index).pdf", kind: .pdf, pdfDarkPages: dark, orderIndex: index)
+        }
+        do {
+            let upgraded = try WorkspaceStore(databaseURL: dbURL)
+            try upgraded.saveTabs(tabs, for: ws.id)
+            try upgraded.saveGroupTabs(tabs, for: group.id)
+        }
+        let reopened = try WorkspaceStore(databaseURL: dbURL)
+        XCTAssertEqual(try reopened.fetchTabs(for: ws.id).map(\.pdfDarkPages), [true, false, nil])
+        XCTAssertEqual(try reopened.fetchGroupTabs(for: group.id).map(\.pdfDarkPages), [true, false, nil])
     }
 }

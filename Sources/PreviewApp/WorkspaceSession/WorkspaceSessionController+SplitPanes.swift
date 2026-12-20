@@ -47,6 +47,7 @@ extension WorkspaceSessionController {
 
     public func focusPane(_ paneID: UUID) {
         isSidebarInteractionActive = false
+        if isSidebarFocused { isSidebarFocused = false }
         guard uiState.focusedPaneID != paneID, panes.contains(where: { $0.tabID == paneID }) else { return }
         let visiblePanes = resolvedSplitLayout.visiblePanes
         activateTab(paneID)
@@ -95,6 +96,42 @@ extension WorkspaceSessionController {
         updateTabOrder()
         activateTab(tab.id)
         persistTabsAndUI()
+    }
+
+    /// Puts a tab in its own pane to the left or right of another one, starting a split if there is none.
+    @discardableResult
+    func splitTab(_ tabID: UUID, beside paneID: UUID, after: Bool) -> Bool {
+        guard tabID != paneID,
+              let source = tabs.first(where: { $0.id == tabID }),
+              let pane = tabs.first(where: { $0.id == paneID }) else { return false }
+        if let groupID = pane.splitGroupID, source.splitGroupID == groupID {
+            reorderTab(tabID, relativeTo: paneID, after: after, persist: false)
+        } else {
+            let paneCount = pane.splitGroupID.map { splitTabs(in: $0).count } ?? 1
+            guard paneCount < maxVisiblePaneCount else {
+                showSplitCapacityStatus()
+                return false
+            }
+            let groupID = pane.splitGroupID ?? UUID()
+            let weight = splitTabs(in: groupID).reduce(0) { $0 + ($1.splitWeight ?? 1) } / Double(max(1, splitTabs(in: groupID).count))
+            guard let sourceIndex = tabs.firstIndex(where: { $0.id == tabID }) else { return false }
+            let formerGroupID = source.splitGroupID
+            var moved = tabs.remove(at: sourceIndex)
+            if let formerGroupID { clearSingleMemberSplit(formerGroupID) }
+            moved.splitGroupID = groupID
+            moved.splitWeight = pane.splitGroupID == nil ? nil : weight
+            // A split is never pinned. Pinned tabs keep to the front of the strip.
+            moved.isPinned = false
+            guard let paneIndex = tabs.firstIndex(where: { $0.id == paneID }) else { return false }
+            tabs[paneIndex].splitGroupID = groupID
+            tabs[paneIndex].isPinned = false
+            tabs.insert(moved, at: after ? paneIndex + 1 : paneIndex)
+            tabs = tabs.filter(\.isPinned) + tabs.filter { !$0.isPinned }
+            updateTabOrder()
+        }
+        activateTab(tabID)
+        persistTabsAndUI()
+        return true
     }
 
     public func swapSplitPaneTab(atPaneIndex index: Int, withTabID newTabID: UUID) {
@@ -167,7 +204,7 @@ extension WorkspaceSessionController {
     }
 
     private func showSplitCapacityStatus() {
-        showStatus("Fits up to \(maxVisiblePaneCount) pane(s) at \(Int(minimumPaneWidth)) pt minimum width")
+        showStatus("No room for another pane. Widen the window or hide a side pane.")
     }
 
     public func openFileInSplitPane(_ url: URL) {
@@ -210,8 +247,12 @@ extension WorkspaceSessionController {
         }
     }
 
-    public func updatePaneWeightsAfterDrag(leftIndex: Int, deltaX: CGFloat, commit: Bool = true) {
-        let visiblePanes = resolvedSplitLayout.visiblePanes
+    /// `start` is the layout before the drag when `deltaX` is the whole distance, so a divider that has
+    /// reached a pane's smallest width still follows the pointer back.
+    public func updatePaneWeightsAfterDrag(
+        leftIndex: Int, deltaX: CGFloat, from start: [ResolvedSplitPane]? = nil, commit: Bool = true
+    ) {
+        let visiblePanes = start ?? resolvedSplitLayout.visiblePanes
         let updated = layoutCalculator.updatedWeightsAfterDrag(
             visiblePanes: visiblePanes,
             leftIndex: leftIndex,

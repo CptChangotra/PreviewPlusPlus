@@ -96,6 +96,7 @@ final class PreviewAppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        ThinScroller.installEverywhere()
         let pressure = DispatchSource.makeMemoryPressureSource(eventMask: [.warning, .critical], queue: .main)
         pressure.setEventHandler {
             MainActor.assumeIsolated {
@@ -107,6 +108,10 @@ final class PreviewAppDelegate: NSObject, NSApplicationDelegate {
         NSApp.setActivationPolicy(.regular)
         NSApp.servicesProvider = self
         NSUpdateDynamicServices()
+        if let coordinator = Self.coordinator, !coordinator.confirmContinuingWithoutLibrary() {
+            NSApp.terminate(nil)
+            return
+        }
         HomebrewUpdateService.checkForUpdates()
 
         if let coordinator = Self.coordinator {
@@ -233,6 +238,9 @@ struct PreviewPlusPlusApp: App {
     private let coordinator: AppCoordinator
 
     init() {
+        // Tooltips, such as a tab's full name, show after one second of hovering. AppKit reads this only once,
+        // when the first tooltip is made, so it has to be set before any window exists.
+        UserDefaults.standard.register(defaults: ["NSInitialToolTipDelay": 1000])
         let coord = AppCoordinator()
         self.coordinator = coord
         PreviewAppDelegate.attachCoordinator(coord)

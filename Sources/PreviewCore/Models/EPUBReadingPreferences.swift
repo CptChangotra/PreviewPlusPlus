@@ -141,16 +141,16 @@ public enum EPUBTheme: String, Codable, CaseIterable, Identifiable, Sendable {
             )
         case .night:
             return EPUBThemePalette(
-                backgroundHex: "#0E0E10",
-                surfaceHex: "#18181C",
-                cardBorderHex: "#2E2E35",
+                backgroundHex: "#1E1E1E",
+                surfaceHex: "#28282A",
+                cardBorderHex: "#3E3E43",
                 textHex: "#E5E5EA",
                 mutedHex: "#A4A4AE",
                 linkHex: "#72B8FF",
                 highlightHex: "#4D3D0F",
                 highlightTextHex: "#FFF4C4",
                 selectionHex: "rgba(114, 184, 255, 0.28)",
-                swatchColorHex: "#121215",
+                swatchColorHex: "#222223",
                 isDark: true,
                 usesBoldWeight: false,
                 usesFocusDimming: false,

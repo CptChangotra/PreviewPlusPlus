@@ -38,6 +38,8 @@ enum EPUBPaginationScript {
         let annotations: [EPUBAnnotation]
         let activeTool: EPUBAnnotationKind?
         let highlightColor: EPUBAnnotationColor
+        /// Room for floating controls. WebKit's `obscuredContentInsets` would blur the page behind them.
+        let topInset: CGFloat
 
         init(
             fontScalePercent: Int,
@@ -49,7 +51,8 @@ enum EPUBPaginationScript {
             targetScrollRatio: Double? = nil,
             annotations: [EPUBAnnotation] = [],
             activeTool: EPUBAnnotationKind? = nil,
-            highlightColor: EPUBAnnotationColor = .yellow
+            highlightColor: EPUBAnnotationColor = .yellow,
+            topInset: CGFloat = 0
         ) {
             self.fontScalePercent = fontScalePercent
             self.appearance = appearance
@@ -61,6 +64,7 @@ enum EPUBPaginationScript {
             self.annotations = annotations
             self.activeTool = activeTool
             self.highlightColor = highlightColor
+            self.topInset = topInset
         }
     }
 
@@ -107,10 +111,11 @@ enum EPUBPaginationScript {
         let annotationsData = (try? JSONEncoder().encode(annotationPayloads)) ?? Data("[]".utf8)
         let annotationsJSON = String(data: annotationsData, encoding: .utf8) ?? "[]"
 
-        let layoutKey = "\(computedFontPx)|\(hPadding)|\(config.appearance.fontFamily.rawValue)|\(config.appearance.lineSpacing)|\(config.appearance.justified)|\(config.appearance.hyphenation)|\(config.appearance.useBookStyles)"
+        let layoutKey = "\(computedFontPx)|\(hPadding)|\(config.appearance.fontFamily.rawValue)|\(config.appearance.lineSpacing)|\(config.appearance.justified)|\(config.appearance.hyphenation)|\(config.appearance.useBookStyles)|\(config.topInset)"
         let payload: [String: Any] = [
             "computedFontPx": computedFontPx,
             "hPadding": hPadding,
+            "topInset": config.topInset,
             "layoutKey": layoutKey,
             "targetCFI": config.targetCFI ?? "",
             "targetScrollY": config.targetScrollY ?? -1,
@@ -215,7 +220,8 @@ enum EPUBPaginationScript {
             lastLayoutKey: null,
             scrollRatio: 0,
             isRestoring: false,
-            lastSelectionNonEmpty: false
+            lastSelectionNonEmpty: false,
+            selectionTextTimer: 0
         };
 
         function postBridge(payload) {
@@ -505,6 +511,8 @@ enum EPUBPaginationScript {
             });
             const vw = window.innerWidth;
             const vh = window.innerHeight;
+            // Text above this line is behind the controls floating over the page.
+            const top = (state.cfg && state.cfg.topInset) || 0;
             let fallbackNode = null;
             while (walker.nextNode()) {
                 const node = walker.currentNode;
@@ -513,7 +521,7 @@ enum EPUBPaginationScript {
                 r.selectNodeContents(node);
                 const rect = r.getBoundingClientRect();
                 if (rect.width === 0 && rect.height === 0) continue;
-                if (rect.right > 0 && rect.left < vw && rect.bottom > 0 && rect.top < vh) {
+                if (rect.right > 0 && rect.left < vw && rect.bottom > top && rect.top < vh) {
                     const out = document.createRange();
                     out.setStart(node, 0);
                     out.setEnd(node, Math.min(1, node.length));
@@ -638,11 +646,20 @@ enum EPUBPaginationScript {
                 layoutStyle.textContent = `
                     body {
                         max-width: 720px !important;
-                        margin: 28px auto !important;
+                        margin: ${28 + cfg.topInset}px auto 28px !important;
                         padding: 0 ${cfg.hPadding}px !important;
                         box-sizing: border-box !important;
                         font-size: ${cfg.computedFontPx}px !important;
                     }
+                    ::-webkit-scrollbar { width: 9px; height: 9px; background: transparent; }
+                    ::-webkit-scrollbar-track, ::-webkit-scrollbar-corner { background: transparent; }
+                    ::-webkit-scrollbar-thumb {
+                        background: rgba(128, 128, 128, 0.5);
+                        background-clip: padding-box;
+                        border: 2px solid transparent;
+                        border-radius: 5px;
+                    }
+                    ::-webkit-scrollbar-thumb:hover { background-color: rgba(128, 128, 128, 0.75); }
                 `;
             }
 
@@ -656,7 +673,7 @@ enum EPUBPaginationScript {
                     const range = resolveCFIToRange(cfg.targetCFI);
                     if (range) {
                         const rect = range.getBoundingClientRect();
-                        window.scrollTo(0, Math.max(0, Math.round(window.scrollY + rect.top - 24)));
+                        window.scrollTo(0, Math.max(0, Math.round(window.scrollY + rect.top - 24 - cfg.topInset)));
                     }
                 } else if (typeof cfg.targetScrollRatio === 'number' && cfg.targetScrollRatio >= 0) {
                     window.scrollTo(0, Math.round(Math.min(1, Math.max(0, cfg.targetScrollRatio)) * maxScroll));
@@ -680,6 +697,15 @@ enum EPUBPaginationScript {
                 state.lastSelectionNonEmpty = nonEmpty;
                 postBridge({ type: 'selectionState', hasSelection: nonEmpty });
             }
+            // The text follows once the drag settles, rather than on every step of it.
+            clearTimeout(state.selectionTextTimer);
+            state.selectionTextTimer = setTimeout(() => {
+                const settled = window.getSelection();
+                postBridge({
+                    type: 'selectionText',
+                    text: settled && !settled.isCollapsed ? settled.toString().slice(0, 100000) : ''
+                });
+            }, 80);
         });
 
         window.addEventListener('mouseup', (event) => {
@@ -732,19 +758,27 @@ enum EPUBPaginationScript {
             }
         });
 
-        // Up/Down scroll the chapter; Left/Right switch chapters.
+        // Up/Down, Page Up/Page Down and Home/End scroll the chapter; Left/Right switch chapters.
         window.addEventListener('keydown', (event) => {
             if (event.defaultPrevented || event.isComposing || event.ctrlKey || event.metaKey || event.shiftKey) return;
             const target = event.target;
             if (target instanceof Element &&
                 target.closest('input, textarea, select, button, [contenteditable]:not([contenteditable="false"])')) return;
 
-            if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
+            const isArrow = event.key === 'ArrowUp' || event.key === 'ArrowDown';
+            const isPage = event.key === 'PageUp' || event.key === 'PageDown';
+            const isEnd = event.key === 'Home' || event.key === 'End';
+            if (isArrow || isPage || isEnd) {
                 const scroller = document.scrollingElement || document.documentElement;
                 if (!scroller || scroller.scrollHeight <= scroller.clientHeight) return;
                 event.preventDefault();
-                const step = event.altKey ? Math.max(100, window.innerHeight - 24) : 48;
-                window.scrollBy(0, event.key === 'ArrowUp' ? -step : step);
+                if (isEnd) {
+                    window.scrollTo(0, event.key === 'Home' ? 0 : scroller.scrollHeight);
+                    return;
+                }
+                const screen = Math.max(100, window.innerHeight - 24 - ((state.cfg && state.cfg.topInset) || 0));
+                const step = isPage ? (event.altKey ? screen / 2 : screen) : (event.altKey ? screen : 48);
+                window.scrollBy(0, event.key === 'ArrowUp' || event.key === 'PageUp' ? -step : step);
                 return;
             }
 

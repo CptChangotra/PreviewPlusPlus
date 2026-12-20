@@ -2,8 +2,9 @@ import Foundation
 import Observation
 
 private struct PersistedLinkIndexSnapshot: Codable, Sendable {
-    // Older entries contained decoded destinations and could include out-of-root symlinks.
-    var formatVersion = 2
+    // 1 held decoded destinations and could include out-of-root symlinks. 2 had no tags.
+    static let currentFormat = 3
+    var formatVersion = currentFormat
     let rootPath: String
     let entriesByPath: [String: IndexedFileEntry]
 }
@@ -195,13 +196,43 @@ public final class WorkspaceLinkIndex {
     }
 
     public func backlinks(for targetURL: URL) -> [BacklinkMention] {
+        Self.resolveMentions(for: targetURL, using: resolverSnapshot())
+    }
+
+    // Both the inspector and the status bar read this snapshot. Only the mounted
+    // document requests a refresh, keyed by its URL and the workspace revision.
+    private var mentionsByTarget: [URL: [BacklinkMention]] = [:]
+
+    public func cachedBacklinks(for url: URL) -> [BacklinkMention]? {
+        mentionsByTarget[url]
+    }
+
+    public func refreshBacklinks(for url: URL) async {
+        let revision = indexRevision
+        let snapshot = resolverSnapshot()
+        let worker = Task.detached(priority: .utility) {
+            Self.resolveMentions(for: url, using: snapshot)
+        }
+        let mentions = await withTaskCancellationHandler {
+            await worker.value
+        } onCancel: { worker.cancel() }
+        guard !Task.isCancelled, indexRevision == revision, mentionsByTarget[url] != mentions else { return }
+        if mentionsByTarget.count >= 32, mentionsByTarget[url] == nil, let oldest = mentionsByTarget.keys.first {
+            mentionsByTarget.removeValue(forKey: oldest)
+        }
+        mentionsByTarget[url] = mentions
+    }
+
+    private nonisolated static func resolveMentions(
+        for targetURL: URL, using resolver: WorkspaceLinkResolverSnapshot
+    ) -> [BacklinkMention] {
         let canonicalTarget = WorkspaceScopeGate.resolveCanonicalURL(targetURL)
-        let resolver = resolverSnapshot()
         var mentions: [BacklinkMention] = []
         for entry in resolver.entriesByPath.values where entry.kind == .markdown {
             let sourceURL = URL(fileURLWithPath: entry.path)
             guard sourceURL != canonicalTarget else { continue }
             for link in entry.outgoingLinks {
+                if Task.isCancelled { return [] }
                 if case .resolved(let resolved, _, _, _) = resolver.resolveLink(rawTarget: link.rawTarget, isWikilink: link.isWikilink, from: sourceURL),
                    WorkspaceScopeGate.resolveCanonicalURL(resolved) == canonicalTarget {
                     mentions.append(BacklinkMention(
@@ -217,10 +248,29 @@ public final class WorkspaceLinkIndex {
             }
         }
         return mentions.sorted {
-            if $0.sourceTitle != $1.sourceTitle {
-                return $0.sourceTitle.localizedStandardCompare($1.sourceTitle) == .orderedAscending
-            }
-            return $0.lineNumber < $1.lineNumber
+            let order = $0.sourceTitle.localizedStandardCompare($1.sourceTitle)
+            if order != .orderedSame { return order == .orderedAscending }
+            if $0.relativePath != $1.relativePath { return $0.relativePath < $1.relativePath }
+            return $0.rangeLocation < $1.rangeLocation
+        }
+    }
+
+    /// Every use of `tag` in the workspace, grouped by note. `live` is the open note's unsaved text,
+    /// which replaces what was indexed for it.
+    public func mentions(ofTag tag: String, live: (url: URL, text: String)? = nil) -> [BacklinkMention] {
+        let livePath = live.map { WorkspaceScopeGate.resolveCanonicalURL($0.url).path }
+        var mentions = entriesByPath.values.filter { $0.path != livePath }.flatMap { $0.mentions(ofTag: tag) }
+        if let live, let livePath {
+            mentions += IndexedFileEntry.mentions(
+                ofTag: tag, in: WorkspaceLinkParser.parse(markdown: live.text).tags, path: livePath,
+                relativePath: resolverSnapshot().relativePath(for: live.url)
+            )
+        }
+        return mentions.sorted {
+            let order = $0.sourceTitle.localizedStandardCompare($1.sourceTitle)
+            if order != .orderedSame { return order == .orderedAscending }
+            if $0.relativePath != $1.relativePath { return $0.relativePath < $1.relativePath }
+            return $0.rangeLocation < $1.rangeLocation
         }
     }
 
@@ -249,7 +299,7 @@ public final class WorkspaceLinkIndex {
     ) -> [String: IndexedFileEntry] {
         guard let data = try? Data(contentsOf: cacheFileURL),
               let snapshot = try? JSONDecoder().decode(PersistedLinkIndexSnapshot.self, from: data),
-              snapshot.formatVersion == 2, snapshot.rootPath == rootPath else {
+              snapshot.formatVersion == PersistedLinkIndexSnapshot.currentFormat, snapshot.rootPath == rootPath else {
             return [:]
         }
         return snapshot.entriesByPath
@@ -377,12 +427,14 @@ public final class WorkspaceLinkIndex {
         var links: [MarkdownParsedLink] = []
         var imageDestinations: [String] = []
         var headings: [MarkdownHeadingInfo] = []
+        var tags: [MarkdownParsedTag] = []
         if kind == .markdown {
             if let text = overrideText ?? (try? String(contentsOf: fileURL, encoding: .utf8)) {
                 let parsed = WorkspaceLinkParser.parse(markdown: text)
                 links = parsed.links
                 imageDestinations = parsed.images.filter { !$0.isRemote }.map(\.destination)
                 headings = parsed.headings
+                tags = parsed.tags
             }
         }
         return IndexedFileEntry(
@@ -394,7 +446,8 @@ public final class WorkspaceLinkIndex {
             mtime: mtime,
             outgoingLinks: links,
             embeddedImageDestinations: imageDestinations,
-            headings: headings
+            headings: headings,
+            tags: tags
         )
     }
 }

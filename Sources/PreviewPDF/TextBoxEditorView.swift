@@ -44,7 +44,7 @@ final class TextBoxEditorView: NSView {
     func applyStyle(_ style: TextBoxStyle, usesDarkPages: Bool) {
         self.style = style
         self.usesDarkPages = usesDarkPages
-        let textColor = PDFPageAppearance.textBoxDisplayColor(style.textColor, usesDarkPages: usesDarkPages)
+        let textColor = PDFPageAppearance.displayColor(style.textColor, usesDarkPages: usesDarkPages)
         if textView.font != style.font { textView.font = style.font }
         if textView.textColor != textColor { textView.textColor = textColor }
         if textView.alignment != style.alignment { textView.alignment = style.alignment }
@@ -66,22 +66,26 @@ final class TextBoxEditorView: NSView {
             let pageToEditor = transform.concatenating(CGAffineTransform(translationX: -origin.x, y: -origin.y))
             context.saveGState()
             context.clip(to: backingBounds)
-            context.setFillColor(NSColor.white.cgColor)
-            context.fill(backingBounds)
-            context.saveGState()
-            context.concatenate(pageToEditor)
-            context.drawPDFPage(pageRef)
-            context.restoreGState()
+            func drawPage(in target: CGContext) {
+                target.saveGState()
+                target.concatenate(pageToEditor)
+                target.drawPDFPage(pageRef)
+                target.restoreGState()
+            }
             if usesDarkPages {
-                PDFPageRendering.applyDarkAppearance(
-                    to: context, in: backingBounds, preserving: PDFImageRegions.embeddedImages(on: page), transform: pageToEditor
+                PDFPageRendering.drawDark(
+                    backingBounds, preserving: PDFImageRegions.embeddedImages(on: page), transform: pageToEditor,
+                    to: context, content: drawPage
                 )
+            } else {
+                context.setFillColor(NSColor.white.cgColor)
+                context.fill(backingBounds)
+                drawPage(in: context)
             }
             context.restoreGState()
         }
         if let fill = style.fill {
-            let darkFill = usesDarkPages && !PDFPageAppearance.preservesTextHue(style.textColor)
-            PDFPageAppearance.displayColor(fill, usesDarkPages: darkFill).setFill()
+            PDFPageAppearance.displayColor(fill, usesDarkPages: usesDarkPages).setFill()
             bounds.fill(using: .sourceOver)
         }
         NSColor.controlAccentColor.setStroke()

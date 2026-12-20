@@ -34,6 +34,7 @@ public struct EPUBAnnotationRevealRequest: Equatable, Sendable {
 public struct EPUBReaderView: View {
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.isPictureInPicture) private var isPictureInPicture
 
     public let document: EPUBDocument
     @Binding public var chapterIndex: Int
@@ -53,6 +54,7 @@ public struct EPUBReaderView: View {
     private let onPositionChanged: ((Int, String?, Double?, Double?) -> Void)?
     private let onResetAppearance: (() -> Void)?
     private let onSelectionChanged: ((Bool) -> Void)?
+    private let onSelectedTextChanged: ((String) -> Void)?
     private let onCreateAnnotation: ((EPUBAnnotation) -> Void)?
     private let onUpdateAnnotation: ((EPUBAnnotation) -> Void)?
     private let onDeleteAnnotation: ((EPUBAnnotation) -> Void)?
@@ -86,6 +88,7 @@ public struct EPUBReaderView: View {
         onPositionChanged: ((Int, String?, Double?, Double?) -> Void)? = nil,
         onResetAppearance: (() -> Void)? = nil,
         onSelectionChanged: ((Bool) -> Void)? = nil,
+        onSelectedTextChanged: ((String) -> Void)? = nil,
         onCreateAnnotation: ((EPUBAnnotation) -> Void)? = nil,
         onUpdateAnnotation: ((EPUBAnnotation) -> Void)? = nil,
         onDeleteAnnotation: ((EPUBAnnotation) -> Void)? = nil
@@ -108,6 +111,7 @@ public struct EPUBReaderView: View {
         self.onPositionChanged = onPositionChanged
         self.onResetAppearance = onResetAppearance
         self.onSelectionChanged = onSelectionChanged
+        self.onSelectedTextChanged = onSelectedTextChanged
         self.onCreateAnnotation = onCreateAnnotation
         self.onUpdateAnnotation = onUpdateAnnotation
         self.onDeleteAnnotation = onDeleteAnnotation
@@ -157,11 +161,7 @@ public struct EPUBReaderView: View {
     }
 
     public var body: some View {
-        VStack(spacing: 0) {
-            readerToolbar
-
-            Divider().opacity(0.45)
-
+        Group {
             if let chapter = currentChapter {
                 ZStack(alignment: .bottomTrailing) {
                     EPUBWebView(
@@ -192,6 +192,7 @@ public struct EPUBReaderView: View {
                             moveChapter(by: delta)
                         },
                         onSelectionChanged: onSelectionChanged,
+                        onSelectedTextChanged: onSelectedTextChanged,
                         onCreateAnnotation: { kind, color, startCFI, endCFI, quotedText in
                             let created = EPUBAnnotation(
                                 filePath: document.sourceURL.standardizedFileURL.path,
@@ -227,6 +228,14 @@ public struct EPUBReaderView: View {
                 ContentUnavailableView("Empty EPUB", systemImage: "book.closed")
             }
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .overlay(alignment: .bottomLeading) {
+            // The container makes the glass itself, not just its labels, follow the page's light or dark.
+            GlassEffectContainer(spacing: 4) { readerToolbar }
+                .environment(\.colorScheme, palette.colorScheme)
+                .padding(14)
+        }
+        .background(palette.background)
         .onChange(of: revealAnnotationRequest?.id) { _, _ in
             if let req = revealAnnotationRequest, req.openEditor,
                let match = annotations.first(where: { $0.id == req.annotationID }) {
@@ -306,7 +315,7 @@ public struct EPUBReaderView: View {
         }
         .padding(12)
         .frame(width: 300)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 12, style: .continuous)
                 .strokeBorder(Color.primary.opacity(0.12), lineWidth: 1)
@@ -326,116 +335,87 @@ public struct EPUBReaderView: View {
         editingAnnotationID = nil
     }
 
+    private var palette: EPUBThemePalette {
+        effectiveAppearance.theme.palette(isSystemDark: colorScheme == .dark)
+    }
+
     private var readerToolbar: some View {
-        HStack(spacing: 10) {
-            VStack(alignment: .leading, spacing: 1) {
-                Text(document.title)
-                    .font(.system(size: 12.5, weight: .semibold))
-                    .lineLimit(1)
-                if let author = document.author, !author.isEmpty {
-                    Text(author)
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                }
-            }
-
-            Spacer()
-
+        HStack(spacing: 8) {
             if !document.chapters.isEmpty {
-                Picker("Chapter", selection: Binding(
-                    get: { chapterIndex },
-                    set: { next in
-                        pendingTargetCFI = nil
-                        pendingTargetScrollY = nil
-                        pendingTargetScrollRatio = nil
-                        chapterIndex = next
-                        onPositionChanged?(next, nil, 0, 0)
-                    }
-                )) {
-                    ForEach(Array(document.chapters.enumerated()), id: \.element.id) { idx, ch in
-                        Text("\(idx + 1). \(ch.title)").tag(idx)
-                    }
-                }
-                .labelsHidden()
-                .frame(maxWidth: 220)
+                HStack(spacing: 2) {
+                    toolbarButton("chevron.left", help: "Previous Chapter (←)") { moveChapter(by: -1) }
+                        .disabled(safeIndex == 0)
 
-                HStack(spacing: 4) {
-                    Button {
-                        moveChapter(by: -1)
-                    } label: {
-                        Image(systemName: "chevron.left")
-                            .font(.system(size: 11, weight: .medium))
-                            .frame(width: 22, height: 22)
-                    }
-                    .buttonStyle(.bordered)
-                    .controlSize(.mini)
-                    .disabled(safeIndex == 0)
-                    .help("Previous Chapter (←)")
-
-                    Button {
-                        moveChapter(by: 1)
-                    } label: {
-                        Image(systemName: "chevron.right")
-                            .font(.system(size: 11, weight: .medium))
-                            .frame(width: 22, height: 22)
-                    }
-                    .buttonStyle(.bordered)
-                    .controlSize(.mini)
-                    .disabled(safeIndex + 1 >= document.chapters.count)
-                    .help("Next Chapter (→)")
-                }
-            }
-
-            Divider().frame(height: 16)
-
-            Button {
-                isAppearancePopoverPresented.toggle()
-            } label: {
-                Text("Aa")
-                    .font(.system(size: 11.5, weight: .semibold))
-            }
-            .buttonStyle(.bordered)
-            .controlSize(.mini)
-            .help("Themes & Reading Appearance")
-            .popover(isPresented: $isAppearancePopoverPresented, arrowEdge: .bottom) {
-                EPUBAppearancePanelView(
-                    settings: appearanceBinding,
-                    hoverPreviewTheme: $hoverPreviewTheme,
-                    isFixedLayout: document.isFixedLayout,
-                    onReset: {
-                        if let onResetAppearance {
-                            onResetAppearance()
-                        } else {
-                            appearanceBinding.wrappedValue = .default
+                    Menu {
+                        Picker("Chapter", selection: Binding(
+                            get: { safeIndex },
+                            set: { moveChapter(by: $0 - safeIndex) }
+                        )) {
+                            ForEach(Array(document.chapters.enumerated()), id: \.element.id) { idx, ch in
+                                Text("\(idx + 1). \(ch.title)").tag(idx)
+                            }
                         }
+                        .pickerStyle(.inline)
+                        .labelsHidden()
+                    } label: {
+                        Text("\(safeIndex + 1). \(currentChapter?.title ?? "")")
+                            .font(.system(size: 11.5, weight: .medium))
+                            .lineLimit(1)
+                            .truncationMode(.middle)
                     }
-                )
+                    .menuStyle(.button)
+                    .buttonStyle(.plain)
+                    .menuIndicator(.hidden)
+                    .frame(maxWidth: 220)
+                    .fixedSize()
+                    .accessibilityLabel("Chapter")
+                    .help([document.title, document.author].compactMap(\.self).joined(separator: " · "))
+
+                    toolbarButton("chevron.right", help: "Next Chapter (→)") { moveChapter(by: 1) }
+                        .disabled(safeIndex + 1 >= document.chapters.count)
+                }
+                .padding(.horizontal, 4)
+                .modifier(ToolbarGlassPill())
             }
 
-            HStack(spacing: 4) {
-                Button {
-                    stepZoom(by: -0.10)
-                } label: {
-                    Text("A-")
-                        .font(.system(size: 11, weight: .medium))
+            HStack(spacing: 2) {
+                if !isPictureInPicture {
+                    toolbarButton("textformat", help: "Themes & Reading Appearance") { isAppearancePopoverPresented.toggle() }
+                        .popover(isPresented: $isAppearancePopoverPresented, arrowEdge: .top) {
+                            EPUBAppearancePanelView(
+                                settings: appearanceBinding,
+                                hoverPreviewTheme: $hoverPreviewTheme,
+                                isFixedLayout: document.isFixedLayout,
+                                onReset: {
+                                    if let onResetAppearance {
+                                        onResetAppearance()
+                                    } else {
+                                        appearanceBinding.wrappedValue = .default
+                                    }
+                                }
+                            )
+                            // The panel follows the app, not the page.
+                            .environment(\.colorScheme, colorScheme)
+                        }
                 }
-                .buttonStyle(.bordered)
-                .controlSize(.mini)
-
-                Button {
-                    stepZoom(by: 0.10)
-                } label: {
-                    Text("A+")
-                        .font(.system(size: 11, weight: .medium))
-                }
-                .buttonStyle(.bordered)
-                .controlSize(.mini)
+                toolbarButton("textformat.size.smaller", help: "Smaller Text") { stepZoom(by: -0.10) }
+                toolbarButton("textformat.size.larger", help: "Larger Text") { stepZoom(by: 0.10) }
             }
+            .padding(.horizontal, 4)
+            .modifier(ToolbarGlassPill())
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 8)
-        .background(.bar)
+    }
+
+    private func toolbarButton(_ symbol: String, help: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: 11.5, weight: .medium))
+                .frame(width: 24, height: 22)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(help)
+        .help(help)
     }
 
     private func stepZoom(by delta: Double) {
@@ -460,6 +440,7 @@ public struct EPUBReaderView: View {
 }
 
 struct EPUBWebView: NSViewRepresentable {
+    @Environment(\.documentTopInset) private var topInset
     let chapterURL: URL
     let rootDirectoryURL: URL
     let fontScalePercent: Int
@@ -480,6 +461,7 @@ struct EPUBWebView: NSViewRepresentable {
     var onPositionReported: ((String?, Double?, Double?) -> Void)? = nil
     var onChapterStep: ((Int) -> Void)? = nil
     var onSelectionChanged: ((Bool) -> Void)? = nil
+    var onSelectedTextChanged: ((String) -> Void)? = nil
     var onCreateAnnotation: ((EPUBAnnotationKind, EPUBAnnotationColor, String, String, String) -> Void)? = nil
     var onClickAnnotation: ((UUID) -> Void)? = nil
 
@@ -504,6 +486,7 @@ struct EPUBWebView: NSViewRepresentable {
         coordinator.onPositionReported = onPositionReported
         coordinator.onChapterStep = onChapterStep
         coordinator.onSelectionChanged = onSelectionChanged
+        coordinator.onSelectedTextChanged = onSelectedTextChanged
         coordinator.onCreateAnnotation = onCreateAnnotation
         coordinator.onClickAnnotation = onClickAnnotation
         let becameFocused = isFocused && !coordinator.isFocused
@@ -522,6 +505,7 @@ struct EPUBWebView: NSViewRepresentable {
             || coordinator.annotations != annotations
             || coordinator.activeTool != activeTool
             || coordinator.highlightColor != highlightColor
+            || coordinator.topInset != topInset
 
         coordinator.fontScalePercent = fontScalePercent
         coordinator.appearance = appearance
@@ -530,6 +514,7 @@ struct EPUBWebView: NSViewRepresentable {
         coordinator.annotations = annotations
         coordinator.activeTool = activeTool
         coordinator.highlightColor = highlightColor
+        coordinator.topInset = topInset
         if let targetCFI, !targetCFI.isEmpty {
             coordinator.targetCFI = targetCFI
         }
@@ -594,10 +579,12 @@ struct EPUBWebView: NSViewRepresentable {
         var annotations: [EPUBAnnotation] = []
         var activeTool: EPUBAnnotationKind?
         var highlightColor: EPUBAnnotationColor = .yellow
+        var topInset: CGFloat = 0
         var clickMonitor: DocumentClickMonitor?
         var onPositionReported: ((String?, Double?, Double?) -> Void)?
         var onChapterStep: ((Int) -> Void)?
         var onSelectionChanged: ((Bool) -> Void)?
+        var onSelectedTextChanged: ((String) -> Void)?
         var onCreateAnnotation: ((EPUBAnnotationKind, EPUBAnnotationColor, String, String, String) -> Void)?
         var onClickAnnotation: ((UUID) -> Void)?
 
@@ -629,6 +616,8 @@ struct EPUBWebView: NSViewRepresentable {
             case "selectionState":
                 let hasSelection = body["hasSelection"] as? Bool ?? false
                 onSelectionChanged?(hasSelection)
+            case "selectionText":
+                onSelectedTextChanged?(body["text"] as? String ?? "")
             case "createAnnotation":
                 guard let kindRaw = body["kind"] as? String,
                       let kind = EPUBAnnotationKind(rawValue: kindRaw),
@@ -752,7 +741,8 @@ struct EPUBWebView: NSViewRepresentable {
                 targetScrollRatio: targetScrollRatio,
                 annotations: annotations,
                 activeTool: activeTool,
-                highlightColor: highlightColor
+                highlightColor: highlightColor,
+                topInset: topInset
             )
             webView.evaluateJavaScript(
                 Self.typographyScript(config),

@@ -125,14 +125,13 @@ extension WorkspaceWindowView {
                     .overlay(Circle().strokeBorder(Color.primary.opacity(0.45), lineWidth: 0.75))
                 Text("• \(session.pdfInteractionMode.displayLabel)")
                     .font(.caption.weight(.medium))
-                    .foregroundStyle(Color.accentColor)
+                    .foregroundStyle(session.headerColor.swiftUIColor.readableLabel)
                 Text("• Esc exit • ⌥↑/↓ color")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
             }
         }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 5)
-        .glassEffect(.regular, in: Capsule())
+        .padding(.horizontal, 11)
+        .modifier(ToolbarGlassPill())
     }
 }

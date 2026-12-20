@@ -8,6 +8,7 @@ import UniformTypeIdentifiers
 struct TableOfSectionsSpaceView: View {
     @Bindable var session: WorkspaceSessionController
     @State private var collapsedSectionIDsByTab: [UUID: Set<String>] = [:]
+    @State private var cursorID: String?
 
     private struct SectionNode: Identifiable {
         let id: String
@@ -64,6 +65,7 @@ struct TableOfSectionsSpaceView: View {
                     )
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
+                    ScrollViewReader { reader in
                     ScrollView {
                         LazyVStack(alignment: .leading, spacing: 2) {
                             ForEach(roots) { node in
@@ -77,6 +79,12 @@ struct TableOfSectionsSpaceView: View {
                             onScrollOffsetChanged: { session.updateLeftSidebarScrollOffset($0) }
                         )
                     }
+                    .onChange(of: session.sidebarKeyPress) { _, press in
+                        guard let press else { return }
+                        handle(press.key, roots: roots, in: tab)
+                        if let cursorID { reader.scrollTo(cursorID) }
+                    }
+                    }
                 }
             } else {
                 ContentUnavailableView(
@@ -88,6 +96,28 @@ struct TableOfSectionsSpaceView: View {
             }
         }
         .foregroundStyle(AppSurfaceColors.sidebarLabel)
+    }
+
+    private func handle(_ key: SidebarKey, roots: [SectionNode], in tab: TabState) {
+        func visible(_ nodes: [SectionNode]) -> [SectionNode] {
+            nodes.flatMap { [$0] + (isCollapsed($0.id, in: tab.id) ? [] : visible($0.children)) }
+        }
+        let rows = visible(roots)
+        guard let next = SidebarKey.step(key, from: cursorID, in: rows.map(\.id)) else {
+            guard let row = rows.first(where: { $0.id == cursorID }) else { return }
+            let collapsed = isCollapsed(row.id, in: tab.id)
+            switch key {
+            case .collapse where !row.children.isEmpty && !collapsed: toggleCollapsed(row.id, in: tab.id)
+            case .collapse: cursorID = rows.first { $0.children.contains { $0.id == row.id } }?.id ?? row.id
+            case .expand where collapsed: toggleCollapsed(row.id, in: tab.id)
+            case .expand, .open:
+                jump(to: row, in: tab)
+                session.focusDocument()
+            default: break
+            }
+            return
+        }
+        cursorID = next
     }
 
     private func isCollapsed(_ sectionID: String, in tabID: UUID) -> Bool {
@@ -152,6 +182,8 @@ struct TableOfSectionsSpaceView: View {
                 }
                 .padding(.horizontal, 8)
                 .padding(.vertical, 4)
+                .background(SidebarCursor(isShown: session.isSidebarFocused && cursorID == node.id, color: session.headerColor.swiftUIColor))
+                .id(node.id)
 
                 if hasChildren && !collapsed {
                     ForEach(node.children) { child in

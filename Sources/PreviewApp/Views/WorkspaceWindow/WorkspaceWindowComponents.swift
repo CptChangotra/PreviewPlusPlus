@@ -14,57 +14,139 @@ struct ActiveWorkspaceSessionKey: FocusedValueKey {
 }
 
 struct WorkspaceDocumentControls: View {
+    @Environment(AppCoordinator.self) private var coordinator
     @Environment(\.colorScheme) private var colorScheme
     @AppStorage(PDFPageAppearance.defaultsKey) private var pdfPageAppearance = PDFPageAppearance.defaultAppearance
 
     let session: WorkspaceSessionController
+    /// Icons only, for narrow windows and the full-screen bar.
+    var isCompact = false
 
     var body: some View {
-        HStack(spacing: 4) {
-            if session.activeTab?.kind == .pdf {
-                let dark = pdfPageAppearance.usesDarkPages(systemIsDark: colorScheme == .dark)
-                let appearanceAction = dark ? "Use Light PDF Pages" : "Use Dark PDF Pages"
-                Button {
-                    pdfPageAppearance = dark ? .alwaysLight : .alwaysDark
-                } label: {
-                    Image(systemName: dark ? "sun.max" : "moon")
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(.secondary)
-                        .frame(width: 26, height: 26)
-                }
-                .buttonStyle(.borderless)
-                .accessibilityLabel(appearanceAction)
-                .help("\(appearanceAction) (⌃⌘⇧D)")
+        HStack(spacing: 8) {
+            if let tab = session.activeTab, tab.kind == .markdown {
+                markdownModePill(for: tab)
+                markdownWidthPill(for: tab)
+            }
 
-                Button {
-                    if session.isFindPresented {
-                        session.isFindPresented = false
-                    } else {
-                        session.openFind()
+            HStack(spacing: 2) {
+                if session.activeTab?.kind == .pdf {
+                    let dark = session.usesDarkPDFPages(for: session.activeTab, default: pdfPageAppearance, systemIsDark: colorScheme == .dark)
+                    iconButton(
+                        dark ? "sun.max" : "moon",
+                        label: dark ? "Use Light Pages in This Tab" : "Use Dark Pages in This Tab",
+                        shortcut: "⌃⌘⇧D"
+                    ) {
+                        session.setActivePDFDarkPages(!dark)
                     }
-                } label: {
-                    Image(systemName: "magnifyingglass")
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(session.isFindPresented ? Color.accentColor : .secondary)
-                        .frame(width: 26, height: 26)
-                }
-                .buttonStyle(.borderless)
-                .accessibilityLabel("Find in PDF")
-                .help("Find in PDF (⌘F)")
-            }
 
-            Button {
-                session.splitFocusedPane()
-            } label: {
-                Image(systemName: "rectangle.split.2x1")
-                    .font(.system(size: 12.5))
-                    .foregroundStyle(session.panes.count > 1 ? .primary : .secondary)
-                    .frame(width: 26, height: 26)
+                    iconButton("magnifyingglass", label: "Find in PDF", shortcut: "⌘F", isOn: session.isFindPresented) {
+                        if session.isFindPresented {
+                            session.isFindPresented = false
+                        } else {
+                            session.openFind()
+                        }
+                    }
+                }
+
+                iconButton("rectangle.split.2x1", label: "Split Pane with Another Open Tab", shortcut: "⌘\\", isOn: session.panes.count > 1) {
+                    session.splitFocusedPane()
+                }
+                .disabled(!session.canSplitFocusedPane)
+                .opacity(session.canSplitFocusedPane ? 1 : 0.4)
+
+                iconButton("pip.enter", label: "Picture in Picture", shortcut: "⌃⌘P", isOn: session.isActiveDocumentInPicture) {
+                    session.togglePictureInPicture()
+                }
+                .disabled(!session.canShowPictureInPicture)
+                .opacity(session.canShowPictureInPicture ? 1 : 0.4)
             }
-            .buttonStyle(.borderless)
-            .disabled(!session.canSplitFocusedPane)
-            .accessibilityLabel("Split Pane")
-            .help(Text(verbatim: "Split Pane with Another Open Tab (⌘\\)"))
+            .padding(.horizontal, 3)
+            .modifier(ToolbarGlassPill())
+
+            // What the right side can open: the tools and the terminal. Ask opens the browser.
+            HStack(spacing: 2) {
+                iconButton("pencil", label: "Annotation Tools", isOn: session.areToolsVisible) {
+                    session.toggleTools()
+                }
+                iconButton("terminal", label: "Terminal", shortcut: session.terminalPanel.placement.shortcut, isOn: session.isTerminalVisible) {
+                    session.toggleTerminal()
+                }
+                .contextMenu { TerminalPlacementPicker(session: session).pickerStyle(.inline).labelsHidden() }
+                if session.canShowAsk, coordinator.showsAsk {
+                    AskButton(session: session)
+                }
+            }
+            .padding(.horizontal, 3)
+            .modifier(ToolbarGlassPill())
+        }
+    }
+
+    private func iconButton(
+        _ symbol: String,
+        label: String,
+        shortcut: String? = nil,
+        isOn: Bool = false,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(isOn ? session.headerColor.swiftUIColor.readableLabel : Color.primary.opacity(0.8))
+                .frame(width: 28, height: 24)
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
+        .accessibilityAddTraits(isOn ? .isSelected : [])
+        .help(Text(verbatim: shortcut.map { "\(label) (\($0))" } ?? label))
+    }
+
+    private func markdownModePill(for tab: TabState) -> some View {
+        PillSegments(
+            options: MarkdownViewMode.allCases,
+            selection: session.markdownViewMode(for: tab.id),
+            isCompact: isCompact,
+            title: \.displayName,
+            symbol: \.symbolName,
+            help: { "\($0.displayName) (⌘⌥←/→ to switch)" },
+            select: { session.setMarkdownViewMode($0, for: tab.id) }
+        )
+        .padding(.horizontal, 3)
+        .modifier(ToolbarGlassPill())
+        .fixedSize()
+    }
+
+    private func markdownWidthPill(for tab: TabState) -> some View {
+        let width = session.markdownContentWidth(for: tab.id)
+        return Button {
+            session.toggleActiveMarkdownContentWidth()
+        } label: {
+            pillLabel(
+                width.displayName,
+                symbol: width.symbolName
+            )
+            .padding(.horizontal, isCompact ? 8 : 11)
+            .foregroundStyle(Color.primary.opacity(0.8))
+            .modifier(ToolbarGlassPill())
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .fixedSize()
+        .accessibilityLabel("Content Width")
+        .accessibilityValue(width.displayName)
+        .help("Toggle Content Width: Readable / Full Width (⌃⌘W)")
+    }
+
+    private func pillLabel(_ title: String, symbol: String) -> some View {
+        HStack(spacing: 4) {
+            Image(systemName: symbol)
+                .font(.system(size: 10.5, weight: .medium))
+            if !isCompact {
+                Text(title)
+                    .font(.system(size: 11.5, weight: .medium))
+                    .lineLimit(1)
+            }
         }
     }
 }
@@ -75,13 +157,15 @@ struct PDFThumbnailImage: View {
     @AppStorage(PDFPageAppearance.defaultsKey) private var appearance = PDFPageAppearance.defaultAppearance
 
     @State private var image: NSImage?
+    let session: WorkspaceSessionController
+    let tab: TabState
     let page: PDFPage
     let document: PDFDocument
     let size: CGSize
     let revision: Int
 
     var body: some View {
-        let isDark = appearance.usesDarkPages(systemIsDark: colorScheme == .dark)
+        let isDark = session.usesDarkPDFPages(for: tab, default: appearance, systemIsDark: colorScheme == .dark)
         Group {
             if let image {
                 Image(nsImage: image).resizable().aspectRatio(contentMode: .fit)
@@ -167,6 +251,99 @@ struct LockedPDFView: View {
         } else {
             rejected = true
         }
+    }
+}
+
+/// The row Vim's keys are on.
+struct SidebarCursor: View {
+    let isShown: Bool
+    let color: Color
+
+    var body: some View {
+        RoundedRectangle(cornerRadius: 6, style: .continuous)
+            .fill(isShown ? color.opacity(0.34) : .clear)
+    }
+}
+
+/// A scrolling list in the left pane whose rows can be walked through with Vim's keys.
+struct SidebarKeyList<ID: Hashable, Rows: View>: View {
+    let session: WorkspaceSessionController
+    let ids: [ID]
+    let onOpen: (ID) -> Void
+    @ViewBuilder let rows: (ID?) -> Rows
+    @State private var cursor: ID?
+
+    var body: some View {
+        ScrollViewReader { reader in
+            ScrollView { rows(session.isSidebarFocused ? cursor : nil) }
+                .onChange(of: session.sidebarKeyPress) { _, press in
+                    guard let press else { return }
+                    if let next = SidebarKey.step(press.key, from: cursor, in: ids) {
+                        cursor = next
+                        reader.scrollTo(next)
+                    } else if press.key != .collapse, let cursor, ids.contains(cursor) {
+                        onOpen(cursor)
+                        session.focusDocument()
+                    }
+                }
+        }
+    }
+}
+
+/// The thin coloured line at the top of the pane that has the keyboard.
+struct FocusedPaneLine: View {
+    let color: Color
+
+    var body: some View {
+        color.opacity(0.65)
+            .frame(height: 1.5)
+            .allowsHitTesting(false)
+    }
+}
+
+/// Shows where a dragged tab would open, and carries its name beside the pointer.
+///
+/// It alone reads the pointer position, so moving the pointer never redraws the documents.
+struct TabDropPreview: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let controller: TabStripDragController
+    let accent: Color
+
+    var body: some View {
+        GeometryReader { geometry in
+            let origin = geometry.frame(in: .named("workspaceWindow")).origin
+            if let drop = controller.canvasDrop {
+                ZStack(alignment: .topLeading) {
+                    if let rect = drop.zone?.rect {
+                        let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        shape.fill(accent.opacity(0.18))
+                            .overlay(shape.strokeBorder(accent.opacity(0.75), lineWidth: 1.5))
+                            .padding(6)
+                            .frame(width: rect.width, height: rect.height)
+                            .offset(x: rect.minX - origin.x, y: rect.minY - origin.y)
+                            .transition(.opacity)
+                    }
+                    // Solid like the tab it stands for. Glass here melts into the pills it passes over.
+                    Label(drop.label, systemImage: drop.symbol)
+                        .font(.system(size: 11.5, weight: .medium))
+                        .lineLimit(1)
+                        .fixedSize()
+                        .padding(.horizontal, 11)
+                        .padding(.vertical, 6)
+                        .background(Color(nsColor: AppSurfaceColors.contentIslandBackground), in: Capsule())
+                        .overlay(Capsule().strokeBorder(AppSurfaceColors.tabOutlineStroke, lineWidth: 1))
+                        .shadow(color: .black.opacity(0.22), radius: 8, y: 3)
+                    .position(
+                        x: min(max(drop.point.x - origin.x, 90), max(90, geometry.size.width - 90)),
+                        y: min(drop.point.y - origin.y + 30, geometry.size.height - 24)
+                    )
+                    .transaction { $0.animation = nil }
+                }
+                .animation(reduceMotion ? nil : .snappy(duration: 0.16), value: drop.zone)
+            }
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 }
 

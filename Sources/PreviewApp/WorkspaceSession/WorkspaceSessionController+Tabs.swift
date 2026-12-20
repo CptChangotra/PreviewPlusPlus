@@ -289,6 +289,7 @@ extension WorkspaceSessionController {
             zoomMode: snapshot.zoomMode ?? .fitWidth,
             pdfLayout: snapshot.pdfLayout,
             markdownLayout: snapshot.markdownLayout,
+            pdfDarkPages: snapshot.pdfDarkPages,
             orderIndex: insertAt,
             isForeignFile: snapshot.isForeignFile,
             isOpenedFromMissingOriginalCache: fromCache,
@@ -329,6 +330,7 @@ extension WorkspaceSessionController {
                 zoomMode: snapshot.zoomMode ?? .fitWidth,
                 pdfLayout: snapshot.pdfLayout,
                 markdownLayout: snapshot.markdownLayout,
+                pdfDarkPages: snapshot.pdfDarkPages,
                 orderIndex: tabs.count
             )
             tabs.append(tab)
@@ -364,6 +366,7 @@ extension WorkspaceSessionController {
                 zoomMode: snapshot.zoomMode ?? .fitWidth,
                 pdfLayout: snapshot.pdfLayout,
                 markdownLayout: snapshot.markdownLayout,
+                pdfDarkPages: snapshot.pdfDarkPages,
                 orderIndex: tabs.count,
                 splitGroupID: snapshot.splitGroupID,
                 splitWeight: snapshot.splitWeight
@@ -453,6 +456,35 @@ extension WorkspaceSessionController {
         tabSwitcherSelectedID = nil
     }
 
+    /// W closes the highlighted tab and S opens it beside the current one, while ⌃ is still held.
+    func handleTabSwitcherKey(_ event: NSEvent) -> Bool {
+        guard isTabSwitcherPresented, !event.modifierFlags.contains(.command),
+              let key = event.charactersIgnoringModifiers?.lowercased(), ["w", "s"].contains(key) else { return false }
+        // Holding the key down must not close one tab after another.
+        if !event.isARepeat { key == "w" ? closeTabSwitcherSelection() : splitTabSwitcherSelection() }
+        return true
+    }
+
+    func closeTabSwitcherSelection() {
+        let ordered = orderedTabsForSwitcher
+        guard isTabSwitcherPresented, let selected = tabSwitcherSelectedID ?? ordered.first?.id,
+              let index = ordered.firstIndex(where: { $0.id == selected }) else { return }
+        requestCloseTab(selected)
+        // A tab that could not be saved stays open and highlighted.
+        guard !tabs.contains(where: { $0.id == selected }) else { return }
+        let remaining = ordered.filter { $0.id != selected }
+        if remaining.isEmpty { cancelTabSwitcher() } else { tabSwitcherSelectedID = remaining[min(index, remaining.count - 1)].id }
+    }
+
+    func splitTabSwitcherSelection() {
+        guard isTabSwitcherPresented, let activeTab else { return }
+        // On the tab that is already open, the one used before it joins in.
+        let selected = tabSwitcherSelectedID.flatMap { $0 == activeTab.id ? nil : $0 }
+            ?? orderedTabsForSwitcher.first { $0.id != activeTab.id }?.id
+        cancelTabSwitcher()
+        if let selected { splitTab(selected, beside: activeTab.id, after: true) }
+    }
+
     private func setActiveTab(_ tabID: UUID?) {
         uiState.activeTabID = tabID
         uiState.focusedPaneID = tabID ?? workspace.id
@@ -477,7 +509,7 @@ extension WorkspaceSessionController {
         if let previousID = activeTab?.id, previousID != tabID {
             flushPendingEPUBStateSaves(for: previousID)
             if activeFreeTextSession?.tabID == previousID { finishFreeTextEditing() }
-            if isDocumentDirty(previousID) { saveDocument(previousID) }
+            if isDocumentDirty(previousID) { saveAfterSwitchingAway(from: previousID) }
         }
         if activeTab?.id != tabID { findMatchIndex = 0 }
         setActiveTab(tabID)

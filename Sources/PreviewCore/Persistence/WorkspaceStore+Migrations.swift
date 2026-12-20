@@ -397,6 +397,25 @@ extension WorkspaceStore {
                 try db.execute("INSERT INTO schema_version (version) VALUES (17);")
             }
         }
+
+        if currentVersion < 18 {
+            try db.inTransaction {
+                for table in ["workspace_tabs", "group_tabs"] {
+                    try db.execute("UPDATE \(table) SET markdown_layout = 'edit' WHERE markdown_layout = 'preview';")
+                }
+                try db.execute("UPDATE app_settings SET value = 'edit' WHERE key = 'md_view_mode' AND value = 'preview';")
+                try db.execute("INSERT INTO schema_version (version) VALUES (18);")
+            }
+        }
+
+        if currentVersion < 19 {
+            try db.inTransaction {
+                for table in ["workspace_tabs", "group_tabs"] {
+                    try addColumnIfMissing(table: table, column: "pdf_dark_pages", definition: "INTEGER")
+                }
+                try db.execute("INSERT INTO schema_version (version) VALUES (19);")
+            }
+        }
     }
 
     private func migrateLegacySplit(tabs: String, panes: String, scope: String) throws {

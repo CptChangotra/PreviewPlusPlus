@@ -54,7 +54,7 @@ struct TextBoxInspector: View {
             .controlSize(.small)
             .padding(10)
             .frame(width: 278)
-            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
+            .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 12))
             .overlay {
                 RoundedRectangle(cornerRadius: 12)
                     .strokeBorder(

@@ -81,7 +81,7 @@ extension WorkspaceSessionController {
         let path = url.standardizedFileURL.path
         if !updated.filePaths.contains(path) {
             updated.filePaths.append(path)
-            coordinator.updateGroup(updated)
+            guard coordinator.updateGroup(updated) else { return }
             showStatus("Added \(url.lastPathComponent) to \(group.name)")
         }
     }
@@ -143,6 +143,7 @@ extension WorkspaceSessionController {
         epubChapterIndices.removeAll()
         epubAnnotationsByTab.removeAll()
         epubSelectionStates.removeAll()
+        epubSelectedTexts.removeAll()
         epubLiveCFIs.removeAll()
         epubLiveScrollOffsets.removeAll()
         epubLiveScrollRatios.removeAll()

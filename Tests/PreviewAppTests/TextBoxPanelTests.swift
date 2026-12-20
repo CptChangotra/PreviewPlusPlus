@@ -69,13 +69,13 @@ final class TextBoxPanelTests: XCTestCase {
         darkAppearance.performAsCurrentDrawingAppearance {
             XCTAssertTrue(TextBoxColorMath.colorsEqual(session.activeAnnotationCursorColor, .black))
             XCTAssertTrue(TextBoxColorMath.colorsEqual(session.annotationIndicatorColor(usesDarkPages: false), .black))
-            XCTAssertTrue(TextBoxColorMath.colorsEqual(session.annotationIndicatorColor(usesDarkPages: true), .white))
+            XCTAssertTrue(TextBoxColorMath.colorsEqual(session.annotationIndicatorColor(usesDarkPages: true), PDFPageAppearance.displayColor(.black, usesDarkPages: true)))
         }
 
         session.startFreeTextBox(at: CGPoint(x: 120, y: 200), onPageAt: 0)
         let draft = try XCTUnwrap(session.activeFreeTextSession?.draft)
         XCTAssertTrue(TextBoxColorMath.colorsEqual(draft.style.textColor, .black))
-        XCTAssertTrue(TextBoxColorMath.colorsEqual(session.annotationIndicatorColor(usesDarkPages: true), .white))
+        XCTAssertTrue(TextBoxColorMath.colorsEqual(session.annotationIndicatorColor(usesDarkPages: true), PDFPageAppearance.displayColor(.black, usesDarkPages: true)))
     }
 
     func testCyclingTextBoxColorUpdatesArmedStyleLiveDraftAndAnnotation() throws {
@@ -162,9 +162,9 @@ final class TextBoxPanelTests: XCTestCase {
         canvas.syncTextBoxEditor(session.activeFreeTextSession, usesDarkPages: true)
         let editor = try XCTUnwrap(canvas.inlineTextEditor?.textView)
 
-        XCTAssertTrue(TextBoxColorMath.colorsEqual(try XCTUnwrap(editor.textColor), .white))
-        XCTAssertTrue(TextBoxColorMath.colorsEqual(editor.insertionPointColor, .white))
-        XCTAssertTrue(TextBoxColorMath.colorsEqual(session.annotationIndicatorColor(usesDarkPages: true), .white))
+        XCTAssertTrue(TextBoxColorMath.colorsEqual(try XCTUnwrap(editor.textColor), PDFPageAppearance.displayColor(.black, usesDarkPages: true)))
+        XCTAssertTrue(TextBoxColorMath.colorsEqual(editor.insertionPointColor, PDFPageAppearance.displayColor(.black, usesDarkPages: true)))
+        XCTAssertTrue(TextBoxColorMath.colorsEqual(session.annotationIndicatorColor(usesDarkPages: true), PDFPageAppearance.displayColor(.black, usesDarkPages: true)))
         editor.setSelectedRange(NSRange(location: 3, length: 0))
 
         canvas.syncTextBoxEditor(session.activeFreeTextSession, usesDarkPages: false)
@@ -187,7 +187,7 @@ final class TextBoxPanelTests: XCTestCase {
         let red = NSColor(srgbRed: 0.72, green: 0.14, blue: 0.18, alpha: 1)
         session.armPDFInteractionMode(.freeText)
         session.applyTextBoxTextColor(red)
-        XCTAssertTrue(TextBoxColorMath.colorsEqual(session.annotationIndicatorColor(usesDarkPages: true), red))
+        XCTAssertTrue(TextBoxColorMath.colorsEqual(session.annotationIndicatorColor(usesDarkPages: true), PDFPageAppearance.displayColor(red, usesDarkPages: true)))
         session.startFreeTextBox(at: CGPoint(x: 120, y: 200), onPageAt: 0)
         let canvas = InteractivePDFView()
         canvas.document = document
@@ -197,7 +197,7 @@ final class TextBoxPanelTests: XCTestCase {
             let editorColor = try XCTUnwrap(canvas.inlineTextEditor?.textView.textColor)
             let indicator = session.annotationIndicatorColor(usesDarkPages: usesDarkPages)
             XCTAssertTrue(TextBoxColorMath.colorsEqual(editorColor, indicator))
-            XCTAssertTrue(TextBoxColorMath.colorsEqual(indicator, red))
+            XCTAssertTrue(TextBoxColorMath.colorsEqual(indicator, PDFPageAppearance.displayColor(red, usesDarkPages: usesDarkPages)))
         }
 
         session.updateActiveFreeText(text: "Red text")

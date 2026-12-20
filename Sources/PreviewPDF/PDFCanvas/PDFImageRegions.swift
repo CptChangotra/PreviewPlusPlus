@@ -36,9 +36,52 @@ enum PDFImageRegions {
         if let entry = cache.object(forKey: key), entry.page === page {
             return entry.path
         }
-        let path = Scanner.imagePath(for: pageRef)
+        let path = union(pictures(in: Scanner.images(on: pageRef), on: pageRef)[...])
         cache.setObject(Entry(page: page, path: path), forKey: key)
         return path
+    }
+
+    private static func union(_ paths: ArraySlice<CGPath>) -> CGPath {
+        if paths.count <= 1 { return paths.first ?? CGMutablePath() }
+        let mid = paths.index(paths.startIndex, offsetBy: paths.count / 2)
+        return union(paths[..<mid]).union(union(paths[mid...]))
+    }
+
+    /// Leaves out images that are mostly blank paper, such as scanned pages, diagrams and screenshots
+    /// of text. They belong to the page: keeping them white would leave glaring boxes on dark paper.
+    private static func pictures(in images: [CGPath], on page: CGPDFPage) -> [CGPath] {
+        let area = images.reduce(CGRect.null) { $0.union($1.boundingBoxOfPath) }
+            .intersection(page.getBoxRect(.mediaBox))
+        guard area.width > 0, area.height > 0, let space = CGColorSpace(name: CGColorSpace.sRGB) else { return images }
+        let scale = min(4, 320 / max(area.width, area.height))
+        let width = max(1, Int(area.width * scale)), height = max(1, Int(area.height * scale))
+        guard let context = CGContext(
+            data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4, space: space,
+            bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue
+        ), let data = context.data else { return images }
+        context.setFillColor(CGColor(gray: 1, alpha: 1))
+        context.fill(CGRect(x: 0, y: 0, width: width, height: height))
+        context.interpolationQuality = .low
+        context.scaleBy(x: CGFloat(width) / area.width, y: CGFloat(height) / area.height)
+        context.translateBy(x: -area.minX, y: -area.minY)
+        context.drawPDFPage(page)
+        let pixels = data.assumingMemoryBound(to: UInt8.self)
+        return images.filter { image in
+            let box = image.boundingBoxOfPath.intersection(area)
+            guard !box.isEmpty else { return true }
+            let columns = max(0, Int((box.minX - area.minX) * scale))..<min(width, Int(((box.maxX - area.minX) * scale).rounded(.up)))
+            // Bitmap rows run from the top of the page down.
+            let rows = max(0, Int((area.maxY - box.maxY) * scale))..<min(height, Int(((area.maxY - box.minY) * scale).rounded(.up)))
+            var blank = 0
+            for y in rows {
+                for x in columns {
+                    let p = pixels + (y * width + x) * 4
+                    let low = min(p[0], p[1], p[2]), high = max(p[0], p[1], p[2])
+                    if low >= 190, high - low <= 45 { blank += 1 }
+                }
+            }
+            return Double(blank) < 0.6 * Double(rows.count * columns.count)
+        }
     }
 
     private final class Entry {
@@ -71,18 +114,12 @@ enum PDFImageRegions {
             self.ancestors = ancestors
         }
 
-        static func imagePath(for page: CGPDFPage) -> CGPath {
+        static func images(on page: CGPDFPage) -> [CGPath] {
             let stream = CGPDFContentStreamCreateWithPage(page)
             defer { CGPDFContentStreamRelease(stream) }
             let reader = Scanner(state: GraphicsState(), resources: pageResources(page.dictionary), ancestors: [])
             reader.scan(stream)
-            return union(reader.images[...])
-        }
-
-        private static func union(_ paths: ArraySlice<CGPath>) -> CGPath {
-            if paths.count <= 1 { return paths.first ?? CGMutablePath() }
-            let mid = paths.index(paths.startIndex, offsetBy: paths.count / 2)
-            return union(paths[..<mid]).union(union(paths[mid...]))
+            return reader.images
         }
 
         private static func pageResources(_ page: CGPDFDictionaryRef?) -> CGPDFDictionaryRef? {

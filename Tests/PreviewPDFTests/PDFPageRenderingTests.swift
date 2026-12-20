@@ -6,6 +6,8 @@ import SwiftUI
 import XCTest
 
 final class PDFPageRenderingTests: XCTestCase {
+    private var retainedDocuments: [PDFDocument] = []
+
     func testPDFDarkModeDefaultsOffEvenWhenSystemIsDark() {
         XCTAssertFalse(PDFPageAppearance.defaultAppearance.usesDarkPages(systemIsDark: true))
     }
@@ -66,7 +68,7 @@ final class PDFPageRenderingTests: XCTestCase {
         XCTAssertFalse(redTextPixels(light).isEmpty)
         XCTAssertFalse(redTextPixels(dark).isEmpty)
         XCTAssertEqual(pixel(in: dark, x: 5, y: 30), [30, 30, 30])
-        XCTAssertEqual(pixel(in: dark, x: 15, y: 30), [255, 255, 255])
+        XCTAssertEqual(pixel(in: dark, x: 15, y: 30), [232, 232, 232])
 
         let reopened = try XCTUnwrap(PDFDocument(data: XCTUnwrap(document.dataRepresentation())))
         let rotatedPage = try XCTUnwrap(reopened.page(at: 0))
@@ -77,6 +79,91 @@ final class PDFPageRenderingTests: XCTestCase {
         let lightPixels = redTextPixels(rotatedLight)
         XCTAssertFalse(lightPixels.isEmpty)
         XCTAssertGreaterThan(lightPixels.intersection(redTextPixels(rotatedDark)).count, lightPixels.count / 2)
+    }
+
+    func testDarkPaletteInvertsLightnessAndKeepsHue() {
+        func hue(_ c: PDFDarkPalette.RGB) -> Double { let lab = PDFDarkPalette.oklab(c); return atan2(lab.z, lab.y) }
+        func luminance(_ c: PDFDarkPalette.RGB) -> Double {
+            func linear(_ v: Double) -> Double { v <= 0.04045 ? v / 12.92 : pow((v + 0.055) / 1.055, 2.4) }
+            return 0.2126 * linear(c.x) + 0.7152 * linear(c.y) + 0.0722 * linear(c.z)
+        }
+        let paper = luminance(PDFDarkPalette.color(.init(1, 1, 1)))
+        func contrast(_ c: PDFDarkPalette.RGB) -> Double { (luminance(PDFDarkPalette.color(c)) + 0.05) / (paper + 0.05) }
+        let text: [PDFDarkPalette.RGB] = [
+            .init(0.72, 0.14, 0.18), .init(0, 0, 0.8), .init(0.13, 0.33, 0.70), .init(0, 0.4, 0.1), .init(0.45, 0.1, 0.5)
+        ]
+        for color in text {
+            let shown = PDFDarkPalette.color(color)
+            XCTAssertEqual(cos(hue(shown) - hue(color)), 1, accuracy: 0.002, "\(color) became \(shown)")
+            XCTAssertGreaterThan(contrast(color), 4.5, "\(color) is hard to read as \(shown)")
+        }
+        // Markers stay visible on the paper, and the text on top of them stays readable.
+        for marker in [PDFDarkPalette.RGB(1, 0.94, 0.45), .init(1, 0.75, 0.85), .init(0.7, 0.95, 0.7)] {
+            let shown = PDFDarkPalette.color(marker)
+            XCTAssertEqual(cos(hue(shown) - hue(marker)), 1, accuracy: 0.002)
+            XCTAssertGreaterThan(contrast(marker), 1.3)
+            let ink = luminance(PDFDarkPalette.color(.init(0, 0, 0)))
+            XCTAssertGreaterThan((ink + 0.05) / (luminance(shown) + 0.05), 4.5)
+        }
+    }
+
+    func testFastPixelPathMatchesThePalette() {
+        var pixels: [UInt32] = [0xFFFFFFFF, 0xFF000000, 0xFF808080, 0xFFB8242E, 0xFF2154B3, 0xFFFFF073, 0xFF2154B3]
+        let source = pixels
+        PDFDarkPalette.apply(to: &pixels, width: pixels.count, height: 1, rowLength: pixels.count)
+        for (before, after) in zip(source, pixels) {
+            func channels(_ p: UInt32) -> PDFDarkPalette.RGB {
+                .init(Double(p >> 16 & 0xFF), Double(p >> 8 & 0xFF), Double(p & 0xFF)) / 255
+            }
+            let expected = PDFDarkPalette.color(channels(before)), actual = channels(after)
+            for i in 0..<3 { XCTAssertEqual(actual[i], expected[i], accuracy: 5.0 / 255) }
+        }
+    }
+
+    @MainActor
+    func testScannedPagesTurnDarkWhilePhotosKeepTheirColors() throws {
+        func page(imagePaper: CGFloat) throws -> PDFPage {
+            let image = try render(scale: 1) { context in
+                context.setFillColor(red: imagePaper, green: imagePaper, blue: imagePaper * 0.96, alpha: 1)
+                context.fill(CGRect(x: 0, y: 0, width: 40, height: 60))
+                context.setFillColor(gray: 0, alpha: 1)
+                context.fill(CGRect(x: 10, y: 10, width: 10, height: 40))
+            }
+            let data = NSMutableData()
+            var box = CGRect(x: 0, y: 0, width: 40, height: 60)
+            let pdf = try XCTUnwrap(CGContext(consumer: XCTUnwrap(CGDataConsumer(data: data)), mediaBox: &box, nil))
+            pdf.beginPDFPage(nil)
+            pdf.draw(image, in: box)
+            pdf.endPDFPage()
+            pdf.closePDF()
+            let document = try XCTUnwrap(PDFDocument(data: data as Data))
+            retainedDocuments.append(document)
+            return try XCTUnwrap(document.page(at: 0))
+        }
+        defer { retainedDocuments.removeAll() }
+        let scan = try render(scale: 1) { [page = try page(imagePaper: 0.97)] in PDFPageRendering(isDark: true).draw(page, to: $0) }
+        XCTAssertLessThan(pixel(in: scan, x: 30, y: 30)[0], 60)
+        XCTAssertGreaterThan(pixel(in: scan, x: 15, y: 30)[0], 200)
+        let photo = try render(scale: 1) { [page = try page(imagePaper: 0.4)] in PDFPageRendering(isDark: true).draw(page, to: $0) }
+        XCTAssertEqual(Double(pixel(in: photo, x: 30, y: 30)[0]), 102, accuracy: 4)
+        XCTAssertLessThan(pixel(in: photo, x: 15, y: 30)[0], 10)
+    }
+
+    @MainActor
+    func testDarkTilesLineUpWithoutSeams() throws {
+        let document = try XCTUnwrap(PDFDocument(data: makePDFData()))
+        let page = try XCTUnwrap(document.page(at: 0))
+        let whole = try render(scale: 2) { PDFPageRendering(isDark: true).draw(page, to: $0) }
+        let tiled = try render(scale: 2) { context in
+            for tile in [CGRect(x: 0, y: 0, width: 15.3, height: 60), CGRect(x: 15.3, y: 0, width: 24.7, height: 60)] {
+                context.saveGState()
+                context.setShouldAntialias(false)
+                context.clip(to: tile)
+                PDFPageRendering(isDark: true).draw(page, to: context)
+                context.restoreGState()
+            }
+        }
+        for x in 0..<80 { XCTAssertEqual(pixel(in: tiled, x: x, y: 60), pixel(in: whole, x: x, y: 60)) }
     }
 
     @MainActor
@@ -107,7 +194,7 @@ final class PDFPageRenderingTests: XCTestCase {
                 page.addAnnotation(annotation)
 
                 let rendered = try render(scale: 1) { PDFPageRendering(isDark: usesDarkPages).draw(page, to: $0) }
-                let expected = PDFPageAppearance.textBoxDisplayColor(storedColor, usesDarkPages: usesDarkPages)
+                let expected = PDFPageAppearance.displayColor(storedColor, usesDarkPages: usesDarkPages)
                     .usingColorSpace(.sRGB)!
                 let expectedRGB = (expected.redComponent * 255, expected.greenComponent * 255, expected.blueComponent * 255)
 
@@ -236,14 +323,14 @@ final class PDFPageRenderingTests: XCTestCase {
             XCTAssertEqual(pixel(in: light, x: 5, y: 30, scale: scale), [255, 255, 255])
             XCTAssertEqual(pixel(in: light, x: 15, y: 30, scale: scale), [0, 0, 0])
             XCTAssertEqual(pixel(in: dark, x: 5, y: 30, scale: scale), [30, 30, 30])
-            XCTAssertEqual(pixel(in: dark, x: 15, y: 30, scale: scale), [255, 255, 255])
+            XCTAssertEqual(pixel(in: dark, x: 15, y: 30, scale: scale), [232, 232, 232])
             // The one-point-wide mark retains the same edge after color inversion.
             for x in 14 * Int(scale)..<17 * Int(scale) {
                 let lightChannel = Double(pixel(in: light, x: x, y: 30 * Int(scale))[0])
                 let darkChannel = Double(pixel(in: dark, x: x, y: 30 * Int(scale))[0])
-                XCTAssertEqual(darkChannel, 30 + 225 * (1 - lightChannel / 255), accuracy: 1)
+                XCTAssertEqual(darkChannel, 30 + 202 * (1 - lightChannel / 255), accuracy: 1)
             }
-            XCTAssertEqual(Double(pixel(in: dark, x: 9, y: 30, scale: scale)[0]), 142, accuracy: 1)
+            XCTAssertEqual(Double(pixel(in: dark, x: 9, y: 30, scale: scale)[0]), 131, accuracy: 1)
         }
     }
 
@@ -268,7 +355,7 @@ final class PDFPageRenderingTests: XCTestCase {
             XCTAssertFalse(imageRegions.contains(CGPoint(x: x, y: 30)))
             XCTAssertEqual(pixel(in: dark, x: x, y: 30), [30, 30, 30])
         }
-        XCTAssertEqual(pixel(in: dark, x: 38, y: 30), [255, 255, 255])
+        XCTAssertEqual(pixel(in: dark, x: 38, y: 30), [232, 232, 232])
     }
 
     @MainActor
@@ -386,7 +473,7 @@ final class PDFPageRenderingTests: XCTestCase {
             exportedPage.draw(with: .cropBox, to: context)
         }
 
-        XCTAssertEqual(pixel(in: screen, x: 15, y: 30), [255, 255, 255])
+        XCTAssertEqual(pixel(in: screen, x: 15, y: 30), [232, 232, 232])
         XCTAssertEqual(pixel(in: original, x: 15, y: 30), [0, 0, 0])
         XCTAssertEqual(try Data(contentsOf: sourceURL), source)
     }
@@ -408,7 +495,7 @@ final class PDFPageRenderingTests: XCTestCase {
         let page = try XCTUnwrap(locked.page(at: 0))
         let image = try render(scale: 1) { view.draw(page, to: $0) }
         XCTAssertEqual(pixel(in: image, x: 5, y: 30), [30, 30, 30])
-        XCTAssertEqual(pixel(in: image, x: 15, y: 30), [255, 255, 255])
+        XCTAssertEqual(pixel(in: image, x: 15, y: 30), [232, 232, 232])
     }
 
     private func makeImageFixture() throws -> PDFDocument {

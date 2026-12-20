@@ -562,13 +562,13 @@ final class DocumentPersistenceTests: XCTestCase {
         coordinator.updateAppSettings { $0.defaultMarkdownViewMode = .edit }
         let session = coordinator.session(for: coordinator.createTemporaryWindowID())
         let existing = try openMarkdownTabs(["Existing", "Manual"], in: session, folder: folder)
-        session.setMarkdownViewMode(.split, for: existing[1])
+        session.setMarkdownViewMode(.readOnly, for: existing[1])
 
-        coordinator.updateAppSettings { $0.defaultMarkdownViewMode = .preview }
+        coordinator.updateAppSettings { $0.defaultMarkdownViewMode = .readOnly }
         let opened = try openMarkdownTabs(["New"], in: session, folder: folder)[0]
-        XCTAssertEqual(session.markdownViewMode(for: opened), .preview)
+        XCTAssertEqual(session.markdownViewMode(for: opened), .readOnly)
         XCTAssertEqual(session.markdownViewMode(for: existing[0]), .edit)
-        XCTAssertEqual(session.markdownViewMode(for: existing[1]), .split)
+        XCTAssertEqual(session.markdownViewMode(for: existing[1]), .readOnly)
 
         let replacement = folder.appendingPathComponent("Replacement.md")
         try Data("# Replacement".utf8).write(to: replacement)
@@ -576,11 +576,11 @@ final class DocumentPersistenceTests: XCTestCase {
         let replacementTab = try XCTUnwrap(session.activeTab)
         XCTAssertEqual(replacementTab.fileURL, replacement)
         XCTAssertEqual(session.tabs.count, 3)
-        XCTAssertEqual(session.markdownViewMode(for: replacementTab.id), .preview)
+        XCTAssertEqual(session.markdownViewMode(for: replacementTab.id), .readOnly)
 
         coordinator.applyViewDefaultsToOpenWindows()
-        XCTAssertEqual(session.markdownViewMode(for: existing[0]), .preview)
-        XCTAssertEqual(session.markdownViewMode(for: existing[1]), .preview)
+        XCTAssertEqual(session.markdownViewMode(for: existing[0]), .readOnly)
+        XCTAssertEqual(session.markdownViewMode(for: existing[1]), .readOnly)
     }
 
     @MainActor
@@ -590,25 +590,25 @@ final class DocumentPersistenceTests: XCTestCase {
             let (a, b) = (ids[0], ids[1])
             session.selectTab(a)
             session.splitFocusedPane(withTabID: b)
-            XCTAssertEqual(session.markdownViewMode(for: a), .split)
-            XCTAssertEqual(session.markdownViewMode(for: b), .split)
+            XCTAssertEqual(session.markdownViewMode(for: a), .edit)
+            XCTAssertEqual(session.markdownViewMode(for: b), .edit)
             XCTAssertFalse(session.markdownController(for: a) === session.markdownController(for: b))
 
             session.cycleMarkdownViewMode()
-            XCTAssertEqual(session.markdownViewMode(for: a), .split)
-            XCTAssertEqual(session.markdownViewMode(for: b), .preview)
+            XCTAssertEqual(session.markdownViewMode(for: a), .edit)
+            XCTAssertEqual(session.markdownViewMode(for: b), .readOnly)
 
             session.focusPane(a)
             session.cycleMarkdownViewMode()
-            session.cycleMarkdownViewMode()
-            XCTAssertEqual(session.markdownViewMode(for: a), .edit)
-            XCTAssertEqual(session.markdownViewMode(for: b), .preview)
+            XCTAssertEqual(session.markdownViewMode(for: a), .readOnly)
+            XCTAssertEqual(session.markdownViewMode(for: b), .readOnly)
             XCTAssertTrue(session.activeMarkdownController === session.markdownController(for: a))
 
             session.focusPane(b)
             session.openFind()
-            XCTAssertEqual(session.markdownViewMode(for: a), .edit)
-            XCTAssertEqual(session.markdownViewMode(for: b), .split)
+            XCTAssertTrue(session.isFindPresented)
+            XCTAssertEqual(session.markdownViewMode(for: a), .readOnly)
+            XCTAssertEqual(session.markdownViewMode(for: b), .readOnly)
         }
     }
 
@@ -862,16 +862,16 @@ final class DocumentPersistenceTests: XCTestCase {
 
     @MainActor
     func testWorkspaceSwitcherHugsPillAndOverlapsDirectoryHeader() {
-        let pillFrame = CGRect(x: 92, y: 7, width: 132, height: 28)
+        let pillFrame = CGRect(x: 92, y: 7, width: 132, height: 20)
         let offset = WorkspaceSwitcherLayout.panelOffset(
             pillFrame: pillFrame,
             isFullScreen: false,
             fullScreenTopInset: 0
         )
         XCTAssertEqual(offset.x, 92)
-        XCTAssertEqual(offset.y, 36)
-        // TopTabBarView is 42pt tall and the left sidebar directory header sits immediately below it (>= 42pt),
-        // so starting at 36pt hugs the pill and overlaps the directory header bar with zero gap.
+        XCTAssertEqual(offset.y, 28)
+        // TopTabBarView is 34pt tall and the left sidebar directory header sits immediately below it (>= 34pt),
+        // so starting at 28pt hugs the pill and overlaps the directory header bar with zero gap.
         XCTAssertLessThan(offset.y, TopTabBarView.barHeight)
 
         let fullScreenOffset = WorkspaceSwitcherLayout.panelOffset(

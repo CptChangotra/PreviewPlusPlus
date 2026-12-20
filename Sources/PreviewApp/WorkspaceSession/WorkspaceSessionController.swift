@@ -37,11 +37,33 @@ public final class WorkspaceSessionController {
     public let layoutCalculator = SplitPaneLayoutCalculator()
     public var recentTabIDs: [UUID] = []
     public var isTabSwitcherPresented = false
+    let terminalPanel = TerminalPanelModel()
+    var pictures: [PictureInPicture] = []
     public var tabSwitcherSelectedID: UUID? = nil
 
     // MARK: - Workspace and Window State
 
-    public var uiState: WorkspaceUIState
+    // Scroll offsets are restoration data, not inputs to window layout. Updating
+    // them must not invalidate every observer of the active tab and pane sizes.
+    @ObservationIgnored private var windowState: WorkspaceUIState
+    public var uiState: WorkspaceUIState {
+        get {
+            access(keyPath: \.uiState)
+            return windowState
+        }
+        set {
+            withMutation(keyPath: \.uiState) { windowState = newValue }
+        }
+    }
+
+    func recordScrollOffset(_ offset: Double, at key: WritableKeyPath<WorkspaceUIState, Double>) -> Bool {
+        guard offset.isFinite else { return false }
+        let value = max(0, offset)
+        guard abs(windowState[keyPath: key] - value) > 1 else { return false }
+        windowState[keyPath: key] = value
+        return true
+    }
+
     public var fileTree: [FileTreeNode] = []
     public var tagsByPath: [String: DocumentTag] = [:]
     public var expandedFolderPaths: Set<String> = []
@@ -107,6 +129,11 @@ public final class WorkspaceSessionController {
     public var revealScrollTargetPath: String?
     public var renamingTab: TabState?
     public var isSidebarInteractionActive = false
+    /// Vim's keys move through the left pane instead of the document.
+    var isSidebarFocused = false
+    var sidebarKeyPress: SidebarKeyPress?
+    /// The first key of a Vim command of two, such as ⌃W.
+    @ObservationIgnored var pendingVimPrefix: String?
 
     let fileOps = FileOperationsService()
     @ObservationIgnored var fileWatcher: WorkspaceFileWatcher?
@@ -131,6 +158,7 @@ public final class WorkspaceSessionController {
     public var epubGlobalAppearance: EPUBAppearanceSettings = .default
     public var epubAnnotationsByTab: [UUID: [EPUBAnnotation]] = [:]
     @ObservationIgnored var epubSelectionStates: [UUID: Bool] = [:]
+    @ObservationIgnored var epubSelectedTexts: [UUID: String] = [:]
     public var epubApplyAnnotationRequest: EPUBAnnotationApplyRequest?
     public var epubRevealAnnotationRequest: EPUBAnnotationRevealRequest?
     public var pdfRevisions: [UUID: Int] = [:]
@@ -221,7 +249,9 @@ public final class WorkspaceSessionController {
 
     public var imageRotations: [UUID: Double] = [:]
 
-    public var isNewDocumentSheetPresented = false
+    public internal(set) var isNewDocumentPanelPresented = false
+    /// A panel with a text field is open over the document, which must leave clicks and keys to it.
+    var isEntryPanelOpen: Bool { isQuickOpenPresented || isNewDocumentPanelPresented }
     public var preferredNewDocumentType: CLINewDocumentType = .markdown
     public var pendingNewDocumentDirectory: URL?
     public var pendingNewDocumentName: String = ""
@@ -229,6 +259,9 @@ public final class WorkspaceSessionController {
     // MARK: - PDF Tools
 
     public var activePDFSelection: PDFSelection?
+    /// Ask is reading the document, which takes a moment for a scan.
+    var isReadingForAsk = false
+    @ObservationIgnored var askTask: Task<Void, Never>?
     public var pdfInteractionMode: PDFInteractionMode = .browse
     public var previousPDFInteractionMode: PDFInteractionMode = .browse
     public var pdfHighlightColor: PDFHighlightColor = .yellow
@@ -302,7 +335,7 @@ public final class WorkspaceSessionController {
                $0.id == lastGroupID && ($0.workspaceID == workspace.id || $0.isIndependent)
            }) {
             self.activeGroup = restoredGroup
-            self.uiState = (try? coordinator.store.fetchGroupUIState(
+            self.windowState = (try? coordinator.store.fetchGroupUIState(
                 for: restoredGroup.id,
                 defaultLeftSidebarVisible: settings.defaultShowLeftSidebar,
                 defaultRightInspectorVisible: settings.defaultShowRightInspector
@@ -315,7 +348,7 @@ public final class WorkspaceSessionController {
             self.tagsByPath = (try? coordinator.store.fetchGroupTags(for: restoredGroup.id)) ?? [:]
         } else if !isTemporaryWindow, isPersistedWS {
             self.activeGroup = nil
-            self.uiState = (try? coordinator.store.fetchUIState(
+            self.windowState = (try? coordinator.store.fetchUIState(
                 for: workspace.id,
                 defaultLeftSidebarVisible: settings.defaultShowLeftSidebar,
                 defaultRightInspectorVisible: settings.defaultShowRightInspector
@@ -328,7 +361,7 @@ public final class WorkspaceSessionController {
             self.tagsByPath = (try? coordinator.store.fetchTags(for: workspace.id)) ?? [:]
         } else {
             self.activeGroup = nil
-            self.uiState = WorkspaceUIState(
+            self.windowState = WorkspaceUIState(
                 workspaceID: workspace.id,
                 isLeftSidebarVisible: settings.defaultShowLeftSidebar,
                 isRightInspectorVisible: settings.defaultShowRightInspector
@@ -393,6 +426,7 @@ public final class WorkspaceSessionController {
         for index in tabs.indices {
             tabs[index].pdfLayout = nil
             tabs[index].markdownLayout = nil
+            tabs[index].pdfDarkPages = nil
             if isContinuous && tabs[index].kind == .pdf && tabs[index].zoomMode == .fitPage {
                 tabs[index].zoomMode = .fitHeight
             }

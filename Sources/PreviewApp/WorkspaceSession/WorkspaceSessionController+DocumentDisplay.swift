@@ -2,6 +2,7 @@ import AppKit
 import PDFKit
 import PreviewCore
 import PreviewEPUB
+import PreviewMarkdown
 import PreviewPDF
 
 extension WorkspaceSessionController {
@@ -16,6 +17,19 @@ extension WorkspaceSessionController {
         }
         persistTabsAndUI()
         defaultPDFDisplayMode = mode
+    }
+
+    /// Dark pages belong to one tab. `default` is the Settings choice for tabs that never picked.
+    func usesDarkPDFPages(for tab: TabState?, default appearance: PDFPageAppearance, systemIsDark: Bool) -> Bool {
+        // Read the live tab: some views hold a copy from before the change.
+        let live = tab.flatMap { tab in tabs.first { $0.id == tab.id } } ?? tab
+        return live?.pdfDarkPages ?? appearance.usesDarkPages(systemIsDark: systemIsDark)
+    }
+
+    func setActivePDFDarkPages(_ isDark: Bool) {
+        guard let index = activeTabIndex, tabs[index].kind == .pdf else { return }
+        tabs[index].pdfDarkPages = isDark
+        persistTabsAndUI()
     }
 
     public static let pdfDisplayModes: [PDFDisplayMode] = [
@@ -41,14 +55,11 @@ extension WorkspaceSessionController {
         let currentIndex = modes.firstIndex(of: pdfDisplayMode) ?? 1
         let nextIndex = (currentIndex + delta + modes.count) % modes.count
         setPDFDisplayMode(modes[nextIndex])
-        let label = switch pdfDisplayMode {
-        case .singlePage: "Single Page"
-        case .singlePageContinuous: "Continuous Scroll"
-        case .twoUp: "Two Pages"
-        case .twoUpContinuous: "Two Pages Continuous"
-        @unknown default: "View Mode"
-        }
-        showStatus(label)
+        showStatus(pdfDisplayModeName)
+    }
+
+    var pdfDisplayModeName: String {
+        (activeTab?.pdfLayout ?? defaultPDFDisplayMode).displayName
     }
 
     public func rotateActiveDocument(by degrees: Int) {
@@ -190,14 +201,21 @@ extension WorkspaceSessionController {
             bookState.displayMode = tabs[idx].pdfLayout
             epubBookStates[tab.id] = bookState
             try? coordinator.store.saveEPUBBookState(bookState, forFilePath: tabs[idx].fileURL.path)
-        case .markdown, .text, .rtf, .json, .graph, .unsupported:
+        case .markdown:
+            // Notes reflow, so zoom is the text size shared by every note (also in Settings).
+            let range = MarkdownStyle.sizeRange
+            let current = UserDefaults.standard.object(forKey: MarkdownStyle.sizeKey) as? Double ?? MarkdownStyle.defaultSize
+            let step = (delta ?? 0) < 0 ? -2.0 : 2.0
+            let next = reset || delta == nil ? MarkdownStyle.defaultSize : min(range.upperBound, max(range.lowerBound, current + step))
+            UserDefaults.standard.set(next, forKey: MarkdownStyle.sizeKey)
+        case .text, .rtf, .json, .graph, .unsupported:
             break
         }
     }
 
     public var canZoomActiveDocument: Bool {
         guard let kind = activeTab?.kind else { return false }
-        return kind == .pdf || kind == .image || kind == .epub
+        return kind == .pdf || kind == .image || kind == .epub || kind == .markdown
     }
 
     public var activeZoomMode: TabZoomMode {
@@ -206,6 +224,10 @@ extension WorkspaceSessionController {
 
     public var activeZoomPercent: Int {
         guard let tab = activeTab else { return 100 }
+        if tab.kind == .markdown {
+            let size = UserDefaults.standard.object(forKey: MarkdownStyle.sizeKey) as? Double
+            return MarkdownStyle.zoomPercent(forSize: size ?? MarkdownStyle.defaultSize)
+        }
         let scale = tab.zoomScale > 0.05 ? tab.zoomScale : 1.0
         return Int((scale * 100.0).rounded())
     }
@@ -231,6 +253,12 @@ extension WorkspaceSessionController {
 
     public func epubAppearance(for tabID: UUID) -> EPUBAppearanceSettings {
         epubBookStates[tabID]?.appearanceOverride ?? epubGlobalAppearance
+    }
+
+    /// The page colours of an EPUB tab, which its tab and floating pills share. Nil for every other kind.
+    func epubPalette(for tab: TabState?, systemIsDark: Bool) -> EPUBThemePalette? {
+        guard let tab, tab.kind == .epub else { return nil }
+        return epubAppearance(for: tab.id).theme.palette(isSystemDark: systemIsDark)
     }
 
     public func setEPUBAppearance(_ appearance: EPUBAppearanceSettings, for tabID: UUID) {

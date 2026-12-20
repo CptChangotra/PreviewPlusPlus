@@ -1,4 +1,5 @@
 import AppKit
+import NaturalLanguage
 import PreviewCore
 import SwiftUI
 import UniformTypeIdentifiers
@@ -14,23 +15,44 @@ extension MarkdownEditorView {
             let paragraphRange: NSRange
         }
 
+        struct LiveTableEntry {
+            let table: MarkdownParsedTable
+            let layout: MarkdownTableLayout
+        }
+
         var parent: MarkdownEditorView
         var clickMonitor: DocumentClickMonitor?
         weak var textView: NSTextView?
+        let liveRenderer = MarkdownLiveRenderer()
+        var placements: [Placement] = []
+        var folds: [Int: Bool] = [:]
         let highlighter = MarkdownSyntaxHighlighter()
         let autocomplete = MarkdownAutocompleteEngine()
         private var isUpdatingInternally = false
         private var previouslyHighlighted = false
+        private var lastSource = ""
+        private var cachedTokens: [MarkdownToken] = []
+        private var mediaSource: String?
+        private var parsedMedia: MarkdownDocumentParseResult?
+        private(set) var parsedTables: [MarkdownParsedTable] = []
+        private var pendingEdit: (range: NSRange, replacement: String)?
+        private var lastSelection: NSRange?
+        private var lastStyle: MarkdownStyle?
         private var lastColumnWidth: CGFloat?
+        private var tableLayouts: [String: MarkdownTableLayout] = [:]
+        private var tableWidth: CGFloat = 0
+        private var tableDark = false
         var onContentHeightChanged: (() -> Void)?
         var lastIsDarkAppearance: Bool?
         var pdfEmbeds: [MarkdownPDFEmbed] = []
         private var activePDFBlocks: [Int: EmbeddedPDFBlockView] = [:]
         private var pdfBlockViewports: [Int: EmbeddedPDFViewport] = [:]
         private let pdfResolver = MarkdownPDFResolver()
-        private let pdfHoverPreview = FileHoverPreview()
+        private let hoverPreview = FileHoverPreview()
         private var liveImages: [LiveImageEntry] = []
         private var activeCardViews: [Int: InlineMarkdownImageCardView] = [:]
+        private(set) var liveTables: [LiveTableEntry] = []
+        private(set) var activeTableViews: [Int: InlineMarkdownTableView] = [:]
         private var selectedSyntaxRange: NSRange?
         nonisolated(unsafe) private var undoObservers: [NSObjectProtocol] = []
         nonisolated(unsafe) private var layoutObservers: [NSObjectProtocol] = []
@@ -58,14 +80,15 @@ extension MarkdownEditorView {
                 forName: NSView.boundsDidChangeNotification,
                 object: scrollView.contentView,
                 queue: .main
-            ) { [weak self] _ in
+            ) { [weak self, weak scrollView] _ in
                 MainActor.assumeIsolated {
+                    (scrollView?.documentView as? MarkdownSplitContentView)?.syncPreview()
                     self?.layoutVisibleImageCards()
                 }
             }
             layoutObservers.append(boundsToken)
 
-            if let docView = scrollView.documentView {
+            if let docView = scrollView.documentView as? NSTextView {
                 docView.postsFrameChangedNotifications = true
                 let frameToken = NotificationCenter.default.addObserver(
                     forName: NSView.frameDidChangeNotification,
@@ -115,16 +138,54 @@ extension MarkdownEditorView {
                     queue: .main
                 ) { [weak self] _ in
                     MainActor.assumeIsolated {
-                        self?.parent.controller?.onUndoStateChanged?()
+                        guard let self else { return }
+                        // Unfocused AppKit editors may restore storage without sending
+                        // textDidChange. Publish the final value before autosave runs.
+                        if (name == .NSUndoManagerDidUndoChange || name == .NSUndoManagerDidRedoChange),
+                           let view = self.textView, view.delegate === self,
+                           !self.parent.text.utf16.elementsEqual(view.string.utf16) {
+                            self.textDidChange(Notification(name: NSText.didChangeNotification, object: view))
+                        }
+                        self.parent.controller?.onUndoStateChanged?()
                     }
                 }
                 undoObservers.append(token)
             }
         }
 
-        func tearDown(scrollView: NSScrollView) {
+        /// Stops everything that only matters on screen; the styled text and its layout stay.
+        func suspend() {
+            stopObserving()
+            for (key, block) in activePDFBlocks {
+                pdfBlockViewports[key] = block.viewport()
+                block.stopMonitoring()
+                block.removeFromSuperview()
+            }
+            activePDFBlocks.removeAll()
+            selectedSyntaxRange = nil
+            liveRenderer.suspend()
+            if let view = textView as? MarkdownNSTextView {
+                view.delegate = nil
+                view.onImageDrop = nil
+                view.onAsyncImageInsert = nil
+                view.onPasteImages = nil
+                view.onImagePasteError = nil
+                view.onBlockedImageDropOrPaste = nil
+                view.onLinkClick = nil
+                view.setInlineTitle(parent.inlineTitle, size: parent.style.size)
+            }
+            parent = parent.detached()
+        }
+
+        /// The text can change behind a parked editor, for example when the file is reloaded.
+        var isStyled: Bool {
+            guard let storage = textView?.textStorage else { return false }
+            return storage.length > 200_000 || lastSource.utf16.elementsEqual(storage.string.utf16)
+        }
+
+        private func stopObserving() {
             clickMonitor = nil
-            pdfHoverPreview.dismiss()
+            hoverPreview.dismiss()
             for token in undoObservers {
                 NotificationCenter.default.removeObserver(token)
             }
@@ -133,11 +194,16 @@ extension MarkdownEditorView {
                 NotificationCenter.default.removeObserver(token)
             }
             layoutObservers.removeAll()
+        }
+
+        func tearDown(scrollView: NSScrollView) {
+            stopObserving()
             for (_, block) in activePDFBlocks {
                 block.stopMonitoring()
                 block.removeFromSuperview()
             }
             activePDFBlocks.removeAll()
+            clearAllTableViews()
             clearAllCardViews()
             if let view = scrollView.documentView as? NSTextView {
                 view.delegate = nil
@@ -146,24 +212,67 @@ extension MarkdownEditorView {
         }
 
         func applyHighlighting(to view: NSTextView, cursor: Int) {
+            view.effectiveAppearance.performAsCurrentDrawingAppearance {
+                styleDocument(view, cursor: cursor)
+            }
+        }
+
+        private func styleDocument(_ view: NSTextView, cursor: Int) {
             guard let storage = view.textStorage else { return }
             let isDark = view.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
             lastIsDarkAppearance = isDark
             // Commit syntax fonts and attachment spacing in one layout pass.
             storage.beginEditing()
             if storage.length <= 200_000 {
-                highlighter.applyHighlighting(to: storage, cursorLocation: cursor, isDarkAppearance: isDark,
-                                              roundedCodeBlocks: view is MarkdownNSTextView)
+                if !lastSource.utf16.elementsEqual(storage.string.utf16) {
+                    lastSource = storage.string
+                    cachedTokens = highlighter.tokenize(lastSource)
+                }
+                let tokens = cachedTokens
+                lastSelection = view.selectedRanges.count == 1 ? view.selectedRange() : nil
+                highlighter.applyHighlighting(
+                    to: storage,
+                    baseFont: parent.highlightMode == .livePreview ? parent.style.font : .monospacedSystemFont(ofSize: 14, weight: .regular),
+                    cursorLocation: view.isEditable ? cursor : -1,
+                    selectedRange: view.isEditable ? view.selectedRange() : NSRange(location: NSNotFound, length: 0),
+                    otherSelections: view.isEditable ? view.selectedRanges.dropFirst().map(\.rangeValue) : [],
+                    isDarkAppearance: isDark,
+                    roundedCodeBlocks: view is MarkdownNSTextView && parent.highlightMode == .livePreview,
+                    mode: parent.highlightMode, parsedTokens: tokens
+                )
+                updateMedia(in: storage.string)
+                prepareLiveElements(view, tokens: tokens, dark: isDark)
                 previouslyHighlighted = true
             } else if previouslyHighlighted {
+                lastSource = ""
+                cachedTokens.removeAll()
+                placements.removeAll()
+                lastSelection = nil
                 storage.setAttributes([.font: NSFont.monospacedSystemFont(ofSize: 14, weight: .regular)],
                     range: NSRange(location: 0, length: storage.length))
                 previouslyHighlighted = false
             }
+            if lastStyle != parent.style {
+                tableLayouts.removeAll()
+                lastStyle = parent.style
+            }
             applyLiveImageSpacingAndCards(in: view)
+            if !view.isEditable, parent.highlightMode == .livePreview, storage.length <= 200_000 { compactBlankLines(in: storage) }
             storage.endEditing()
+            // Never let newly typed text inherit a collapsed 1 pt / clear delimiter style.
+            let typingFont = view.typingAttributes[.font] as? NSFont
+            let typingFG = view.typingAttributes[.foregroundColor] as? NSColor
+            if (typingFont?.pointSize ?? 14) <= 2 || typingFG == .clear {
+                let para = NSMutableParagraphStyle()
+                para.lineHeightMultiple = 1.35
+                view.typingAttributes = [
+                    .font: parent.style.font,
+                    .foregroundColor: NSColor.labelColor,
+                    .paragraphStyle: para
+                ]
+            }
             onContentHeightChanged?()
-            if let layoutManager = view.layoutManager, storage.length > 0 {
+            if parent.style.spelling || view.isContinuousSpellCheckingEnabled, let layoutManager = view.layoutManager, storage.length > 0 {
                 let ignored = highlighter.ignoredSpellCheckRanges(in: storage.string)
                 (view as? MarkdownNSTextView)?.ignoredSpellCheckRanges = ignored
                 for range in ignored {
@@ -177,9 +286,23 @@ extension MarkdownEditorView {
             }
         }
 
-        private func relayoutLivePreviewHeightsAndCards() {
+        func relayoutLivePreviewHeightsAndCards() {
             guard let textView, !isUpdatingInternally, textView.bounds.width != lastColumnWidth else { return }
-            applyLiveImageSpacingAndCards(in: textView)
+            if placements.contains(where: { $0.key.width != 0 }) {
+                applyHighlighting(to: textView, cursor: textView.selectedRange().location)
+            } else {
+                applyLiveImageSpacingAndCards(in: textView)
+            }
+        }
+
+        private func updateMedia(in text: String) {
+            if mediaSource?.utf16.elementsEqual(text.utf16) != true {
+                mediaSource = text
+                let media = WorkspaceLinkParser.parse(markdown: text)
+                parsedMedia = media
+                pdfEmbeds = MarkdownPDFEmbed.parse(text, ignoring: media.codeBlockRanges)
+                parsedTables = text.contains("|") ? MarkdownParsedTable.parse(markdown: text) : []
+            }
         }
 
         private func applyLiveImageSpacingAndCards(in view: NSTextView) {
@@ -187,19 +310,23 @@ extension MarkdownEditorView {
             lastColumnWidth = view.bounds.width
             let text = storage.string
             let ns = text as NSString
-            let parsed = WorkspaceLinkParser.parse(markdown: text)
-            pdfEmbeds = MarkdownPDFEmbed.parse(text, ignoring: parsed.codeBlockRanges)
+            if storage.length > 200_000 { updateMedia(in: text) }
+            guard let parsed = parsedMedia else { return }
             pdfResolver.configure(base: parent.noteBaseDirectory, workspace: parent.noteWorkspaceRoot, revision: parent.assetRevision)
 
-            let columnWidth = max(240, min(680, view.bounds.width - view.textContainerInset.width * 2 - 12))
+            let columnWidth = max(100, view.bounds.width - view.textContainerInset.width * 2)
             var nextEntries: [LiveImageEntry] = []
             var spacingByParagraph: [Int: (range: NSRange, height: CGFloat)] = [:]
 
-            let activeImages = parent.livePreviewImages ? parsed.images.filter {
+            let showInlineMedia = parent.highlightMode == .livePreview
+            let activeImages = (showInlineMedia && parent.livePreviewImages) ? parsed.images.filter {
                 parent.isInsideWorkspace || (!$0.isWikilink && parent.onResolveImage != nil)
             } : []
             for img in activeImages {
                 guard img.rangeLocation < ns.length else { continue }
+                if view.isEditable && view.selectedRanges.contains(where: {
+                    $0.rangeValue.location <= img.rangeLocation + img.rangeLength && $0.rangeValue.upperBound >= img.rangeLocation
+                }) { continue }
                 let paraRange = ns.paragraphRange(for: NSRange(location: img.rangeLocation, length: 0))
                 let resolvedURL: URL?
                 let displaySize: CGSize
@@ -227,12 +354,97 @@ extension MarkdownEditorView {
             }
 
             liveImages = nextEntries
+            let isDark = view.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+            let availableTableWidth: CGFloat
+            if let container = view.textContainer, container.size.width > 40 {
+                availableTableWidth = max(160, container.size.width - container.lineFragmentPadding * 2)
+            } else {
+                availableTableWidth = max(160, columnWidth)
+            }
+
+            var nextTables: [LiveTableEntry] = []
+            if showInlineMedia {
+                if availableTableWidth != tableWidth || tableDark != isDark {
+                    tableLayouts.removeAll()
+                    tableWidth = availableTableWidth
+                    tableDark = isDark
+                }
+                var current: [String: MarkdownTableLayout] = [:]
+                for table in parsedTables {
+                    let key = ns.substring(with: table.range)
+                    let known = (current[key] ?? tableLayouts[key]).flatMap { layout in
+                        // Measure again once any of its formulas has arrived.
+                        layout.pendingMath.allSatisfy { liveRenderer.value(for: $0) == nil } ? layout : nil
+                    }
+                    let layout = known ?? MarkdownTableLayout.measure(
+                        table: table, availableWidth: availableTableWidth, isDark: isDark, style: parent.style, renderer: liveRenderer
+                    )
+                    current[key] = layout
+                    nextTables.append(LiveTableEntry(table: table, layout: layout))
+                }
+                tableLayouts = current
+            }
+            liveTables = nextTables
+            if !showInlineMedia {
+                clearAllTableViews()
+            } else {
+                for entry in nextTables where isEditing(entry.table, in: view) {
+                    if let existing = activeTableViews.removeValue(forKey: entry.table.range.location) {
+                        existing.removeFromSuperview()
+                    }
+                }
+            }
+
             storage.beginEditing()
-            for embed in pdfEmbeds where !isEditing(embed, in: view) {
-                let paragraph = ns.paragraphRange(for: embed.range)
-                let old = spacingByParagraph[paragraph.location]?.height ?? 0
-                spacingByParagraph[paragraph.location] = (paragraph, old + CGFloat(embed.height) + 10)
-                storage.addAttribute(.foregroundColor, value: NSColor.clear, range: embed.range)
+            if showInlineMedia {
+                for entry in liveImages {
+                    let range = NSRange(location: entry.image.rangeLocation, length: entry.image.rangeLength)
+                    storage.addAttribute(.foregroundColor, value: NSColor.clear, range: range)
+                }
+                for embed in pdfEmbeds where !isEditing(embed, in: view) {
+                    let paragraph = ns.paragraphRange(for: embed.range)
+                    let old = spacingByParagraph[paragraph.location]?.height ?? 0
+                    spacingByParagraph[paragraph.location] = (paragraph, old + CGFloat(embed.height) + 10)
+                    storage.addAttribute(.foregroundColor, value: NSColor.clear, range: embed.range)
+                }
+
+                // Entering any row exposes every cell, including inline delimiters
+                // and math in other rows. No rendered overlay may obscure the source.
+                for entry in nextTables where isEditing(entry.table, in: view) {
+                    styleSource(entry.table.range, in: storage, inline: false)
+                }
+                let hiddenTableFont = NSFont.systemFont(ofSize: 1)
+                let collapsedLineStyle = NSMutableParagraphStyle()
+                collapsedLineStyle.minimumLineHeight = 0
+                collapsedLineStyle.maximumLineHeight = 1
+                collapsedLineStyle.lineHeightMultiple = 1.0
+                collapsedLineStyle.lineSpacing = 0
+                collapsedLineStyle.paragraphSpacing = 0
+                collapsedLineStyle.paragraphSpacingBefore = 0
+
+                for entry in nextTables where !isEditing(entry.table, in: view) {
+                    let lineCount = entry.table.lineRanges.count
+                    for (idx, lineRange) in entry.table.lineRanges.enumerated() {
+                        guard lineRange.upperBound <= storage.length else { continue }
+                        let style: NSMutableParagraphStyle
+                        if idx == lineCount - 1 {
+                            style = NSMutableParagraphStyle()
+                            style.minimumLineHeight = 0
+                            style.maximumLineHeight = 1
+                            style.lineHeightMultiple = 1.0
+                            style.lineSpacing = 0
+                            style.paragraphSpacing = entry.layout.totalSize.height + 12
+                            style.paragraphSpacingBefore = 0
+                        } else {
+                            style = collapsedLineStyle
+                        }
+                        storage.setAttributes([
+                            .font: hiddenTableFont,
+                            .foregroundColor: NSColor.clear,
+                            .paragraphStyle: style
+                        ], range: lineRange)
+                    }
+                }
             }
             for (_, item) in spacingByParagraph {
                 guard item.range.location + item.range.length <= storage.length else { continue }
@@ -250,16 +462,27 @@ extension MarkdownEditorView {
         }
 
         func layoutVisibleImageCards() {
+            guard parent.highlightMode == .livePreview else {
+                clearAllCardViews()
+                clearAllTableViews()
+                for (_, block) in activePDFBlocks {
+                    block.stopMonitoring()
+                    block.removeFromSuperview()
+                }
+                activePDFBlocks.removeAll()
+                return
+            }
+            if let textView { renderVisibleElements(in: textView) }
             layoutVisiblePDFBlocks()
-            guard let textView, parent.isInsideWorkspace, parent.livePreviewImages, !liveImages.isEmpty,
+            layoutVisibleTables()
+            guard let textView, parent.livePreviewImages, !liveImages.isEmpty,
                   let layoutManager = textView.layoutManager,
                   let textContainer = textView.textContainer else {
                 clearAllCardViews()
                 return
             }
 
-            layoutManager.ensureLayout(for: textContainer)
-            let visibleBand = textView.visibleRect.insetBy(dx: 0, dy: -420)
+            let visibleBand = textView.visibleRect.insetBy(dx: 0, dy: -2 * textView.visibleRect.height)
             let origin = textView.textContainerOrigin
             let backingScale = textView.window?.backingScaleFactor ?? 2.0
             let nsLen = (textView.string as NSString).length
@@ -345,6 +568,7 @@ extension MarkdownEditorView {
         }
 
         private func isEditing(_ embed: MarkdownPDFEmbed, in view: NSTextView) -> Bool {
+            guard view.isEditable else { return false }
             let text = view.string as NSString
             guard embed.range.upperBound <= text.length else { return false }
             let paragraph = text.lineRange(for: embed.range)
@@ -354,18 +578,30 @@ extension MarkdownEditorView {
                 || NSIntersectionRange(selection, paragraph).length > 0
         }
 
-        func hoverPDFLink(at point: CGPoint, command: Bool) {
-            guard command, let view = textView,
-                  let embed = pdfEmbeds.first(where: { NSLocationInRange(view.characterIndexForInsertion(at: point), $0.range) && isEditing($0, in: view) }),
-                  let url = pdfResolver.resolve(embed), let layout = view.layoutManager, let container = view.textContainer else {
-                pdfHoverPreview.dismissIfOutsideTrackingZone()
-                return
+        func hoverLink(at point: CGPoint, command: Bool) {
+            if command, let view = textView, let (url, rect) = linkedFile(at: point) {
+                hoverPreview.show(url, relativeTo: rect, in: view)
+            } else {
+                hoverPreview.dismissIfOutsideTrackingZone()
             }
+        }
+
+        /// The file the link under `point` leads to, and where that link is drawn.
+        func linkedFile(at point: CGPoint) -> (url: URL, rect: CGRect)? {
+            guard let view = textView else { return nil }
+            if let pdf = pdfLink(at: point, in: view) { return pdf }
+            guard let resolve = parent.resolveLinkMeta, let hit = (view as? MarkdownNSTextView)?.fileLink(at: point),
+                  let url = resolve(hit.link.rawTarget, hit.link.isWikilink).url else { return nil }
+            return (url, hit.rect)
+        }
+
+        private func pdfLink(at point: CGPoint, in view: NSTextView) -> (URL, CGRect)? {
+            guard let embed = pdfEmbeds.first(where: { NSLocationInRange(view.characterIndexForInsertion(at: point), $0.range) && isEditing($0, in: view) }),
+                  let url = pdfResolver.resolve(embed), let layout = view.layoutManager, let container = view.textContainer else { return nil }
             let glyphs = layout.glyphRange(forCharacterRange: embed.range, actualCharacterRange: nil)
             let rect = layout.boundingRect(forGlyphRange: glyphs, in: container)
                 .offsetBy(dx: view.textContainerOrigin.x, dy: view.textContainerOrigin.y)
-            if rect.contains(point) { pdfHoverPreview.show(url, relativeTo: rect, in: view) }
-            else { pdfHoverPreview.dismissIfOutsideTrackingZone() }
+            return rect.contains(point) ? (url, rect) : nil
         }
 
         private func layoutVisiblePDFBlocks() {
@@ -376,7 +612,6 @@ extension MarkdownEditorView {
             let band = viewport.insetBy(dx: 0, dy: -200)
             var placements: [(Int, MarkdownPDFEmbed, CGRect)] = []
             var paragraphOffsets: [Int: CGFloat] = [:]
-            layout.ensureLayout(for: container)
             for (index, embed) in pdfEmbeds.enumerated() where !isEditing(embed, in: view) {
                 guard embed.range.upperBound <= text.length else { continue }
                 let paragraph = text.paragraphRange(for: embed.range)
@@ -424,7 +659,7 @@ extension MarkdownEditorView {
                     view.scrollRangeToVisible(embed.range)
                 }
                 block.onResize = { [weak view] embed, height in
-                    guard let view else { return }
+                    guard let view, view.isEditable else { return }
                     let currentLength = (view.string as NSString).length
                     guard embed.range.location != NSNotFound,
                           embed.range.location >= 0,
@@ -443,6 +678,82 @@ extension MarkdownEditorView {
             }
         }
 
+        private func isEditing(_ table: MarkdownParsedTable, in view: NSTextView) -> Bool {
+            view.isEditable && view.selectedRanges.contains {
+                $0.rangeValue.location <= table.range.upperBound && $0.rangeValue.upperBound >= table.range.location
+            }
+        }
+
+        private func layoutVisibleTables() {
+            guard let textView, parent.highlightMode == .livePreview, !liveTables.isEmpty,
+                  let layoutManager = textView.layoutManager,
+                  let textContainer = textView.textContainer else {
+                clearAllTableViews()
+                return
+            }
+
+            let visibleBand = textView.visibleRect.insetBy(dx: 0, dy: -2 * textView.visibleRect.height)
+            let origin = textView.textContainerOrigin
+            let isDark = textView.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+            let nsLen = (textView.string as NSString).length
+            let containerTableWidth = max(160, textContainer.size.width - textContainer.lineFragmentPadding * 2)
+            var keptKeys = Set<Int>()
+
+            for entry in liveTables where !isEditing(entry.table, in: textView) {
+                guard let firstLineRange = entry.table.lineRanges.first,
+                      firstLineRange.location < nsLen else { continue }
+                let clamped = NSIntersectionRange(firstLineRange, NSRange(location: 0, length: nsLen))
+                let glyphs = layoutManager.glyphRange(forCharacterRange: clamped, actualCharacterRange: nil)
+                guard glyphs.length > 0 else { continue }
+                let lineRect = layoutManager.lineFragmentRect(forGlyphAt: glyphs.location, effectiveRange: nil)
+                let frame = CGRect(
+                    x: origin.x + textContainer.lineFragmentPadding,
+                    y: origin.y + lineRect.minY + 4,
+                    width: containerTableWidth,
+                    height: entry.layout.totalSize.height
+                )
+                guard frame.intersects(visibleBand) else { continue }
+
+                let key = entry.table.range.location
+                keptKeys.insert(key)
+
+                let tableView: InlineMarkdownTableView
+                if let existing = activeTableViews[key] {
+                    tableView = existing
+                } else {
+                    tableView = InlineMarkdownTableView(frame: frame)
+                    activeTableViews[key] = tableView
+                    textView.addSubview(tableView)
+                }
+                if tableView.frame != frame {
+                    tableView.frame = frame
+                }
+                tableView.setAccessibilityLabel((textView.string as NSString).substring(with: entry.table.range))
+                tableView.configure(table: entry.table, layout: entry.layout, isDark: isDark)
+                tableView.onEditSource = { [weak textView] table in
+                    guard let textView else { return }
+                    let currentLen = (textView.string as NSString).length
+                    let target = min(max(0, table.headerContentLocation), currentLen)
+                    if !textView.isEditable { textView.setSelectedRange(table.range); return }
+                    textView.window?.makeFirstResponder(textView)
+                    textView.setSelectedRange(NSRange(location: target, length: 0))
+                    textView.scrollRangeToVisible(NSRange(location: target, length: 0))
+                }
+            }
+
+            for key in Array(activeTableViews.keys) where !keptKeys.contains(key) {
+                activeTableViews[key]?.removeFromSuperview()
+                activeTableViews.removeValue(forKey: key)
+            }
+        }
+
+        private func clearAllTableViews() {
+            for (_, view) in activeTableViews {
+                view.removeFromSuperview()
+            }
+            activeTableViews.removeAll()
+        }
+
         private func clearAllCardViews() {
             for (_, view) in activeCardViews {
                 view.prepareForReuse()
@@ -453,6 +764,53 @@ extension MarkdownEditorView {
 
         public func textDidEndEditing(_ notification: Notification) {
             parent.controller?.onEditingEnded?()
+        }
+
+        // An ordinary prose edit cannot alter a delimiter outside the paragraph.
+        // Leave the rest of the text storage and its laid-out lines untouched.
+        private func updatePlainParagraph(in view: NSTextView, text: String, selection: NSRange) -> Bool {
+            guard let edit = pendingEdit, let storage = view.textStorage, storage.length <= 200_000,
+                  !parent.style.spelling, parent.highlightMode == .livePreview,
+                  placements.isEmpty, liveTables.isEmpty, liveImages.isEmpty, pdfEmbeds.isEmpty,
+                  !lastSource.utf8.contains(60), !lastSource.hasPrefix("---"),
+                  let lastSelection, lastSelection.length == 0, selection.length == 0,
+                  edit.range.upperBound <= lastSource.utf16.count, edit.replacement.utf16.count < 128,
+                  edit.range.length < 128 else { return false }
+            let old = lastSource as NSString
+            let line = old.lineRange(for: edit.range)
+            guard NSLocationInRange(lastSelection.location, line) || lastSelection.location == line.upperBound,
+                  line.length < 4096, line.length > 0 else { return false }
+            let delta = edit.replacement.utf16.count - edit.range.length
+            let current = NSRange(location: line.location, length: line.length + delta)
+            guard current.upperBound <= storage.length, current.length > 0,
+                  edit.range.location >= line.location, edit.range.upperBound <= line.upperBound,
+                  old.length + delta == storage.length else { return false }
+            let currentText = (text as NSString).substring(with: current)
+            let previous = old.substring(with: line)
+            let local = NSRange(location: edit.range.location - line.location, length: edit.range.length)
+            guard (previous as NSString).replacingCharacters(in: local, with: edit.replacement)
+                .utf16.elementsEqual(currentText.utf16) else { return false }
+            let plain = CharacterSet.alphanumerics.union(.whitespacesAndNewlines).union(CharacterSet(charactersIn: ".,!?"))
+            guard currentText.unicodeScalars.allSatisfy(plain.contains),
+                  previous.unicodeScalars.allSatisfy(plain.contains),
+                  !edit.replacement.contains(where: \.isNewline),
+                  !old.substring(with: edit.range).contains(where: \.isNewline),
+                  currentText.first?.isLetter == true, previous.first?.isLetter == true,
+                  !cachedTokens.contains(where: { NSIntersectionRange($0.range, line).length > 0 }) else { return false }
+            if delta != 0 {
+                for i in cachedTokens.indices where cachedTokens[i].range.location >= line.upperBound {
+                    let token = cachedTokens[i]
+                    cachedTokens[i] = MarkdownToken(kind: token.kind, range: NSRange(location: token.range.location + delta, length: token.range.length))
+                }
+            }
+            let paragraph = NSMutableParagraphStyle()
+            paragraph.minimumLineHeight = parent.style.size * 1.5
+            storage.setAttributes([.font: parent.style.font, .foregroundColor: NSColor.labelColor.withAlphaComponent(0.87),
+                                   .paragraphStyle: paragraph], range: current)
+            lastSource = text
+            self.lastSelection = selection
+            onContentHeightChanged?()
+            return true
         }
 
         public func textDidChange(_ notification: Notification) {
@@ -470,8 +828,10 @@ extension MarkdownEditorView {
                 parent.text = updated
             }
             let selected = textView.selectedRange()
-            applyHighlighting(to: textView, cursor: selected.location)
-            textView.setSelectedRange(selected)
+            if !updatePlainParagraph(in: textView, text: updated, selection: selected) {
+                applyHighlighting(to: textView, cursor: selected.location)
+            }
+            pendingEdit = nil
 
             let match = autocomplete.completions(
                 in: updated,
@@ -482,16 +842,61 @@ extension MarkdownEditorView {
             parent.controller?.onUndoStateChanged?()
         }
 
+        public func textView(
+            _ textView: NSTextView,
+            willChangeSelectionFromCharacterRange old: NSRange,
+            toCharacterRange proposed: NSRange
+        ) -> NSRange {
+            // TextKit skips .null glyphs. Keep its visual direction (including bidi),
+            // but stop at the edge of a span so its source appears before we cross it.
+            guard (textView as? MarkdownNSTextView)?.movingHorizontally == true,
+                  textView.isEditable, !textView.hasMarkedText(), textView.selectedRanges.count == 1,
+                  old.length == 0, proposed.length == 0, let storage = textView.textStorage,
+                  old.location <= storage.length, proposed.location <= storage.length,
+                  abs(proposed.location - old.location) > 1 else { return proposed }
+            let forward = proposed.location > old.location
+            let source = storage.string as NSString
+            let step = source.rangeOfComposedCharacterSequence(at: forward ? old.location : old.location - 1)
+            let edge = forward ? step.upperBound : step.location
+            let marker = forward ? edge : edge - 1
+            guard marker >= 0, marker < storage.length,
+                  storage.attribute(.markdownHidden, at: marker, effectiveRange: nil) != nil,
+                  storage.attribute(.markdownBullet, at: marker, effectiveRange: nil) == nil,
+                  cachedTokens.contains(where: { forward ? $0.range.location == edge : $0.range.upperBound == edge })
+            else { return proposed }
+            return NSRange(location: edge, length: 0)
+        }
+
         public func textViewDidChangeSelection(_ notification: Notification) {
             guard !isUpdatingInternally, let textView, !textView.hasMarkedText() else { return }
             isUpdatingInternally = true
             defer { isUpdatingInternally = false }
             let selected = textView.selectedRange()
+            guard textView.isEditable else { return }
+            if pendingEdit != nil && !lastSource.utf16.elementsEqual(textView.string.utf16) { return }
+            if let previous = lastSelection, textView.selectedRanges.count == 1,
+               lastSource.utf16.elementsEqual(textView.string.utf16), placements.isEmpty, pdfEmbeds.isEmpty,
+               MarkdownFrontMatter.range(in: lastSource) == nil {
+                func changed(_ range: NSRange) -> Bool {
+                    func touches(_ selection: NSRange) -> Bool {
+                        selection.location <= range.upperBound && selection.upperBound >= range.location
+                    }
+                    return touches(previous) != touches(selected)
+                }
+                if !cachedTokens.contains(where: { changed($0.range) || $0.kind == .callout }),
+                   !liveTables.contains(where: { changed($0.table.range) }) {
+                    lastSelection = selected
+                    return
+                }
+            }
+            let anchor = textView.scrollPosition
             applyHighlighting(to: textView, cursor: selected.location)
-            textView.setSelectedRange(selected)
+            if let anchor { textView.scroll(to: anchor) }
         }
 
         public func textView(_ textView: NSTextView, doCommandBy commandSelector: Selector) -> Bool {
+            guard textView.isEditable else { return false }
+            if let editor = textView as? MarkdownNSTextView, editor.handleListCommand(commandSelector) { return true }
             if !textView.hasMarkedText(), commandSelector == #selector(NSResponder.insertNewline(_:)) {
                 let cursor = textView.selectedRange().location
                 if let continuation = autocomplete.continuationForNewline(in: textView.string, cursorUTF16Offset: cursor) {
@@ -512,15 +917,26 @@ extension MarkdownEditorView {
             wordCount: Int
         ) -> [NSTextCheckingResult] {
             guard !results.isEmpty else { return results }
-            let ignored = highlighter.ignoredSpellCheckRanges(in: textView.string)
-            guard !ignored.isEmpty else { return results }
+            let ignored = (textView as? MarkdownNSTextView)?.ignoredSpellCheckRanges ?? highlighter.ignoredSpellCheckRanges(in: textView.string)
+            let source = textView.string as NSString
+            var languages: [Int: String] = [:]
             return results.filter { result in
                 guard result.resultType == .spelling
                         || result.resultType == .grammar
                         || result.resultType == .correction else {
                     return true
                 }
-                return !ignored.contains { NSIntersectionRange($0, result.range).length > 0 }
+                guard result.range.upperBound <= source.length,
+                      !ignored.contains(where: { NSIntersectionRange($0, result.range).length > 0 }) else { return false }
+                guard result.resultType == .spelling else { return true }
+                let paragraph = source.paragraphRange(for: result.range)
+                if languages[paragraph.location] == nil {
+                    let detected = NLLanguageRecognizer.dominantLanguage(for: source.substring(with: paragraph))?.rawValue
+                    languages[paragraph.location] = detected ?? NSSpellChecker.shared.language()
+                }
+                let word = source.substring(with: result.range)
+                return NSSpellChecker.shared.checkSpelling(of: word, startingAt: 0, language: languages[paragraph.location],
+                    wrap: false, inSpellDocumentWithTag: textView.spellCheckerDocumentTag, wordCount: nil).location != NSNotFound
             }
         }
 
@@ -534,6 +950,7 @@ extension MarkdownEditorView {
             if replacementString == " " || replacementString == "\n" {
                 textView.breakUndoCoalescing()
             }
+            pendingEdit = replacementString.map { (affectedCharRange, $0) }
             guard let replacement = replacementString,
                   affectedCharRange.length == 0,
                   replacement.count == 1,

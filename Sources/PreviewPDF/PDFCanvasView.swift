@@ -3,9 +3,21 @@ import PDFKit
 import PreviewCore
 import SwiftUI
 
+/// An extra item in the menu of selected text, supplied by the app.
+public struct PDFSelectionAction {
+    public let title: String
+    public let perform: (PDFSelection) -> Void
+
+    public init(title: String, perform: @escaping (PDFSelection) -> Void) {
+        self.title = title
+        self.perform = perform
+    }
+}
+
 /// Native PDFKit canvas supporting Preview-style reading, ink drawing, click annotations,
 /// armed text-markup selection, and direct drag-and-drop image insertion onto pages.
 public struct PDFCanvasView: NSViewRepresentable {
+    @Environment(\.documentTopInset) private var topInset
     public let document: PDFDocument?
     @Binding public var currentPageIndex: Int
     @Binding public var zoomScale: Double
@@ -43,6 +55,7 @@ public struct PDFCanvasView: NSViewRepresentable {
     public var pendingPlacementImage: NSImage?
 
     public var onCopyWithSource: ((PDFSelection) -> Void)?
+    public var selectionActions: [PDFSelectionAction]
     public var onSelectionChanged: ((PDFSelection?) -> Void)?
     public var onMarkupSelectionCompleted: ((PDFSelection, PDFAnnotationSubtype) -> Void)?
     public var onInkStrokeCompleted: (([CGPoint], Int) -> Void)?
@@ -116,6 +129,7 @@ public struct PDFCanvasView: NSViewRepresentable {
         imageObjectPhase: ImageObjectController.Phase = .idle,
         pendingPlacementImage: NSImage? = nil,
         onCopyWithSource: ((PDFSelection) -> Void)? = nil,
+        selectionActions: [PDFSelectionAction] = [],
         onSelectionChanged: ((PDFSelection?) -> Void)? = nil,
         onMarkupSelectionCompleted: ((PDFSelection, PDFAnnotationSubtype) -> Void)? = nil,
         onInkStrokeCompleted: (([CGPoint], Int) -> Void)? = nil,
@@ -190,6 +204,7 @@ public struct PDFCanvasView: NSViewRepresentable {
         self.imageObjectPhase = imageObjectPhase
         self.pendingPlacementImage = pendingPlacementImage
         self.onCopyWithSource = onCopyWithSource
+        self.selectionActions = selectionActions
         self.onSelectionChanged = onSelectionChanged
         self.onMarkupSelectionCompleted = onMarkupSelectionCompleted
         self.onInkStrokeCompleted = onInkStrokeCompleted
@@ -241,6 +256,7 @@ public struct PDFCanvasView: NSViewRepresentable {
     }
 
     public func updateNSView(_ pdfView: InteractivePDFView, context: Context) {
+        pdfView.topInset = topInset
         context.coordinator.update(pdfView, from: self)
     }
 

@@ -49,8 +49,10 @@ struct ScrollOffsetPersistenceView: NSViewRepresentable {
                 restoredForCurrentKey = false
             }
 
+            if restoredForCurrentKey, let observedClipView,
+               observedClipView === anchorView.enclosingScrollView?.contentView { return }
             DispatchQueue.main.async { [weak self, weak anchorView] in
-                guard let self, let anchorView else { return }
+                guard let self, let anchorView, self.lastContextKey == contextKey else { return }
                 guard let scrollView = anchorView.enclosingScrollView else { return }
                 let clipView = scrollView.contentView
 
@@ -66,8 +68,8 @@ struct ScrollOffsetPersistenceView: NSViewRepresentable {
                         object: clipView,
                         queue: .main
                     ) { [weak self, weak clipView] _ in
-                        Task { @MainActor [weak self, weak clipView] in
-                            guard let self, let clipView else { return }
+                        MainActor.assumeIsolated {
+                            guard let self, let clipView, self.observedClipView === clipView else { return }
                             self.handleClipViewBoundsChanged(clipView)
                         }
                     }
@@ -91,8 +93,9 @@ struct ScrollOffsetPersistenceView: NSViewRepresentable {
 
             let maxScrollable = max(0.0, Double(docView.bounds.height - clipView.bounds.height))
             if maxScrollable < clampedTarget * 0.5, attempt < 4 {
+                let key = lastContextKey
                 DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(75)) { [weak self, weak scrollView] in
-                    guard let self, let scrollView, !self.restoredForCurrentKey else { return }
+                    guard let self, let scrollView, self.lastContextKey == key, !self.restoredForCurrentKey else { return }
                     self.restoreOffsetIfReady(targetOffsetY, in: scrollView, attempt: attempt + 1)
                 }
                 return
@@ -112,7 +115,7 @@ struct ScrollOffsetPersistenceView: NSViewRepresentable {
         }
 
         private func handleClipViewBoundsChanged(_ clipView: NSClipView) {
-            guard !isRestoring, let docView = clipView.documentView else { return }
+            guard restoredForCurrentKey, !isRestoring, let docView = clipView.documentView else { return }
             let offsetY: Double
             if docView.isFlipped {
                 offsetY = max(0.0, Double(clipView.bounds.origin.y))
