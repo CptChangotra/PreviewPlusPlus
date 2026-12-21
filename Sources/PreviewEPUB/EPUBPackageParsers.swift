@@ -1,5 +1,6 @@
 import CryptoKit
 import Foundation
+import PreviewCore
 
 final class ContainerXMLParser: NSObject, XMLParserDelegate {
     private var rootfilePath: String?
@@ -59,7 +60,11 @@ final class OPFPackageParser: NSObject, XMLParserDelegate {
         self.opfDirectory = opfDirectory
     }
 
-    static func parse(data: Data, opfDirectory: URL) -> ParsedPackage {
+    /// Paths in the package come from the book, so any that leave `bookRoot` are ignored.
+    static func parse(data: Data, opfDirectory: URL, bookRoot: URL) -> ParsedPackage {
+        func isInBook(_ url: URL) -> Bool {
+            WorkspaceScopeGate.isInsideWorkspace(fileURL: url, workspaceRootURL: bookRoot)
+        }
         let delegate = OPFPackageParser(opfDirectory: opfDirectory)
         let parser = XMLParser(data: data)
         parser.delegate = delegate
@@ -68,7 +73,7 @@ final class OPFPackageParser: NSObject, XMLParserDelegate {
         var tocTitles: [String: String] = [:]
         if let navHref = delegate.navHref {
             let navURL = opfDirectory.appendingPathComponent(navHref.removingPercentEncoding ?? navHref)
-            if let navData = try? Data(contentsOf: navURL) {
+            if isInBook(navURL), let navData = try? Data(contentsOf: navURL) {
                 let navBase = navURL.deletingLastPathComponent()
                 for (path, label) in NavHTMLTOCParser.parse(data: navData, baseDirectory: navBase) {
                     tocTitles[path] = label
@@ -78,7 +83,7 @@ final class OPFPackageParser: NSObject, XMLParserDelegate {
         let resolvedNcxHref = delegate.ncxHref ?? delegate.spineTocID.flatMap { delegate.manifest[$0] }
         if tocTitles.isEmpty, let ncxHref = resolvedNcxHref {
             let ncxURL = opfDirectory.appendingPathComponent(ncxHref.removingPercentEncoding ?? ncxHref)
-            if let ncxData = try? Data(contentsOf: ncxURL) {
+            if isInBook(ncxURL), let ncxData = try? Data(contentsOf: ncxURL) {
                 let ncxBase = ncxURL.deletingLastPathComponent()
                 for (path, label) in NCXTOCParser.parse(data: ncxData, baseDirectory: ncxBase) {
                     tocTitles[path] = label
@@ -92,6 +97,7 @@ final class OPFPackageParser: NSObject, XMLParserDelegate {
             let decodedHref = href.removingPercentEncoding ?? href
             let cleanHref = decodedHref.components(separatedBy: "#").first ?? decodedHref
             let fileURL = opfDirectory.appendingPathComponent(cleanHref).standardizedFileURL
+            guard isInBook(fileURL) else { continue }
             let stem = fileURL.deletingPathExtension().lastPathComponent
                 .replacingOccurrences(of: "_", with: " ")
                 .replacingOccurrences(of: "-", with: " ")

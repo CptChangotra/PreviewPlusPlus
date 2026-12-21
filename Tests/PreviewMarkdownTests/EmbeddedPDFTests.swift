@@ -29,6 +29,43 @@ final class EmbeddedPDFTests: XCTestCase {
         XCTAssertEqual(html.components(separatedBy: "data-preview-pdf-embed=").count - 1, 3)
         XCTAssertTrue(html.contains("height: 300px"))
     }
+
+    @MainActor
+    func testNoteInAWorkspaceOnlyShowsPDFsFromThatWorkspace() throws {
+        let fm = FileManager.default
+        let folder = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let workspace = folder.appendingPathComponent("Workspace")
+        let notes = workspace.appendingPathComponent("Notes")
+        try fm.createDirectory(at: notes, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: folder) }
+        let outside = folder.appendingPathComponent("Private.pdf")
+        for file in [outside, workspace.appendingPathComponent("Slides.pdf"), notes.appendingPathComponent("Beside.pdf")] {
+            try Data("%PDF".utf8).write(to: file)
+        }
+        try fm.createSymbolicLink(at: notes.appendingPathComponent("Link.pdf"), withDestinationURL: outside)
+        try fm.createSymbolicLink(
+            at: notes.appendingPathComponent("Alias.pdf"), withDestinationURL: workspace.appendingPathComponent("Slides.pdf")
+        )
+
+        let resolver = MarkdownPDFResolver()
+        func resolved(_ markdown: String) throws -> String? {
+            resolver.resolve(try XCTUnwrap(MarkdownPDFEmbed.parse(markdown).first))?.lastPathComponent
+        }
+        resolver.configure(base: notes, workspace: workspace, revision: 0)
+        for blocked in ["![](../../Private.pdf)", "![[../../Private.pdf]]", "![](../Private.pdf)", "![](Link.pdf)", "![[Link.pdf]]"] {
+            XCTAssertNil(try resolved(blocked), blocked)
+        }
+        XCTAssertEqual(try resolved("![](Beside.pdf)"), "Beside.pdf")
+        XCTAssertEqual(try resolved("![](../Slides.pdf)"), "Slides.pdf")
+        XCTAssertEqual(try resolved("![](Slides.pdf)"), "Slides.pdf")
+        XCTAssertEqual(try resolved("![[Slides.pdf]]"), "Slides.pdf")
+        XCTAssertEqual(try resolved("![[Alias.pdf]]"), "Alias.pdf")
+
+        // A note opened on its own has no workspace to stay inside.
+        resolver.configure(base: notes, workspace: nil, revision: 0)
+        XCTAssertEqual(try resolved("![](../Slides.pdf)"), "Slides.pdf")
+    }
+
     @MainActor
     func testRenderedNoteLoadsVisiblePDFViewsWithIndependentPages() async throws {
         _ = NSApplication.shared

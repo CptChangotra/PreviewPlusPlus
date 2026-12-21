@@ -140,7 +140,7 @@ final class EPUBReaderNavigationTests: XCTestCase {
           </spine>
         </package>
         """
-        let parsed = OPFPackageParser.parse(data: Data(opfXML.utf8), opfDirectory: tmp)
+        let parsed = OPFPackageParser.parse(data: Data(opfXML.utf8), opfDirectory: tmp, bookRoot: tmp)
         XCTAssertEqual(parsed.title, "Book Title")
         XCTAssertEqual(parsed.author, "Author Name")
         XCTAssertEqual(parsed.chapters.count, 2)

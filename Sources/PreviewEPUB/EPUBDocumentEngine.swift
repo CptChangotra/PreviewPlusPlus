@@ -1,7 +1,9 @@
 import Foundation
+import PreviewCore
 
 public enum EPUBEngineError: Error, LocalizedError, Sendable {
     case unreadableArchive(URL)
+    case unpacksTooLarge(URL)
     case missingContainerXML
     case missingPackageOPF
     case emptySpine
@@ -9,6 +11,7 @@ public enum EPUBEngineError: Error, LocalizedError, Sendable {
     public var errorDescription: String? {
         switch self {
         case .unreadableArchive(let url): "Could not unpack EPUB file \(url.lastPathComponent)."
+        case .unpacksTooLarge(let url): "\(url.lastPathComponent) unpacks to far more data than a normal book, so it was not opened."
         case .missingContainerXML: "Invalid EPUB: missing META-INF/container.xml."
         case .missingPackageOPF: "Invalid EPUB: missing OPF package document."
         case .emptySpine: "EPUB contains no readable chapters."
@@ -90,7 +93,7 @@ public final class EPUBDocumentEngine: Sendable {
         switch error {
         case .missingContainerXML, .missingPackageOPF, .emptySpine:
             return true
-        case .unreadableArchive:
+        case .unreadableArchive, .unpacksTooLarge:
             return false
         }
     }
@@ -118,7 +121,7 @@ public final class EPUBDocumentEngine: Sendable {
         }
 
         let opfData = try Data(contentsOf: opfURL)
-        let parsed = OPFPackageParser.parse(data: opfData, opfDirectory: opfURL.deletingLastPathComponent())
+        let parsed = OPFPackageParser.parse(data: opfData, opfDirectory: opfURL.deletingLastPathComponent(), bookRoot: extractDir)
         guard !parsed.chapters.isEmpty else {
             throw EPUBEngineError.emptySpine
         }
@@ -176,14 +179,17 @@ public final class EPUBDocumentEngine: Sendable {
             .replacingOccurrences(of: "\\", with: "/")
         let components = decoded.split(separator: "/").map(String.init).filter { !$0.isEmpty && $0 != "." }
         guard !components.isEmpty else { return nil }
+        func isInBook(_ url: URL) -> Bool {
+            WorkspaceScopeGate.isInsideWorkspace(fileURL: url, workspaceRootURL: extractRoot)
+        }
         let cleanRelative = components.joined(separator: "/")
 
         for base in [packageRoot, extractRoot] {
             let direct = base.appendingPathComponent(cleanRelative)
-            if fm.fileExists(atPath: direct.path) {
+            if fm.fileExists(atPath: direct.path), isInBook(direct) {
                 return direct
             }
-            if let caseMatched = findCaseInsensitive(components: components, under: base) {
+            if let caseMatched = findCaseInsensitive(components: components, under: base), isInBook(caseMatched) {
                 return caseMatched
             }
         }

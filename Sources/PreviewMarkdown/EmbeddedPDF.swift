@@ -88,7 +88,7 @@ final class MarkdownPDFResolver {
             return baseParts.count + parts.count - 2 * shared
         }
         return candidates?[URL(fileURLWithPath: path).lastPathComponent.lowercased()]?
-            .filter { FileManager.default.fileExists(atPath: $0.path) }
+            .filter { FileManager.default.fileExists(atPath: $0.path) && isAllowed($0) }
             .min {
                 let left = distance($0), right = distance($1)
                 return left == right ? $0.path.localizedStandardCompare($1.path) == .orderedAscending : left < right
@@ -97,8 +97,14 @@ final class MarkdownPDFResolver {
 
     private func existingPDF(_ url: URL) -> URL? {
         let file = url.standardizedFileURL
-        guard (try? file.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true else { return nil }
+        guard (try? file.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true, isAllowed(file) else { return nil }
         return file
+    }
+
+    /// A note in a workspace only shows PDFs from that workspace. A note opened on its own has no such boundary.
+    private func isAllowed(_ file: URL) -> Bool {
+        guard let workspace else { return true }
+        return WorkspaceScopeGate.isInsideWorkspace(fileURL: file, workspaceRootURL: workspace)
     }
 }
 
@@ -595,7 +601,7 @@ final class EmbeddedPDFBlockView: NSView {
         updateZoomPane()
         pageLabel.stringValue = ""
         guard let url = currentURL else {
-            showPlaceholder("PDF not found: \(embed?.path ?? "")")
+            showPlaceholder("PDF not found or outside the workspace: \(embed?.path ?? "")")
             return
         }
         guard FileManager.default.fileExists(atPath: url.path) else {
