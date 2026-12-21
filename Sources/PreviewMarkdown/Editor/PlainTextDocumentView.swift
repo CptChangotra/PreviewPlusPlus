@@ -40,6 +40,7 @@ public struct PlainTextEditorView: NSViewRepresentable {
     public var onDocumentClick: (() -> Void)?
     var onEditReadOnly: (() -> Void)?
     @Environment(\.documentTopInset) private var topInset
+    @Environment(\.vimCursorColor) private var vimCursorColor
     @AppStorage("markdown.vim") private var vim = false
 
     public init(
@@ -96,6 +97,7 @@ public struct PlainTextEditorView: NSViewRepresentable {
         textView.isAutomaticSpellingCorrectionEnabled = !isJSON
         textView.isContinuousSpellCheckingEnabled = !isJSON
         textView.layoutManager?.allowsNonContiguousLayout = true
+        textView.layoutManager?.delegate = textView
         textView.textContainerInset = NSSize(width: 28, height: 24)
         textView.font = NSFont.monospacedSystemFont(ofSize: 13.5, weight: .regular)
         textView.backgroundColor = MarkdownStyle.background
@@ -172,6 +174,7 @@ public struct PlainTextEditorView: NSViewRepresentable {
 
     private func applyVim(to textView: PlainTextNSTextView) {
         // A picture in picture has no controller, and only shows the text.
+        textView.vimCursorColor = vimCursorColor ?? .controlAccentColor
         textView.setVim(vim && controller != nil)
         textView.vim?.onEditReadOnly = onEditReadOnly
     }
@@ -287,13 +290,20 @@ public struct PlainTextEditorView: NSViewRepresentable {
     }
 }
 
-final class PlainTextNSTextView: VimTextView {
+final class PlainTextNSTextView: VimTextView, @preconcurrency NSLayoutManagerDelegate {
     override var navigatesReadOnlyText: Bool { true }
     override var editorController: MarkdownEditorController? { (delegate as? PlainTextEditorView.Coordinator)?.parent.controller }
 
     override func drawBackground(in rect: NSRect) {
         super.drawBackground(in: rect)
         drawBlockCursor()
+    }
+
+    func layoutManager(
+        _ layoutManager: NSLayoutManager, shouldUseTemporaryAttributes attributes: [NSAttributedString.Key: Any] = [:],
+        forDrawingToScreen toScreen: Bool, atCharacterIndex index: Int, effectiveRange: NSRangePointer?
+    ) -> [NSAttributedString.Key: Any]? {
+        blockCursorAttributes(attributes, at: index, effectiveRange: effectiveRange)
     }
 
     override func setFrameSize(_ newSize: NSSize) {

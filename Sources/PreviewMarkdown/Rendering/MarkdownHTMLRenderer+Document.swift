@@ -329,6 +329,7 @@ extension MarkdownHTMLRenderer {
         figure.mermaid { margin: 1em 0; padding: 1em; background: white; border-radius: 6px; }
         .mermaid svg { display: block; margin: auto; max-width: 100%; height: auto; }
         \(CodeSyntaxHighlighter.htmlCSS)
+        \(context.readsOnlyTheNote ? ".remote-load-button { display: none; }" : "")
         </style>
         </head>
         <body data-content-width="\(context.contentWidth == .fullWidth ? "full" : "readable")">

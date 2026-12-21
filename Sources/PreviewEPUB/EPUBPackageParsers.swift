@@ -39,6 +39,8 @@ final class OPFPackageParser: NSObject, XMLParserDelegate {
         let progressionDirection: EPUBPageProgressionDirection
         let isFixedLayout: Bool
         let renditionSpread: String?
+        let coverURL: URL?
+        let contentsURL: URL?
     }
 
     let opfDirectory: URL
@@ -55,6 +57,8 @@ final class OPFPackageParser: NSObject, XMLParserDelegate {
     private var navHref: String?
     private var ncxHref: String?
     private var spineTocID: String?
+    private var coverHref: String?
+    private var coverID: String?
 
     init(opfDirectory: URL) {
         self.opfDirectory = opfDirectory
@@ -91,6 +95,12 @@ final class OPFPackageParser: NSObject, XMLParserDelegate {
             }
         }
 
+        func bookFile(_ href: String?) -> URL? {
+            guard let href, let path = (href.removingPercentEncoding ?? href).components(separatedBy: "#").first else { return nil }
+            let url = opfDirectory.appendingPathComponent(path).standardizedFileURL
+            return isInBook(url) ? url : nil
+        }
+
         var chapters: [EPUBChapter] = []
         for (idx, item) in delegate.spineItems.enumerated() {
             guard let href = delegate.manifest[item.idref] else { continue }
@@ -111,7 +121,9 @@ final class OPFPackageParser: NSObject, XMLParserDelegate {
             chapters: chapters,
             progressionDirection: delegate.progressionDirection,
             isFixedLayout: delegate.isFixedLayout,
-            renditionSpread: delegate.renditionSpread
+            renditionSpread: delegate.renditionSpread,
+            coverURL: bookFile(delegate.coverHref ?? delegate.coverID.flatMap { delegate.manifest[$0] }),
+            contentsURL: bookFile(delegate.navHref)
         )
     }
 
@@ -134,12 +146,16 @@ final class OPFPackageParser: NSObject, XMLParserDelegate {
             if let props = attributeDict["properties"], props.split(separator: " ").contains("nav") {
                 navHref = href
             }
+            if let props = attributeDict["properties"], props.split(separator: " ").contains("cover-image") {
+                coverHref = href
+            }
             if attributeDict["media-type"]?.lowercased() == "application/x-dtbncx+xml" {
                 ncxHref = href
             }
         } else if lower == "meta" {
             let name = attributeDict["name"]?.lowercased()
             let content = attributeDict["content"]?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            if name == "cover" { coverID = attributeDict["content"] }
             if name == "fixed-layout", content == "true" {
                 isFixedLayout = true
             } else if name == "rendition:layout", content == "pre-paginated" {

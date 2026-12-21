@@ -133,7 +133,7 @@ final class EPUBContentIsolationTests: XCTestCase {
 }
 
 /// Counts connections on this Mac only.
-private final class LocalServer: Sendable {
+final class LocalServer: Sendable {
     private let listener: NWListener
     private let connections = Mutex(0)
     var connectionCount: Int { connections.withLock { $0 } }

@@ -231,6 +231,7 @@ extension MarkdownHTMLRenderer {
 
         guard let resolvedFile, FileManager.default.fileExists(atPath: resolvedFile.path) else {
             let filename = URL(fileURLWithPath: destination.removingPercentEncoding ?? destination).lastPathComponent
+            if context.readsOnlyTheNote { return "<span class=\"image-placeholder\">🖼 \(escapeHTML(filename))</span>" }
             let encoded = anchorToken(rawSyntax)
             return "<a class=\"image-click\" href=\"previewpp-missing-image:\(encoded)\"><span class=\"image-placeholder\" title=\"Missing image: \(escapeHTML(destination))\">🖼 Missing image: \(escapeHTML(filename))</span></a>"
         }

@@ -9,6 +9,7 @@ let package = Package(
     products: [
         .executable(name: "Preview++", targets: ["PreviewApp"]),
         .executable(name: "ppp", targets: ["PreviewCLI"]),
+        .executable(name: "PreviewQuickLook", targets: ["PreviewQuickLook"]),
         .library(name: "PreviewCore", targets: ["PreviewCore"]),
         .library(name: "PreviewPDF", targets: ["PreviewPDF"]),
         .library(name: "PreviewMarkdown", targets: ["PreviewMarkdown"]),
@@ -71,6 +72,11 @@ let package = Package(
             name: "PreviewCLI",
             dependencies: ["PreviewCore", "PreviewPDF", "PreviewEPUB"]
         ),
+        .executableTarget(
+            name: "PreviewQuickLook",
+            dependencies: ["PreviewMarkdown", "PreviewEPUB"],
+            exclude: ["Resources"]
+        ),
         .testTarget(
             name: "PreviewCoreTests",
             dependencies: ["PreviewCore"]
@@ -91,6 +97,10 @@ let package = Package(
         .testTarget(
             name: "PreviewEPUBTests",
             dependencies: ["PreviewEPUB", "PreviewCore"]
+        ),
+        .testTarget(
+            name: "PreviewQuickLookTests",
+            dependencies: ["PreviewQuickLook"]
         ),
         .testTarget(
             name: "PreviewTerminalTests",

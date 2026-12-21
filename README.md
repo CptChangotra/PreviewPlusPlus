@@ -104,6 +104,7 @@ Use the [Homebrew commands](#quick-install) above, or build from source:
 - **Solo windows or workspaces**: Open one file on its own, or keep each course in a numbered workspace with groups.
 - **Split panes**: Drag a tab to the side of a document, or press `⌘\`. Three or four fit on a wide screen.
 - **Find anything**: Quick Open (`⌘T`), search inside every file (`⌘⇧F`), hold `⌘` over a file to preview it.
+- **Finder previews**: press space on a Markdown file or an EPUB in Finder. Notes show formatted, with math and diagrams. Books show their cover, title, author and first chapter. Open Preview++ once after installing to turn this on.
 - **Terminal (`⌘J`)**: Your own shell below or beside the document, with `ppp` ready for coding agents.
 - **Picture in Picture (`⌃⌘P`)**: Float any document while you work elsewhere.
 - **Picks up where you left off**: `⌘⇧T` reopens closed tabs and windows, even after a restart.

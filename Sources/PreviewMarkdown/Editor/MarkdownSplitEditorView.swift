@@ -317,10 +317,12 @@ struct MarkdownSplitEditorView: NSViewRepresentable {
     let preview: MarkdownWebPreviewView
     let showsPreview: Bool
     @Environment(\.documentTopInset) private var topInset
+    @Environment(\.vimCursorColor) private var vimCursorColor
 
     var fileKey: String?
 
     private func configure(_ view: MarkdownSplitContentView) {
+        view.textView.vimCursorColor = vimCursorColor ?? .controlAccentColor
         view.contentWidth = preview.contentWidth
         view.readableWidth = editor.style.readableWidth
         guard let fileKey else { return }
@@ -429,6 +431,7 @@ struct MarkdownSplitEditorView: NSViewRepresentable {
     func updateNSView(_ scrollView: NSScrollView, context: Context) {
         guard let contentView = scrollView.documentView as? MarkdownSplitContentView else { return }
         scrollView.setDocumentTopInset(topInset)
+        contentView.textView.vimCursorColor = vimCursorColor ?? .controlAccentColor
         contentView.contentWidth = preview.contentWidth
         contentView.readableWidth = editor.style.readableWidth
         let modeChanged = contentView.showsPreview != showsPreview

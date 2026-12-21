@@ -112,7 +112,36 @@
 		DA3BF0DDDB8B8D7574B9B119 /* WorkspaceWindowView+Startup.swift in Sources */ = {isa = PBXBuildFile; fileRef = 40D5583DA97A90C289D2A839 /* WorkspaceWindowView+Startup.swift */; };
 		BEF6BE75C10F0AD83C1CE53B /* PreviewCommands.swift in Sources */ = {isa = PBXBuildFile; fileRef = 72E25E39DA32E60698ECD36C /* PreviewCommands.swift */; };
 		AA0001010000000000000054 /* TextBoxPreferences.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0001010000000000000054 /* TextBoxPreferences.swift */; };
+		C7A1E0010000000000000001 /* PreviewViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = C7A1E001000000000000000B /* PreviewViewController.swift */; };
+		C7A1E0010000000000000002 /* main.swift in Sources */ = {isa = PBXBuildFile; fileRef = C7A1E001000000000000000C /* main.swift */; };
+		C7A1E0010000000000000003 /* PreviewMarkdown in Frameworks */ = {isa = PBXBuildFile; productRef = C7A1E0010000000000000004 /* PreviewMarkdown */; };
+		C7A1E0010000000000000006 /* PreviewEPUB in Frameworks */ = {isa = PBXBuildFile; productRef = C7A1E0010000000000000007 /* PreviewEPUB */; };
+		C7A1E0010000000000000005 /* PreviewQuickLook.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = C7A1E001000000000000000F /* PreviewQuickLook.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 /* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		C7A1E0010000000000000014 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = FF0002010000000000000001 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = C7A1E001000000000000001E;
+			remoteInfo = PreviewQuickLook;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		C7A1E0010000000000000015 /* Embed Foundation Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				C7A1E0010000000000000005 /* PreviewQuickLook.appex in Embed Foundation Extensions */,
+			);
+			name = "Embed Foundation Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
 		BB0000010000000000000001 /* Preview++.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "Preview++.app"; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -215,6 +244,11 @@
 		40D5583DA97A90C289D2A839 /* WorkspaceWindowView+Startup.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "WorkspaceWindowView+Startup.swift"; sourceTree = "<group>"; };
 		72E25E39DA32E60698ECD36C /* PreviewCommands.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "PreviewCommands.swift"; sourceTree = "<group>"; };
 		BB0001010000000000000054 /* TextBoxPreferences.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TextBoxPreferences.swift; sourceTree = "<group>"; };
+		C7A1E001000000000000000B /* PreviewViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PreviewViewController.swift; sourceTree = "<group>"; };
+		C7A1E001000000000000000C /* main.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = main.swift; sourceTree = "<group>"; };
+		C7A1E001000000000000000D /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Resources/Info.plist; sourceTree = "<group>"; };
+		C7A1E001000000000000000E /* PreviewQuickLook.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Resources/PreviewQuickLook.entitlements; sourceTree = "<group>"; };
+		C7A1E001000000000000000F /* PreviewQuickLook.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = PreviewQuickLook.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -232,6 +266,15 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		C7A1E0010000000000000016 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				C7A1E0010000000000000003 /* PreviewMarkdown in Frameworks */,
+				C7A1E0010000000000000006 /* PreviewEPUB in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
@@ -239,6 +282,7 @@
 			isa = PBXGroup;
 			children = (
 				EE0001010000000000000002 /* Sources */,
+				C7A1E0010000000000000017 /* PreviewQuickLook */,
 				EE0001010000000000000006 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -322,6 +366,7 @@
 			isa = PBXGroup;
 			children = (
 				BB0000010000000000000001 /* Preview++.app */,
+				C7A1E001000000000000000F /* PreviewQuickLook.appex */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -429,6 +474,18 @@
 			path = WorkspaceWindow;
 			sourceTree = "<group>";
 		};
+		C7A1E0010000000000000017 /* PreviewQuickLook */ = {
+			isa = PBXGroup;
+			children = (
+				C7A1E001000000000000000B /* PreviewViewController.swift */,
+				C7A1E001000000000000000C /* main.swift */,
+				C7A1E001000000000000000D /* Info.plist */,
+				C7A1E001000000000000000E /* PreviewQuickLook.entitlements */,
+			);
+			name = PreviewQuickLook;
+			path = Sources/PreviewQuickLook;
+			sourceTree = "<group>";
+		};
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
@@ -439,10 +496,12 @@
 				CC0001010000000000000002 /* Sources */,
 				CC0001010000000000000003 /* Resources */,
 				CC0001010000000000000001 /* Frameworks */,
+				C7A1E0010000000000000015 /* Embed Foundation Extensions */,
 			);
 			buildRules = (
 			);
 			dependencies = (
+				C7A1E0010000000000000018 /* PBXTargetDependency */,
 			);
 			name = PreviewPlusPlus;
 			packageProductDependencies = (
@@ -457,6 +516,26 @@
 			productName = "Preview++";
 			productReference = BB0000010000000000000001 /* Preview++.app */;
 			productType = "com.apple.product-type.application";
+		};
+		C7A1E001000000000000001E /* PreviewQuickLook */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = C7A1E0010000000000000021 /* Build configuration list for PBXNativeTarget "PreviewQuickLook" */;
+			buildPhases = (
+				C7A1E0010000000000000019 /* Sources */,
+				C7A1E0010000000000000016 /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = PreviewQuickLook;
+			packageProductDependencies = (
+				C7A1E0010000000000000004 /* PreviewMarkdown */,
+				C7A1E0010000000000000007 /* PreviewEPUB */,
+			);
+			productName = PreviewQuickLook;
+			productReference = C7A1E001000000000000000F /* PreviewQuickLook.appex */;
+			productType = "com.apple.product-type.app-extension";
 		};
 /* End PBXNativeTarget section */
 
@@ -485,6 +564,7 @@
 			projectRoot = "";
 			targets = (
 				FF0001010000000000000001 /* PreviewPlusPlus */,
+				C7A1E001000000000000001E /* PreviewQuickLook */,
 			);
 		};
 /* End PBXProject section */
@@ -605,7 +685,24 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		C7A1E0010000000000000019 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				C7A1E0010000000000000001 /* PreviewViewController.swift in Sources */,
+				C7A1E0010000000000000002 /* main.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		C7A1E0010000000000000018 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = C7A1E001000000000000001E /* PreviewQuickLook */;
+			targetProxy = C7A1E0010000000000000014 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
 
 /* Begin XCBuildConfiguration section */
 		GG0002010000000000000001 /* Debug */ = {
@@ -689,6 +786,52 @@
 			};
 			name = Release;
 		};
+		C7A1E001000000000000001F /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = Sources/PreviewQuickLook/Resources/PreviewQuickLook.entitlements;
+				CODE_SIGN_IDENTITY = "-";
+				CODE_SIGN_STYLE = Manual;
+				CURRENT_PROJECT_VERSION = 2;
+				DEVELOPMENT_TEAM = "";
+				ENABLE_HARDENED_RUNTIME = NO;
+				INFOPLIST_FILE = Sources/PreviewQuickLook/Resources/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+					"@executable_path/../../../../Frameworks",
+				);
+				MARKETING_VERSION = 2.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.previewplusplus.app.quicklook;
+				PRODUCT_NAME = PreviewQuickLook;
+				SKIP_INSTALL = YES;
+				SWIFT_VERSION = 6.0;
+			};
+			name = Debug;
+		};
+		C7A1E0010000000000000020 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = Sources/PreviewQuickLook/Resources/PreviewQuickLook.entitlements;
+				CODE_SIGN_IDENTITY = "-";
+				CODE_SIGN_STYLE = Manual;
+				CURRENT_PROJECT_VERSION = 2;
+				DEVELOPMENT_TEAM = "";
+				ENABLE_HARDENED_RUNTIME = NO;
+				INFOPLIST_FILE = Sources/PreviewQuickLook/Resources/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+					"@executable_path/../../../../Frameworks",
+				);
+				MARKETING_VERSION = 2.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.previewplusplus.app.quicklook;
+				PRODUCT_NAME = PreviewQuickLook;
+				SKIP_INSTALL = YES;
+				SWIFT_VERSION = 6.0;
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -706,6 +849,15 @@
 			buildConfigurations = (
 				GG0002010000000000000003 /* Debug */,
 				GG0002010000000000000004 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		C7A1E0010000000000000021 /* Build configuration list for PBXNativeTarget "PreviewQuickLook" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				C7A1E001000000000000001F /* Debug */,
+				C7A1E0010000000000000020 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Debug;
@@ -751,6 +903,16 @@
 			productName = PreviewAI;
 		};
 		DD0001010000000000000006 /* PreviewEPUB */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = HH0001010000000000000001 /* XCLocalSwiftPackageReference "." */;
+			productName = PreviewEPUB;
+		};
+		C7A1E0010000000000000004 /* PreviewMarkdown */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = HH0001010000000000000001 /* XCLocalSwiftPackageReference "." */;
+			productName = PreviewMarkdown;
+		};
+		C7A1E0010000000000000007 /* PreviewEPUB */ = {
 			isa = XCSwiftPackageProductDependency;
 			package = HH0001010000000000000001 /* XCLocalSwiftPackageReference "." */;
 			productName = PreviewEPUB;

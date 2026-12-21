@@ -1,4 +1,10 @@
 import AppKit
+import SwiftUI
+
+extension EnvironmentValues {
+    /// Vim's cursor in the text editors. Nil uses the system accent.
+    @Entry public var vimCursorColor: NSColor?
+}
 
 /// A text view that can carry Vim's modes, shared by the Markdown editor and the plain text, RTF and JSON one.
 public class VimTextView: NSTextView {
@@ -9,6 +15,13 @@ public class VimTextView: NSTextView {
 
     var vim: VimKeys?
     var cursorBlink: CursorBlink?
+    var vimCursorColor = NSColor.controlAccentColor {
+        didSet {
+            guard oldValue != vimCursorColor, vim != nil else { return }
+            updateInsertionPointColor()
+            needsDisplay = true
+        }
+    }
     /// Whether the cursor still moves, selects and copies while the text can't be edited.
     var navigatesReadOnlyText: Bool { false }
     var editorController: MarkdownEditorController? { nil }
@@ -40,10 +53,14 @@ public class VimTextView: NSTextView {
     }
 
     func vimModeChanged() {
-        insertionPointColor = vim == nil || vim?.mode == .insert ? .controlAccentColor : .clear
+        updateInsertionPointColor()
         NotificationCenter.default.post(name: Self.vimModeDidChange, object: self)
         updateCursorBlink()
         needsDisplay = true
+    }
+
+    private func updateInsertionPointColor() {
+        insertionPointColor = vim == nil ? .controlAccentColor : vim?.mode == .insert ? vimCursorColor : .clear
     }
 
     /// Blinks only while keys would go here, so nothing runs in the background.
@@ -94,6 +111,28 @@ public class VimTextView: NSTextView {
         super.keyDown(with: event)
     }
 
+    private var hasKeyFocus: Bool { window?.firstResponder === self && window?.isKeyWindow == true }
+
+    /// Draws the letter inside the solid block in black, which reads on every workspace color. White text in dark mode would not.
+    func blockCursorAttributes(
+        _ attributes: [NSAttributedString.Key: Any], at index: Int, effectiveRange: NSRangePointer?
+    ) -> [NSAttributedString.Key: Any] {
+        let text = string as NSString
+        guard let cursor = vim?.blockCursor, hasVimCommands, hasKeyFocus, cursorBlink?.isShown != false, cursor < text.length else { return attributes }
+        let letter = text.rangeOfComposedCharacterSequence(at: cursor)
+        if NSLocationInRange(index, letter) {
+            effectiveRange?.pointee = letter
+            return attributes.merging([.foregroundColor: NSColor.black]) { $1 }
+        }
+        // End the surrounding run at the letter, so it is asked about on its own.
+        if let run = effectiveRange?.pointee, NSIntersectionRange(run, letter).length > 0 {
+            effectiveRange?.pointee = index < letter.location
+                ? NSRange(location: run.location, length: letter.location - run.location)
+                : NSRange(location: letter.upperBound, length: run.upperBound - letter.upperBound)
+        }
+        return attributes
+    }
+
     /// Vim's block cursor. AppKit's caret is a thin indicator view with no block style.
     func drawBlockCursor() {
         guard let index = vim?.blockCursor, hasVimCommands, let layout = layoutManager, let container = textContainer else { return }
@@ -120,14 +159,13 @@ public class VimTextView: NSTextView {
             return
         }
         rect = rect.offsetBy(dx: textContainerOrigin.x, dy: textContainerOrigin.y)
-        let path = NSBezierPath(roundedRect: rect.insetBy(dx: -0.5, dy: 0), xRadius: 2, yRadius: 2)
-        if window?.firstResponder === self, window?.isKeyWindow == true {
+        rect = backingAlignedRect(rect.insetBy(dx: -0.5, dy: 0), options: .alignAllEdgesNearest)
+        vimCursorColor.set()
+        if hasKeyFocus {
             guard cursorBlink?.isShown != false else { return }
-            NSColor.controlAccentColor.withAlphaComponent(0.55).setFill()
-            path.fill()
+            rect.fill()
         } else {
-            NSColor.controlAccentColor.withAlphaComponent(0.6).setStroke()
-            path.stroke()
+            rect.frame(withWidth: 1)
         }
     }
 }

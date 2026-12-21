@@ -7,13 +7,7 @@ import WebKit
 enum MermaidPreview {
     private static let world = WKContentWorld.world(name: "PreviewPlusPlus.Mermaid")
 
-    private static let library: String? = {
-        let packaged = Bundle.main.url(forResource: "PreviewPlusPlusKit_PreviewMarkdown", withExtension: "bundle")
-            .flatMap { Bundle(url: $0) }
-        let resources = packaged ?? Bundle.module
-        guard let url = resources.url(forResource: "mermaid.min", withExtension: "js") else { return nil }
-        return try? String(contentsOf: url, encoding: .utf8)
-    }()
+    private static let library = MarkdownResources.script("mermaid.min")
 
     nonisolated static func hasDiagrams(_ html: String) -> Bool {
         html.contains("<pre class=\"mermaid\">")

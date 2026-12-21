@@ -602,7 +602,7 @@ struct EPUBWebView: NSViewRepresentable {
         }
 
         /// Compiled once per launch. Turning scripts off still leaves images, styles, fonts and media.
-        private static let remoteContentRules = Task { @MainActor in
+        static let remoteContentRules = Task { @MainActor in
             try? await WKContentRuleListStore.default().compileContentRuleList(
                 forIdentifier: "PreviewPlusPlus.EPUB.NoRemoteContent",
                 encodedContentRuleList: #"[{"trigger":{"url-filter":"^https?:"},"action":{"type":"block"}}]"#

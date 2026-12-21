@@ -4,14 +4,7 @@ import WebKit
 @MainActor
 enum MathJaxPreview {
     private static let world = WKContentWorld.world(name: "PreviewPlusPlus.MathJax")
-    private static let library: String? = {
-        let packaged = Bundle.main.url(forResource: "PreviewPlusPlusKit_PreviewMarkdown", withExtension: "bundle")
-            .flatMap { Bundle(url: $0) }
-        guard let url = (packaged ?? Bundle.module).url(forResource: "mathjax-tex-svg", withExtension: "js") else {
-            return nil
-        }
-        return try? String(contentsOf: url, encoding: .utf8)
-    }()
+    private static let library = MarkdownResources.script("mathjax-tex-svg")
 
     nonisolated static func hasMath(_ html: String) -> Bool {
         html.contains("data-preview-tex")

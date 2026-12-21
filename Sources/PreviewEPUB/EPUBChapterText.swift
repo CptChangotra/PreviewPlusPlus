@@ -12,7 +12,10 @@ public struct EPUBTextRevealRequest: Equatable, Sendable {
 
 public enum EPUBChapterText {
     public static func read(from url: URL) throws -> String {
-        let data = try Data(contentsOf: url)
+        try read(from: Data(contentsOf: url))
+    }
+
+    static func read(from data: Data) throws -> String {
         let delegate = Reader()
         let parser = XMLParser(data: data)
         parser.shouldResolveExternalEntities = false

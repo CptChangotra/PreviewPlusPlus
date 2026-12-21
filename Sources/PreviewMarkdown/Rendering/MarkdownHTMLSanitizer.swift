@@ -789,6 +789,9 @@ public enum MarkdownHTMLSanitizer {
                 case .missingLocal:
                     if name == "img" {
                         let filename = URL(fileURLWithPath: decoded.removingPercentEncoding ?? decoded).lastPathComponent
+                        if context.readsOnlyTheNote {
+                            return .replaceWithHTML("<span class=\"image-placeholder\">🖼 \(escapeHTML(filename))</span>")
+                        }
                         return .replaceWithHTML(
                             "<span class=\"image-placeholder\" title=\"Missing image: \(escapeHTML(decoded))\">🖼 Missing image: \(escapeHTML(filename))</span>"
                         )

@@ -16,6 +16,8 @@ public struct MarkdownResolvedLinkMeta: Equatable, Sendable {
 
 public struct MarkdownHTMLRenderContext: Sendable {
     var mapsSourceLines = false
+    /// Pictures beside the note can't be read, and there is no window to load remote ones in.
+    var readsOnlyTheNote = false
     var style = MarkdownStyle()
     var accent = "-apple-system-control-accent"
     public let baseDirectoryURL: URL?

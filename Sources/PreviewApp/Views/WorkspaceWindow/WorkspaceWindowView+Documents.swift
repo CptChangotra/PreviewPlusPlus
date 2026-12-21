@@ -59,6 +59,7 @@ extension WorkspaceWindowView {
                     }
                 } else {
                     documentPane(tab, index: tabIndex, pane: pane, isFocusedPane: isFocusedPane)
+                        .environment(\.vimCursorColor, NSColor(session.headerColor.swiftUIColor))
                 }
             }
         } else {

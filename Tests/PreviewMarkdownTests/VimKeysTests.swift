@@ -193,6 +193,69 @@ final class VimKeysTests: XCTestCase {
         XCTAssertEqual(view.cursorBlink?.isRunning, false)
     }
 
+    func testBlockCursorIsASolidSquareInTheWorkspaceColor() throws {
+        final class KeyWindow: NSWindow { override var isKeyWindow: Bool { true } }
+        let green = NSColor(srgbRed: 0, green: 1, blue: 0, alpha: 1), red = NSColor(srgbRed: 1, green: 0, blue: 0, alpha: 1)
+        for view in [MarkdownNSTextView(frame: NSRect(x: 0, y: 0, width: 200, height: 100)),
+                     PlainTextNSTextView(frame: NSRect(x: 0, y: 0, width: 200, height: 100))] as [VimTextView] {
+            let window = KeyWindow(contentRect: view.frame, styleMask: .titled, backing: .buffered, defer: true)
+            window.isReleasedWhenClosed = false
+            window.contentView = view
+            defer { window.close() }
+            view.backgroundColor = .white
+            view.setVim(true)
+            window.makeFirstResponder(view)
+
+            /// Pixels of the color, and the size of the box around them. An empty note has no letter over the block.
+            func block(_ color: NSColor) throws -> (pixels: Int, box: Int) {
+                let bitmap = try XCTUnwrap(view.bitmapImageRepForCachingDisplay(in: view.bounds))
+                view.cacheDisplay(in: view.bounds, to: bitmap)
+                var columns = Set<Int>(), rows = Set<Int>(), pixels = 0
+                for y in 0..<bitmap.pixelsHigh {
+                    for x in 0..<bitmap.pixelsWide {
+                        guard let found = bitmap.colorAt(x: x, y: y)?.usingColorSpace(.sRGB),
+                              abs(found.redComponent - color.redComponent) < 0.25,
+                              abs(found.greenComponent - color.greenComponent) < 0.25, found.blueComponent < 0.3 else { continue }
+                        columns.insert(x); rows.insert(y); pixels += 1
+                    }
+                }
+                return (pixels, columns.count * rows.count)
+            }
+            view.vimCursorColor = green
+            let first = try block(green)
+            XCTAssertGreaterThan(first.pixels, 40)
+            XCTAssertEqual(first.pixels, first.box, "every corner is filled")
+            view.vimCursorColor = red
+            XCTAssertEqual(try block(green).pixels, 0, "a new workspace color shows at once")
+            XCTAssertEqual(try block(red).pixels, first.pixels)
+        }
+    }
+
+    func testOnlyTheLetterInsideTheBlockCursorTurnsBlack() throws {
+        final class KeyWindow: NSWindow { override var isKeyWindow: Bool { true } }
+        let view = MarkdownNSTextView(frame: NSRect(x: 0, y: 0, width: 200, height: 100))
+        let window = KeyWindow(contentRect: view.frame, styleMask: .titled, backing: .buffered, defer: true)
+        window.isReleasedWhenClosed = false
+        window.contentView = view
+        defer { window.close() }
+        view.string = "one two"
+        view.setVim(true)
+        window.makeFirstResponder(view)
+        view.setSelectedRange(NSRange(location: 4, length: 0))
+        func run(at index: Int) -> (range: NSRange, isBlack: Bool) {
+            var range = NSRange(location: 0, length: 7)
+            let attributes = view.blockCursorAttributes([:], at: index, effectiveRange: &range)
+            return (range, attributes[.foregroundColor] as? NSColor == .black)
+        }
+        XCTAssertEqual(run(at: 0).range, NSRange(location: 0, length: 4))
+        XCTAssertFalse(run(at: 0).isBlack)
+        XCTAssertEqual(run(at: 4).range, NSRange(location: 4, length: 1))
+        XCTAssertTrue(run(at: 4).isBlack)
+        XCTAssertEqual(run(at: 5).range, NSRange(location: 5, length: 2))
+        view.vim?.press("i")
+        XCTAssertFalse(run(at: 4).isBlack, "the thin caret covers no letter")
+    }
+
     func testTextJSONAndRTFEditorHasModes() throws {
         let view = PlainTextNSTextView(frame: NSRect(x: 0, y: 0, width: 400, height: 300))
         view.string = "one two"
@@ -204,7 +267,7 @@ final class VimKeysTests: XCTestCase {
         view.vim?.press("cwX")
         XCTAssertEqual(view.string, "X two")
         XCTAssertEqual(view.vimModeName, "INSERT")
-        XCTAssertEqual(view.insertionPointColor, .controlAccentColor)
+        XCTAssertEqual(view.insertionPointColor, view.vimCursorColor)
         view.vim?.escape()
         view.isEditable = false
         XCTAssertEqual(view.vimModeName, "NORMAL", "the cursor still moves through text that can't be edited")

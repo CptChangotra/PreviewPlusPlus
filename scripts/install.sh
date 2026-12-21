@@ -64,6 +64,7 @@ fi
 echo "Building ${APP_NAME} v${APP_VERSION} and ppp CLI (Release)..."
 swift build --package-path "${ROOT_DIR}" -c release ${SWIFT_FLAGS[@]+"${SWIFT_FLAGS[@]}"} ${ARCH_FLAGS[@]+"${ARCH_FLAGS[@]}"} --product "${EXECUTABLE_NAME}"
 swift build --package-path "${ROOT_DIR}" -c release ${SWIFT_FLAGS[@]+"${SWIFT_FLAGS[@]}"} ${ARCH_FLAGS[@]+"${ARCH_FLAGS[@]}"} --product "ppp"
+swift build --package-path "${ROOT_DIR}" -c release ${SWIFT_FLAGS[@]+"${SWIFT_FLAGS[@]}"} ${ARCH_FLAGS[@]+"${ARCH_FLAGS[@]}"} --product "PreviewQuickLook"
 
 BIN_DIR="$(swift build --package-path "${ROOT_DIR}" -c release ${SWIFT_FLAGS[@]+"${SWIFT_FLAGS[@]}"} ${ARCH_FLAGS[@]+"${ARCH_FLAGS[@]}"} --show-bin-path)"
 BIN_PATH="${BIN_DIR}/${EXECUTABLE_NAME}"
@@ -87,7 +88,6 @@ if [[ ! -d "${MARKDOWN_RESOURCES}" ]]; then
     echo "Error: Markdown resource bundle not found at ${MARKDOWN_RESOURCES}" >&2
     exit 1
 fi
-cp -R "${MARKDOWN_RESOURCES}" "${RESOURCES_DIR}/"
 
 cp "${BIN_PATH}" "${MACOS_DIR}/${EXECUTABLE_NAME}"
 chmod +x "${MACOS_DIR}/${EXECUTABLE_NAME}"
@@ -137,8 +137,28 @@ sed \
 
 printf "APPL????" > "${CONTENTS_DIR}/PkgInfo"
 
-# Ad-hoc sign so macOS Gatekeeper / local launch runs smoothly
-codesign --force --deep --sign - "${APP_DIR}" >/dev/null 2>&1 || true
+# Finder's space-bar preview for Markdown
+QUICKLOOK_SOURCE="${ROOT_DIR}/Sources/PreviewQuickLook/Resources"
+QUICKLOOK_DIR="${CONTENTS_DIR}/PlugIns/PreviewQuickLook.appex"
+mkdir -p "${QUICKLOOK_DIR}/Contents/MacOS" "${QUICKLOOK_DIR}/Contents/Resources"
+cp "${BIN_DIR}/PreviewQuickLook" "${QUICKLOOK_DIR}/Contents/MacOS/PreviewQuickLook"
+# Math and diagram scripts. The preview's sandbox can't read the app's Resources, so the app reads them from here.
+cp -R "${MARKDOWN_RESOURCES}" "${QUICKLOOK_DIR}/Contents/Resources/"
+sed \
+    -e "s/\$(EXECUTABLE_NAME)/PreviewQuickLook/g" \
+    -e "s/\$(PRODUCT_BUNDLE_IDENTIFIER)/${BUNDLE_ID}.quicklook/g" \
+    -e "s/\$(MACOSX_DEPLOYMENT_TARGET)/${MIN_MACOS}/g" \
+    "${QUICKLOOK_SOURCE}/Info.plist" > "${QUICKLOOK_DIR}/Contents/Info.plist"
+/usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString ${APP_VERSION}" "${QUICKLOOK_DIR}/Contents/Info.plist"
+/usr/libexec/PlistBuddy -c "Set :CFBundleVersion ${BUILD_NUMBER}" "${QUICKLOOK_DIR}/Contents/Info.plist"
+/usr/libexec/PlistBuddy -c "Set :CFBundleDisplayName ${APP_NAME}" "${QUICKLOOK_DIR}/Contents/Info.plist"
+
+# Ad-hoc sign from the inside out. `--deep` would strip the preview's sandbox entitlement, and macOS
+# refuses to load a preview without it.
+codesign --force --sign - "${MACOS_DIR}/ppp"
+codesign --force --sign - --entitlements "${QUICKLOOK_SOURCE}/PreviewQuickLook.entitlements" "${QUICKLOOK_DIR}"
+codesign --force --sign - "${APP_DIR}"
+codesign --verify --deep --strict "${APP_DIR}"
 
 echo "Built ${APP_DIR}"
 
@@ -157,6 +177,7 @@ rm -rf "${DEST_APP}"
 cp -R "${APP_DIR}" "${DEST_APP}"
 touch "${DEST_APP}"
 /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "${DEST_APP}" >/dev/null 2>&1 || true
+/usr/bin/pluginkit -a "${DEST_APP}/Contents/PlugIns/PreviewQuickLook.appex" >/dev/null 2>&1 || true
 /System/Library/CoreServices/pbs -update >/dev/null 2>&1 || true
 /System/Library/CoreServices/pbs -flush >/dev/null 2>&1 || true
 

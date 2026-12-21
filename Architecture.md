@@ -4,8 +4,8 @@
 
 The architecture enforces strict dependency boundaries:
 - **7 library targets** (`PreviewCore`, `PreviewPDF`, `PreviewMarkdown`, `PreviewEPUB`, `PreviewImage`, `PreviewAI`, `PreviewTerminal`)
-- **2 executable targets** (`Preview++` from `Sources/PreviewApp/`, `ppp` from `Sources/PreviewCLI/`)
-- **8 test targets** (`PreviewTerminalTests`, `PreviewCoreTests`, `PreviewPDFTests`, `PreviewAppTests`, `PreviewMarkdownTests`, `PreviewEPUBTests`, `PreviewAITests`, `PreviewIntegrationTests`)
+- **3 executable targets** (`Preview++` from `Sources/PreviewApp/`, `ppp` from `Sources/PreviewCLI/`, and the Finder Quick Look extension from `Sources/PreviewQuickLook/`)
+- **9 test targets** (`PreviewQuickLookTests`, `PreviewTerminalTests`, `PreviewCoreTests`, `PreviewPDFTests`, `PreviewAppTests`, `PreviewMarkdownTests`, `PreviewEPUBTests`, `PreviewAITests`, `PreviewIntegrationTests`)
 
 Feature libraries (`PreviewPDF`, `PreviewMarkdown`, `PreviewEPUB`, `PreviewImage`, `PreviewAI`, `PreviewTerminal`) depend **only** on `PreviewCore` and native Apple frameworks—never on one another. `PreviewApp` composes all feature modules into the macOS Liquid Glass shell, and `PreviewCLI` composes `PreviewCore`, `PreviewPDF`, and `PreviewEPUB` for headless document commands and app control.
 
@@ -116,6 +116,14 @@ macOS 26 Liquid Glass desktop shell composing all feature packages:
 - **Picture in Picture**: `WorkspaceSessionController+PictureInPicture.swift` opens a floating `NSPanel` (AVKit's own only takes video) with `PictureInPictureView`. It stays open when its tab closes and closes with the window.
 - **Floating document controls**: Documents fill the canvas from the tab strip to the bottom edge, and only `ToolbarGlassPill` capsules float over them (`PreviewCore/DocumentChrome.swift`). `WorkspaceWindowView` passes the covered height down as the `documentTopInset` environment value; each viewer rests its content below that line and scrolls underneath it. Do not put an opaque bar between the tab strip and a document.
 
+### `PreviewQuickLook` ([Sources/PreviewQuickLook/](Sources/PreviewQuickLook))
+Finder's space-bar preview for Markdown and EPUB, a sandboxed app extension that depends only on `PreviewMarkdown` and `PreviewEPUB`. The system only grants it access to the selected file, and `PreviewViewController` picks the view:
+- `MarkdownFilePreview`: the app's own renderer with math and diagrams, no workspace, no remote content, and labels in place of pictures.
+- `EPUBFilePreview`: cover, title, author and the first real chapter. The sandbox can't run `/usr/bin/unzip`, so `EPUBArchive` reads single files straight from the archive and nothing is unpacked to disk. The reader still uses `EPUBExtractionCache`.
+- Links that lead out of a preview are disarmed, because WebKit connects to a clicked link's website before the navigation policy can refuse it.
+- `scripts/install.sh` assembles `Contents/PlugIns/PreviewQuickLook.appex` and signs from the inside out. Never sign the app with `--deep`: it strips the sandbox entitlement and macOS then refuses to load the extension.
+- The only copy of the MathJax and Mermaid scripts ships inside the extension. `MarkdownResources` finds them there for the app too.
+
 ### `PreviewCLI` ([Sources/PreviewCLI/](Sources/PreviewCLI))
 - `main.swift` parses `CLICommand` invocations, runs headless JSON commands via `DocumentCommands` (`list`, `read`, `ocr`, `annotations`), forwards window/workspace commands to the running `Preview++.app` via `PreviewApplication` and `CLICommandQueue`, and emits Zsh completions (`ZshCompletion.swift`).
 
@@ -142,10 +150,10 @@ Preview++ defaults to native Apple frameworks first and isolates custom layers o
 - **Offline CSP & AI kill-switch**: `MarkdownHTMLRenderer` blocks remote HTTP/HTTPS requests by default; `AIGatekeeper` strictly enforces `isAIEnabled` across all AI capabilities, and credentials belong solely in the macOS Keychain (`Security`).
 
 ### 4. Dual Project Sync (`Package.swift` + Xcode)
-SwiftPM automatically discovers `.swift` files in library targets and `Sources/PreviewCLI/`. However, `PreviewPlusPlus.xcodeproj/project.pbxproj` manually lists files under `Sources/PreviewApp/`—any file added, renamed, or removed in `Sources/PreviewApp/` must be synced in `project.pbxproj`.
+SwiftPM automatically discovers `.swift` files in library targets and `Sources/PreviewCLI/`. However, `PreviewPlusPlus.xcodeproj/project.pbxproj` manually lists files under `Sources/PreviewApp/`—any file added, renamed, or removed in `Sources/PreviewApp/` must be synced in `project.pbxproj`. The same goes for `Sources/PreviewQuickLook/`.
 
 ### 5. Test Suite & CI Parity
-All 8 test targets live under `Tests/` (`PreviewTerminalTests`, `PreviewCoreTests`, `PreviewPDFTests`, `PreviewAppTests`, `PreviewMarkdownTests`, `PreviewEPUBTests`, `PreviewAITests`, `PreviewIntegrationTests`). CI ([.github/workflows/ci.yml](.github/workflows/ci.yml)) runs on `macos-26` and enforces:
+All 9 test targets live under `Tests/` (`PreviewQuickLookTests`, `PreviewTerminalTests`, `PreviewCoreTests`, `PreviewPDFTests`, `PreviewAppTests`, `PreviewMarkdownTests`, `PreviewEPUBTests`, `PreviewAITests`, `PreviewIntegrationTests`). CI ([.github/workflows/ci.yml](.github/workflows/ci.yml)) runs on `macos-26` and enforces:
 1. `swift build -c release`
 2. Text-box fault regression coverage in [PDFTextBoxControllerTests.swift](Tests/PreviewPDFTests/PDFTextBoxControllerTests.swift) (`func test_fault_<id>_*` for `1 2 3 4 5 6 7 8 9a 9b 9c 9d 9e`)
 3. Full `swift test`

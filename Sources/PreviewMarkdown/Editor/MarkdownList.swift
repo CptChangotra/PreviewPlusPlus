@@ -6,7 +6,14 @@ extension NSAttributedString.Key {
 }
 
 /// TextKit's foreground colour alone leaves the advance of each delimiter in the line.
-extension MarkdownEditorView.Coordinator: NSLayoutManagerDelegate {
+extension MarkdownEditorView.Coordinator: @preconcurrency NSLayoutManagerDelegate {
+    public func layoutManager(
+        _ layoutManager: NSLayoutManager, shouldUseTemporaryAttributes attributes: [NSAttributedString.Key: Any] = [:],
+        forDrawingToScreen toScreen: Bool, atCharacterIndex index: Int, effectiveRange: NSRangePointer?
+    ) -> [NSAttributedString.Key: Any]? {
+        (textView as? VimTextView)?.blockCursorAttributes(attributes, at: index, effectiveRange: effectiveRange) ?? attributes
+    }
+
     public nonisolated func layoutManager(
         _ layoutManager: NSLayoutManager, shouldGenerateGlyphs glyphs: UnsafePointer<CGGlyph>,
         properties props: UnsafePointer<NSLayoutManager.GlyphProperty>,
