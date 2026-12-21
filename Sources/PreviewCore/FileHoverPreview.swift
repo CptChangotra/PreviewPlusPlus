@@ -85,6 +85,7 @@ public final class FileHoverPreview {
     private static func makePDFPreviewView(for file: URL, frame: CGRect) -> NSView? {
         guard let document = PDFDocument(url: file) else { return nil }
         let pdfView = PDFView(frame: frame)
+        pdfView.delegate = PDFLinkGuard.shared
         pdfView.document = document
         pdfView.displayMode = .singlePageContinuous
         pdfView.displaysPageBreaks = true
@@ -186,6 +187,7 @@ public final class FileHoverPreview {
                     }.value
                     if let data, let doc = PDFDocument(data: data) {
                         let pdfView = PDFView(frame: previewFrame)
+                        pdfView.delegate = PDFLinkGuard.shared
                         pdfView.document = doc
                         pdfView.displayMode = .singlePageContinuous
                         pdfView.displaysPageBreaks = true

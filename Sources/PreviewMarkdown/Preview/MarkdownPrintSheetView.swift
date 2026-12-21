@@ -391,6 +391,7 @@ private struct PaginatedPDFPreviewView: NSViewRepresentable {
 
     func makeNSView(context: Context) -> PDFView {
         let view = PDFView()
+        view.delegate = PDFLinkGuard.shared
         view.displayMode = .singlePageContinuous
         view.displaysPageBreaks = true
         view.autoScales = true

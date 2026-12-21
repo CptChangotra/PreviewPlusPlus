@@ -611,6 +611,7 @@ final class EmbeddedPDFBlockView: NSView {
         placeholder.isHidden = true
         let view = EmbeddedPDFKitView(frame: CGRect(x: 0, y: 36, width: bounds.width, height: max(1, bounds.height - 63)))
         view.block = self
+        view.delegate = PDFLinkGuard.shared
         view.displaysPageBreaks = true
         view.displayMode = .singlePageContinuous
         view.document = document

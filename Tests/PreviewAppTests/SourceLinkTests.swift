@@ -54,6 +54,54 @@ final class SourceLinkTests: XCTestCase {
         XCTAssertEqual(try String(contentsOf: note, encoding: .utf8), markdown)
     }
 
+    func testPDFLinksOpenWorkspaceFilesAndNothingElse() throws {
+        let base = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let root = base.appendingPathComponent("Course")
+        try FileManager.default.createDirectory(at: root.appendingPathComponent("Week 2"), withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: base) }
+        let first = root.appendingPathComponent("Week 1.pdf")
+        let second = root.appendingPathComponent("Week 2/Slides.pdf")
+        let outside = base.appendingPathComponent("Private.pdf")
+        let pdf = PDFDocument()
+        for _ in 0..<4 { try PDFDocumentEngine().addPage(style: .blank, in: pdf) }
+        for file in [first, second, outside] { XCTAssertTrue(pdf.write(to: file)) }
+        try Data("echo".utf8).write(to: root.appendingPathComponent("run.command"))
+        try FileManager.default.createDirectory(at: root.appendingPathComponent("Tool.app"), withIntermediateDirectories: true)
+        try FileManager.default.createSymbolicLink(at: root.appendingPathComponent("Alias.pdf"), withDestinationURL: outside)
+
+        let store = try WorkspaceStore(inMemory: true)
+        let workspace = Workspace(name: "Course", rootPath: root.path)
+        try store.saveWorkspace(workspace)
+        let coordinator = AppCoordinator(store: store)
+        let session = coordinator.session(for: workspace.id)
+        defer { session.activeLinkIndex?.stop() }
+        session.openFile(first, inNewTab: true)
+        let tab = try XCTUnwrap(session.activeTab)
+
+        for blocked in [
+            "../Private.pdf", outside.absoluteString, "Alias.pdf", "run.command", "Tool.app", "Missing.pdf",
+            "file://server.example\(second.path(percentEncoded: true))"
+        ] {
+            session.openPDFFileLink(try XCTUnwrap(URL(string: blocked)), page: nil, openInNewTab: false, from: tab)
+            XCTAssertEqual(session.activeTab?.id, tab.id, blocked)
+            XCTAssertEqual(session.tabs.count, 1, blocked)
+        }
+
+        // Same document, then another one by relative path, by full path and with a page from PDFKit.
+        session.openPDFFileLink(try XCTUnwrap(URL(string: "#page=2")), page: nil, openInNewTab: false, from: tab)
+        XCTAssertEqual(session.activeTab?.pdfPageIndex, 1)
+        for (link, page, expected) in [
+            ("Week%202/Slides.pdf#page=3&zoom=100", nil, 2), (second.absoluteString + "#page=2", nil, 1),
+            (second.absoluteString, 3, 3), (second.absoluteString, Int.max, 3)
+        ] as [(String, Int?, Int)] {
+            session.selectTab(tab.id)
+            session.openPDFFileLink(try XCTUnwrap(URL(string: link)), page: page, openInNewTab: false, from: tab)
+            XCTAssertEqual(session.activeTab?.fileURL.resolvingSymlinksInPath(), second.resolvingSymlinksInPath(), link)
+            XCTAssertEqual(session.activeTab?.pdfPageIndex, expected, link)
+        }
+        XCTAssertEqual(session.tabs.count, 2)
+    }
+
     func testSelectionAndSearchProduceReopenablePageNumbers() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)

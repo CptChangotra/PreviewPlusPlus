@@ -54,6 +54,8 @@ public struct PDFCanvasView: NSViewRepresentable {
     public var imageObjectPhase: ImageObjectController.Phase
     public var pendingPlacementImage: NSImage?
 
+    /// A link to another file, with the page it names. The app decides whether it may open.
+    public var onOpenFileLink: ((URL, Int?) -> Void)?
     public var onCopyWithSource: ((PDFSelection) -> Void)?
     public var selectionActions: [PDFSelectionAction]
     public var onSelectionChanged: ((PDFSelection?) -> Void)?
@@ -128,6 +130,7 @@ public struct PDFCanvasView: NSViewRepresentable {
         imageObjectSession: ImageObjectController.ActiveSession? = nil,
         imageObjectPhase: ImageObjectController.Phase = .idle,
         pendingPlacementImage: NSImage? = nil,
+        onOpenFileLink: ((URL, Int?) -> Void)? = nil,
         onCopyWithSource: ((PDFSelection) -> Void)? = nil,
         selectionActions: [PDFSelectionAction] = [],
         onSelectionChanged: ((PDFSelection?) -> Void)? = nil,
@@ -203,6 +206,7 @@ public struct PDFCanvasView: NSViewRepresentable {
         self.imageObjectSession = imageObjectSession
         self.imageObjectPhase = imageObjectPhase
         self.pendingPlacementImage = pendingPlacementImage
+        self.onOpenFileLink = onOpenFileLink
         self.onCopyWithSource = onCopyWithSource
         self.selectionActions = selectionActions
         self.onSelectionChanged = onSelectionChanged

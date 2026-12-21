@@ -249,6 +249,35 @@ extension WorkspaceSessionController {
         }
     }
 
+    /// Follows a PDF's link to another file, which opens here only when it is a document in the same workspace.
+    /// `page` counts from zero.
+    func openPDFFileLink(_ url: URL, page: Int?, openInNewTab: Bool, from sourceTab: TabState) {
+        guard isTabInsideWorkspace(sourceTab) else {
+            showStatus("Links to other files only open inside a workspace.")
+            return
+        }
+        // Links can add more after the page, such as "page=3&zoom=100".
+        var anchor = url.fragment(percentEncoded: false)?.split(separator: "&").first { $0.hasPrefix("page=") }.map(String.init)
+            ?? url.fragment(percentEncoded: false)
+        if let page, page > 0, page < 1_000_000 { anchor = "page=\(page + 1)" }
+        let path = url.path(percentEncoded: false)
+        guard !path.isEmpty else {
+            if let anchor { revealLinkAnchor(for: sourceTab.id, anchor: anchor) }
+            return
+        }
+        let target = URL(fileURLWithPath: path, relativeTo: sourceTab.fileURL.deletingLastPathComponent()).standardizedFileURL
+        let isLocal = ["", "localhost"].contains(url.host()?.lowercased() ?? "")
+        guard isLocal, WorkspaceScopeGate.isInsideWorkspace(fileURL: target, workspaceRootURL: workspace.rootURL) else {
+            showStatus("The linked file is outside this workspace.")
+            return
+        }
+        guard FileManager.default.fileExists(atPath: target.path) else {
+            showStatus("No file named “\(target.lastPathComponent)” was found.")
+            return
+        }
+        navigateFromMarkdownLink(to: target, headingAnchor: anchor, openInNewTab: openInNewTab, from: sourceTab)
+    }
+
     private func navigateFromMarkdownLink(
         to targetURL: URL,
         headingAnchor: String?,

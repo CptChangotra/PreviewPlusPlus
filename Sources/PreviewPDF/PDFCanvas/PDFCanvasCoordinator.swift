@@ -4,7 +4,7 @@ import PreviewCore
 
 extension PDFCanvasView {
     @MainActor
-    public final class Coordinator: NSObject, PDFViewDelegate, @preconcurrency PDFPageOverlayViewProvider, NSTextViewDelegate {
+    public final class Coordinator: NSObject, @preconcurrency PDFViewDelegate, @preconcurrency PDFPageOverlayViewProvider, NSTextViewDelegate {
         var parent: PDFCanvasView
         private var clickMonitor: DocumentClickMonitor?
         private var lastRevision: Int = -1
@@ -327,6 +327,25 @@ extension PDFCanvasView {
         }
 
         private let pageOverlays = NSMapTable<PDFPage, PDFPageOverlayView>.weakToWeakObjects()
+
+        /// Without this, PDFKit opens every kind of link, including local programs.
+        public func pdfViewWillClick(onLink sender: PDFView, with url: URL) {
+            if url.isFileURL || url.scheme == nil, let onOpenFileLink = parent.onOpenFileLink {
+                onOpenFileLink(url, nil)
+            } else {
+                DocumentLink.open(url)
+            }
+        }
+
+        /// A link to a page of another PDF.
+        public func pdfViewOpenPDF(_ sender: PDFView, forRemoteGoToAction action: PDFActionRemoteGoTo) {
+            // PDFKit has no URL here when the document was not read from a file, although Swift sees a non-optional.
+            guard let url = action.value(forKey: "URL") as? URL, let onOpenFileLink = parent.onOpenFileLink else {
+                NSSound.beep()
+                return
+            }
+            onOpenFileLink(url, action.pageIndex)
+        }
 
         public func pdfView(_ view: PDFView, overlayViewFor page: PDFPage) -> NSView? {
             let overlay = PDFPageOverlayView(pdfView: view, page: page, coordinator: self)

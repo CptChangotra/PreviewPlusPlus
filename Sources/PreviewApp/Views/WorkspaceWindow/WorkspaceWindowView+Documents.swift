@@ -406,6 +406,11 @@ extension WorkspaceWindowView {
                     pendingPlacementImage: isFocusedPane
                         ? (session.pendingImageForPlacement ?? session.pendingSignatureForPlacement.flatMap { NSImage(data: $0.pngData) })
                         : nil,
+                    onOpenFileLink: { url, page in
+                        session.openPDFFileLink(
+                            url, page: page, openInNewTab: NSApp.currentEvent?.modifierFlags.contains(.command) == true, from: tab
+                        )
+                    },
                     onCopyWithSource: { session.copyPDFSelection($0, in: tab) },
                     selectionActions: coordinator.askChoices.map { provider in
                         PDFSelectionAction(title: "Ask \(provider.displayName)") { selection in

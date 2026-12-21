@@ -470,8 +470,7 @@ struct EPUBWebView: NSViewRepresentable {
     }
 
     func makeNSView(context: Context) -> WKWebView {
-        let config = WKWebViewConfiguration()
-        config.preferences.isElementFullscreenEnabled = false
+        let config = Coordinator.makeConfiguration()
         context.coordinator.configure(config.userContentController)
         let webView = WKWebView(frame: .zero, configuration: config)
         context.coordinator.clickMonitor = DocumentClickMonitor(view: webView, onClick: onDocumentClick)
@@ -530,8 +529,8 @@ struct EPUBWebView: NSViewRepresentable {
 
         if coordinator.lastLoadedURL != chapterURL {
             coordinator.lastLoadedURL = chapterURL
-            coordinator.chapterNavigation = webView.loadFileURL(chapterURL, allowingReadAccessTo: rootDirectoryURL)
-        } else if coordinator.chapterNavigation == nil && !webView.isLoading {
+            coordinator.loadChapter(chapterURL, in: rootDirectoryURL, webView: webView)
+        } else if coordinator.loadTask == nil && coordinator.chapterNavigation == nil && !webView.isLoading {
             if configChanged { coordinator.applyTypographyCSS(to: webView) }
             if applyChanged, let req = applySelectionRequest {
                 coordinator.applySelectionAnnotation(req.kind, color: req.color, in: webView)
@@ -551,6 +550,7 @@ struct EPUBWebView: NSViewRepresentable {
 
     static func dismantleNSView(_ webView: WKWebView, coordinator: Coordinator) {
         coordinator.clickMonitor = nil
+        coordinator.loadTask?.cancel()
         webView.navigationDelegate = nil
         webView.configuration.userContentController.removeScriptMessageHandler(
             forName: "epubBridge",
@@ -564,6 +564,9 @@ struct EPUBWebView: NSViewRepresentable {
 
         var lastLoadedURL: URL?
         var chapterNavigation: WKNavigation?
+        var rootDirectoryURL: URL?
+        var loadTask: Task<Void, Never>?
+        private var blocksRemoteContent = false
         var revealRequest: EPUBTextRevealRequest?
         var lastApplyRequestID: UUID?
         var lastRevealAnnotationID: UUID?
@@ -587,6 +590,45 @@ struct EPUBWebView: NSViewRepresentable {
         var onSelectedTextChanged: ((String) -> Void)?
         var onCreateAnnotation: ((EPUBAnnotationKind, EPUBAnnotationColor, String, String, String) -> Void)?
         var onClickAnnotation: ((UUID) -> Void)?
+
+        /// A book is a web page written by a stranger: it gets no scripts, no network and no lasting storage.
+        /// The reader's own scripts still run, in a content world the book cannot reach.
+        static func makeConfiguration() -> WKWebViewConfiguration {
+            let config = WKWebViewConfiguration()
+            config.websiteDataStore = .nonPersistent()
+            config.defaultWebpagePreferences.allowsContentJavaScript = false
+            config.preferences.isElementFullscreenEnabled = false
+            return config
+        }
+
+        /// Compiled once per launch. Turning scripts off still leaves images, styles, fonts and media.
+        private static let remoteContentRules = Task { @MainActor in
+            try? await WKContentRuleListStore.default().compileContentRuleList(
+                forIdentifier: "PreviewPlusPlus.EPUB.NoRemoteContent",
+                encodedContentRuleList: #"[{"trigger":{"url-filter":"^https?:"},"action":{"type":"block"}}]"#
+            )
+        }
+
+        /// The first chapter waits for the blocking rules, so nothing in it can load before they apply.
+        func loadChapter(_ chapterURL: URL, in root: URL, webView: WKWebView) {
+            rootDirectoryURL = root
+            loadTask?.cancel()
+            loadTask = nil
+            guard !blocksRemoteContent else {
+                chapterNavigation = webView.loadFileURL(chapterURL, allowingReadAccessTo: root)
+                return
+            }
+            loadTask = Task { [weak self, weak webView] in
+                let rules = await Self.remoteContentRules.value
+                guard !Task.isCancelled, let self, let webView else { return }
+                loadTask = nil
+                if let rules {
+                    webView.configuration.userContentController.add(rules)
+                    blocksRemoteContent = true
+                }
+                chapterNavigation = webView.loadFileURL(chapterURL, allowingReadAccessTo: root)
+            }
+        }
 
         func configure(_ controller: WKUserContentController) {
             controller.add(self, contentWorld: Self.readerWorld, name: "epubBridge")
@@ -642,15 +684,24 @@ struct EPUBWebView: NSViewRepresentable {
             decidePolicyFor navigationAction: WKNavigationAction,
             decisionHandler: @escaping @MainActor (WKNavigationActionPolicy) -> Void
         ) {
-            if let url = navigationAction.request.url,
-               navigationAction.navigationType == .linkActivated,
-               let scheme = url.scheme?.lowercased(),
-               scheme == "http" || scheme == "https" || scheme == "mailto" {
-                NSWorkspace.shared.open(url)
+            guard let url = navigationAction.request.url else {
                 decisionHandler(.cancel)
                 return
             }
-            decisionHandler(.allow)
+            if navigationAction.navigationType == .linkActivated, DocumentLink.isAllowed(url) {
+                DocumentLink.open(url)
+                decisionHandler(.cancel)
+                return
+            }
+            let isMainFrame = navigationAction.targetFrame?.isMainFrame ?? true
+            decisionHandler(staysInBook(url, isMainFrame: isMainFrame) ? .allow : .cancel)
+        }
+
+        /// Keeps a book from replacing itself with a website, which would look like part of the app.
+        private func staysInBook(_ url: URL, isMainFrame: Bool) -> Bool {
+            if url.isFileURL { return WorkspaceScopeGate.isInsideWorkspace(fileURL: url, workspaceRootURL: rootDirectoryURL) }
+            // Frames with inline content have no file of their own.
+            return !isMainFrame && ["about", "data"].contains(url.scheme?.lowercased() ?? "")
         }
 
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {

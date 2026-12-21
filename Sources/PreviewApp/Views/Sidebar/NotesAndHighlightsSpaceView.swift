@@ -200,9 +200,8 @@ struct NotesAndHighlightsSpaceView: View {
     }
 
     private func open(_ entry: PDFAnnotationEntry) {
-        if let external = entry.annotation.action as? PDFActionURL, let url = external.url,
-           ["http", "https", "mailto"].contains(url.scheme?.lowercased() ?? "") {
-            NSWorkspace.shared.open(url)
+        if let external = entry.annotation.action as? PDFActionURL, let url = external.url, DocumentLink.isAllowed(url) {
+            DocumentLink.open(url)
             return
         }
         if let destination = (entry.annotation.action as? PDFActionGoTo)?.destination,

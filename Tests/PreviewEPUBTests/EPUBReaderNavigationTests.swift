@@ -25,7 +25,7 @@ final class EPUBReaderNavigationTests: XCTestCase {
         coordinator.onChapterStep = { delta in
             chapterSteps.append(delta)
         }
-        let config = WKWebViewConfiguration()
+        let config = EPUBWebView.Coordinator.makeConfiguration()
         coordinator.configure(config.userContentController)
         let webView = WKWebView(frame: CGRect(x: 0, y: 0, width: 720, height: 480), configuration: config)
         defer { EPUBWebView.dismantleNSView(webView, coordinator: coordinator) }
@@ -94,7 +94,7 @@ final class EPUBReaderNavigationTests: XCTestCase {
         """.write(to: chapter, atomically: true, encoding: .utf8)
 
         let coordinator = EPUBWebView.Coordinator()
-        let config = WKWebViewConfiguration()
+        let config = EPUBWebView.Coordinator.makeConfiguration()
         coordinator.configure(config.userContentController)
         let webView = WKWebView(frame: CGRect(x: 0, y: 0, width: 720, height: 480), configuration: config)
         defer { EPUBWebView.dismantleNSView(webView, coordinator: coordinator) }
@@ -169,7 +169,7 @@ final class EPUBReaderNavigationTests: XCTestCase {
             createdAnnotations.append((kind, color, startCFI, endCFI, quote))
             createdExpectation.fulfill()
         }
-        let config = WKWebViewConfiguration()
+        let config = EPUBWebView.Coordinator.makeConfiguration()
         coordinator.configure(config.userContentController)
         let webView = WKWebView(frame: CGRect(x: 0, y: 0, width: 720, height: 480), configuration: config)
         defer { EPUBWebView.dismantleNSView(webView, coordinator: coordinator) }
@@ -238,7 +238,7 @@ final class EPUBReaderNavigationTests: XCTestCase {
 
         let coordinator = EPUBWebView.Coordinator()
         coordinator.targetScrollY = 237
-        let config = WKWebViewConfiguration()
+        let config = EPUBWebView.Coordinator.makeConfiguration()
         coordinator.configure(config.userContentController)
         let webView = WKWebView(frame: CGRect(x: 0, y: 0, width: 720, height: 480), configuration: config)
         defer { EPUBWebView.dismantleNSView(webView, coordinator: coordinator) }
