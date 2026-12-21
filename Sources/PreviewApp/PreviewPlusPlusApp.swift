@@ -288,33 +288,35 @@ enum HomebrewUpdateService {
         guard force || hasPendingUpdate || now.timeIntervalSince(lastCheck) >= checkInterval else { return }
         guard let brewURL = brewExecutableURL() else { return }
 
-        defaults.set(now, forKey: lastCheckKey)
         Task.detached(priority: .utility) {
             do {
-                let installed = try runBrew(brewURL, arguments: ["list", "--cask", "--versions", "previewplusplus"])
-                guard installed.status == 0 else {
-                    let details = String(data: installed.output, encoding: .utf8) ?? ""
-                    if details.localizedCaseInsensitiveContains("not installed")
-                        || details.localizedCaseInsensitiveContains("no such keg") {
-                        UserDefaults.standard.set(false, forKey: pendingUpdateKey)
-                        return
-                    }
-                    throw HomebrewUpdateError.commandFailed(installed.status, details)
-                }
-
-                let outdated = try runBrew(brewURL, arguments: ["outdated", "--json", "--cask", caskToken])
-                guard outdated.status == 0 else {
-                    let details = String(data: outdated.output, encoding: .utf8) ?? ""
-                    throw HomebrewUpdateError.commandFailed(outdated.status, details)
-                }
-                UserDefaults.standard.set(
-                    try hasOutdatedCask(in: outdated.output),
-                    forKey: pendingUpdateKey
-                )
+                UserDefaults.standard.set(try findUpdate(with: brewURL), forKey: pendingUpdateKey)
+                // A check that failed, or was cut short by quitting, is repeated at the next launch.
+                UserDefaults.standard.set(Date(), forKey: lastCheckKey)
             } catch {
                 NSLog("Preview++ automatic update check failed: %@", String(describing: error))
             }
         }
+    }
+
+    static func findUpdate(with brewURL: URL) throws -> Bool {
+        let installed = try runBrew(brewURL, arguments: ["list", "--cask", "--versions", "previewplusplus"])
+        guard installed.status == 0 else {
+            let details = String(data: installed.output, encoding: .utf8) ?? ""
+            if details.localizedCaseInsensitiveContains("not installed")
+                || details.localizedCaseInsensitiveContains("no such keg") {
+                return false
+            }
+            throw HomebrewUpdateError.commandFailed(installed.status, details)
+        }
+
+        // Homebrew refreshes the tap first and reports that on stderr, which must stay out of the JSON.
+        let outdated = try runBrew(brewURL, arguments: ["outdated", "--json", "--cask", caskToken], capturesErrors: false)
+        // Asked about one cask, it ends with 1 when there is an update, as it does after an error.
+        guard outdated.status == 0 || (try? hasOutdatedCask(in: outdated.output)) == true else {
+            throw HomebrewUpdateError.commandFailed(outdated.status, String(data: outdated.output, encoding: .utf8) ?? "")
+        }
+        return try hasOutdatedCask(in: outdated.output)
     }
 
     static func installPendingUpdateOnQuit() {
@@ -345,14 +347,14 @@ enum HomebrewUpdateService {
         return !response.casks.isEmpty
     }
 
-    private static func runBrew(_ brewURL: URL, arguments: [String]) throws -> BrewCommandResult {
+    private static func runBrew(_ brewURL: URL, arguments: [String], capturesErrors: Bool = true) throws -> BrewCommandResult {
         let process = Process()
         let output = Pipe()
         process.executableURL = brewURL
         process.arguments = arguments
         process.standardInput = FileHandle.nullDevice
         process.standardOutput = output
-        process.standardError = output
+        if capturesErrors { process.standardError = output }
         try process.run()
         let data = output.fileHandleForReading.readDataToEndOfFile()
         process.waitUntilExit()
@@ -374,7 +376,7 @@ enum HomebrewUpdateService {
         var errorDescription: String? {
             switch self {
             case let .commandFailed(status, details):
-                "brew outdated exited with status \(status): \(details)"
+                "brew exited with status \(status): \(details)"
             }
         }
     }

@@ -19,6 +19,33 @@ final class DocumentPersistenceTests: XCTestCase {
         XCTAssertThrowsError(try HomebrewUpdateService.hasOutdatedCask(in: Data(#"{"formulae":[]}"#.utf8)))
     }
 
+    /// Stands in for `brew`. The real one refreshes our tap first and says so, and ends with 1 when there is an update.
+    private func findUpdate(list: String = "echo 'previewplusplus 1.4.0,3'", outdated: String) throws -> Bool {
+        let brew = FileManager.default.temporaryDirectory.appendingPathComponent("brew-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: brew) }
+        let script = "#!/bin/sh\nif [ \"$1\" = list ]; then\n\(list)\nelse\n\(outdated)\nfi\n"
+        try Data(script.utf8).write(to: brew)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: brew.path)
+        return try HomebrewUpdateService.findUpdate(with: brew)
+    }
+
+    func testHomebrewUpdateIsFoundTheWayHomebrewReportsIt() throws {
+        let messages = "echo '==> Auto-updating Homebrew...' >&2; echo 'You have 1 outdated cask installed.' >&2;"
+        let update = #"echo '{"formulae":[],"casks":[{"name":"previewplusplus","installed_versions":["1.4.0,3"],"current_version":"2.0.0,2"}]}'"#
+        let none = #"echo '{"formulae":[],"casks":[]}'"#
+        XCTAssertTrue(try findUpdate(outdated: "\(update); exit 1"))
+        XCTAssertTrue(try findUpdate(outdated: "\(messages) \(update); exit 1"))
+        XCTAssertTrue(try findUpdate(outdated: "\(messages) \(update)"))
+        XCTAssertFalse(try findUpdate(outdated: "\(messages) \(none)"))
+        XCTAssertFalse(try findUpdate(list: "echo 'Error: Cask previewplusplus is not installed.' >&2; exit 1", outdated: "exit 1"))
+    }
+
+    func testFailedHomebrewCheckIsNotTakenForAnAnswer() {
+        XCTAssertThrowsError(try findUpdate(outdated: "echo 'Error: no network' >&2; exit 1"))
+        XCTAssertThrowsError(try findUpdate(outdated: #"echo '{"formulae":[],"casks":[]}'; exit 1"#))
+        XCTAssertThrowsError(try findUpdate(list: "echo 'Error: broken' >&2; exit 1", outdated: "exit 0"))
+    }
+
     @MainActor
     func testColdStartupKeepsCountdownAndRestoresOnlyItsSelectedWorkspace() throws {
         let store = try WorkspaceStore(inMemory: true)
