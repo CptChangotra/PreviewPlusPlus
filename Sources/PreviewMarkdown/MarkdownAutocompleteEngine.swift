@@ -72,21 +72,11 @@ public struct MarkdownAutocompleteEngine: Sendable {
                 let startUTF16 = lineRange.location + linePrefix[..<wikiRange.lowerBound].utf16.count
                 let replaceRange = NSRange(location: startUTF16, length: cursorUTF16Offset - startUTF16)
 
-                let items = workspaceFileNames.lazy
-                    .filter { query.isEmpty || $0.lowercased().contains(query) }
-                    .prefix(8)
-                    .map { fileName in
-                        let cleanName = fileName.hasSuffix(".md") ? String(fileName.dropLast(3)) : fileName
-                        return MarkdownCompletionItem(
-                            id: "wiki-\(fileName)",
-                            title: cleanName,
-                            subtitle: fileName,
-                            insertText: "[[\(cleanName)]]",
-                            symbolName: "link"
-                        )
-                    }
+                let items = Self.linkNames(matching: query, in: workspaceFileNames).map { name in
+                    MarkdownCompletionItem(id: "wiki-\(name)", title: name, subtitle: "", insertText: "[[\(name)]]", symbolName: Self.symbol(for: name))
+                }
                 if !items.isEmpty {
-                    return MarkdownCompletionMatch(replaceRange: replaceRange, items: Array(items))
+                    return MarkdownCompletionMatch(replaceRange: replaceRange, items: items)
                 }
             }
         }
@@ -126,6 +116,35 @@ public struct MarkdownAutocompleteEngine: Sendable {
         }
 
         return nil
+    }
+
+    /// Names that start with what was typed come first, then those with a word that does, then all others that contain it.
+    private static func linkNames(matching query: String, in files: [String]) -> [String] {
+        var groups: [[String]] = [[], [], []], seen: Set<String> = []
+        for file in files {
+            let name = file.hasSuffix(".md") ? String(file.dropLast(3)) : file
+            var group = 0
+            if !query.isEmpty {
+                guard let found = name.range(of: query, options: [.caseInsensitive, .diacriticInsensitive]) else { continue }
+                if found.lowerBound > name.startIndex {
+                    let before = name[name.index(before: found.lowerBound)]
+                    group = before.isLetter || before.isNumber ? 2 : 1
+                }
+            }
+            if seen.insert(name).inserted { groups[group].append(name) }
+        }
+        return Array(groups.joined().prefix(50))
+    }
+
+    /// The same symbols as in the sidebar.
+    private static func symbol(for name: String) -> String {
+        switch (name as NSString).pathExtension.lowercased() {
+        case "pdf", "rtf": "doc.richtext.fill"
+        case "epub": "book.closed.fill"
+        case "png", "jpg", "jpeg", "gif", "webp", "heic", "tiff", "svg": "photo.fill"
+        case "json": "curlybraces"
+        default: "doc.text.fill"
+        }
     }
 
     /// Computes automatic list/quote continuation (or marker removal on empty item) when pressing Enter.

@@ -111,8 +111,14 @@ final class MarkdownNSTextView: VimTextView {
         pdfTrackingArea = area
     }
 
+    override func resignFirstResponder() -> Bool {
+        (delegate as? MarkdownEditorView.Coordinator)?.closeSuggestions()
+        return super.resignFirstResponder()
+    }
+
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
+        if window == nil { (delegate as? MarkdownEditorView.Coordinator)?.closeSuggestions() }
         if let pdfModifierMonitor { NSEvent.removeMonitor(pdfModifierMonitor) }
         pdfModifierMonitor = nil
         guard window != nil else { return }
@@ -242,6 +248,7 @@ final class MarkdownNSTextView: VimTextView {
                    margin: MarkdownBlockMetrics.margin, drawLanguage: true)
         drawBlocks(.markdownMathBlock, fill: MarkdownSyntaxHighlighter.mathBackground(isDarkAppearance: isDark))
 
+        drawMathGaps(in: characters, storage: storage, layout: layout, container: container)
         storage.enumerateAttribute(.markdownRendered, in: characters) { value, range, _ in
             guard let image = value as? NSImage else { return }
             let frame = renderedRect(image, at: range.location, layout: layout)
@@ -541,6 +548,15 @@ final class MarkdownNSTextView: VimTextView {
         super.setSpellingState(value, range: charRange)
     }
 
+    override func vimModeChanged() {
+        super.vimModeChanged()
+        if let vim, vim.mode != .insert { (delegate as? MarkdownEditorView.Coordinator)?.closeSuggestions() }
+    }
+
+    override func endOfInsertion(from start: Int, to end: Int) -> Int {
+        (delegate as? MarkdownEditorView.Coordinator)?.math.equation()?.closing(from: start, to: end) ?? end
+    }
+
     override func cancelOperation(_ sender: Any?) {
         onEscapePressed?()
     }
@@ -552,6 +568,16 @@ final class MarkdownNSTextView: VimTextView {
             }
         }
         return super.validateUserInterfaceItem(item)
+    }
+
+    /// Set while something is typed, as opposed to pasted or changed by a Vim command.
+    private(set) var isInsertingText = false
+
+    override func insertText(_ string: Any, replacementRange: NSRange) {
+        let wasInserting = isInsertingText
+        isInsertingText = true
+        defer { isInsertingText = wasInserting }
+        super.insertText(string, replacementRange: replacementRange)
     }
 
     override func paste(_ sender: Any?) {

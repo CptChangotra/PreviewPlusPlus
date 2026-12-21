@@ -79,9 +79,10 @@ Obsidian lacks PDF annotation, ships ~525 MiB of Electron overhead, and requires
 | Numbered workspaces, groups & split panes | ✅ | ❌ | ✅ |
 | Native Swift 6 macOS app (no Electron) | ✅ | ✅ | ❌ |
 | Official [Raycast](https://www.raycast.com/cptchangotra/previewplusplus) integration | ✅ | ❌ | ✅ |
+| Open Source | ✅ | ❌ | ❌ | 
 | App bundle size (`du -sk`) | ~50 MiB univ. | ~7.6 MiB | ~525 MiB |
 | Cold open PDF to window (3-run median) | **~344 ms** | ~457 ms | vault required |
-| Resident memory (RSS) | ~227 MiB | ~190 MiB | ~513 MiB |
+| Resident memory (RSS) | **~150 MiB** | ~190 MiB | ~259 MiB |
 
 <sub>*Bundle size (`du -sk`), cold-open median (3 runs from launch to window), and RSS are local macOS measurements that vary by machine and document size.*</sub>
 
@@ -116,9 +117,9 @@ Use the [Homebrew commands](#quick-install) above, or build from source:
 - **Search scans**: On-device OCR finds text in scanned PDFs and images.
 
 ### Notes
-- **Markdown and LaTeX**: Live editor with slash commands, plus optional line numbers and Vim keys.
+- **Markdown and LaTeX**: Live editor with slash commands, plus optional line numbers and Vim keys. In math, type `\frac` or just "belongs to" to get LaTeX suggestions, then press Tab to fill in each placeholder.
 - **Works offline**: [MathJax](https://www.mathjax.org/) ([Apache-2.0](Sources/PreviewMarkdown/Resources/MathJax-LICENSE.txt)) math, [Mermaid](https://mermaid.js.org/) ([MIT](Sources/PreviewMarkdown/Resources/Mermaid-LICENSE.txt)) diagrams and embedded PDFs.
-- **Linked notes**: `[[wikilinks]]`, backlinks, `#tags` and a knowledge graph (`⌘⌥⇧G`).
+- **Linked notes**: `[[wikilinks]]` with suggestions as you type, backlinks, `#tags` and a knowledge graph (`⌘⌥⇧G`).
 - **Copy with Source (`⌃⌘C`)**: Paste a quote into a note with a link back to its page or chapter.
 
 ### And more

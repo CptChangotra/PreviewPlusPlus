@@ -28,6 +28,8 @@ extension MarkdownEditorView {
         var folds: [Int: Bool] = [:]
         let highlighter = MarkdownSyntaxHighlighter()
         let autocomplete = MarkdownAutocompleteEngine()
+        private(set) lazy var math = MathAssist(self)
+        private(set) lazy var completion = CompletionAssist(self)
         private var isUpdatingInternally = false
         private var previouslyHighlighted = false
         private var lastSource = ""
@@ -84,6 +86,8 @@ extension MarkdownEditorView {
                 MainActor.assumeIsolated {
                     (scrollView?.documentView as? MarkdownSplitContentView)?.syncPreview()
                     self?.layoutVisibleImageCards()
+                    self?.math.reposition()
+                    self?.completion.reposition()
                 }
             }
             layoutObservers.append(boundsToken)
@@ -156,6 +160,7 @@ extension MarkdownEditorView {
         /// Stops everything that only matters on screen; the styled text and its layout stay.
         func suspend() {
             stopObserving()
+            closeSuggestions()
             for (key, block) in activePDFBlocks {
                 pdfBlockViewports[key] = block.viewport()
                 block.stopMonitoring()
@@ -175,6 +180,15 @@ extension MarkdownEditorView {
                 view.setInlineTitle(parent.inlineTitle, size: parent.style.size)
             }
             parent = parent.detached()
+        }
+
+        /// Code and links, where a dollar sign is only a dollar sign.
+        var rangesWithoutMath: [NSRange] {
+            // Very long notes have no tokens.
+            guard !cachedTokens.isEmpty else { return parsedMedia?.codeBlockRanges ?? [] }
+            var ranges = cachedTokens.compactMap { [.fencedCodeBlock, .inlineCode, .link, .wikilink].contains($0.kind) ? $0.range : nil }
+            if let yaml = MarkdownFrontMatter.range(in: lastSource) { ranges.append(yaml) }
+            return ranges
         }
 
         /// The text can change behind a parked editor, for example when the file is reloaded.
@@ -198,6 +212,7 @@ extension MarkdownEditorView {
 
         func tearDown(scrollView: NSScrollView) {
             stopObserving()
+            closeSuggestions()
             for (_, block) in activePDFBlocks {
                 block.stopMonitoring()
                 block.removeFromSuperview()
@@ -242,6 +257,7 @@ extension MarkdownEditorView {
                 )
                 updateMedia(in: storage.string)
                 prepareLiveElements(view, tokens: tokens, dark: isDark)
+                math.markGaps(in: storage)
                 previouslyHighlighted = true
             } else if previouslyHighlighted {
                 lastSource = ""
@@ -833,13 +849,38 @@ extension MarkdownEditorView {
             }
             pendingEdit = nil
 
-            let match = autocomplete.completions(
-                in: updated,
-                cursorUTF16Offset: selected.location,
-                workspaceFileNames: parent.workspaceFileNames
-            )
-            parent.onCompletionMatchChanged?(match)
+            updateSuggestions(in: textView)
             parent.controller?.onUndoStateChanged?()
+        }
+
+        private func updateSuggestions(in textView: NSTextView) {
+            completion.textChanged(isMath: math.textChanged())
+        }
+
+        func closeSuggestions() {
+            math.close()
+            completion.close()
+        }
+
+        func isInCode(_ caret: Int) -> Bool {
+            cachedTokens.contains { [.fencedCodeBlock, .inlineCode].contains($0.kind) && $0.range.location < caret && caret < $0.range.upperBound }
+        }
+
+        /// A block that is still being written has no closing fence, and is not highlighted as code yet.
+        func isInOpenCodeBlock(_ caret: Int) -> Bool {
+            guard let text = textView?.string as NSString? else { return false }
+            let before = NSRange(location: 0, length: caret)
+            return ["```", "~~~"].contains { fence in
+                var found = text.range(of: "\n" + fence, options: .backwards, range: before)
+                if found.location != NSNotFound { found.location += 1 } else if text.hasPrefix(fence), caret >= 3 { found.location = 0 } else { return false }
+                return !cachedTokens.contains { $0.kind == .fencedCodeBlock && $0.range.location <= found.location && found.location < $0.range.upperBound }
+            }
+        }
+
+        /// In math and code a star is only a star.
+        private func pairsStars(at caret: Int) -> Bool {
+            guard let textView else { return true }
+            return !isInCode(caret) && MathEquation(in: textView.string as NSString, caret: caret, excluding: rangesWithoutMath) == nil
         }
 
         public func textView(
@@ -871,11 +912,15 @@ extension MarkdownEditorView {
             guard !isUpdatingInternally, let textView, !textView.hasMarkedText() else { return }
             isUpdatingInternally = true
             defer { isUpdatingInternally = false }
+            if pendingEdit == nil {
+                math.selectionChanged()
+                completion.selectionChanged()
+            }
             let selected = textView.selectedRange()
             guard textView.isEditable else { return }
             if pendingEdit != nil && !lastSource.utf16.elementsEqual(textView.string.utf16) { return }
             if let previous = lastSelection, textView.selectedRanges.count == 1,
-               lastSource.utf16.elementsEqual(textView.string.utf16), placements.isEmpty, pdfEmbeds.isEmpty,
+               lastSource.utf16.elementsEqual(textView.string.utf16), placements.isEmpty, pdfEmbeds.isEmpty, !math.hasGaps,
                MarkdownFrontMatter.range(in: lastSource) == nil {
                 func changed(_ range: NSRange) -> Bool {
                     func touches(_ selection: NSRange) -> Bool {
@@ -896,6 +941,7 @@ extension MarkdownEditorView {
 
         public func textView(_ textView: NSTextView, doCommandBy commandSelector: Selector) -> Bool {
             guard textView.isEditable else { return false }
+            if math.handle(commandSelector) || completion.handle(commandSelector) { return true }
             if let editor = textView as? MarkdownNSTextView, editor.handleListCommand(commandSelector) { return true }
             if !textView.hasMarkedText(), commandSelector == #selector(NSResponder.insertNewline(_:)) {
                 let cursor = textView.selectedRange().location
@@ -950,16 +996,36 @@ extension MarkdownEditorView {
             if replacementString == " " || replacementString == "\n" {
                 textView.breakUndoCoalescing()
             }
+            // Pasting and Vim's `p` put in exactly what was copied.
+            let isTyped = (textView as? MarkdownNSTextView)?.isInsertingText ?? true
+            if isTyped, let replacementString, !math.shouldInsert(replacementString, at: affectedCharRange) { return false }
+            let source = textView.string as NSString, caret = affectedCharRange.location
+            if isTyped, affectedCharRange.length == 0, let replacementString {
+                if MarkdownPairs.isClosing(replacementString, in: source, at: caret) {
+                    textView.setSelectedRange(NSRange(location: caret + 1, length: 0))
+                    // The text stays the same, but what is suggested for it can be over: `[[Note]]`.
+                    updateSuggestions(in: textView)
+                    return false
+                }
+                if replacementString == " ", let unused = MarkdownPairs.unusedStars(in: source, at: caret), pairsStars(at: caret) {
+                    textView.insertText(" ", replacementRange: unused)
+                    return false
+                }
+            }
             pendingEdit = replacementString.map { (affectedCharRange, $0) }
-            guard let replacement = replacementString,
+            guard let replacement = replacementString, isTyped,
                   affectedCharRange.length == 0,
                   replacement.count == 1,
+                  // `\$` and `\*` are only characters.
+                  !["$", "*"].contains(replacement) || !MathQuery.isEscaped(source, caret),
+                  replacement != "*" || pairsStars(at: caret),
                   let closing = autocomplete.autoPairClosing(for: replacement) else {
                 return true
             }
             // Insert both delimiters and place the caret between them.
             textView.insertText("\(replacement)\(closing)", replacementRange: affectedCharRange)
             textView.setSelectedRange(NSRange(location: affectedCharRange.location + 1, length: 0))
+            updateSuggestions(in: textView)
             return false
         }
     }

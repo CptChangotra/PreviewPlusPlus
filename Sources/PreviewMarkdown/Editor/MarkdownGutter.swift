@@ -60,7 +60,6 @@ final class LineIndex {
 
 extension MarkdownNSTextView {
     static let gutterInset: CGFloat = 44
-    static let gutterLineInset: CGFloat = 5
 
     var lineNumberSize: CGFloat { (bodySize * 0.72).rounded() }
 
@@ -87,7 +86,6 @@ extension MarkdownNSTextView {
 
         let visible = NSRect(x: 0, y: rect.minY - origin.y, width: container.size.width, height: rect.height)
         let characters = layout.characterRange(forGlyphRange: layout.glyphRange(forBoundingRect: visible, in: container), actualGlyphRange: nil)
-        drawGutterLine(in: rect, layout: layout, container: container)
         var line = LineIndex.line(of: characters.location, in: starts)
         var last: CGFloat?, folded: Int?
         while line < starts.count, starts[line] <= characters.upperBound {
@@ -119,15 +117,6 @@ extension MarkdownNSTextView {
             last = baseline
             folded = nil
         }
-    }
-
-    /// A hairline between the numbers and the text, as tall as the text.
-    private func drawGutterLine(in rect: NSRect, layout: NSLayoutManager, container: NSTextContainer) {
-        let origin = textContainerOrigin
-        let bottom = origin.y + max(layout.usedRect(for: container).maxY, layout.extraLineFragmentRect.maxY)
-        let line = NSRect(x: origin.x - Self.gutterLineInset, y: origin.y, width: 1, height: bottom - origin.y)
-        NSColor.separatorColor.setFill()
-        backingAlignedRect(line, options: .alignAllEdgesNearest).intersection(rect).fill(using: .sourceOver)
     }
 
     func applyEditorOptions(_ style: MarkdownStyle) {

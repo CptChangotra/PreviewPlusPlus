@@ -41,6 +41,7 @@ public class VimTextView: NSTextView {
             keys.onModeChange = { [weak self] _ in self?.vimModeChanged() }
             keys.onFind = { [weak self] in self?.editorController?.onFindRequest?() }
             keys.onFindStep = { [weak self] in self?.editorController?.onFindStep?($0) }
+            keys.insertEnd = { [weak self] in self?.endOfInsertion(from: $0, to: $1) ?? $1 }
             vim = keys
             for name in names {
                 NotificationCenter.default.addObserver(self, selector: #selector(windowKeyChanged), name: name, object: nil)
@@ -51,6 +52,9 @@ public class VimTextView: NSTextView {
         }
         vimModeChanged()
     }
+
+    /// Markdown completes equations behind the caret.
+    func endOfInsertion(from start: Int, to end: Int) -> Int { end }
 
     func vimModeChanged() {
         updateInsertionPointColor()

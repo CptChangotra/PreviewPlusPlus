@@ -25,7 +25,6 @@ public struct MarkdownEditorView: NSViewRepresentable {
     public var resolveLinkMeta: (@Sendable (String, Bool) -> MarkdownResolvedLinkMeta)?
     public var onLinkClick: ((MarkdownRenderedLinkClick) -> Void)?
     public var onImageAction: ((InlineImageContextAction) -> Void)?
-    public var onCompletionMatchChanged: ((MarkdownCompletionMatch?) -> Void)?
     public var onEscapePressed: (() -> Void)?
     public var onImageDrop: (([URL], Data?) -> String?)?
     public var onAsyncImageInsert: (([URL], Data?, NSRange, NSTextView) -> Void)?
@@ -54,7 +53,6 @@ public struct MarkdownEditorView: NSViewRepresentable {
         resolveLinkMeta: (@Sendable (String, Bool) -> MarkdownResolvedLinkMeta)? = nil,
         onLinkClick: ((MarkdownRenderedLinkClick) -> Void)? = nil,
         onImageAction: ((InlineImageContextAction) -> Void)? = nil,
-        onCompletionMatchChanged: ((MarkdownCompletionMatch?) -> Void)? = nil,
         onEscapePressed: (() -> Void)? = nil,
         onImageDrop: (([URL], Data?) -> String?)? = nil,
         onAsyncImageInsert: (([URL], Data?, NSRange, NSTextView) -> Void)? = nil,
@@ -82,7 +80,6 @@ public struct MarkdownEditorView: NSViewRepresentable {
         self.resolveLinkMeta = resolveLinkMeta
         self.onLinkClick = onLinkClick
         self.onImageAction = onImageAction
-        self.onCompletionMatchChanged = onCompletionMatchChanged
         self.onEscapePressed = onEscapePressed
         self.onImageDrop = onImageDrop
         self.onAsyncImageInsert = onAsyncImageInsert

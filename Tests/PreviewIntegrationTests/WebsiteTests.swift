@@ -49,6 +49,19 @@ final class WebsiteTests: XCTestCase {
         XCTAssertEqual(steps, shots)
     }
 
+    func testPDFTourShowsDarkModeAndBothViewDirections() throws {
+        let html = try String(contentsOf: site.appendingPathComponent("index.html"), encoding: .utf8)
+        let step = try XCTUnwrap(html.firstMatch(of: /data-step="pages">((?s:.*?))<\/article>/))
+        let shortcuts = step.1.matches(of: /<dd>((?s:.*?))<\/dd>/).map { row in
+            row.1.matches(of: /<kbd>([^<]+)<\/kbd>/).map { String($0.1) }.joined()
+        }
+        XCTAssertEqual(shortcuts, ["⌃⌘⇧D", "⌘⌥←→", "⌘⌥H", "⌘⌥W"])
+        XCTAssertTrue(step.1.contains("Command Option Left Arrow"))
+        XCTAssertTrue(step.1.contains("Command Option Right Arrow"))
+        XCTAssertTrue(step.1.contains("Command Option H"))
+        XCTAssertTrue(step.1.contains("Command Option W"))
+    }
+
     func testComparisonHasOneResultPerAppInEveryRow() throws {
         let html = try String(contentsOf: site.appendingPathComponent("index.html"), encoding: .utf8)
         let headers = html.matches(of: /<th scope="col">([^<]+)<\/th>/).map { $0.1 }

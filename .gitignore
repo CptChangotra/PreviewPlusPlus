@@ -50,3 +50,6 @@ learn_swift/
 .agents/hooks.json
 .cursor/hooks.json
 /promo
+
+# Local source recordings. Pages serves the edited MP4s in site/assets.
+/site/assets/originals/

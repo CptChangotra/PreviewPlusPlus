@@ -19,6 +19,8 @@ final class VimKeys {
     var onFindStep: ((Int) -> Void)?
     /// An editing command was used in text that can only be read.
     var onEditReadOnly: (() -> Void)?
+    /// Where typed text really ends, for text that was completed behind the caret, such as closing braces.
+    var insertEnd: ((_ start: Int, _ end: Int) -> Int)?
 
     private unowned let view: NSTextView
     private var anchor = 0
@@ -511,8 +513,9 @@ final class VimKeys {
     private func finishInsert() {
         let end = view.selectedRange().location
         if !isRepeating {
+            let typedEnd = end > insertStart ? min(text.length, max(end, insertEnd?(insertStart, end) ?? end)) : end
             let typed = end > insertStart && end <= text.length
-                ? text.text.substring(with: NSRange(location: insertStart, length: end - insertStart)) : ""
+                ? text.text.substring(with: NSRange(location: insertStart, length: typedEnd - insertStart)) : ""
             if changed || !typed.isEmpty { lastChange = (currentKeys, typed) }
         }
         view.breakUndoCoalescing()

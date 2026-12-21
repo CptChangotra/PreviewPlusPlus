@@ -113,6 +113,14 @@ extension MarkdownEditorView.Coordinator {
         }
     }
 
+    /// The element a formula becomes in the note, so that both share one picture.
+    func mathElement(source: String, isDisplay: Bool, at location: Int) -> Element? {
+        guard let view = textView else { return nil }
+        return Element(source: source, kind: isDisplay ? .display : .math, width: 0,
+                       size: isDisplay ? parent.style.size : textSize(at: location, in: view.string as NSString),
+                       dark: view.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua, expanded: nil)
+    }
+
     /// Formulas in a heading are as large as the heading.
     private func textSize(at location: Int, in text: NSString) -> CGFloat {
         let line = text.lineRange(for: NSRange(location: location, length: 0))
@@ -219,16 +227,27 @@ extension MarkdownEditorView.Coordinator {
     }
 
     func renderVisibleElements(in view: NSTextView) {
-        guard !placements.isEmpty || liveTables.contains(where: { !$0.layout.pendingMath.isEmpty }), let layout = view.layoutManager, let container = view.textContainer,
-              view.visibleRect.height > 0, view.window != nil else { return }
-        let band = view.visibleRect.insetBy(dx: 0, dy: -view.visibleRect.height * 2)
-        let visible = layout.characterRange(forGlyphRange: layout.glyphRange(forBoundingRect: band, in: container), actualGlyphRange: nil)
-        var keys = placements.compactMap { NSIntersectionRange(visible, $0.range).length > 0 ? $0.key : nil }
-        for entry in liveTables where NSIntersectionRange(visible, entry.table.range).length > 0 {
-            keys += entry.layout.pendingMath
+        guard view.window != nil else { return }
+        var keys: [Element] = []
+        if !placements.isEmpty || liveTables.contains(where: { !$0.layout.pendingMath.isEmpty }), let layout = view.layoutManager,
+           let container = view.textContainer, view.visibleRect.height > 0 {
+            let band = view.visibleRect.insetBy(dx: 0, dy: -view.visibleRect.height * 2)
+            let visible = layout.characterRange(forGlyphRange: layout.glyphRange(forBoundingRect: band, in: container), actualGlyphRange: nil)
+            keys = placements.compactMap { NSIntersectionRange(visible, $0.range).length > 0 ? $0.key : nil }
+            for entry in liveTables where NSIntersectionRange(visible, entry.table.range).length > 0 {
+                keys += entry.layout.pendingMath
+            }
         }
+        // Also those out of sight: one may be on its way from before the last scroll.
+        let missing = (placements.map(\.key) + liveTables.flatMap(\.layout.pendingMath)).filter { liveRenderer.value(for: $0) == nil }
+        // The renderer keeps one list of requests, so the equation being written joins those of the note.
+        if let wanted = math.wanted { keys.insert(wanted, at: 0) }
+        guard !keys.isEmpty else { return }
         liveRenderer.didRender = { [weak self, weak view] in
-            guard let self, let view, !view.hasMarkedText() else { return }
+            guard let self else { return }
+            self.math.showEquation()
+            // The equation being written shows its source, so its picture changes nothing in the note.
+            guard let view, !view.hasMarkedText(), missing.contains(where: { self.liveRenderer.value(for: $0) != nil }) else { return }
             let anchor = view.scrollPosition
             self.applyHighlighting(to: view, cursor: view.selectedRange().location)
             if let anchor { view.scroll(to: anchor) }

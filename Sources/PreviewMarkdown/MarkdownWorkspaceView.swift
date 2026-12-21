@@ -4,7 +4,7 @@ import SwiftUI
 import UniformTypeIdentifiers
 import WebKit
 
-/// Unified Markdown editor + live WebKit preview + autocomplete popup bar.
+/// Unified Markdown editor + live WebKit preview.
 public struct MarkdownWorkspaceView: View {
     @Binding public var text: String
     public let title: String
@@ -48,7 +48,6 @@ public struct MarkdownWorkspaceView: View {
     @AppStorage("markdown.vim") private var vim = false
     private let backlinks: Int?
     private let onRename: ((String) -> String?)?
-    @State private var activeCompletions: MarkdownCompletionMatch?
 
     public init(
         text: Binding<String>,
@@ -137,9 +136,6 @@ public struct MarkdownWorkspaceView: View {
             resolveLinkMeta: resolveLinkMeta,
             onLinkClick: onLinkClick,
             onImageAction: onImageAction,
-            onCompletionMatchChanged: { match in
-                activeCompletions = match
-            },
             onEscapePressed: {
                 armedFormat = nil
             },
@@ -216,14 +212,8 @@ public struct MarkdownWorkspaceView: View {
                         .padding(.trailing, 28)
                 }
             }
-            .onChange(of: readOnly) { _, isReading in
-                if isReading { activeCompletions = nil }
-            }
 
-            if !readOnly, let match = activeCompletions, !match.items.isEmpty {
-                completionPopover(match: match)
-                    .padding(14)
-            } else if !readOnly, let armedFormat {
+            if !readOnly, let armedFormat {
                 HStack(spacing: 6) {
                     Text("\(armedFormat.displayName) Armed — select text to apply")
                         .font(.caption.weight(.medium))
@@ -240,63 +230,5 @@ public struct MarkdownWorkspaceView: View {
                 .padding(14)
             }
         }
-    }
-
-    private func completionPopover(match: MarkdownCompletionMatch) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text("Suggestions")
-                .font(.caption2.weight(.semibold))
-                .foregroundStyle(.secondary)
-                .padding(.horizontal, 8)
-                .padding(.top, 4)
-
-            ForEach(match.items.prefix(6)) { item in
-                Button {
-                    applyCompletion(item, replaceRange: match.replaceRange)
-                } label: {
-                    HStack(spacing: 8) {
-                        Image(systemName: item.symbolName)
-                            .frame(width: 16)
-                            .foregroundStyle(.secondary)
-                        Text(item.title)
-                            .font(.callout.weight(.medium))
-                        Spacer()
-                        Text(item.subtitle)
-                            .font(.caption)
-                            .foregroundStyle(.tertiary)
-                    }
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 5)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-            }
-        }
-        .padding(6)
-        .frame(width: 280)
-        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .strokeBorder(Color.primary.opacity(0.10), lineWidth: 1)
-        )
-        .shadow(color: .black.opacity(0.12), radius: 12, y: 4)
-    }
-
-    private func applyCompletion(_ item: MarkdownCompletionItem, replaceRange: NSRange) {
-        guard viewMode == .edit, !locked else { return }
-        if let textView = controller.textView {
-            textView.insertText(item.insertText, replacementRange: replaceRange)
-            let newCursor = max(0, replaceRange.location + (item.insertText as NSString).length - item.cursorBacktrack)
-            textView.setSelectedRange(NSRange(location: newCursor, length: 0))
-            textView.didChangeText()
-        } else {
-            let ns = NSMutableString(string: text)
-            if replaceRange.location + replaceRange.length <= ns.length {
-                ns.replaceCharacters(in: replaceRange, with: item.insertText)
-                text = ns as String
-            }
-        }
-        activeCompletions = nil
     }
 }

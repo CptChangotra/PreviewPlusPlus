@@ -6,23 +6,25 @@ enum MathJaxPreview {
     private static let world = WKContentWorld.world(name: "PreviewPlusPlus.MathJax")
     private static let library = MarkdownResources.script("mathjax-tex-svg")
 
+    /// What is known here is also what the editor suggests, see `LaTeXCommandTable`.
+    static let configuration = """
+    globalThis.MathJax = {
+        startup: { typeset: false },
+        options: { enableMenu: false },
+        tex: {
+            packages: ['base', 'ams', 'newcommand', 'configmacros', 'mathtools', 'boldsymbol', 'cancel', 'color', 'textmacros'],
+            maxBuffer: 8192, maxMacros: 1000
+        },
+        svg: { fontCache: 'local' }
+    };
+    """
+
     nonisolated static func hasMath(_ html: String) -> Bool {
         html.contains("data-preview-tex")
     }
 
     static func render(in webView: WKWebView) async throws {
         guard let library else { throw CocoaError(.fileReadNoSuchFile) }
-        let configuration = """
-        globalThis.MathJax = {
-            startup: { typeset: false },
-            options: { enableMenu: false },
-            tex: {
-                packages: ['base', 'ams', 'newcommand', 'configmacros', 'mathtools', 'boldsymbol', 'cancel', 'color', 'textmacros'],
-                maxBuffer: 8192, maxMacros: 1000
-            },
-            svg: { fontCache: 'local' }
-        };
-        """
         let loaded = (try? await webView.evaluateJavaScript(
             "typeof globalThis.MathJax?.typesetPromise === 'function'",
             in: nil,
