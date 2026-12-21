@@ -27,16 +27,52 @@ for (const button of $$("[data-copy]")) {
   });
 }
 
-// Tour: the step nearest the reading line picks the screenshot, which then zooms in.
+// IntersectionObserver sees every stacked tour panel, including the transparent ones.
+const syncClips = new Map();
+for (const figure of $$(".video")) {
+  const video = figure.querySelector("video"), play = figure.querySelector(".play");
+  const panel = figure.closest(".shot");
+  let paused = false, visible = !("IntersectionObserver" in window);
+  video.muted = true;
+  const label = () => { play.textContent = video.paused ? "play" : "pause"; };
+  const sync = () => {
+    if (visible && !paused && !panel?.inert) {
+      video.play().catch(label);
+    } else {
+      video.pause();
+    }
+    label();
+  };
+  if (panel) syncClips.set(panel, sync);
+  play.hidden = false;
+  play.addEventListener("click", () => { paused = !video.paused; sync(); });
+  if ("IntersectionObserver" in window) {
+    new IntersectionObserver(([entry]) => {
+      visible = entry.isIntersecting;
+      sync();
+    }).observe(video);
+  } else {
+    queueMicrotask(sync);
+  }
+}
+
+function setPanelActive(panel, active) {
+  if (panel.inert === !active) return;
+  panel.inert = !active;
+  syncClips.get(panel)?.();
+}
+
+// The step nearest the reading line picks the visible panel.
 const steps = $$(".step"), shots = $$(".shot"), tour = $(".tour"), screen = $(".screen"), progress = $(".progress");
-let current = -1, zoomTimer;
+let current = -1;
 function show(index) {
   if (index === current) return;
   current = index;
-  clearTimeout(zoomTimer);
   steps.forEach((step, i) => step.classList.toggle("on", i === index));
-  shots.forEach((shot, i) => { shot.classList.toggle("on", i === index); shot.classList.remove("zoom"); });
-  if (!still) zoomTimer = setTimeout(() => shots[index].classList.add("zoom"), 700);
+  shots.forEach((shot, i) => {
+    shot.classList.toggle("on", i === index);
+    setPanelActive(shot, i === index);
+  });
 }
 
 // Hero window starts tipped back and flattens as you scroll; the pointer nudges it.
@@ -68,7 +104,6 @@ const schedule = () => {
 addEventListener("scroll", schedule, { passive: true });
 addEventListener("resize", schedule);
 show(0);
-current = -1;
 onScroll();
 
 if (!still) {
@@ -90,25 +125,6 @@ function setColour(dot) {
 }
 dots.forEach(dot => dot.addEventListener("click", () => setColour(dot)));
 
-// Type the ppp commands once the terminal is on screen.
-const typed = $("#typed"), term = $(".term");
-if (!still && "IntersectionObserver" in window) {
-  const text = typed.textContent;
-  // Hold the finished height so the page does not jump while typing.
-  term.querySelector("pre").style.minHeight = `${term.querySelector("pre").offsetHeight}px`;
-  typed.textContent = "";
-  new IntersectionObserver((entries, observer) => {
-    if (!entries[0].isIntersecting) return;
-    observer.disconnect();
-    term.classList.add("typing");
-    let length = 0;
-    const timer = setInterval(() => {
-      typed.textContent = text.slice(0, ++length);
-      if (length >= text.length) clearInterval(timer);
-    }, 28);
-  }, { threshold: 0.4 }).observe(term);
-}
-
 if (!still && "IntersectionObserver" in window) {
   const observer = new IntersectionObserver(entries => {
     for (const entry of entries) {
@@ -117,7 +133,7 @@ if (!still && "IntersectionObserver" in window) {
       observer.unobserve(entry.target);
     }
   });
-  for (const element of $$("#demo h2, .yt-facade, .video, #sort h2, .trick > div, #tour-title, #who h2, .side, #cli h2, #more h2, .tile, .term, #ram h2, .bars, #compare h2, #install h2, details")) {
+  for (const element of $$("#demo h2, .yt-facade, #sort .video, #cli .video, #sort h2, .trick > div, #tour-title, #who h2, .side, #cli h2, #more h2, .tile, #ram h2, .bars, #compare h2, #install h2, details")) {
     // Only hide what is still below the screen, so nothing visible flashes.
     if (element.getBoundingClientRect().top < innerHeight) continue;
     element.classList.add("rise");
@@ -293,29 +309,6 @@ const scheduleMerge = () => {
 addEventListener("scroll", scheduleMerge, { passive: true });
 addEventListener("resize", scheduleMerge);
 onMerge();
-
-// Clips play only while on screen, and stay paused once you pause them.
-for (const figure of $$(".video")) {
-  const video = figure.querySelector("video"), play = figure.querySelector(".play");
-  video.muted = true;
-  let paused = false, visible = false;
-  const sync = () => {
-    if (visible && !paused) {
-      video.play().catch(() => { play.textContent = "play"; });
-    } else {
-      video.pause();
-    }
-    play.textContent = paused ? "play" : "pause";
-  };
-  play.hidden = false;
-  play.addEventListener("click", () => { paused = !paused; visible = true; sync(); });
-  if ("IntersectionObserver" in window) {
-    new IntersectionObserver(entries => { visible = entries[0].isIntersecting; sync(); }, { threshold: 0.1 }).observe(video);
-  } else {
-    visible = true;
-  }
-  sync();
-}
 
 // Comparison rows slide in one after another.
 const table = $("table");
