@@ -28,27 +28,97 @@ function keep(cache, key, value) {
   return value;
 }
 
-async function typesetMath(root) {
-  const places = [...root.querySelectorAll(".math-inline, .math-display")];
-  if (places.length === 0) return;
+async function loadMathJax() {
   if (!window.MathJax) {
     window.MathJax = { startup: { typeset: false }, svg: { fontCache: "none" }, options: { enableMenu: false } };
   }
   await load("/vendor/mathjax-tex-svg.js");
   await window.MathJax.startup.promise;
   if (!document.getElementById("MJX-SVG-styles")) document.head.append(window.MathJax.svgStylesheet());
-  for (const place of places) {
-    const display = place.classList.contains("math-display");
-    const source = place.textContent;
-    const key = `${display}${source}`;
-    try {
-      const formula = formulas.get(key)
-        ?? keep(formulas, key, await window.MathJax.tex2svgPromise(source, { display }));
-      place.replaceChildren(formula.cloneNode(true));
-    } catch (error) {
-      // The source stays readable.
-      console.error(error);
+}
+
+/** The picture of a formula, or nothing if that is impossible. */
+async function pictureOf(source, display) {
+  const key = `${display}${source}`;
+  try {
+    const formula = formulas.get(key)
+      ?? keep(formulas, key, await window.MathJax.tex2svgPromise(source, { display }));
+    return formula.cloneNode(true);
+  } catch (error) {
+    console.error(error);
+  }
+}
+
+// MathJax remembers the labels of all formulas it has seen, also of those from before a change.
+// So those of a note are drawn together and from scratch, first the ones that give labels.
+const GIVES_LABEL = /\\label\b/;
+const MENTIONS_LABEL = /\\(?:eq)?ref\b/;
+let labelled = Promise.resolve();
+
+function drawLabelled(places) {
+  const isGiver = (place) => GIVES_LABEL.test(place.textContent);
+  const ordered = [...places.filter(isGiver), ...places.filter((place) => !isGiver(place))];
+  const draw = async () => {
+    window.MathJax.texReset();
+    for (const place of ordered) {
+      const display = place.classList.contains("math-display");
+      place.replaceChildren(await window.MathJax.tex2svgPromise(place.textContent, { display }));
     }
+  };
+  // One note after the other, so that they do not mix up their labels.
+  labelled = labelled.then(draw).catch(console.error);
+  return labelled;
+}
+
+async function typesetMath(root) {
+  const all = [...root.querySelectorAll(".math-inline, .math-display")];
+  if (all.length === 0) return;
+  await loadMathJax();
+  const hasLabel = (place) => GIVES_LABEL.test(place.textContent) || MENTIONS_LABEL.test(place.textContent);
+  const withLabels = all.filter(hasLabel);
+  if (withLabels.length > 0) await drawLabelled(withLabels);
+  for (const place of all.filter((place) => !withLabels.includes(place))) {
+    const picture = await pictureOf(place.textContent, place.classList.contains("math-display"));
+    if (picture) place.replaceChildren(picture);
+  }
+}
+
+// What a place shows, because lists use their rows again for something else.
+const shown = new WeakMap();
+// For so many milliseconds the page may stand still to draw pictures.
+const MAX_BUSY = 12;
+
+/** Lets the page show what it has so far and take what was typed. */
+const breathe = () => new Promise((resolve) => {
+  requestAnimationFrame(() => setTimeout(resolve));
+  // Covered windows get hardly any frames.
+  setTimeout(resolve, 30);
+});
+
+/** Draws the LaTeX in the `data-latex` of all elements below `root`, a few at a time. */
+export async function drawPictures(root) {
+  const waiting = [];
+  for (const place of root.querySelectorAll("[data-latex]")) {
+    const source = place.dataset.latex;
+    if (shown.get(place) === source) continue;
+    shown.set(place, source);
+    const known = formulas.get(`true${source}`);
+    place.replaceChildren(...(known ? [known.cloneNode(true)] : []));
+    if (!known) waiting.push([place, source]);
+  }
+  if (waiting.length === 0) return;
+  await breathe();
+  await loadMathJax();
+  let start = performance.now();
+  for (const [place, source] of waiting) {
+    if (performance.now() - start > MAX_BUSY) {
+      await breathe();
+      start = performance.now();
+    }
+    // It may be gone or have become something else in the meantime.
+    const isWanted = () => place.isConnected && shown.get(place) === source;
+    const picture = isWanted() && await pictureOf(source, true);
+    if (picture && isWanted()) place.replaceChildren(picture);
   }
 }
 

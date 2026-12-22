@@ -1,0 +1,38 @@
+# Most used
+▢^{▢}  power; exponent; to the power of; superscript; raised to; high
+▢_{▢}  index; subscript; low
+▢^{2}  squared; square; to the power of two
+\frac{▢}{▢}  fraction; divide; divided by; over; ratio; quotient
+\sqrt{▢}  square root; root
+\sqrt[▢]{▢}  nth root; cube root; higher root
+\left( ▢ \right)  round brackets; parentheses; brackets
+\left\lvert ▢ \right\rvert  absolute value; abs; modulus; magnitude
+\pi  pi; circle number; \pi
+\infty  infinity; infinite; endless
+\cdot  times (dot); multiply; dot; product; scalar product; \cdotp; \centerdot
+\times  times (cross); multiply; multiplied by; cross product
+\pm  plus or minus; plus minus
+\neq  not equal; unequal; different from; \ne
+\leq  less than or equal; at most; no more than; \le
+\geq  greater than or equal; at least; no less than; \ge
+\approx  approximately; about; roughly; almost equal
+\to  approaches; tends to; goes to; arrow; to
+# Calculus
+\int_{▢}^{▢}  integral with limits; definite integral; area under; integrate
+\int  integral; antiderivative; indefinite integral
+\sum_{▢}^{▢}  sum with limits; add up; summation; sigma
+\prod_{▢}^{▢}  product with limits; multiply all
+\lim_{▢ \to ▢}  limit; approaches
+\frac{d}{dx}  derivative; differentiate; d by dx
+\frac{\partial}{\partial x}  partial derivative
+# Letters
+\alpha  alpha
+\beta  beta
+\theta  theta; angle
+\lambda  lambda; eigenvalue
+\mu  mu; mean
+\sigma  sigma; standard deviation
+\Delta  capital delta; difference; change
+\mathbb{R}  real numbers; reals
+\vec{▢}  vector; arrow above
+\text{▢}  words; plain text; sentence  => \text{Words}

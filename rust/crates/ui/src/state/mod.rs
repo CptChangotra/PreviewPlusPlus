@@ -12,8 +12,11 @@ pub use notices::Notice;
 pub use overlay::{Answer, Overlay, Prompt, Question};
 pub use startup::Screen;
 
-use crate::{api::Project, browser::Debounce};
-use leptos::prelude::*;
+use crate::{
+    api::{self, Project},
+    browser::Debounce,
+};
+use leptos::{prelude::*, task::spawn_local};
 use model::{app::Capabilities, file::FileNode, session::Session, settings::Settings, workspace::Workspace};
 use uuid::Uuid;
 
@@ -54,5 +57,15 @@ impl App {
     /// The routes of the open workspace.
     pub fn project(self) -> Option<Project> {
         self.workspace.get_untracked().map(Project)
+    }
+
+    pub fn change_settings(self, change: impl FnOnce(&mut Settings)) {
+        self.settings.update(change);
+        let settings = self.settings.get_untracked();
+        spawn_local(async move {
+            if let Err(error) = api::save_settings(&settings).await {
+                self.report(error);
+            }
+        });
     }
 }

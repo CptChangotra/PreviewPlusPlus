@@ -1,0 +1,101 @@
+# Simple
+\to  to; approaches; tends to; right arrow; \rightarrow
+\leftarrow  left arrow; from; assign; \gets
+\leftrightarrow  arrow both ways
+\Rightarrow  double right arrow; implies
+\Leftarrow  double left arrow
+\Leftrightarrow  double arrow both ways; equivalent
+\uparrow  up arrow; increases
+\downarrow  down arrow; decreases
+\updownarrow  up and down arrow
+\Uparrow  double up arrow
+\Downarrow  double down arrow
+\Updownarrow  double up and down arrow
+\nearrow  arrow up right; north east
+\searrow  arrow down right; south east
+\swarrow  arrow down left; south west
+\nwarrow  arrow up left; north west
+\mapsto  maps to; is sent to
+# Long
+\longrightarrow  long right arrow
+\longleftarrow  long left arrow
+\longleftrightarrow  long arrow both ways
+\Longrightarrow  long double right arrow
+\Longleftarrow  long double left arrow
+\Longleftrightarrow  long double arrow both ways
+\longmapsto  long maps to
+\longleftrightarrows  long left and right arrows
+# With words
+\xrightarrow{▢}  right arrow with words above; labelled arrow
+\xrightarrow[▢]{▢}  right arrow with words above and below
+\xleftarrow{▢}  left arrow with words above
+\xleftrightarrow{▢}  arrow both ways with words
+\xRightarrow{▢}  double right arrow with words
+\xLeftarrow{▢}  double left arrow with words
+\xLeftrightarrow{▢}  double arrow both ways with words
+\xmapsto{▢}  maps to, with words
+\xhookrightarrow{▢}  hooked right arrow with words
+\xhookleftarrow{▢}  hooked left arrow with words
+\xtwoheadrightarrow{▢}  two-headed right arrow with words
+\xtwoheadleftarrow{▢}  two-headed left arrow with words
+\xtofrom{▢}  arrows to and from, with words
+\xlongequal{▢}  long equals sign with words
+\xrightharpoonup{▢}  right harpoon up, with words
+\xrightharpoondown{▢}  right harpoon down, with words
+\xleftharpoonup{▢}  left harpoon up, with words
+\xleftharpoondown{▢}  left harpoon down, with words
+\xrightleftharpoons{▢}  equilibrium with words
+\xleftrightharpoons{▢}  equilibrium the other way, with words
+\xRightleftharpoons{▢}  equilibrium to the right, with words
+\xLeftrightharpoons{▢}  equilibrium to the left, with words
+# Special
+\hookrightarrow  hooked right arrow; injection; embeds in
+\hookleftarrow  hooked left arrow
+\twoheadrightarrow  two-headed right arrow; surjection; onto
+\twoheadleftarrow  two-headed left arrow
+\rightarrowtail  right arrow with a tail; one to one
+\leftarrowtail  left arrow with a tail
+\rightsquigarrow  wavy right arrow; leads to; \leadsto
+\leftrightsquigarrow  wavy arrow both ways
+\dashrightarrow  dashed right arrow; rational map
+\dashleftarrow  dashed left arrow
+\circlearrowleft  circle arrow to the left; anticlockwise
+\circlearrowright  circle arrow to the right; clockwise
+\curvearrowleft  curved arrow to the left
+\curvearrowright  curved arrow to the right
+\looparrowleft  looped arrow to the left
+\looparrowright  looped arrow to the right
+\Lsh  arrow up, then left
+\Rsh  arrow up, then right
+\multimap  multimap; linear implication; lollipop
+\restriction  restricted to; \upharpoonright
+# Pairs and harpoons
+\rightleftarrows  right over left arrow
+\leftrightarrows  left over right arrow
+\rightrightarrows  two right arrows; converges uniformly
+\leftleftarrows  two left arrows
+\upuparrows  two up arrows
+\downdownarrows  two down arrows
+\rightleftharpoons  equilibrium; reversible reaction
+\leftrightharpoons  equilibrium the other way
+\longrightleftharpoons  long equilibrium
+\longRightleftharpoons  long equilibrium to the right
+\longLeftrightharpoons  long equilibrium to the left
+\rightharpoonup  right harpoon up; converges weakly
+\rightharpoondown  right harpoon down
+\leftharpoonup  left harpoon up
+\leftharpoondown  left harpoon down
+\upharpoonleft  up harpoon left
+\downharpoonleft  down harpoon left
+\downharpoonright  down harpoon right
+\Rrightarrow  triple right arrow
+\Lleftarrow  triple left arrow
+# Crossed out
+\nrightarrow  no right arrow; does not tend to
+\nleftarrow  no left arrow
+\nleftrightarrow  no arrow both ways
+\nRightarrow  does not imply
+\nLeftarrow  is not implied by
+\nLeftrightarrow  not equivalent
+\nuparrow  no up arrow
+\ndownarrow  no down arrow

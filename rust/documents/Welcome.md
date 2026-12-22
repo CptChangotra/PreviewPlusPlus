@@ -12,6 +12,9 @@ Notes are plain Markdown files. Maths, diagrams and code work without an interne
 
 $$\int_{-\infty}^{\infty} e^{-x^2}\,dx = \sqrt{\pi}$$
 
+You need not know how to write such formulas. Press `∑` above a note to choose from a library of
+symbols, or type `/` and a word, such as `/fraction`. Tab goes from box to box.
+
 ```mermaid
 graph LR
     Read --> Annotate --> Understand

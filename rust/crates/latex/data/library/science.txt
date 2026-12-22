@@ -1,0 +1,48 @@
+# Chemistry
+\ce{▢}  chemical formula; substance; molecule; chemistry
+\ce{H2O}  water; H2O
+\ce{CO2}  carbon dioxide
+\ce{SO4^2-}  ion with a charge; sulfate
+\ce{^{14}_{6}C}  isotope; carbon 14; nuclide
+\ce{A + B -> C}  reaction; reacts to
+\ce{A <=> B}  equilibrium; reversible reaction
+\ce{A ->[H2O] B}  reaction with a condition above; catalyst
+\ce{A v}  precipitate; falls out
+\ce{A ^}  gas escapes
+\ce{A-B}  single bond
+\ce{A=B}  double bond
+\ce{A#B}  triple bond
+\Delta H  enthalpy change; heat of reaction
+\mathrm{pH}  pH value; acidity
+# Units
+\pu{▢}  number with a unit; quantity
+\pu{9.81 m/s2}  acceleration of gravity; metres per second squared
+^{\circ}  degrees; degree sign  => 90^{\circ}
+\celsius  degrees Celsius; temperature
+\ohm  ohm; resistance
+\micro  micro
+\perthousand  per thousand; per mille
+\%  percent; per cent
+\degree  degree sign
+\mathrm{kg}  kilogram
+\mathrm{m}  metre
+\mathrm{s}  second
+\mathrm{N}  newton
+\mathrm{J}  joule
+# Quantum physics
+\ket{▢}  ket; quantum state
+\bra{▢}  bra; dual state
+\braket{▢|▢}  bra ket; overlap; amplitude
+\ketbra{▢}{▢}  ket bra; projector; outer product
+\Braket{▢ | ▢ | ▢}  matrix element; expectation value; sandwich
+\hbar  h bar; reduced Planck constant
+\hat{H}  Hamilton operator; Hamiltonian
+\dagger  adjoint; dagger; Hermitian conjugate
+\left[ ▢ , ▢ \right]  commutator
+# Fields
+\vec{E}  electric field
+\vec{B}  magnetic field
+\vec{F}  force
+\nabla \cdot ▢  divergence
+\nabla \times ▢  curl; rotation
+\Box  wave operator; d'Alembert operator

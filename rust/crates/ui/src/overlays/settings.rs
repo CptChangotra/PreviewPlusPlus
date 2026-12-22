@@ -10,8 +10,7 @@ use model::{
 pub fn SettingsDialog() -> impl IntoView {
     let app = use_app();
     let change = move |edit: fn(&mut Settings, bool), on: bool| {
-        app.settings.update(|settings| edit(settings, on));
-        save(app);
+        app.change_settings(|settings| edit(settings, on));
     };
     let toggle = move |label: &'static str,
                        hint: &'static str,
@@ -36,29 +35,20 @@ pub fn SettingsDialog() -> impl IntoView {
                     prop:value=move || app.settings.with(|settings| settings.editor_font_size.to_string())
                     on:input=move |event| {
                         if let Ok(size) = event_target_value(&event).parse() {
-                            app.settings.update(|settings| settings.editor_font_size = size);
-                            save(app);
+                            app.change_settings(|settings| settings.editor_font_size = size);
                         }
                     }
                 />
                 <output>{move || app.settings.with(|settings| settings.editor_font_size)}</output>
             </label>
             {toggle("Line numbers", "In notes and text files", |s| s.line_numbers, |s, on| s.line_numbers = on)}
+            {toggle("Check formulas", "Marks mistakes in LaTeX and says how to correct them", |s| s.check_formulas, |s, on| s.check_formulas = on)}
             {toggle("Dark PDF pages", "For PDFs you open from now on. Photos keep their colours", |s| s.dark_pdf_pages, |s, on| s.dark_pdf_pages = on)}
             {toggle("Pictures from the internet", "Notes may load them. Off keeps everything offline. Takes effect after reloading", |s| s.remote_images, |s, on| s.remote_images = on)}
             {toggle("“Ask” button", "Copies selected text as a question for a chat site", |s| s.ask_enabled, |s, on| s.ask_enabled = on)}
             {workspace.map(|workspace| view! { <WorkspaceSettings workspace /> })}
         </Dialog>
     }
-}
-
-fn save(app: crate::state::App) {
-    let settings = app.settings.get_untracked();
-    spawn_local(async move {
-        if let Err(error) = api::save_settings(&settings).await {
-            app.report(error);
-        }
-    });
 }
 
 #[component]
@@ -73,10 +63,7 @@ fn ThemeChoice() -> impl IntoView {
                     type="button"
                     class:active=move || app.settings.with(|settings| settings.theme == theme)
                     aria-pressed=move || app.settings.with(|settings| settings.theme == theme).to_string()
-                    on:click=move |_| {
-                        app.settings.update(|settings| settings.theme = theme);
-                        save(app);
-                    }
+                    on:click=move |_| app.change_settings(|settings| settings.theme = theme)
                 >{label}</button>
             }).collect_view()}</div>
         </div>

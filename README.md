@@ -32,7 +32,7 @@
 ### Fedora 45
 
 ```bash
-sudo dnf install https://github.com/M-Akram-H/PreviewPlusPlus/releases/download/fedora-v0.1.0/previewplusplus-0.1.0-1.fc45.x86_64.rpm
+sudo dnf install https://github.com/M-Akram-H/PreviewPlusPlus/releases/download/fedora-v0.2.0/previewplusplus-0.2.0-1.fc45.x86_64.rpm
 ```
 
 Then open **Preview++** from your applications, or a file with `ppp lecture.pdf`. The package is for Intel and AMD computers and isn't signed, which `dnf` will mention.

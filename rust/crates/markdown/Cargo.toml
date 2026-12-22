@@ -14,3 +14,6 @@ model.workspace = true
 percent-encoding = "2"
 pulldown-cmark = { workspace = true, features = ["html"] }
 regex.workspace = true
+
+[dev-dependencies]
+latex.workspace = true

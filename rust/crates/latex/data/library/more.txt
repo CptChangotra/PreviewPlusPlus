@@ -1,0 +1,91 @@
+# Dots
+\ldots  dots; and so on; ellipsis; \dots; \dotsc; \dotso
+\cdots  dots in the middle; \dotsb; \dotsm; \dotsi
+\vdots  dots downwards
+\ddots  dots diagonally
+\cdotp  single dot in the middle
+\ldotp  single dot at the bottom
+# Geometry
+\angle  angle
+\measuredangle  measured angle
+\sphericalangle  spherical angle
+\triangle  triangle; \vartriangle
+\square  square
+\perp  perpendicular; right angle
+\parallel  parallel
+\cong  congruent
+\sim  similar
+\overline{AB}  line segment
+\widehat{AB}  arc; angle
+\bigcirc  circle
+\diagup  diagonal up
+\diagdown  diagonal down
+# Shapes
+\bigstar  black star
+\blacksquare  black square
+\blacklozenge  black diamond
+\blacktriangle  black triangle up
+\blacktriangledown  black triangle down
+\triangledown  triangle down
+\lozenge  lozenge; diamond
+\diamondsuit  diamonds; card suit
+\heartsuit  hearts; card suit
+\clubsuit  clubs; card suit
+\spadesuit  spades; card suit
+\flat  flat; music
+\sharp  sharp; music; number sign
+\natural  natural; music
+# Marks
+\checkmark  check mark; correct; done
+\maltese  Maltese cross
+\dagger  dagger
+\ddagger  double dagger
+\prime  prime; dash; minutes
+\backprime  reversed prime
+\S  section sign; paragraph
+\circledR  registered
+\circledS  circled S
+\yen  yen
+\$  dollar
+\#  number sign; hash
+\&  and sign; ampersand
+\_  low line; underscore
+\backslash  backslash
+\surd  root sign
+# Spaces
+\,  thin space  => a\,b
+\:  medium space  => a\:b
+\;  thick space  => a\;b
+\quad  wide space; space; gap  => a\quad b
+\qquad  very wide space  => a\qquad b
+\!  move closer; negative space  => a\!b
+\phantom{▢}  empty space as wide as something; invisible
+# Words and money
+\textcopyright  copyright
+\texttrademark  trademark
+\texteuro  euro
+\textsterling  pound
+\textcent  cent
+\textparagraph  paragraph mark; pilcrow
+\textnumero  numero sign
+\textreferencemark  reference mark
+\textmusicalnote  musical note
+\textonehalf  one half
+\textonequarter  one quarter
+\textthreequarters  three quarters
+\TeX  TeX logo
+\LaTeX  LaTeX logo
+# Ready-made formulas
+x_{1,2} = \frac{-b \pm \sqrt{b^{2} - 4ac}}{2a}  quadratic formula; solutions of a quadratic equation; midnight formula
+a^{2} + b^{2} = c^{2}  Pythagoras
+\left( a + b \right)^{2} = a^{2} + 2ab + b^{2}  binomial formula
+\left( x + y \right)^{n} = \sum_{k=0}^{n} \binom{n}{k} x^{n-k} y^{k}  binomial theorem
+e^{i\pi} + 1 = 0  Euler's identity
+f'(x) = \lim_{h \to 0} \frac{f(x+h) - f(x)}{h}  definition of the derivative; difference quotient
+\int_{a}^{b} f(x) \,dx = F(b) - F(a)  fundamental theorem of calculus
+f(x) = \sum_{n=0}^{\infty} \frac{f^{(n)}(a)}{n!} \left( x - a \right)^{n}  Taylor series
+\sum_{k=0}^{\infty} q^{k} = \frac{1}{1 - q}  geometric series
+\sum_{k=1}^{n} k = \frac{n(n+1)}{2}  sum of the first numbers; Gauss
+P(A \mid B) = \frac{P(B \mid A) \, P(A)}{P(B)}  Bayes' theorem; conditional probability
+\frac{1}{\sigma\sqrt{2\pi}} e^{-\frac{1}{2}\left( \frac{x-\mu}{\sigma} \right)^{2}}  normal distribution; Gaussian; bell curve
+\sin^{2}\theta + \cos^{2}\theta = 1  sine and cosine squared

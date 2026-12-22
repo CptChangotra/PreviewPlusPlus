@@ -1,0 +1,1097 @@
+# Every command the bundled MathJax 3.2.2 knows, as measured by trying them all. After an update of
+# MathJax, compare.html shows what has changed.
+#
+# name, number of {} parts, flags, character
+#   o  an operator such as \sum, which can have limits
+#   t  allowed among words, as in \text{...}
+#   d  a bracket that \left and \right accept
+#   b  needs braces to be an exponent or index: a^{\sin}
+#   x  works only in a special place or form, see signatures.txt and src/knowledge/commands.rs
+above 0 x
+abovewithdelims 0 x
+Aboxed 0 x
+acute 1 -
+adjustlimits 0 x
+aleph 0 - ℵ
+alpha 0 - α
+alwaysDashedLine 0 x
+alwaysNoLine 0 x
+alwaysRootAtBottom 0 x
+alwaysRootAtTop 0 x
+alwaysSingleLine 0 x
+alwaysSolidLine 0 x
+amalg 0 - ⨿
+And 0 - &
+angle 0 - ∠
+approx 0 - ≈
+approxeq 0 - ≊
+arccos 0 ob
+arcsin 0 ob
+arctan 0 ob
+arg 0 ob
+array 1 b
+ArrowBetweenLines 0 x
+Arrowvert 0 td ‖
+arrowvert 0 td ⏐
+ast 0 - ∗
+asymp 0 - ≍
+atop 0 -
+atopwithdelims 0 x
+AXC 0 x
+Axiom 0 x
+AxiomC 0 x
+backepsilon 0 - ∍
+backprime 0 - ‵
+backsim 0 - ∽
+backsimeq 0 - ⋍
+backslash 0 d ∖
+bar 1 -
+barwedge 0 - ⊼
+Bbb 1 t
+Bbbk 0 - k
+bbFont 0 t
+bbox 1 -
+bcancel 1 -
+because 0 - ∵
+begin 1 x
+beta 0 - β
+beth 0 - ℶ
+between 0 - ≬
+bf 0 t
+BIC 0 x
+Big 0 x
+big 0 x
+bigcap 0 o ⋂
+bigcirc 0 - ◯
+bigcup 0 o ⋃
+Bigg 0 x
+bigg 0 x
+Biggl 0 x
+biggl 0 x
+Biggm 0 x
+biggm 0 x
+Biggr 0 x
+biggr 0 x
+Bigl 0 x
+bigl 0 x
+Bigm 0 x
+bigm 0 x
+bigodot 0 o ⨀
+bigoplus 0 o ⨁
+bigotimes 0 o ⨂
+Bigr 0 x
+bigr 0 x
+bigsqcup 0 o ⨆
+bigstar 0 - ★
+bigtimes 0 ob
+bigtriangledown 0 - ▽
+bigtriangleup 0 - △
+biguplus 0 o ⨄
+bigvee 0 o ⋁
+bigwedge 0 o ⋀
+BinaryInf 0 x
+BinaryInfC 0 x
+binom 2 -
+blacklozenge 0 - ⧫
+blacksquare 0 - ◼
+blacktriangle 0 - ▴
+blacktriangledown 0 - ▾
+blacktriangleleft 0 - ◂
+blacktriangleright 0 - ▸
+bmod 0 -
+boldsymbol 1 -
+bot 0 - ⊥
+bowtie 0 - ⋈
+Box 0 - ◻
+boxdot 0 - ⊡
+boxed 1 -
+boxminus 0 - ⊟
+boxplus 0 - ⊞
+boxtimes 0 - ⊠
+Bra 1 -
+bra 1 t
+brace 0 -
+bracevert 0 td ⎪
+brack 0 -
+Braket 1 b
+braket 1 b
+breve 1 -
+buildrel 0 x
+bullet 0 - ∙
+Bumpeq 0 - ≎
+bumpeq 0 - ≏
+cal 0 t
+cancel 1 -
+cancelto 2 -
+Cap 0 - ⋒
+cap 0 - ∩
+cases 1 b
+cdot 0 - ⋅
+cdotp 0 - ⋅
+cdots 0 - ⋯
+ce 1 -
+cellcolor 1 x
+celsius 0 - ℃
+centercolon 0 -
+centerdot 0 - ⋅
+centernot 1 -
+centerOver 2 -
+cfrac 2 -
+check 1 -
+checkmark 0 - ✓
+chi 0 - χ
+choose 0 -
+circ 0 - ∘
+circeq 0 - ≗
+circlearrowleft 0 - ↺
+circlearrowright 0 - ↻
+circledast 0 - ⊛
+circledcirc 0 - ⊚
+circleddash 0 - ⊝
+circledR 0 - ®
+circledS 0 - Ⓢ
+clap 1 -
+class 2 t
+clubsuit 0 - ♣
+colon 0 - :
+Colonapprox 0 -
+colonapprox 0 -
+Coloneq 0 -
+coloneq 0 -
+Coloneqq 0 -
+coloneqq 0 -
+Colonsim 0 -
+colonsim 0 -
+color 1 tb
+colorbox 2 t
+columncolor 1 x
+complement 0 - ∁
+cong 0 - ≅
+coprod 0 o ∐
+cos 0 ob
+cosh 0 ob
+cot 0 ob
+coth 0 ob
+cr 0 x
+cramped 1 -
+crampedclap 1 -
+crampedllap 1 -
+crampedrlap 1 -
+crampedsubstack 1 b
+csc 0 ob
+cssId 2 t
+Cup 0 - ⋓
+cup 0 - ∪
+curlyeqprec 0 - ⋞
+curlyeqsucc 0 - ⋟
+curlyvee 0 - ⋎
+curlywedge 0 - ⋏
+curvearrowleft 0 - ↶
+curvearrowright 0 - ↷
+dagger 0 t †
+daleth 0 - ℸ
+dashedLine 0 x
+dashleftarrow 0 - ⇠
+dashrightarrow 0 - ⇢
+dashv 0 - ⊣
+dbinom 2 -
+dblcolon 0 -
+ddagger 0 t ‡
+ddddot 1 -
+dddot 1 -
+ddot 1 -
+ddots 0 - ⋱
+DeclareMathOperator 0 x
+DeclarePairedDelimiter 3 -
+DeclarePairedDelimiters 3 -
+DeclarePairedDelimitersX 4 -
+DeclarePairedDelimitersXPP 6 -
+DeclarePairedDelimiterX 4 -
+DeclarePairedDelimiterXPP 6 -
+def 0 x
+definecolor 3 x
+deg 0 ob
+degree 0 - °
+Delta 0 - Δ
+delta 0 - δ
+det 0 o
+dfrac 2 -
+diagdown 0 - ╲
+diagup 0 - ╱
+Diamond 0 - ◊
+diamond 0 - ⋄
+diamondsuit 0 - ♢
+digamma 0 - ϝ
+dim 0 ob
+displaylines 1 b
+displaystyle 0 b
+div 0 - ÷
+divideontimes 0 - ⋇
+divsymbol 0 - ÷
+dot 1 -
+Doteq 0 - ≑
+doteq 0 - ≐
+doteqdot 0 - ≑
+dotplus 0 - ∔
+dots 0 b
+dotsb 0 - ⋯
+dotsc 0 - …
+dotsi 0 - ⋯
+dotsm 0 - ⋯
+dotso 0 - …
+doublebarwedge 0 - ⩞
+doublecap 0 - ⋒
+doublecup 0 - ⋓
+Downarrow 0 td ⇓
+downarrow 0 td ↓
+downdownarrows 0 - ⇊
+downharpoonleft 0 - ⇃
+downharpoonright 0 - ⇂
+ell 0 - ℓ
+emptyset 0 - ∅
+enclose 2 -
+end 1 x
+enspace 0 t
+epsilon 0 - ϵ
+eqalign 1 b
+eqalignno 1 b
+eqcirc 0 - ≖
+Eqcolon 0 -
+eqcolon 0 -
+Eqqcolon 0 -
+eqqcolon 0 -
+eqref 1 t
+eqsim 0 - ≂
+eqslantgtr 0 - ⪖
+eqslantless 0 - ⪕
+equiv 0 - ≡
+eta 0 - η
+eth 0 - ð
+exists 0 - ∃
+exp 0 ob
+fallingdotseq 0 - ≒
+fbox 1 -
+fCenter 0 -
+fcolorbox 3 t
+Finv 0 - Ⅎ
+flat 0 - ♭
+forall 0 - ∀
+frac 2 -
+frak 0 t
+framebox 1 -
+frown 0 - ⌢
+Game 0 - ⅁
+Gamma 0 - Γ
+gamma 0 - γ
+gcd 0 o
+ge 0 - ≥
+genfrac 1 x
+geq 0 - ≥
+geqq 0 - ≧
+geqslant 0 - ⩾
+gets 0 - ←
+gg 0 - ≫
+ggg 0 - ⋙
+gggtr 0 - ⋙
+gimel 0 - ℷ
+gnapprox 0 - ⪊
+gneq 0 - ⪈
+gneqq 0 - ≩
+gnsim 0 - ⋧
+grave 1 -
+gt 0 d >
+gtrapprox 0 - ⪆
+gtrdot 0 - ⋗
+gtreqless 0 - ⋛
+gtreqqless 0 - ⪌
+gtrless 0 - ≷
+gtrsim 0 - ≳
+gvertneqq 0 - ≩
+hat 1 -
+hbar 0 - ℏ
+hbox 1 -
+hdashline 0 x
+heartsuit 0 - ♡
+hfil 0 x
+hfill 0 x
+hfilll 0 x
+hline 0 x
+hom 0 ob
+hookleftarrow 0 - ↩
+hookrightarrow 0 - ↪
+hphantom 1 -
+href 2 t
+hskip 0 xt
+hslash 0 - ℏ
+hspace 0 xt
+Huge 0 tb
+huge 0 tb
+idotsint 0 o
+iff 0 -
+iiiint 0 o ⨌
+iiint 0 o ∭
+iint 0 o ∬
+Im 0 - ℑ
+imath 0 - ı
+impliedby 0 -
+implies 0 -
+in 0 - ∈
+inf 0 o
+infty 0 - ∞
+injlim 0 o
+int 0 o ∫
+intercal 0 - ⊺
+intop 0 o ∫
+iota 0 - ι
+it 0 t
+jmath 0 - ȷ
+Join 0 - ⋈
+kappa 0 - κ
+ker 0 ob
+kern 0 xt
+Ket 1 -
+ket 1 t
+Ketbra 2 -
+ketbra 2 t
+label 1 -
+Lambda 0 - Λ
+lambda 0 - λ
+land 0 - ∧
+langle 0 td ⟨
+LARGE 0 tb
+Large 0 tb
+large 0 tb
+LaTeX 0 -
+lbrace 0 td {
+lbrack 0 td [
+lceil 0 td ⌈
+ldotp 0 - .
+ldots 0 - …
+le 0 - ≤
+leadsto 0 - ⇝
+left 0 x
+Leftarrow 0 - ⇐
+leftarrow 0 - ←
+leftarrowtail 0 - ↢
+leftharpoondown 0 - ↽
+leftharpoonup 0 - ↼
+LeftLabel 0 x
+leftleftarrows 0 - ⇇
+Leftrightarrow 0 - ⇔
+leftrightarrow 0 - ↔
+leftrightarrows 0 - ⇆
+leftrightharpoons 0 - ⇋
+leftrightsquigarrow 0 - ↭
+leftroot 0 x
+leftthreetimes 0 - ⋋
+leq 0 - ≤
+leqalignno 1 b
+leqq 0 - ≦
+leqslant 0 - ⩽
+lessapprox 0 - ⪅
+lessdot 0 - ⋖
+lesseqgtr 0 - ⋚
+lesseqqgtr 0 - ⪋
+lessgtr 0 - ≶
+lesssim 0 - ≲
+let 0 x
+lfloor 0 td ⌊
+lg 0 ob
+lgroup 0 td ⟮
+lhd 0 - ⊲
+lim 0 o
+liminf 0 o
+limits 0 x
+limsup 0 o
+LL 0 x
+ll 0 - ≪
+llap 1 -
+llcorner 0 td ⌞
+Lleftarrow 0 - ⇚
+lll 0 - ⋘
+llless 0 - ⋘
+lmoustache 0 td ⎰
+ln 0 ob
+lnapprox 0 - ⪉
+lneq 0 - ⪇
+lneqq 0 - ≨
+lnot 0 - ¬
+lnsim 0 - ⋦
+log 0 ob
+Longleftarrow 0 - ⟸
+longleftarrow 0 - ⟵
+Longleftrightarrow 0 - ⟺
+longleftrightarrow 0 - ⟷
+longleftrightarrows 0 -
+longLeftrightharpoons 0 -
+longmapsto 0 - ⟼
+Longrightarrow 0 - ⟹
+longrightarrow 0 - ⟶
+longRightleftharpoons 0 -
+longrightleftharpoons 0 -
+looparrowleft 0 - ↫
+looparrowright 0 - ↬
+lor 0 - ∨
+lower 0 x
+lozenge 0 - ◊
+lparen 0 td (
+lrcorner 0 td ⌟
+Lsh 0 - ↰
+lt 0 d <
+ltimes 0 - ⋉
+lVert 0 td ‖
+lvert 0 td |
+lvertneqq 0 - ≨
+maltese 0 - ✠
+mapsto 0 - ↦
+mathbb 1 -
+mathbf 1 -
+mathbfcal 1 -
+mathbffrak 1 -
+mathbfit 1 -
+mathbfscr 1 -
+mathbfsf 1 -
+mathbfsfit 1 -
+mathbfsfup 1 -
+mathbfup 1 -
+mathbin 1 -
+mathcal 1 -
+mathchoice 4 -
+mathclap 1 -
+mathclose 1 -
+mathfrak 1 -
+mathinner 1 -
+mathit 1 -
+mathllap 1 -
+mathmakebox 1 -
+mathmbox 1 -
+mathnormal 1 -
+mathop 1 ob
+mathopen 1 -
+mathord 1 -
+mathpunct 1 -
+mathrel 1 -
+mathring 1 -
+mathrlap 1 -
+mathrm 1 -
+mathscr 1 -
+mathsf 1 -
+mathsfit 1 -
+mathsfup 1 -
+mathstrut 0 -
+mathtip 2 -
+mathtoolsset 1 x
+mathtt 1 -
+mathup 1 -
+matrix 1 b
+max 0 o
+mbox 1 -
+measuredangle 0 - ∡
+mho 0 - ℧
+micro 0 - µ
+mid 0 - ∣
+middle 0 x
+min 0 o
+minCDarrowheight 0 x
+minCDarrowwidth 0 x
+mit 0 t
+mkern 0 xt
+mmlToken 2 x
+mod 1 -
+models 0 - ⊨
+MoveEqLeft 0 x
+moveleft 0 x
+moveright 0 x
+mp 0 - ∓
+mskip 0 xt
+mspace 0 xt
+MTFlushSpaceAbove 0 x
+MTFlushSpaceBelow 0 x
+MTThinColon 0 -
+mu 0 - μ
+multimap 0 - ⊸
+nabla 0 - ∇
+natural 0 - ♮
+ncong 0 - ≇
+ndownarrow 0 -
+ne 0 - ≠
+nearrow 0 - ↗
+neg 0 - ¬
+negmedspace 0 -
+negthickspace 0 -
+negthinspace 0 t
+neq 0 - ≠
+newcommand 0 x
+newenvironment 0 x
+Newextarrow 3 x
+newline 0 -
+newtagform 3 -
+nexists 0 - ∄
+ngeq 0 - ≱
+ngeqq 0 - ≱
+ngeqslant 0 - ⪈
+ngtr 0 - ≯
+ni 0 - ∋
+nLeftarrow 0 - ⇍
+nleftarrow 0 - ↚
+nLeftrightarrow 0 - ⇎
+nleftrightarrow 0 - ↮
+nleq 0 - ≰
+nleqq 0 - ≰
+nleqslant 0 - ⪇
+nless 0 - ≮
+nmid 0 - ∤
+nobreakspace 0 -
+nolimits 0 x
+noLine 0 x
+nonscript 0 b
+nonumber 0 -
+normalsize 0 tb
+not 0 b
+notag 0 -
+notChar 0 - ⧸
+notin 0 - ∉
+nparallel 0 - ∦
+nprec 0 - ⊀
+npreceq 0 - ⋠
+nRightarrow 0 - ⇏
+nrightarrow 0 - ↛
+nshortmid 0 - ∤
+nshortparallel 0 - ∦
+nsim 0 - ≁
+nsubseteq 0 - ⊈
+nsubseteqq 0 - ⊈
+nsucc 0 - ⊁
+nsucceq 0 - ⋡
+nsupseteq 0 - ⊉
+nsupseteqq 0 - ⊉
+ntriangleleft 0 - ⋪
+ntrianglelefteq 0 - ⋬
+ntriangleright 0 - ⋫
+ntrianglerighteq 0 - ⋭
+nu 0 - ν
+nuparrow 0 -
+nVDash 0 - ⊯
+nVdash 0 - ⊮
+nvDash 0 - ⊭
+nvdash 0 - ⊬
+nwarrow 0 - ↖
+odot 0 - ⊙
+ohm 0 - Ω
+oint 0 o ∮
+oldstyle 0 t
+Omega 0 - Ω
+omega 0 - ω
+omicron 0 - ο
+ominus 0 - ⊖
+operatorname 1 o
+oplus 0 - ⊕
+ordinarycolon 0 -
+oslash 0 - ⊘
+otimes 0 - ⊗
+over 0 -
+overbrace 1 o
+overbracket 1 o
+overleftarrow 1 -
+overleftrightarrow 1 -
+overline 1 -
+overparen 1 -
+overrightarrow 1 -
+overset 2 -
+overunderset 3 -
+overwithdelims 0 x
+owns 0 - ∋
+parallel 0 - ∥
+partial 0 - ∂
+perp 0 - ⊥
+perthousand 0 - ‰
+phantom 1 -
+Phi 0 - Φ
+phi 0 - ϕ
+Pi 0 - Π
+pi 0 - π
+pitchfork 0 - ⋔
+pm 0 - ±
+pmatrix 1 b
+pmb 1 -
+pmod 1 -
+pod 1 -
+Pr 0 o
+prec 0 - ≺
+precapprox 0 - ⪷
+preccurlyeq 0 - ≼
+preceq 0 - ⪯
+precnapprox 0 - ⪹
+precneqq 0 - ⪵
+precnsim 0 - ⋨
+precsim 0 - ≾
+prescript 3 -
+prime 0 - ′
+prod 0 o ∏
+projlim 0 o
+propto 0 - ∝
+Psi 0 - Ψ
+psi 0 - ψ
+pu 1 -
+qquad 0 t
+quad 0 t
+QuaternaryInf 0 x
+QuaternaryInfC 0 x
+QuinaryInf 0 x
+QuinaryInfC 0 x
+raise 0 x
+rangle 0 td ⟩
+rbrace 0 td }
+rbrack 0 td ]
+rceil 0 td ⌉
+Re 0 - ℜ
+ref 1 t
+refeq 1 -
+renewcommand 0 x
+renewenvironment 0 x
+renewtagform 3 -
+require 0 x
+restriction 0 - ↾
+rfloor 0 td ⌋
+rgroup 0 td ⟯
+rhd 0 - ⊳
+rho 0 - ρ
+right 0 x
+Rightarrow 0 - ⇒
+rightarrow 0 - →
+rightarrowtail 0 - ↣
+rightharpoondown 0 - ⇁
+rightharpoonup 0 - ⇀
+RightLabel 0 x
+rightleftarrows 0 - ⇄
+rightleftharpoons 0 - ⇌
+rightrightarrows 0 - ⇉
+rightsquigarrow 0 - ⇝
+rightthreetimes 0 - ⋌
+risingdotseq 0 - ≓
+RL 0 x
+rlap 1 -
+rm 0 t
+rmoustache 0 td ⎱
+root 0 x
+rootAtBottom 0 x
+rootAtTop 0 x
+rowcolor 1 x
+rparen 0 td )
+Rrightarrow 0 - ⇛
+Rsh 0 - ↱
+rtimes 0 - ⋊
+Rule 0 xt
+rule 0 xt
+rVert 0 td ‖
+rvert 0 td |
+S 0 t §
+scr 0 t
+scriptscriptstyle 0 b
+scriptsize 0 tb
+scriptstyle 0 b
+searrow 0 - ↘
+sec 0 ob
+Set 1 b
+set 1 b
+setminus 0 - ∖
+sf 0 t
+sharp 0 - ♯
+shortmid 0 - ∣
+shortparallel 0 - ∥
+shortvdotswithin 0 x
+shoveleft 0 x
+shoveright 0 x
+sideset 3 o
+Sigma 0 - Σ
+sigma 0 - σ
+sim 0 - ∼
+simeq 0 - ≃
+sin 0 ob
+singleLine 0 x
+sinh 0 ob
+skew 3 xt
+small 0 tb
+smallfrown 0 - ⌢
+smallint 0 o ∫
+smallsetminus 0 - ∖
+smallsmile 0 - ⌣
+smash 1 -
+smile 0 - ⌣
+solidLine 0 x
+Space 0 xt
+space 0 -
+spadesuit 0 - ♠
+sphericalangle 0 - ∢
+splitdfrac 2 -
+splitfrac 2 -
+sqcap 0 - ⊓
+sqcup 0 - ⊔
+sqrt 1 -
+sqsubset 0 - ⊏
+sqsubseteq 0 - ⊑
+sqsupset 0 - ⊐
+sqsupseteq 0 - ⊒
+square 0 - ◻
+stackbin 2 -
+stackrel 2 -
+star 0 - ⋆
+strut 0 -
+style 2 t
+Subset 0 - ⋐
+subset 0 - ⊂
+subseteq 0 - ⊆
+subseteqq 0 - ⫅
+subsetneq 0 - ⊊
+subsetneqq 0 - ⫋
+substack 1 b
+succ 0 - ≻
+succapprox 0 - ⪸
+succcurlyeq 0 - ≽
+succeq 0 - ⪰
+succnapprox 0 - ⪺
+succneqq 0 - ⪶
+succnsim 0 - ⋩
+succsim 0 - ≿
+sum 0 o ∑
+sup 0 o
+Supset 0 - ⋑
+supset 0 - ⊃
+supseteq 0 - ⊇
+supseteqq 0 - ⫆
+supsetneq 0 - ⊋
+supsetneqq 0 - ⫌
+surd 0 - √
+swarrow 0 - ↙
+symbb 1 -
+symbf 1 -
+symbfcal 1 -
+symbffrak 1 -
+symbfit 1 -
+symbfscr 1 -
+symbfsf 1 -
+symbfsfit 1 -
+symbfsfup 1 -
+symbfup 1 -
+symcal 1 -
+symfrak 1 -
+symit 1 -
+symnormal 1 -
+symrm 1 -
+symscr 1 -
+symsf 1 -
+symsfit 1 -
+symsfup 1 -
+symtt 1 -
+symup 1 -
+tag 1 -
+tan 0 ob
+tanh 0 ob
+tau 0 - τ
+tbinom 2 -
+TeX 0 -
+text 1 -
+textacutedbl 0 -
+textasciiacute 0 -
+textasciibreve 0 -
+textasciicaron 0 -
+textasciicircum 0 -
+textasciidieresis 0 -
+textasciimacron 0 -
+textasciitilde 0 -
+textasteriskcentered 0 -
+textbackslash 0 -
+textbaht 0 -
+textbar 0 -
+textbardbl 0 -
+textbf 1 t
+textbigcircle 0 -
+textblank 0 -
+textborn 0 -
+textbraceleft 0 -
+textbraceright 0 -
+textbrokenbar 0 -
+textbullet 0 -
+textcelsius 0 -
+textcent 0 -
+textcentoldstyle 0 -
+textcircledP 0 -
+textclap 1 -
+textcolonmonetary 0 -
+textcolor 2 t
+textcompwordmark 0 -
+textcopyleft 0 -
+textcopyright 0 -
+textcurrency 0 -
+textdagger 0 -
+textdaggerdbl 0 -
+textdegree 0 -
+textdied 0 -
+textdiscount 0 -
+textdiv 0 -
+textdivorced 0 -
+textdollar 0 -
+textdollaroldstyle 0 -
+textdong 0 -
+textdownarrow 0 -
+texteightoldstyle 0 -
+textellipsis 0 -
+textemdash 0 -
+textendash 0 -
+textestimated 0 -
+texteuro 0 -
+textexclamdown 0 -
+textfiveoldstyle 0 -
+textflorin 0 -
+textfouroldstyle 0 -
+textfractionsolidus 0 -
+textgravedbl 0 -
+textgreater 0 -
+textguarani 0 -
+textinterrobang 0 -
+textinterrobangdown 0 -
+textit 1 t
+textlangle 0 -
+textlbrackdbl 0 -
+textleftarrow 0 -
+textless 0 -
+textlira 0 -
+textllap 1 -
+textlnot 0 -
+textlquill 0 -
+textmarried 0 -
+textmho 0 -
+textminus 0 -
+textmu 0 -
+textmusicalnote 0 -
+textnaira 0 -
+textnineoldstyle 0 -
+textnormal 1 t
+textnumero 0 -
+textohm 0 -
+textonehalf 0 -
+textoneoldstyle 0 -
+textonequarter 0 -
+textonesuperior 0 -
+textopenbullet 0 -
+textordfeminine 0 -
+textordmasculine 0 -
+textparagraph 0 -
+textperiodcentered 0 -
+textpertenthousand 0 -
+textperthousand 0 -
+textpeso 0 -
+textpm 0 -
+textquestiondown 0 -
+textquotedblleft 0 -
+textquotedblright 0 -
+textquoteleft 0 -
+textquoteright 0 -
+textrangle 0 -
+textrbrackdbl 0 -
+textrecipe 0 -
+textreferencemark 0 -
+textregistered 0 -
+textrightarrow 0 -
+textrlap 1 -
+textrm 1 t
+textrquill 0 -
+textsection 0 -
+textservicemark 0 -
+textsevenoldstyle 0 -
+textsf 1 t
+textsixoldstyle 0 -
+textsterling 0 -
+textstyle 0 b
+textsurd 0 -
+textthreeoldstyle 0 -
+textthreequarters 0 -
+textthreesuperior 0 -
+texttildelow 0 -
+texttimes 0 -
+texttip 2 -
+texttrademark 0 -
+texttt 1 t
+texttwooldstyle 0 -
+texttwosuperior 0 -
+textunderscore 0 -
+textup 1 t
+textuparrow 0 -
+textvisiblespace 0 -
+textwon 0 -
+textyen 0 -
+textzerooldstyle 0 -
+tfrac 2 -
+therefore 0 - ∴
+Theta 0 - Θ
+theta 0 - θ
+thickapprox 0 - ≈
+thicksim 0 - ∼
+thinspace 0 t
+TIC 0 x
+tilde 1 -
+times 0 - ×
+Tiny 0 tb
+tiny 0 tb
+to 0 - →
+toggle 0 x
+top 0 - ⊤
+triangle 0 - △
+triangledown 0 - ▽
+triangleleft 0 - ◃
+trianglelefteq 0 - ⊴
+triangleq 0 - ≜
+triangleright 0 - ▹
+trianglerighteq 0 - ⊵
+TrinaryInf 0 x
+TrinaryInfC 0 x
+tripledash 0 -
+tt 0 t
+twoheadleftarrow 0 - ↞
+twoheadrightarrow 0 - ↠
+UIC 0 x
+ulcorner 0 td ⌜
+UnaryInf 0 x
+UnaryInfC 0 x
+underbrace 1 o
+underbracket 1 o
+underleftarrow 1 -
+underleftrightarrow 1 -
+underline 1 -
+underparen 1 -
+underrightarrow 1 -
+underset 2 -
+unicode 1 xt
+unlhd 0 - ⊴
+unrhd 0 - ⊵
+upalpha 0 - α
+Uparrow 0 td ⇑
+uparrow 0 td ↑
+upbeta 0 - β
+upchi 0 - χ
+Updelta 0 - Δ
+updelta 0 - δ
+Updownarrow 0 td ⇕
+updownarrow 0 td ↕
+upepsilon 0 - ϵ
+upeta 0 - η
+Upgamma 0 - Γ
+upgamma 0 - γ
+upharpoonleft 0 - ↿
+upharpoonright 0 - ↾
+upiota 0 - ι
+upkappa 0 - κ
+Uplambda 0 - Λ
+uplambda 0 - λ
+uplus 0 - ⊎
+upmu 0 - μ
+upnu 0 - ν
+Upomega 0 - Ω
+upomega 0 - ω
+upomicron 0 - ο
+Upphi 0 - Φ
+upphi 0 - ϕ
+Uppi 0 - Π
+uppi 0 - π
+Uppsi 0 - Ψ
+uppsi 0 - ψ
+uprho 0 - ρ
+uproot 0 x
+Upsigma 0 - Σ
+upsigma 0 - σ
+Upsilon 0 - Υ
+upsilon 0 - υ
+uptau 0 - τ
+Uptheta 0 - Θ
+uptheta 0 - θ
+upuparrows 0 - ⇈
+Upupsilon 0 - Υ
+upupsilon 0 - υ
+upvarepsilon 0 - ε
+upvarphi 0 - φ
+upvarpi 0 - ϖ
+upvarrho 0 - ϱ
+upvarsigma 0 - ς
+upvartheta 0 - ϑ
+Upxi 0 - Ξ
+upxi 0 - ξ
+upzeta 0 - ζ
+urcorner 0 td ⌝
+usetagform 1 -
+varDelta 0 - Δ
+varepsilon 0 - ε
+varGamma 0 - Γ
+varinjlim 0 ob
+varkappa 0 - ϰ
+varLambda 0 - Λ
+varliminf 0 ob
+varlimsup 0 ob
+varnothing 0 - ∅
+varOmega 0 - Ω
+varPhi 0 - Φ
+varphi 0 - φ
+varPi 0 - Π
+varpi 0 - ϖ
+varprojlim 0 ob
+varpropto 0 - ∝
+varPsi 0 - Ψ
+varrho 0 - ϱ
+varSigma 0 - Σ
+varsigma 0 - ς
+varsubsetneq 0 - ⊊
+varsubsetneqq 0 - ⫋
+varsupsetneq 0 - ⊋
+varsupsetneqq 0 - ⫌
+varTheta 0 - Θ
+vartheta 0 - ϑ
+vartriangle 0 - △
+vartriangleleft 0 - ⊲
+vartriangleright 0 - ⊳
+varUpsilon 0 - Υ
+varXi 0 - Ξ
+vcenter 1 -
+Vdash 0 - ⊩
+vDash 0 - ⊨
+vdash 0 - ⊢
+vdots 0 - ⋮
+vdotswithin 0 x
+vec 1 -
+vee 0 - ∨
+veebar 0 - ⊻
+verb 1 x
+Vert 0 td ‖
+vert 0 td |
+vphantom 1 -
+Vvdash 0 - ⊪
+wedge 0 - ∧
+widehat 1 -
+widetilde 1 -
+wp 0 - ℘
+wr 0 - ≀
+xcancel 1 -
+xhookleftarrow 1 -
+xhookrightarrow 1 -
+Xi 0 - Ξ
+xi 0 - ξ
+xLeftarrow 1 -
+xleftarrow 1 -
+xleftharpoondown 1 -
+xleftharpoonup 1 -
+xLeftrightarrow 1 -
+xleftrightarrow 1 -
+xLeftrightharpoons 1 -
+xleftrightharpoons 1 -
+xlongequal 1 -
+xmapsto 1 -
+xmathstrut 1 x
+xRightarrow 1 -
+xrightarrow 1 -
+xrightharpoondown 1 -
+xrightharpoonup 1 -
+xRightleftharpoons 1 -
+xrightleftharpoons 1 -
+xtofrom 1 -
+xtwoheadleftarrow 1 -
+xtwoheadrightarrow 1 -
+yen 0 - ¥
+zeta 0 - ζ

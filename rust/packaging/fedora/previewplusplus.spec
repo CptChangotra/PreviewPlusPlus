@@ -1,5 +1,5 @@
 Name:           previewplusplus
-Version:        0.1.0
+Version:        0.2.0
 Release:        1%{?dist}
 Summary:        Read and annotate PDFs, and write linked notes next to them
 # Ours first, then those of the libraries. Their texts are in THIRD-PARTY-LICENSES.txt.
@@ -52,5 +52,8 @@ desktop-file-validate %{buildroot}%{_datadir}/applications/com.previewplusplus.a
 %{_datadir}/icons/hicolor/512x512/apps/previewplusplus.png
 
 %changelog
+* Tue Dec 22 2026 Preview++ contributors - 0.2.0-1
+- Library of symbols, suggestions and checks for LaTeX formulas in notes
+
 * Tue Dec 22 2026 Preview++ contributors - 0.1.0-1
 - First version

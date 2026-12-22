@@ -1,0 +1,104 @@
+# Small letters
+\alpha  alpha
+\beta  beta
+\gamma  gamma
+\delta  delta
+\epsilon  epsilon
+\varepsilon  epsilon (curly); small number
+\zeta  zeta
+\eta  eta
+\theta  theta; angle
+\vartheta  theta (curly)
+\iota  iota
+\kappa  kappa
+\varkappa  kappa (curly)
+\lambda  lambda; eigenvalue; wavelength
+\mu  mu; mean
+\nu  nu; frequency
+\xi  xi
+\omicron  omicron
+\pi  pi
+\varpi  pi (curly)
+\rho  rho; density
+\varrho  rho (curly)
+\sigma  sigma; standard deviation
+\varsigma  sigma (at the end of a word); final sigma
+\tau  tau
+\upsilon  upsilon
+\phi  phi
+\varphi  phi (curly)
+\chi  chi
+\psi  psi; wave function
+\omega  omega; angular frequency
+\digamma  digamma
+# Capital letters
+\Gamma  capital gamma
+\Delta  capital delta; difference; change
+\Theta  capital theta
+\Lambda  capital lambda
+\Xi  capital xi
+\Pi  capital pi
+\Sigma  capital sigma
+\Upsilon  capital upsilon
+\Phi  capital phi
+\Psi  capital psi
+\Omega  capital omega
+# Slanted capitals
+\varGamma  slanted capital gamma
+\varDelta  slanted capital delta
+\varTheta  slanted capital theta
+\varLambda  slanted capital lambda
+\varXi  slanted capital xi
+\varPi  slanted capital pi
+\varSigma  slanted capital sigma
+\varUpsilon  slanted capital upsilon
+\varPhi  slanted capital phi
+\varPsi  slanted capital psi
+\varOmega  slanted capital omega
+# Upright letters
+\upalpha  upright alpha
+\upbeta  upright beta
+\upgamma  upright gamma
+\updelta  upright delta
+\upepsilon  upright epsilon
+\upvarepsilon  upright epsilon (curly)
+\upzeta  upright zeta
+\upeta  upright eta
+\uptheta  upright theta
+\upvartheta  upright theta (curly)
+\upiota  upright iota
+\upkappa  upright kappa
+\uplambda  upright lambda
+\upmu  upright mu
+\upnu  upright nu
+\upxi  upright xi
+\upomicron  upright omicron
+\uppi  upright pi
+\upvarpi  upright pi (curly)
+\uprho  upright rho
+\upvarrho  upright rho (curly)
+\upsigma  upright sigma
+\upvarsigma  upright sigma (at the end of a word)
+\uptau  upright tau
+\upupsilon  upright upsilon
+\upphi  upright phi
+\upvarphi  upright phi (curly)
+\upchi  upright chi
+\uppsi  upright psi
+\upomega  upright omega
+\Upgamma  upright capital gamma
+\Updelta  upright capital delta
+\Uptheta  upright capital theta
+\Uplambda  upright capital lambda
+\Upxi  upright capital xi
+\Uppi  upright capital pi
+\Upsigma  upright capital sigma
+\Upupsilon  upright capital upsilon
+\Upphi  upright capital phi
+\Uppsi  upright capital psi
+\Upomega  upright capital omega
+# Hebrew letters
+\aleph  aleph; size of infinite sets; cardinality
+\beth  beth
+\gimel  gimel
+\daleth  daleth

@@ -1,0 +1,5 @@
+# Commands of the table that are not in the library.
+# They only stretch, or are parts that other commands put together:
+Arrowvert arrowvert bracevert mathop notChar And
+# The same as ( and ):
+lparen rparen

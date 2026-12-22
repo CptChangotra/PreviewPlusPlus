@@ -1,21 +1,34 @@
 //! What the user is in the middle of typing, so that the editor can offer to finish it.
 
 use super::offsets::line_start;
+use latex::{
+    formula_at,
+    generate::{is_among_words, is_open},
+};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Typing {
     /// `[[lin`
     Link { from: usize, query: String },
-    /// `/tab` at the start of a line
+    /// `/tab` at the start of a line, where blocks and formulas can go
     Block { from: usize, query: String },
-    /// `\al` inside math
+    /// `/frac` or `\frac`, anywhere
     Formula { from: usize, query: String },
+    /// `sum` inside a formula, which may be meant as it is
+    Word { from: usize, query: String },
 }
+
+/// Longer ones are no search any more.
+const MAX_QUERY: usize = 24;
 
 /// `from` is where the text to be replaced begins.
 pub fn typing(text: &str, cursor: usize) -> Option<Typing> {
     let start = line_start(text, cursor);
     let line = &text[start..cursor];
+    let is_math = formula_at(text, cursor).is_some() || is_open(text, cursor);
+    if is_math {
+        return in_formula(text, start, line);
+    }
     if let Some(position) = line.rfind("[[") {
         let query = &line[position + 2..];
         if !query.contains([']', '|', '#']) {
@@ -23,28 +36,46 @@ pub fn typing(text: &str, cursor: usize) -> Option<Typing> {
         }
     }
     let trimmed = line.trim_start();
-    if let Some(query) = trimmed.strip_prefix('/')
-        && query.chars().all(|c| c.is_alphanumeric() || c == ' ')
-        && query.len() < 20
-    {
+    if let Some(query) = trimmed.strip_prefix('/').filter(|query| is_search(query)) {
         return Some(Typing::Block { from: cursor - trimmed.len(), query: query.to_owned() });
     }
-    if let Some(position) = line.rfind('\\') {
-        let query = &line[position + 1..];
-        // A lone backslash is still an escape.
-        if !query.is_empty() && query.chars().all(|c| c.is_ascii_alphabetic()) && is_math(text, start + position) {
-            return Some(Typing::Formula { from: start + position, query: query.to_owned() });
-        }
-    }
-    None
+    // Among words, one letter is not enough to know that a formula is meant.
+    let is_start = |before: &str| before.is_empty() || before.ends_with([' ', '(', '|', '*', '\u{a0}']);
+    command(line)
+        .filter(|(position, query)| query.len() > 1 && is_start(&line[..*position]))
+        .map(|(position, query)| Typing::Formula { from: start + position, query })
 }
 
-/// Whether `position` is between dollar signs, on its line or in a block.
-fn is_math(text: &str, position: usize) -> bool {
-    let start = line_start(text, position);
-    let in_block = text[..start].lines().filter(|line| line.trim() == "$$").count() % 2 == 1;
-    let signs = text[start..position].replace("\\$", "").matches('$').count();
-    in_block || signs % 2 == 1 || text[start..position].contains("$$") && signs % 4 == 2
+fn in_formula(text: &str, start: usize, line: &str) -> Option<Typing> {
+    let is_word = !is_among_words(text, start + line.len());
+    if let Some((position, query)) = command(line) {
+        // `a/b` is a fraction and no search.
+        let is_divided = line[position..].starts_with('/')
+            && line[..position].ends_with(|c: char| c.is_alphanumeric() || matches!(c, '}' | ')' | ']' | '|'));
+        if !is_divided {
+            return Some(Typing::Formula { from: start + position, query });
+        }
+    }
+    let length = line.len() - line.trim_end_matches(|c: char| c.is_ascii_alphabetic()).len();
+    let from = line.len() - length;
+    let is_command = line[..from].ends_with('\\');
+    (is_word && length > 2 && !is_command).then(|| Typing::Word { from: start + from, query: line[from..].to_owned() })
+}
+
+/// The `/words` or `\name` at the end of `line`, and where it starts.
+fn command(line: &str) -> Option<(usize, String)> {
+    let position = line.rfind(['/', '\\'])?;
+    let query = &line[position + 1..];
+    let is_name = query.chars().all(|c| c.is_ascii_alphabetic());
+    let is_wanted = if line[position..].starts_with('/') { is_search(query) } else { is_name };
+    // The backslash tells the search that only commands are wanted.
+    let sign = if line[position..].starts_with('/') { "" } else { "\\" };
+    // A lone backslash is still an escape.
+    (is_wanted && !query.is_empty()).then(|| (position, format!("{sign}{query}")))
+}
+
+fn is_search(query: &str) -> bool {
+    query.len() < MAX_QUERY && query.chars().all(|c| c.is_alphanumeric() || c == ' ') && !query.starts_with(' ')
 }
 
 /// Something `/` can insert. The `|` marks where the cursor goes.
@@ -103,12 +134,33 @@ mod tests {
         assert_eq!(at_end("/home/me"), None);
     }
 
+    fn formula(from: usize, query: &str) -> Option<Typing> {
+        Some(Typing::Formula { from, query: query.into() })
+    }
+
     #[test]
-    fn recognises_formulas_only_in_math() {
-        assert_eq!(at_end("$\\al"), Some(Typing::Formula { from: 1, query: "al".into() }));
-        assert_eq!(at_end("$$\n\\fra"), Some(Typing::Formula { from: 3, query: "fra".into() }));
-        assert_eq!(at_end("$x$ \\al"), None);
-        assert_eq!(at_end("$$\nx\n$$\n\\al"), None);
+    fn recognises_commands_in_formulas() {
+        assert_eq!(at_end("$\\al"), formula(1, "\\al"));
+        assert_eq!(at_end("$$\n\\fra"), formula(3, "\\fra"));
+        assert_eq!(at_end("$x + /square ro"), formula(5, "square ro"));
+        assert_eq!(typing("$\\al$", 4), formula(1, "\\al"));
+        assert_eq!(at_end("$a/b"), None, "a fraction");
+    }
+
+    #[test]
+    fn recognises_words_in_formulas() {
+        assert_eq!(typing("$2 sum$", 6), Some(Typing::Word { from: 3, query: "sum".into() }));
+        assert_eq!(typing("$ab$", 3), None);
+        assert_eq!(typing("$\\text{sum}$", 10), None, "real words");
+    }
+
+    #[test]
+    fn recognises_formulas_among_words() {
+        assert_eq!(at_end("so /alp"), formula(3, "alp"));
+        assert_eq!(at_end("so \\alp"), formula(3, "\\alp"));
+        assert_eq!(at_end("so /a"), None);
+        assert_eq!(at_end("and/or"), None);
+        assert_eq!(at_end("$x$ /home/me"), None);
     }
 
     #[test]

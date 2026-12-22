@@ -1,0 +1,71 @@
+# Arithmetic
++  plus; add; sum of two
+-  minus; subtract
+\cdot  times (dot); multiply; scalar product; \cdotp; \centerdot
+\times  times (cross); multiply; multiplied by; cross product; Cartesian product
+\div  divided by; division sign; \divsymbol
+\pm  plus or minus
+\mp  minus or plus
+\ast  star; asterisk; convolution
+\star  five-pointed star; star product
+\circ  composition; composed with; ring; after
+\bullet  bullet; thick dot
+\dotplus  plus with a dot
+\divideontimes  divide on times
+# In circles and boxes
+\oplus  circled plus; direct sum; exclusive or; xor
+\ominus  circled minus
+\otimes  circled times; tensor product
+\oslash  circled slash
+\odot  circled dot; elementwise product
+\circledast  circled star
+\circledcirc  circled ring
+\circleddash  circled dash
+\boxplus  boxed plus
+\boxminus  boxed minus
+\boxtimes  boxed times
+\boxdot  boxed dot
+\bigcirc  big circle
+# Joining
+\cup  union; united with
+\cap  intersection; intersected with
+\setminus  without; set minus; difference of sets; \smallsetminus
+\sqcup  disjoint union; square cup
+\sqcap  square cap
+\uplus  union with plus; multiset union
+\Cup  double union; \doublecup
+\Cap  double intersection; \doublecap
+\amalg  amalgamation; coproduct sign
+\wedge  wedge; and; exterior product; \land
+\vee  vee; or; join; \lor
+\curlywedge  curly wedge
+\curlyvee  curly vee
+\barwedge  wedge with a bar; nand
+\veebar  vee with a bar; exclusive or
+\doublebarwedge  wedge with two bars
+\wr  wreath product
+\ltimes  left semidirect product
+\rtimes  right semidirect product
+\leftthreetimes  left three times
+\rightthreetimes  right three times
+\intercal  transpose; matrix transpose; intercal
+\diamond  diamond operator
+\triangleleft  triangle to the left; normal subgroup sign
+\triangleright  triangle to the right
+\bigtriangleup  big triangle up
+\bigtriangledown  big triangle down
+\lhd  left triangle
+\rhd  right triangle
+\unlhd  left triangle with a line
+\unrhd  right triangle with a line
+# More fractions
+\frac{▢}{▢}  fraction; divide; over; quotient
+\dfrac{▢}{▢}  big fraction; display fraction
+\tfrac{▢}{▢}  small fraction; text fraction
+\cfrac{▢}{▢}  continued fraction
+▢/▢  fraction on one line; slash
+\binom{▢}{▢}  binomial coefficient; choose; combinations; n over k
+\dbinom{▢}{▢}  big binomial coefficient
+\tbinom{▢}{▢}  small binomial coefficient
+\splitfrac{▢}{▢}  a long numerator on two lines
+\splitdfrac{▢}{▢}  a long, big numerator on two lines

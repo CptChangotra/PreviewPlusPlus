@@ -1,0 +1,78 @@
+# Marks above and below
+\hat{▢}  hat; unit vector; estimate
+\widehat{▢}  wide hat; angle
+\bar{▢}  bar; mean; average
+\overline{▢}  line above; complex conjugate; closure; repeating decimal
+\underline{▢}  line below; underline
+\vec{▢}  vector; arrow above
+\overrightarrow{▢}  long arrow above; vector between points
+\overleftarrow{▢}  long left arrow above
+\overleftrightarrow{▢}  long arrow both ways above; line through points
+\underrightarrow{▢}  long arrow below
+\underleftarrow{▢}  long left arrow below
+\underleftrightarrow{▢}  long arrow both ways below
+\tilde{▢}  tilde; wave above
+\widetilde{▢}  wide tilde
+\dot{▢}  dot above; derivative by time
+\ddot{▢}  two dots above; umlaut
+\dddot{▢}  three dots above
+\ddddot{▢}  four dots above
+\acute{▢}  acute accent
+\grave{▢}  grave accent
+\check{▢}  check; caron; hacek
+\breve{▢}  breve
+\mathring{▢}  ring above; interior
+\overparen{▢}  arc above
+\underparen{▢}  arc below
+\overset{▢}{▢}  something above something
+\underset{▢}{▢}  something below something
+\overunderset{▢}{▢}{▢}  above and below something
+# Styles
+\mathbb{▢}  double struck letters; blackboard bold; number sets
+\mathbf{▢}  bold letters; matrix name; vector name
+\boldsymbol{▢}  bold symbols; bold Greek; \pmb
+\mathcal{▢}  calligraphic letters; script
+\mathscr{▢}  curly script letters
+\mathfrak{▢}  old German letters; Fraktur; gothic; Lie algebra
+\mathrm{▢}  upright letters; roman; units
+\mathit{▢}  italic letters
+\mathsf{▢}  letters without serifs
+\mathtt{▢}  typewriter letters; code
+\mathbfit{▢}  bold italic letters
+\mathbfcal{▢}  bold calligraphic letters
+\mathbffrak{▢}  bold old German letters
+\mathbfsf{▢}  bold letters without serifs
+# Words
+\text{▢}  words; plain text; sentence  => \text{Words}
+\textbf{▢}  bold words  => \textbf{Words}
+\textit{▢}  italic words  => \textit{Words}
+\text{ if }  the word if
+\text{ and }  the word and
+\text{ or }  the word or
+\text{ otherwise}  the word otherwise; else
+\text{ for all }  the words for all
+\text{ where }  the word where
+# Highlight
+\boxed{▢}  box around; frame; result
+\cancel{▢}  cross out; strike through
+\bcancel{▢}  cross out the other way
+\xcancel{▢}  cross out with an X
+\cancelto{▢}{▢}  cross out and write a new value; goes to
+\textcolor{red}{▢}  red
+\textcolor{blue}{▢}  blue
+\textcolor{green}{▢}  green
+\textcolor{▢}{▢}  any colour; color
+\colorbox{yellow}{$▢$}  yellow background; marker; highlighter
+# Special letters
+\ell  script l; length
+\hbar  h bar; reduced Planck constant; \hslash
+\Re  real part; \mathfrak{R}
+\Im  imaginary part
+\imath  i without a dot
+\jmath  j without a dot
+\wp  Weierstrass p
+\eth  eth
+\Bbbk  double struck k; field
+\Finv  turned F
+\Game  turned G
+\mho  mho; siemens

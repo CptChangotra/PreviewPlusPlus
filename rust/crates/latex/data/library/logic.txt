@@ -1,0 +1,55 @@
+# Statements
+\forall  for all; for every; for each; for any
+\exists  there exists; there is; exists
+\nexists  there is no; does not exist
+\neg  not; negation; \lnot
+\land  and; conjunction
+\lor  or; disjunction
+\oplus  exclusive or; xor; either or
+\implies  implies; it follows; if then; so
+\impliedby  is implied by; follows from
+\iff  if and only if; equivalent; exactly when
+\therefore  therefore; hence; thus
+\because  because; since
+\top  true; tautology; top
+\bot  false; contradiction; bottom
+\vdash  proves; derivable; turnstile
+\dashv  left tack; adjoint
+\models  models; satisfies; entails
+\vDash  semantically entails; true in
+\Vdash  forces
+\Vvdash  triple turnstile
+\nvdash  does not prove
+\nvDash  does not entail
+\nVdash  does not force
+\nVDash  negated double turnstile
+\blacksquare  end of proof; black square; qed
+\Box  necessarily; box; \square
+\Diamond  possibly; diamond; \lozenge
+# Sets
+\emptyset  empty set; nothing
+\varnothing  empty set (round)
+\in  element of; belongs to; member of
+\notin  not an element of; not in
+\subseteq  subset or equal; contained in
+\cup  union
+\cap  intersection; intersected with
+\setminus  without; set minus
+\complement  complement
+\left\{ ▢ \mid ▢ \right\}  set of all with a property; set builder; such that
+\left\{ ▢ \right\}  set of; curly brackets
+\mathcal{P}\left( ▢ \right)  power set; all subsets
+\left\lvert ▢ \right\rvert  size of a set; cardinality
+# Number sets
+\mathbb{N}  natural numbers; naturals; counting numbers
+\mathbb{Z}  integers; whole numbers
+\mathbb{Q}  rational numbers; rationals; fractions
+\mathbb{R}  real numbers; reals
+\mathbb{C}  complex numbers
+\mathbb{P}  prime numbers; probability; projective space
+\mathbb{K}  any field
+\mathbb{F}_{▢}  finite field
+\mathbb{R}^{▢}  real space; n dimensional space
+# Proof trees
+\begin{prooftree} \AxiomC{▢} \UnaryInfC{▢} \end{prooftree}  proof tree with one premise; inference rule  => \dfrac{▢}{▢}
+\begin{prooftree} \AxiomC{▢} \AxiomC{▢} \BinaryInfC{▢} \end{prooftree}  proof tree with two premises; modus ponens  => \dfrac{▢\quad▢}{▢}

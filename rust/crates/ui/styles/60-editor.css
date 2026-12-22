@@ -36,6 +36,11 @@
   color: var(--ink);
 }
 
+.letter-button.active {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
 .save-status {
   padding: 0 6px;
   color: var(--muted);
@@ -103,9 +108,4 @@
   font-size: 0.85em;
   line-height: calc(1lh / 0.85);
   text-align: end;
-}
-
-.completion {
-  width: 320px;
-  padding: 4px;
 }

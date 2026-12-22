@@ -2,15 +2,16 @@ use crate::{commands::Command, pdf::Tool, state::use_app, widgets::Dialog};
 use leptos::prelude::*;
 
 /// Shortcuts that belong to one place and are handled there.
-const IN_NOTES: [(&str, &str); 6] = [
+const IN_NOTES: &[(&str, &str)] = &[
     ("Ctrl+B", "Bold"),
     ("Ctrl+I", "Italic"),
     ("Ctrl+K", "Link"),
     ("[[", "Link to another document"),
-    ("/", "Insert a block"),
-    ("Tab", "Indent"),
+    ("/", "Insert a block or a formula"),
+    ("Tab", "Indent, or go to the next box of a formula"),
+    ("Shift+Tab", "Go to the box before"),
 ];
-const IN_PDFS: [(&str, &str); 6] = [
+const IN_PDFS: &[(&str, &str)] = &[
     ("Ctrl+F", "Find in this PDF"),
     ("Ctrl+Z", "Undo"),
     ("Ctrl+Shift+Z", "Redo"),
@@ -23,7 +24,9 @@ const IN_PDFS: [(&str, &str); 6] = [
 pub fn Shortcuts() -> impl IntoView {
     let app = use_app();
     let everywhere = Command::ALL.map(|command| (command.keys().label(), command.label().to_owned()));
-    let own = |rows: [(&str, &str); 6]| rows.map(|(keys, label)| (keys.to_owned(), label.to_owned()));
+    let own = |rows: &[(&str, &str)]| {
+        rows.iter().map(|(keys, label)| ((*keys).to_owned(), (*label).to_owned())).collect::<Vec<_>>()
+    };
     let tools = Tool::ALL.into_iter().map(|tool| (tool.key().to_uppercase(), tool.label().to_owned()));
     let pdfs = own(IN_PDFS).into_iter().chain(tools).collect::<Vec<_>>();
     view! {
@@ -32,7 +35,7 @@ pub fn Shortcuts() -> impl IntoView {
             <div class="shortcut-columns">
                 <ShortcutTable title="Everywhere" rows=everywhere.to_vec() />
                 <ShortcutTable title="In PDFs" rows=pdfs />
-                <ShortcutTable title="In notes" rows=own(IN_NOTES).to_vec() />
+                <ShortcutTable title="In notes" rows=own(IN_NOTES) />
             </div>
         </Dialog>
     }

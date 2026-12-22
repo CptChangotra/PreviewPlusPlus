@@ -1,6 +1,7 @@
 use super::{
     document::NoteDocument,
     editor::{Editor, EditorView},
+    math::{Library, ProblemBar},
     preview::{Preview, go_to_heading, scroll_to},
     toolbar::{Problems, Toolbar},
 };
@@ -49,6 +50,9 @@ pub fn NoteView(pane: Uuid) -> impl IntoView {
         <div class="note">
             {is_note.then(|| view! { <Toolbar document editor mode /> })}
             <Problems document />
+            <Show when=move || is_note && mode.get() != MarkdownMode::Read && app.settings.with(|settings| settings.formula_library)>
+                <Library editor />
+            </Show>
             <div class="note-halves" class:both=move || mode.get() == MarkdownMode::Split>
                 <div class="writing" class:hidden=move || mode.get() == MarkdownMode::Read node_ref=writing on:scroll=follow>
                     <EditorView editor />
@@ -59,6 +63,9 @@ pub fn NoteView(pane: Uuid) -> impl IntoView {
                     </div>
                 })}
             </div>
+            <Show when=move || is_note && mode.get() != MarkdownMode::Read>
+                <ProblemBar editor />
+            </Show>
         </div>
     }
     .into_any()

@@ -5,3 +5,5 @@
 # Yours to fill. Only the first note belongs to the project.
 /documents/*
 !/documents/Welcome.md
+# Made by the example `verdicts`
+/crates/latex/data/verdicts.json

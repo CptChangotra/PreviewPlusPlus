@@ -7,6 +7,7 @@ default-members = [
     "crates/cli",
     "crates/epub",
     "crates/highlight",
+    "crates/latex",
     "crates/library",
     "crates/links",
     "crates/markdown",
@@ -18,7 +19,7 @@ default-members = [
 ]
 
 [workspace.package]
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 rust-version = "1.92"
 license = "GPL-3.0-or-later"
@@ -28,6 +29,7 @@ publish = false
 # Our own crates
 model = { path = "crates/model" }
 highlight = { path = "crates/highlight" }
+latex = { path = "crates/latex" }
 storage = { path = "crates/storage" }
 library = { path = "crates/library" }
 links = { path = "crates/links" }
@@ -73,6 +75,10 @@ tokio = { version = "1", features = ["fs", "macros", "net", "rt-multi-thread", "
 # Backtraces keep their line numbers, and builds link much faster.
 [profile.dev]
 debug = "line-tables-only"
+
+# Its tests try some hundred thousand broken formulas.
+[profile.dev.package.latex]
+opt-level = 2
 
 [profile.release]
 lto = "thin"

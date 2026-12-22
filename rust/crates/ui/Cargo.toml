@@ -9,6 +9,7 @@ publish.workspace = true
 
 [dependencies]
 highlight.workspace = true
+latex.workspace = true
 model.workspace = true
 serde.workspace = true
 serde_json.workspace = true
@@ -28,7 +29,7 @@ features = [
     "Blob", "BlobPropertyBag", "CanvasRenderingContext2d", "Clipboard", "ClipboardEvent", "CssStyleDeclaration",
     "DataTransfer", "DataTransferItem", "DataTransferItemList", "Document", "DomRect", "DragEvent", "Element",
     "File", "FileList", "FileReader", "HtmlAnchorElement", "HtmlCanvasElement", "HtmlDocument", "HtmlElement", "HtmlIFrameElement",
-    "HtmlImageElement", "HtmlInputElement", "HtmlTextAreaElement", "IntersectionObserver", "IntersectionObserverEntry",
+    "HtmlImageElement", "HtmlInputElement", "InputEvent", "HtmlTextAreaElement", "IntersectionObserver", "IntersectionObserverEntry",
     "IntersectionObserverInit", "KeyboardEvent", "Location", "MediaQueryList", "MouseEvent", "Navigator", "Node", "NodeList",
     "PointerEvent", "ResizeObserver", "ResizeObserverEntry", "ScrollBehavior", "ScrollIntoViewOptions", "ScrollLogicalPosition",
     "ScrollToOptions", "Selection", "Storage", "TextMetrics", "Url", "WheelEvent", "Window",

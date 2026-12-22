@@ -5,6 +5,7 @@ use crate::{
     browser::{Debounce, on_leave},
     state::App,
 };
+use latex::generate::with_boxes;
 use leptos::{prelude::*, task::spawn_local};
 use model::{
     app::{ApiError, ErrorCode},
@@ -23,6 +24,8 @@ pub struct NoteDocument {
     pub project: Project,
     pub path: Memo<String>,
     pub text: RwSignal<String>,
+    /// Where the user is writing. `None` while they are not.
+    pub cursor: RwSignal<Option<usize>>,
     /// Counts how often the text was replaced from outside the editor.
     pub replaced: RwSignal<u32>,
     pub status: RwSignal<Status>,
@@ -61,6 +64,7 @@ impl NoteDocument {
             project,
             path,
             text: RwSignal::new(String::new()),
+            cursor: RwSignal::new(None),
             replaced: RwSignal::new(0),
             status: RwSignal::new(Status::Loading),
             rendered: RwSignal::new(RenderedNote::default()),
@@ -185,14 +189,20 @@ impl NoteDocument {
         if self.kind != DocumentKind::Markdown {
             return;
         }
+        // The formula that is being written shows what is still empty.
+        let shown = Memo::new(move |_| {
+            let cursor = self.cursor.get();
+            self.text
+                .with(|text| cursor.and_then(|at| with_boxes(text, at.min(text.len()))).unwrap_or_else(|| text.clone()))
+        });
         Effect::new(move || {
-            let request = RenderRequest { path: self.path.get(), text: self.text.get() };
+            let request = RenderRequest { path: self.path.get(), text: shown.get() };
             // Links may lead somewhere now, or no longer.
             self.app.tree.track();
             self.render_pause.run(move || {
                 spawn_local(async move {
                     let result = self.project.render(&request).await;
-                    if self.text.try_with_untracked(|text| *text == request.text) != Some(true) {
+                    if shown.try_with_untracked(|text| *text == request.text) != Some(true) {
                         return;
                     }
                     match result {

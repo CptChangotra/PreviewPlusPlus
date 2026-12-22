@@ -8,6 +8,10 @@ pub struct Settings {
     pub theme: Theme,
     pub editor_font_size: u8,
     pub line_numbers: bool,
+    /// Shows the symbols and forms for formulas above notes.
+    pub formula_library: bool,
+    /// Marks mistakes in formulas.
+    pub check_formulas: bool,
     /// New PDF tabs start with dark pages.
     pub dark_pdf_pages: bool,
     /// Lets notes load pictures from the internet. Off keeps rendering fully offline.
@@ -22,6 +26,8 @@ impl Default for Settings {
             theme: Theme::System,
             editor_font_size: 15,
             line_numbers: false,
+            formula_library: false,
+            check_formulas: true,
             dark_pdf_pages: false,
             remote_images: false,
             ask_enabled: true,

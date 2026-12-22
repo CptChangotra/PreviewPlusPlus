@@ -8,4 +8,4 @@ mod menu;
 pub use button::IconButton;
 pub use dialog::Dialog;
 pub use icon::{Glyph, Icon};
-pub use menu::{Menu, MenuItem, MenuLine, PopupAt};
+pub use menu::{Menu, MenuItem, MenuLine, Popup, PopupAt};

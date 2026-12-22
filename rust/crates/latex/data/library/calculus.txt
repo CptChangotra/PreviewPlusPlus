@@ -1,0 +1,56 @@
+# Integrals
+\int  integral; antiderivative; indefinite integral; \intop
+\int_{▢}^{▢}  integral with limits; definite integral; area under; integrate
+\int_{-\infty}^{\infty}  integral over everything; from minus infinity to infinity
+\iint  double integral
+\iint_{▢}  double integral over a region
+\iiint  triple integral
+\iiint_{▢}  triple integral over a volume
+\iiiint  fourfold integral
+\idotsint  many integrals
+\oint  closed integral; contour integral; line integral
+\oint_{▢}  closed integral along a curve
+\smallint  small integral
+\,dx  dx; differential; with respect to x  => dx
+\left. ▢ \right|_{▢}^{▢}  evaluated between; evaluated at
+# Derivatives
+\frac{d}{dx}  derivative; differentiate; d by dx
+\frac{d▢}{d▢}  derivative of something
+\frac{d^{2}}{dx^{2}}  second derivative
+\frac{d^{▢}▢}{d▢^{▢}}  nth derivative; higher derivative
+\frac{\partial}{\partial x}  partial derivative
+\frac{\partial ▢}{\partial ▢}  partial derivative of something
+\frac{\partial^{2} ▢}{\partial ▢^{2}}  second partial derivative
+▢'  derivative (dash); prime; f prime
+▢''  second derivative (dashes); double prime
+\dot{▢}  derivative by time; dot above
+\ddot{▢}  second derivative by time; acceleration
+\partial  partial d; curly d; boundary
+\nabla  nabla; gradient; del
+\nabla \cdot ▢  divergence
+\nabla \times ▢  curl; rotation
+\nabla^{2}  Laplace operator; Laplacian
+# Sums and products
+\sum  sum; add up; sigma
+\sum_{▢}  sum over
+\sum_{▢}^{▢}  sum with limits; summation
+\sum_{n=0}^{\infty}  infinite series; sum to infinity
+\sideset{_{▢}^{▢}}{_{▢}^{▢}}\sum  sum with something at each corner
+\prod  product; multiply all
+\prod_{▢}^{▢}  product with limits
+\coprod  coproduct
+\coprod_{▢}^{▢}  coproduct with limits
+# Large operators
+\bigcup_{▢}^{▢}  union of many sets
+\bigcup  big union
+\bigcap_{▢}^{▢}  intersection of many sets
+\bigcap  big intersection
+\bigsqcup  big disjoint union; big square cup
+\biguplus  big union with plus; multiset union
+\bigvee  big or; disjunction of many
+\bigwedge  big and; conjunction of many
+\bigoplus  direct sum of many
+\bigotimes  tensor product of many
+\bigodot  big circled dot
+\bigtimes  Cartesian product of many
+\substack{▢ \\ ▢}  two lines below a sum; stacked conditions

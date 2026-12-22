@@ -1,0 +1,66 @@
+# What the parts of a command are called, and what may be in them. Commands that are not here take formulas.
+#
+#   names = part part:type [optional part:type]
+#
+# Types: formula (when nothing is given), words, lines, length, color, bracket, columns, number, raw
+
+frac dfrac tfrac binom dbinom tbinom = top bottom
+cfrac = [position:raw] top bottom
+sqrt = [degree] inside
+overset stackrel stackbin = upper base
+underset = lower base
+overunderset = upper lower base
+prescript = upper lower base
+sideset = left right operator
+cancelto = value crossed_out
+genfrac = left:bracket right:bracket line:raw size:raw top bottom
+splitfrac splitdfrac = first_line second_line
+
+text textrm textbf textit textsf texttt textup textnormal textclap textllap textrlap mbox hbox fbox = words:words
+framebox = [width:raw] [position:raw] words:words
+tag = label:words
+
+color = [model:raw] color:color
+textcolor = [model:raw] color:color formula
+colorbox = [model:raw] color:color words:words
+fcolorbox = [model:raw] border_color:color color:color words:words
+cellcolor rowcolor = color:color
+columncolor = color:color
+definecolor = name:raw model:raw value:raw
+
+substack crampedsubstack matrix pmatrix cases array displaylines eqalign eqalignno leqalignno = lines:lines
+
+hspace hskip kern mkern mskip mspace minCDarrowwidth minCDarrowheight = width:length
+raise lower moveleft moveright = distance:length content
+rule = [shift:length] width:length height:length
+Rule Space = width:length height:length depth:length
+
+big Big bigg Bigg bigl Bigl biggl Biggl bigr Bigr biggr Biggr bigm Bigm biggm Biggm = bracket:bracket
+
+xrightarrow xleftarrow xleftrightarrow xRightarrow xLeftarrow xLeftrightarrow xmapsto = [below] above
+xhookrightarrow xhookleftarrow xtwoheadrightarrow xtwoheadleftarrow xtofrom xlongequal = [below] above
+xrightharpoonup xrightharpoondown xleftharpoonup xleftharpoondown = [below] above
+xrightleftharpoons xleftrightharpoons xRightleftharpoons xLeftrightharpoons = [below] above
+overbracket underbracket = [line:raw] [height:raw] content
+smash = [side:raw] content
+bbox = [style:raw] content
+enclose = shapes:raw [style:raw] content
+mathmakebox = [width:raw] [position:raw] content
+xmathstrut = [depth:raw] height:raw
+
+ce = substance:raw
+pu = quantity:raw
+unicode = [font:raw] number:raw
+label ref eqref refeq = name:raw
+href class style cssId = value:raw content
+texttip = content tip:raw
+mathtip = content tip
+newtagform renewtagform = name:raw left:raw right:raw
+usetagform = name:raw
+require = name:raw
+skew = amount:raw accent content
+vdotswithin shortvdotswithin Aboxed shoveleft shoveright = content
+
+AxiomC UnaryInfC BinaryInfC TrinaryInfC QuaternaryInfC QuinaryInfC = statement:words
+AXC UIC BIC TIC = statement:words
+RightLabel LeftLabel RL LL = label:words

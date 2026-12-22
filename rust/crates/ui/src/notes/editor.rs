@@ -7,6 +7,7 @@ use super::{
     completion::{Completion, CompletionList},
     document::NoteDocument,
     editing::{self, Change},
+    math::{Math, SizePicker},
     offsets::{to_bytes, to_units},
 };
 use crate::browser;
@@ -28,11 +29,21 @@ pub struct Editor {
     /// The layer of coloured letters.
     pub layer: NodeRef<html::Div>,
     pub completion: Completion,
+    pub math: Math,
+    /// While the app itself types something.
+    is_applying: StoredValue<bool>,
 }
 
 impl Editor {
     pub fn new(document: NoteDocument) -> Self {
-        Self { document, field: NodeRef::new(), layer: NodeRef::new(), completion: Completion::new() }
+        Self {
+            document,
+            field: NodeRef::new(),
+            layer: NodeRef::new(),
+            completion: Completion::new(),
+            math: Math::new(document),
+            is_applying: StoredValue::new(false),
+        }
     }
 
     /// The selection in bytes.
@@ -45,17 +56,42 @@ impl Editor {
 
     /// Goes through the browser, so that its undo covers the change.
     pub fn apply(self, change: Change) {
-        let Some(field) = self.field.get_untracked() else { return };
-        let select = |range: &Range<usize>| {
-            self.document.text.with_untracked(|text| {
-                let limit = |position: usize| to_units(text, position.min(text.len()));
-                let _ = field.set_selection_range(limit(range.start), limit(range.end));
-            });
-        };
-        let _ = field.focus();
-        select(&change.range);
+        self.focus();
+        self.select(change.range);
+        self.is_applying.set_value(true);
         browser::type_text(&change.text);
-        select(&change.selection);
+        self.is_applying.set_value(false);
+        self.select(change.selection);
+    }
+
+    pub fn focus(self) {
+        if let Some(field) = self.field.get_untracked() {
+            let _ = field.focus();
+        }
+    }
+
+    pub fn select(self, range: Range<usize>) {
+        let Some(field) = self.field.get_untracked() else { return };
+        self.document.text.with_untracked(|text| {
+            let limit = |position: usize| to_units(text, position.min(text.len()));
+            let _ = field.set_selection_range(limit(range.start), limit(range.end));
+        });
+        self.moved();
+    }
+
+    /// Selects a place in the text and scrolls to it.
+    pub fn show(self, range: Range<usize>) {
+        let line = self.document.text.with_untracked(|text| text[..range.start.min(text.len())].matches('\n').count());
+        self.go_to_line(line);
+        self.select(range);
+    }
+
+    /// Called whenever the cursor may be somewhere else.
+    fn moved(self) {
+        let cursor = Some(self.selection().end);
+        if self.document.cursor.get_untracked() != cursor {
+            self.document.cursor.set(cursor);
+        }
     }
 
     /// Applies one of the functions in [`editing`] to the current text and selection.
@@ -83,6 +119,9 @@ impl Editor {
         }
         let ctrl = event.ctrl_key() || event.meta_key();
         let is_note = self.document.kind == DocumentKind::Markdown;
+        if is_note && self.formula_key(event) {
+            return true;
+        }
         match event.key().to_lowercase().as_str() {
             "tab" if !ctrl && !event.alt_key() => {
                 let is_back = event.shift_key();
@@ -146,13 +185,24 @@ pub fn EditorView(editor: Editor) -> impl IntoView {
     });
     let colored = move || {
         document.text.with(|text| {
-            let lines = to_html_lines(text, &colors(document.kind, text));
+            let lines = editor.math.marks.with(|marks| to_html_lines(text, &colors(document.kind, text), marks));
             lines.into_iter().map(|line| format!("<div class=\"line\">{line}</div>")).collect::<String>()
         })
     };
     let on_input = move |event| {
         document.typed(event_target_value(&event));
+        editor.math.typed();
+        editor.moved();
         editor.completion.look(editor);
+    };
+    let on_before_input = move |event: web_sys::InputEvent| {
+        let is_typed = event.input_type() == "insertText" && !editor.is_applying.get_value();
+        if is_typed
+            && document.kind == DocumentKind::Markdown
+            && editor.formula_input(&event.data().unwrap_or_default())
+        {
+            event.prevent_default();
+        }
     };
     let on_paste = move |event: ev::ClipboardEvent| {
         let files = files_in(event.clipboard_data());
@@ -182,14 +232,24 @@ pub fn EditorView(editor: Editor) -> impl IntoView {
                 spellcheck=(document.kind == DocumentKind::Markdown).to_string()
                 autocapitalize="off"
                 node_ref=editor.field
+                on:beforeinput=on_before_input
                 on:input=on_input
                 on:keydown=move |event| if editor.key(&event) { event.prevent_default() }
-                on:click=move |_| editor.completion.look(editor)
-                on:blur=move |_| editor.completion.close()
+                on:keyup=move |_| editor.moved()
+                on:focus=move |_| editor.moved()
+                on:click=move |_| {
+                    editor.moved();
+                    editor.completion.look_after_click(editor);
+                }
+                on:blur=move |_| {
+                    editor.completion.close();
+                    document.cursor.set(None);
+                }
                 on:paste=on_paste
                 on:drop=on_drop
             ></textarea>
         </div>
         <CompletionList editor />
+        <SizePicker editor />
     }
 }

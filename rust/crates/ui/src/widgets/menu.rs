@@ -6,7 +6,7 @@ pub type PopupAt = RwSignal<Option<(f64, f64)>>;
 
 /// Something that floats at a point and closes on the next click elsewhere.
 #[component]
-fn Popup(at: PopupAt, #[prop(optional, into)] class: String, children: ChildrenFn) -> impl IntoView {
+pub fn Popup(at: PopupAt, #[prop(optional, into)] class: String, children: ChildrenFn) -> impl IntoView {
     let children = StoredValue::new(children);
     let class = StoredValue::new(class);
     view! {

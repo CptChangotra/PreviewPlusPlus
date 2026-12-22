@@ -13,6 +13,7 @@ pub fn Toolbar(document: NoteDocument, editor: Editor, mode: Memo<MarkdownMode>)
     let line_start = move |prefix: &'static str| {
         editor.edit(move |text, selection| editing::toggle_prefix(text, selection.start, prefix))
     };
+    let has_library = move || document.app.settings.with(|settings| settings.formula_library);
     view! {
         <div class="toolbar" role="toolbar" aria-label="Note tools">
             <div class="segmented">
@@ -30,7 +31,15 @@ pub fn Toolbar(document: NoteDocument, editor: Editor, mode: Memo<MarkdownMode>)
                 <button type="button" class="letter-button" title="Bold (Ctrl+B)" on:click=move |_| editor.edit(|text, selection| editing::toggle_around(text, selection, "**"))><b>"B"</b></button>
                 <button type="button" class="letter-button" title="Italic (Ctrl+I)" on:click=move |_| editor.edit(|text, selection| editing::toggle_around(text, selection, "*"))><i>"I"</i></button>
                 <button type="button" class="letter-button" title="Heading" on:click=move |_| line_start("## ")>"H"</button>
-                <button type="button" class="letter-button" title="Formula" on:click=move |_| editor.edit(|text, selection| editing::toggle_around(text, selection, "$"))>"∑"</button>
+                <button
+                    type="button"
+                    class="letter-button"
+                    class:active=has_library
+                    title="Formulas and symbols"
+                    aria-pressed=move || has_library().to_string()
+                    on:mousedown=|event| event.prevent_default()
+                    on:click=move |_| document.app.change_settings(|settings| settings.formula_library = !settings.formula_library)
+                >"∑"</button>
                 <IconButton glyph=Glyph::List label="List" press=move |_| line_start("- ") />
                 <IconButton glyph=Glyph::Check label="Task" press=move |_| line_start("- [ ] ") />
                 <IconButton glyph=Glyph::Link label="Link (Ctrl+K)" press=move |_| editor.edit(editing::link) />

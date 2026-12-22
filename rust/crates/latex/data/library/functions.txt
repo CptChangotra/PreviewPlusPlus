@@ -1,0 +1,68 @@
+# Angles
+\sin  sine
+\cos  cosine
+\tan  tangent
+\cot  cotangent
+\sec  secant
+\csc  cosecant
+\arcsin  arcsine; inverse sine
+\arccos  arccosine; inverse cosine
+\arctan  arctangent; inverse tangent
+\sin^{2}  sine squared
+\cos^{2}  cosine squared
+\sinh  hyperbolic sine
+\cosh  hyperbolic cosine
+\tanh  hyperbolic tangent
+\coth  hyperbolic cotangent
+# Logarithms and powers
+\ln  natural logarithm; logarithm
+\log  logarithm
+\log_{▢}  logarithm with base; log base
+\lg  logarithm to base 2 or 10
+\exp  exponential function
+e^{▢}  e to the power of; exponential
+# Largest and smallest
+\max  maximum; largest
+\max_{▢}  maximum over
+\min  minimum; smallest
+\min_{▢}  minimum over
+\sup  supremum; least upper bound
+\inf  infimum; greatest lower bound
+\operatorname*{arg\,max}_{▢}  argument of the maximum; argmax
+\operatorname*{arg\,min}_{▢}  argument of the minimum; argmin
+# Limits
+\lim  limit
+\lim_{▢ \to ▢}  limit towards; approaches
+\lim_{▢ \to \infty}  limit to infinity
+\lim_{▢ \to 0^{+}}  limit from the right; from above
+\lim_{▢ \to 0^{-}}  limit from the left; from below
+\limsup  upper limit; limit superior
+\liminf  lower limit; limit inferior
+\varlimsup  upper limit (with a bar)
+\varliminf  lower limit (with a bar)
+\injlim  inductive limit; direct limit
+\projlim  projective limit; inverse limit
+\varinjlim  inductive limit (with an arrow)
+\varprojlim  projective limit (with an arrow)
+# Algebra and chance
+\det  determinant
+\dim  dimension
+\ker  kernel; null space
+\hom  homomorphisms
+\deg  degree of a polynomial
+\arg  argument of a complex number; phase
+\gcd  greatest common divisor
+\operatorname{lcm}  least common multiple
+\operatorname{rank}  rank of a matrix
+\operatorname{tr}  trace of a matrix
+\operatorname{span}  span of vectors
+\operatorname{sgn}  sign function; signum
+\Pr  probability
+\operatorname{E}  expected value; expectation
+\operatorname{Var}  variance
+\operatorname{Cov}  covariance
+\operatorname{▢}  your own function; function name; operator name
+\bmod  remainder; modulo; mod
+\pmod{▢}  modulo in brackets; congruent modulo
+\mod{▢}  modulo without brackets
+\pod{▢}  modulus in brackets, without the word

@@ -33,6 +33,7 @@ Each has one job. Arrows only point downwards: nothing in a lower row knows abou
 | Foundations | `library` | the files: safe paths, tree, saving, trash, watching |
 | | `storage` | SQLite: workspaces, tabs, tags, settings |
 | | `highlight` | colours source text |
+| | `latex` | the library of symbols, puts them into notes, and checks formulas |
 | | `model` | the types that server and interface exchange |
 
 `xtask` builds the interface and collects the licenses of the libraries. `packaging` holds the Fedora package.
@@ -53,6 +54,25 @@ Each has one job. Arrows only point downwards: nothing in a lower row knows abou
 
 `styles` has one numbered file per part as well. They are joined in that order. `vendor` contains
 MathJax and Mermaid, so that notes look the same offline.
+
+## Formulas
+
+`crates/latex` knows LaTeX and nothing about the interface. It works on the text of a note:
+
+| Folder | Job |
+| :--- | :--- |
+| `library` | the symbols one can choose from, and the search |
+| `generate` | puts a symbol where the cursor is, with braces, dollar signs and boxes where they are needed |
+| `read` | goes through a formula like a compiler, checks every part against its type, and says what is wrong |
+| `knowledge` | which commands and tables there are, and which parts they take |
+
+What it knows is in text files in `data`, so a symbol can be added without knowing Rust: one line in
+`data/library`, written as `library/item.rs` explains. `ui/src/notes/math` shows all of it: panel,
+boxes and messages.
+
+The checker has to agree with MathJax, which draws the formulas. `data/compare.html` gives thousands
+of correct and broken ones to both and lists where they differ. Use it after changing `read` or
+updating MathJax.
 
 ## Rules that must hold
 

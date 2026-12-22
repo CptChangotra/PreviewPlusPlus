@@ -1,0 +1,300 @@
+/* Help with formulas: the list at the cursor, the library, marks in the text and what they mean. */
+
+/* `list.rs` has the same limit. */
+.completion {
+  width: 370px;
+  max-width: min(370px, 94vw);
+  max-height: 330px;
+  padding: 4px;
+}
+
+.completion .choice {
+  align-items: center;
+}
+
+.completion .choice-detail {
+  font-family: var(--mono);
+  font-size: 11.5px;
+  text-align: end;
+}
+
+.choice-picture {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 58px;
+  height: 34px;
+  font-size: 12px;
+}
+
+.choice-picture svg {
+  max-width: 58px;
+  max-height: 32px;
+}
+
+/* The library */
+
+.library {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  max-height: min(250px, 45vh);
+  border-bottom: 1px solid var(--line);
+  background: var(--panel);
+}
+
+.library-head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px 0;
+}
+
+.library-tabs {
+  display: flex;
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: auto hidden;
+  scrollbar-width: none;
+}
+
+.library-tab {
+  display: grid;
+  flex: 1 0 auto;
+  place-items: center;
+  min-width: 46px;
+  max-width: 84px;
+  height: 34px;
+  padding: 0 8px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: 6px 6px 0 0;
+  background: none;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.library-tab:hover {
+  background: var(--shade);
+  color: var(--ink);
+}
+
+.library-tab.active {
+  border-bottom-color: var(--accent);
+  color: var(--accent);
+}
+
+.library-search {
+  flex: 0 1 250px;
+  min-width: 120px;
+}
+
+.library-body {
+  overflow: auto;
+  padding: 2px 10px 10px;
+}
+
+.library-title {
+  margin: 8px 0 4px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.library-items {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.library-item {
+  display: grid;
+  place-items: center;
+  min-width: 42px;
+  min-height: 38px;
+  padding: 3px 7px;
+  border-color: var(--line);
+  background: var(--paper);
+  font-size: 14px;
+}
+
+.library-item:hover,
+.library-item:focus-visible {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.library-items.named .library-item {
+  display: flex;
+  gap: 9px;
+}
+
+.library-name {
+  color: var(--muted);
+  font-size: 12.5px;
+}
+
+.library-empty {
+  padding: 14px 4px;
+  color: var(--muted);
+}
+
+/* What is to be filled in */
+.empty-box {
+  fill: var(--accent);
+  stroke: var(--accent);
+}
+
+/* The button or row is what is clicked. */
+[data-latex] mjx-container {
+  pointer-events: none;
+}
+
+/* What cannot be drawn. The editor says why. */
+.note g[data-mml-node="merror"] > rect[data-background] {
+  fill: color-mix(in oklab, var(--danger) 16%, transparent);
+}
+
+.note g[data-mml-node="merror"] > g,
+.note g[data-mml-node="mtext"][fill="red"] {
+  fill: var(--danger);
+  stroke: none;
+}
+
+/* The size of a table */
+
+.table-size {
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  padding: 10px;
+}
+
+.table-cells {
+  display: grid;
+  gap: 3px;
+  outline: none;
+}
+
+.table-cell {
+  width: 20px;
+  height: 20px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.table-cell.wide {
+  width: 120px;
+}
+
+.table-cell.chosen {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.table-size-label {
+  color: var(--muted);
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Marks in the text. None of them may change the width of a letter. */
+
+.math-box {
+  border-radius: 3px;
+  background: var(--accent-soft);
+  box-shadow: 0 0 0 1px var(--accent);
+  color: transparent;
+}
+
+/* The tint tells them from the browser's own marks for spelling. */
+.math-error,
+.math-hint {
+  border-radius: 3px;
+  background: color-mix(in oklab, var(--danger) 24%, transparent);
+  text-decoration: underline wavy var(--danger) 1.2px;
+  text-decoration-skip-ink: none;
+  text-underline-offset: 3px;
+}
+
+.math-hint {
+  background: color-mix(in oklab, var(--hl-amber) 20%, transparent);
+  text-decoration-color: var(--hl-amber);
+}
+
+/* What is wrong, on top of the lower edge, so that nothing jumps when it appears. */
+
+.note {
+  position: relative;
+}
+
+.writing {
+  scroll-padding-bottom: 70px;
+}
+
+.problem-bar {
+  position: absolute;
+  z-index: 1;
+  bottom: 12px;
+  left: 12px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: calc(100% - 24px);
+  padding: 6px 8px 6px 12px;
+  border: 1px solid color-mix(in oklab, var(--danger) 45%, var(--line));
+  border-inline-start: 4px solid var(--danger);
+  border-radius: 9px;
+  background: var(--paper);
+  box-shadow: var(--shadow);
+}
+
+.problem-bar.hint {
+  border-color: color-mix(in oklab, var(--hl-amber) 45%, var(--line));
+  border-inline-start-color: var(--hl-amber);
+}
+
+.problem-text {
+  flex: 1 1 auto;
+  padding: 2px 0;
+  border: 0;
+  background: none;
+  text-align: start;
+}
+
+.problem-bar .primary {
+  flex: none;
+  white-space: nowrap;
+}
+
+.problem-steps {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  color: var(--muted);
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.problem-steps button {
+  width: 24px;
+  height: 24px;
+  padding: 0;
+}
+
+@media (width < 760px) {
+  .library-head {
+    flex-wrap: wrap;
+  }
+
+  .library-search {
+    flex: 1 1 200px;
+  }
+
+  .problem-bar {
+    flex-wrap: wrap;
+  }
+}

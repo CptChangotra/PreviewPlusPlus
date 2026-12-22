@@ -1,0 +1,163 @@
+# Equal and alike
+=  equals; is equal to; same
+\neq  not equal; unequal; different from; \ne
+\equiv  identical; defined as; congruent modulo
+\approx  approximately; about; roughly; almost equal; \thickapprox
+\approxeq  approximately or equal
+\cong  congruent; isomorphic
+\ncong  not congruent
+\sim  similar to; distributed as; \thicksim
+\nsim  not similar
+\simeq  similar or equal; homotopic
+\backsim  reversed similar
+\backsimeq  reversed similar or equal
+\eqsim  equal or similar
+\propto  proportional to; \varpropto
+\asymp  asymptotic to
+\doteq  equals with a dot; approaches the limit
+\doteqdot  equals between dots; \Doteq
+\risingdotseq  equals with rising dots
+\fallingdotseq  equals with falling dots
+\circeq  equals with a ring
+\eqcirc  equals in a ring
+\triangleq  defined as; equals with a triangle; by definition
+\coloneqq  is defined as; colon equals; assign; becomes
+\eqqcolon  equals colon; defines
+\bumpeq  equals with a bump
+\Bumpeq  equals with two bumps
+\overset{!}{=}  must equal; should be equal
+\overset{▢}{=}  equals with a reason above; equal by
+\stackrel{▢}{=}  equals with something above
+# Larger and smaller
+<  less than; smaller than; \lt
+>  greater than; more than; larger than; \gt
+\leq  less than or equal; at most; no more than; \le
+\geq  greater than or equal; at least; no less than; \ge
+\ll  much less than
+\gg  much greater than
+\leqslant  less than or equal (slanted)
+\geqslant  greater than or equal (slanted)
+\leqq  less than over equals
+\geqq  greater than over equals
+\lll  very much less than; \llless
+\ggg  very much greater than; \gggtr
+\lesssim  less than or similar
+\gtrsim  greater than or similar
+\lessapprox  less than or approximately
+\gtrapprox  greater than or approximately
+\lessdot  less than with a dot
+\gtrdot  greater than with a dot
+\lessgtr  less or greater
+\gtrless  greater or less
+\lesseqgtr  less, equal or greater
+\gtreqless  greater, equal or less
+\lesseqqgtr  less, equals or greater (double line)
+\gtreqqless  greater, equals or less (double line)
+\eqslantless  equal or less (slanted)
+\eqslantgtr  equal or greater (slanted)
+# Sets
+\in  element of; belongs to; member of; is in; in
+\notin  not an element of; not in; does not belong to
+\ni  contains; has as an element; \owns
+\subset  subset; proper subset
+\subseteq  subset or equal; contained in; subset of
+\supset  superset; proper superset
+\supseteq  superset or equal; superset of
+\subsetneq  subset but not equal; strictly inside
+\supsetneq  superset but not equal
+\varsubsetneq  subset but not equal (other form)
+\varsupsetneq  superset but not equal (other form)
+\subseteqq  subset over equals
+\supseteqq  superset over equals
+\subsetneqq  subset, not equal (double line)
+\supsetneqq  superset, not equal (double line)
+\varsubsetneqq  subset, not equal (double line, other form)
+\varsupsetneqq  superset, not equal (double line, other form)
+\nsubseteq  not a subset
+\nsupseteq  not a superset
+\nsubseteqq  not a subset (double line)
+\nsupseteqq  not a superset (double line)
+\Subset  double subset
+\Supset  double superset
+\sqsubset  square subset
+\sqsupset  square superset
+\sqsubseteq  square subset or equal
+\sqsupseteq  square superset or equal
+\backepsilon  such that (reversed epsilon)
+# Order
+\prec  precedes; before
+\succ  succeeds; after
+\preceq  precedes or equals
+\succeq  succeeds or equals; positive semidefinite
+\preccurlyeq  precedes or equals (curly)
+\succcurlyeq  succeeds or equals (curly)
+\precsim  precedes or similar
+\succsim  succeeds or similar
+\precapprox  precedes or approximately
+\succapprox  succeeds or approximately
+\curlyeqprec  equals or precedes
+\curlyeqsucc  equals or succeeds
+\vartriangleleft  normal subgroup of
+\vartriangleright  has as a normal subgroup
+\trianglelefteq  normal subgroup or equal
+\trianglerighteq  has as a normal subgroup or equal
+\blacktriangleleft  black triangle to the left
+\blacktriangleright  black triangle to the right
+# Lines and angles
+\parallel  parallel; \shortparallel
+\nparallel  not parallel; \nshortparallel
+\perp  perpendicular; orthogonal; at right angles
+\mid  divides; such that; given; \shortmid
+\nmid  does not divide; \nshortmid
+\smile  smile; cup product; \smallsmile
+\frown  frown; cap product; \smallfrown
+\bowtie  bow tie; natural join; \Join
+\between  between
+\pitchfork  transversal; pitchfork
+# Not
+\nless  not less than
+\ngtr  not greater than
+\nleq  not less than or equal
+\ngeq  not greater than or equal
+\nleqslant  not less than or equal (slanted)
+\ngeqslant  not greater than or equal (slanted)
+\nleqq  not less than or equal (double line)
+\ngeqq  not greater than or equal (double line)
+\lneq  less but not equal
+\gneq  greater but not equal
+\lneqq  less but not equal (double line)
+\gneqq  greater but not equal (double line)
+\lvertneqq  less but not equal (other form)
+\gvertneqq  greater but not equal (other form)
+\lnsim  less but not similar
+\gnsim  greater but not similar
+\lnapprox  less but not approximately
+\gnapprox  greater but not approximately
+\nprec  does not precede
+\nsucc  does not succeed
+\npreceq  does not precede or equal
+\nsucceq  does not succeed or equal
+\precneqq  precedes but not equal
+\succneqq  succeeds but not equal
+\precnsim  precedes but not similar
+\succnsim  succeeds but not similar
+\precnapprox  precedes but not approximately
+\succnapprox  succeeds but not approximately
+\ntriangleleft  not a normal subgroup
+\ntriangleright  has not as a normal subgroup
+\ntrianglelefteq  not a normal subgroup or equal
+\ntrianglerighteq  has not as a normal subgroup or equal
+\centernot{▢}  cross out any relation; not
+# With a colon
+\colon  colon; function from; maps from
+\dblcolon  double colon
+\coloneq  colon minus
+\Coloneqq  double colon equals; grammar rule
+\Coloneq  double colon minus
+\eqcolon  minus colon
+\Eqqcolon  equals double colon
+\Eqcolon  minus double colon
+\colonapprox  colon approximately
+\Colonapprox  double colon approximately
+\colonsim  colon similar
+\Colonsim  double colon similar

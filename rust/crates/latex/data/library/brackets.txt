@@ -1,0 +1,63 @@
+# Brackets that grow
+\left( ▢ \right)  round brackets; parentheses; brackets
+\left[ ▢ \right]  square brackets
+\left\{ ▢ \right\}  curly brackets; braces; set of
+\left\lvert ▢ \right\rvert  absolute value; abs; modulus; magnitude
+\left\lVert ▢ \right\rVert  norm; length of a vector
+\left\langle ▢ \right\rangle  angle brackets; expected value
+\left\langle ▢ , ▢ \right\rangle  inner product; scalar product
+\left\lfloor ▢ \right\rfloor  floor; round down
+\left\lceil ▢ \right\rceil  ceiling; round up
+\left( ▢ , ▢ \right)  pair; open interval; point; coordinates
+\left[ ▢ , ▢ \right]  closed interval; from to
+\left[ ▢ , ▢ \right)  interval, right end open
+\left( ▢ , ▢ \right]  interval, left end open
+\left( ▢ \middle| ▢ \right)  bracket with a bar; conditional; given
+# Matrices and tables
+@pmatrix  matrix with round brackets; vector; table
+@bmatrix  matrix with square brackets
+@vmatrix  determinant; matrix with lines
+@Vmatrix  matrix with double lines; norm of a matrix
+@Bmatrix  matrix with curly brackets
+@matrix  matrix without brackets; table
+@smallmatrix  small matrix for a line of text
+@psmallmatrix  small matrix with round brackets
+@bsmallmatrix  small matrix with square brackets
+@array  table with columns; array
+# Several lines
+@cases  case distinction; piecewise; system of equations; if otherwise
+@dcases  case distinction with big fractions
+@rcases  cases with the bracket on the right
+@aligned  equations below each other; align at the equals sign; multiple lines; steps
+@gathered  centred lines; lines below each other
+\underbrace{▢}_{▢}  brace below with words; explain a part
+\overbrace{▢}^{▢}  brace above with words
+\underbracket{▢}_{▢}  bracket below with words
+\overbracket{▢}^{▢}  bracket above with words
+# Single brackets
+\langle  left angle bracket
+\rangle  right angle bracket
+\lfloor  left floor bracket
+\rfloor  right floor bracket
+\lceil  left ceiling bracket
+\rceil  right ceiling bracket
+\{  left curly bracket; \lbrace
+\}  right curly bracket; \rbrace
+\lbrack  left square bracket
+\rbrack  right square bracket
+\lvert  left line of an absolute value; \vert
+\rvert  right line of an absolute value
+\lVert  left double line; \Vert
+\rVert  right double line
+\ulcorner  upper left corner; quote
+\urcorner  upper right corner
+\llcorner  lower left corner
+\lrcorner  lower right corner
+\lgroup  left group bracket
+\rgroup  right group bracket
+\lmoustache  left moustache
+\rmoustache  right moustache
+\bigl( ▢ \bigr)  slightly larger brackets
+\Bigl( ▢ \Bigr)  larger brackets
+\biggl( ▢ \biggr)  much larger brackets
+\Biggl( ▢ \Biggr)  largest brackets

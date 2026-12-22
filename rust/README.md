@@ -59,6 +59,17 @@ refuses it. The build takes about ten minutes the first time.
 The desktop app keeps its own data in `~/.local/share/previewplusplus` and moves deleted files to the
 system's trash. Scanned pages can be read when `tesseract` is installed.
 
+## Formulas without knowing LaTeX
+
+- **From the library:** press `∑` above a note and click on a symbol. There are about 850, from `√` to
+  chemical formulas, and the search finds them by what they are called: “root”, “implies”, “for all”.
+- **While typing:** write `/` and a word, such as `/fraction`. Inside a formula the word alone is enough.
+- **Filling it in:** boxes show what is still missing. Tab goes to the next one, Shift+Tab back.
+- **Mistakes** are marked, with a sentence that says what is wrong and mostly a button that corrects
+  it: “\frac needs 2 parts in { }: top and bottom. The bottom is missing.”
+
+Notes contain ordinary LaTeX between `$` signs, so other Markdown apps show the same formulas.
+
 ## On the command line
 
 ```text

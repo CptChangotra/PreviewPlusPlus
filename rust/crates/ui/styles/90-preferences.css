@@ -56,7 +56,9 @@
   .sidebar,
   .details,
   .toolbar,
+  .library,
   .writing,
+  .problem-bar,
   .notices,
   .hidden {
     display: none !important;

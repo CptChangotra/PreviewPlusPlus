@@ -1,0 +1,20 @@
+x_{1,2} = \frac{-b \pm \sqrt{b^{2} - 4ac}}{2a}
+\left( \frac{a}{b} \right)^{2}
+\sum_{n=0}^{\infty} \frac{x^n}{n!}
+\begin{pmatrix} a & b \\ c & d \end{pmatrix}
+\begin{matrix} \hline a & b \\ \hline c & d \end{matrix}
+f(x) = \begin{cases} 1 & \text{if } x > 0 \\ 0 & \text{otherwise} \end{cases}
+\begin{aligned} a &= b \\ &= c \end{aligned}
+\left[ \int_a^b f'(x)\,dx \middle| y \right]
+\text{for all $x \in A$ and } y
+\sqrt[3]{x} + \sqrt{\alpha}
+\overset{!}{=} \underbrace{a+b}_{c}
+\begin{array}{c|c} 1 & 2 \\[2pt] 3 & 4 \end{array}
+\hspace{1em} \big( x \big)
+\substack{a \\ b} \binom{n}{k}
+\lim_{x \to 0} \mathbb{R} \hat{x} \operatorname{rank} A
+{a \over b} + \color{red}{x}
+\left\{ x \mid y \right\}
+\begin{gathered} a \\ b \end{gathered}
+\ce{H2O} + \pu{5 kg}
+\xrightarrow[a]{b} \not= 5\%

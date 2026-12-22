@@ -1,0 +1,47 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Checker and MathJax</title>
+<!--
+  Draws every formula of verdicts.json with the MathJax of Preview++ and lists those about
+  which it and the checker disagree. How to use it:
+
+    cargo run -p latex --example verdicts > crates/latex/data/verdicts.json
+    python3 -m http.server --directory crates
+
+  and open http://localhost:8000/latex/data/compare.html
+-->
+<p id="result">Comparing…</p>
+<pre id="list"></pre>
+<script>
+  window.MathJax = { startup: { typeset: false }, svg: { fontCache: "none" }, options: { enableMenu: false } };
+</script>
+<script src="../../ui/vendor/mathjax-tex-svg.js"></script>
+<script type="module">
+  await MathJax.startup.promise;
+
+  /** What MathJax has to say against a formula, or null. */
+  async function problem(source) {
+    try {
+      const drawn = await MathJax.tex2svgPromise(source, { display: true });
+      const error = drawn.querySelector("[data-mjx-error]");
+      // Unknown commands are drawn in red instead of being reported.
+      const unknown = drawn.querySelector('[data-mml-node="mtext"][fill="red"]');
+      return error?.getAttribute("data-mjx-error") ?? (unknown ? "unknown command" : null);
+    } catch (thrown) {
+      return `crash: ${thrown.message}`;
+    } finally {
+      MathJax.texReset();
+    }
+  }
+
+  const verdicts = await (await fetch("verdicts.json")).json();
+  const differences = [];
+  for (const [index, [source, ours]] of verdicts.entries()) {
+    const theirs = await problem(source);
+    if ((ours === null) !== (theirs === null)) differences.push({ source, ours, theirs });
+    if (index % 200 === 0) result.textContent = `${index} of ${verdicts.length}, ${differences.length} differences`;
+  }
+  result.textContent = `Done: ${verdicts.length} formulas, ${differences.length} differences`;
+  list.textContent = differences.map((d) => `${d.source}\n    checker: ${d.ours}\n    MathJax: ${d.theirs}`).join("\n");
+  window.differences = differences;
+</script>
