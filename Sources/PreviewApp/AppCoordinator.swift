@@ -40,6 +40,8 @@ public final class AppCoordinator {
     private let linkIndicesByRootPath = NSMapTable<NSString, WorkspaceLinkIndex>.strongToWeakObjects()
     weak var aboutWindow: NSWindow?
     @ObservationIgnored var shortcutGuideWindow: NSPanel?
+    /// The Picture in Picture window that has the keyboard, if one does.
+    var keyPictureID: UUID?
     var pendingFrontWindowID: UUID?
     var initialLaunchWindowID: UUID?
     var pendingWindowIDsToOpen: [UUID] = []

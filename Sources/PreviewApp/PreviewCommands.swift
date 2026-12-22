@@ -332,15 +332,6 @@ struct PreviewCommands: Commands {
         documentCommands
     }
 
-    private var canCopyWithSource: Bool {
-        switch activeKind {
-        case .pdf: activeSession?.activePDFSelection != nil && activeSession?.activePDFDocument()?.doc.allowsCopying == true
-        // EPUB selections are not observed, so the command stays on and says when nothing is selected.
-        case .epub: true
-        default: false
-        }
-    }
-
     // The macOS 26 CommandsBuilder accepts up to ten top-level commands.
     @CommandsBuilder
     private var documentCommands: some Commands {
@@ -355,7 +346,7 @@ struct PreviewCommands: Commands {
                 }
             }
             .keyboardShortcut("c", modifiers: [.control, .command])
-            .disabled(activeSession?.isWorkspaceContentSearchPresented == true || !canCopyWithSource)
+            .disabled(activeSession?.canCopyWithSource != true)
             Divider()
 
             Button("Highlight (Apply / Arm Selection)") {

@@ -77,6 +77,17 @@ struct CitationSource {
 extension WorkspaceSessionController {
     var citationRoot: URL? { activeGroup == nil ? workspace.rootURL : nil }
 
+    var canCopyWithSource: Bool {
+        // With a picture in front, its selection is the one the reader sees, and the command would copy the tab's.
+        guard !isWorkspaceContentSearchPresented, coordinator.keyPictureID == nil else { return false }
+        return switch activeTab?.kind {
+        case .pdf: activePDFSelection != nil && activePDFDocument()?.doc.allowsCopying == true
+        // EPUB selections are not observed, so the command stays on and says when nothing is selected.
+        case .epub: true
+        default: false
+        }
+    }
+
     func copyMarkdown(_ markdown: String, to pasteboard: NSPasteboard = .general) {
         guard !markdown.isEmpty else { return }
         pasteboard.clearContents()
