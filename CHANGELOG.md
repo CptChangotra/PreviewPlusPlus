@@ -2,6 +2,35 @@
 
 All notable changes to **Preview++** are documented in this file.
 
+## [2.1] - 21-12-2026 (Build 1)
+
+**Updating from 2.0 or older? Do it by hand one last time:** `brew update && brew upgrade --cask previewplusplus`. A bug kept Preview++ from ever updating itself. It is fixed from this version on.
+
+### Write math without remembering LaTeX
+- **Suggestions while you type**: Inside `$…$`, type `\frac`, `/frac` or just `frac`, and a list opens at the cursor. Pick with `↑` / `↓` and `Return`.
+- **Plain English works too**: `/belongs to` finds `\in`, and `/multiply` finds `\times` and `\cdot`. More than 600 commands are in there, all offline.
+- **Fill in the blanks**: Empty spots show as small boxes. `Tab` takes you to the next one, also in a fraction inside a root inside a sum, and `⇧Tab` goes back.
+- **See it before you leave**: Once every spot is filled, the finished equation appears below with "equation ready!".
+
+### Faster notes
+- **Link suggestions at the cursor**: Type `[[` and pick a file from the same list, now with the keyboard. `/` commands and checkboxes use it too.
+- **No more stray characters**: Typing `)`, `]`, `*` or `$` steps over the one that is already there. `f(x)` stays `f(x)`, and `* item` stays a list.
+- **A Vim cursor you can find**: Flat, solid and in the colour of your workspace.
+
+### Preview notes and books in Finder
+- **Press space on a Markdown file** to see it formatted, with math and diagrams.
+- **Press space on an EPUB** to see its cover, title, author and first chapter.
+- Open Preview++ once after updating to turn this on.
+
+### Safer files
+- **Books stay books**: EPUBs can no longer run scripts, load anything from the internet, or point to files outside the book. Books that would unpack to an abnormal size are refused.
+- **PDF links stay in your workspace**: A link to another file opens in Preview++ if the file is in the same workspace, and nowhere else. Web and mail links work as before.
+- **Embedded PDFs** in a workspace note only show files from that workspace.
+
+### Changed & Fixed
+- Updates through Homebrew are now found and installed when you quit. A check that fails is repeated at the next launch.
+- The start screen says "Solo" instead of "independent", like the rest of the app.
+
 ## [2.0] - 20-12-2026 (Build 2)
 
 ### Your documents, your agents, one window

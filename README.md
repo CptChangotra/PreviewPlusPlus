@@ -96,7 +96,7 @@ Use the [Homebrew commands](#quick-install) above, or build from source:
 
 - **Requires:** macOS 26.0 (Tahoe) or newer, on Apple Silicon or Intel.
 - **Signing:** Community builds are ad-hoc signed, not notarized by Apple. The Homebrew cask clears the macOS quarantine flag (`com.apple.quarantine`) for you.
-- **Updates:** Homebrew installs check at launch and update when you quit. Change this in **Settings → Updates**.
+- **Updates:** From 2.1 on, Homebrew installs check at launch and update when you quit. Change this in **Settings → Updates**. On 2.0 or older, run `brew update && brew upgrade --cask previewplusplus` once.
 - **Raycast:** Jump to your workspaces and groups with the [Raycast & Tinycast extension](https://www.raycast.com/cptchangotra/previewplusplus).
 
 ## Features
@@ -105,7 +105,7 @@ Use the [Homebrew commands](#quick-install) above, or build from source:
 - **Solo windows or workspaces**: Open one file on its own, or keep each course in a numbered workspace with groups.
 - **Split panes**: Drag a tab to the side of a document, or press `⌘\`. Three or four fit on a wide screen.
 - **Find anything**: Quick Open (`⌘T`), search inside every file (`⌘⇧F`), hold `⌘` over a file to preview it.
-- **Finder previews**: press space on a Markdown file or an EPUB in Finder. Notes show formatted, with math and diagrams. Books show their cover, title, author and first chapter. Open Preview++ once after installing to turn this on.
+- **Finder previews**: Press space on a Markdown file or an EPUB in Finder. Notes show formatted, with math and diagrams. Books show their cover, title, author and first chapter. Open Preview++ once after installing to turn this on.
 - **Terminal (`⌘J`)**: Your own shell below or beside the document, with `ppp` ready for coding agents.
 - **Picture in Picture (`⌃⌘P`)**: Float any document while you work elsewhere.
 - **Picks up where you left off**: `⌘⇧T` reopens closed tabs and windows, even after a restart.
@@ -117,13 +117,15 @@ Use the [Homebrew commands](#quick-install) above, or build from source:
 - **Search scans**: On-device OCR finds text in scanned PDFs and images.
 
 ### Notes
-- **Markdown and LaTeX**: Live editor with slash commands, plus optional line numbers and Vim keys. In math, type `\frac` or just "belongs to" to get LaTeX suggestions, then press Tab to fill in each placeholder.
+- **Markdown and LaTeX**: Live editor with slash commands. Math, tables and images show up right where you write them.
+- **Math autocomplete**: Type `\frac`, or plain English such as `/belongs to`, and pick from the list. `Tab` jumps from blank to blank, and the finished equation appears below.
+- **Vim motions**: Modes, counts, text objects and `.` in notes, text, RTF and JSON files, with a cursor in your workspace's colour. Off by default, like line numbers: **Settings → Markdown**.
 - **Works offline**: [MathJax](https://www.mathjax.org/) ([Apache-2.0](Sources/PreviewMarkdown/Resources/MathJax-LICENSE.txt)) math, [Mermaid](https://mermaid.js.org/) ([MIT](Sources/PreviewMarkdown/Resources/Mermaid-LICENSE.txt)) diagrams and embedded PDFs.
-- **Linked notes**: `[[wikilinks]]` with suggestions as you type, backlinks, `#tags` and a knowledge graph (`⌘⌥⇧G`).
+- **Linked notes**: `[[wikilinks]]` with file suggestions at the cursor, backlinks, `#tags` and a knowledge graph (`⌘⌥⇧G`).
 - **Copy with Source (`⌃⌘C`)**: Paste a quote into a note with a link back to its page or chapter.
 
 ### And more
-- **EPUBs and images**: Read and view them in the same window.
+- **EPUBs and images**: Read and view them in the same window. Books can't run scripts or go online.
 - **Status tags**: Mark files `todo`, `doing` or `done`.
 - **Ask ChatGPT, Claude or Gemini**: Copies your document's text and opens the site. No API key, and nothing is sent until you paste. Can be turned off in **Settings**.
 
@@ -239,6 +241,8 @@ Edits autosave automatically across documents.
 | `⌘⌥⇧F` | Auto-Format Document |
 | `⌘⇧B` / `⌘I` / `⌘⇧C` | Bold / Italic / Inline Code |
 | `⌘⇧L` / `⌘⇧K` | Insert Checklist (`- [ ] `) / Table |
+| `↑` / `↓`, then `↩` or `⇥` | Pick a Suggestion (math, `[[` links and `/` commands). `Esc` closes the list |
+| `⇥` / `⇧⇥` in an equation | Next / Previous Blank |
 
 </details>
 

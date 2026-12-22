@@ -365,7 +365,9 @@ final class WindowPanelsTests: XCTestCase {
         try await Task.sleep(for: .milliseconds(250))
         XCTAssertTrue(model.isOpen, "crossing to the tab list keeps it open")
         model.setHovering(false, over: "tabs")
-        try await Task.sleep(for: .milliseconds(250))
+        XCTAssertTrue(model.isOpen, "waits a moment, so the pointer can cross the seam between bar and list")
+        // Shared CI machines can run the closing step late, so wait for it instead of a fixed time.
+        for _ in 0..<100 where model.isOpen { try await Task.sleep(for: .milliseconds(20)) }
         XCTAssertFalse(model.isOpen)
     }
 }

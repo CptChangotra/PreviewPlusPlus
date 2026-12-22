@@ -8,18 +8,18 @@ set -euo pipefail
 #   PREVIEW_BUILD_NUMBER=<N> ./scripts/release.sh [VERSION] [--universal]
 #
 # Options & Arguments:
-#   VERSION[,BUILD]   Release version (default: 2.0), optionally with comma build (e.g. 2.0,1)
-#   BUILD             Optional second positional positive-integer build number (e.g. 2.0 1)
+#   VERSION[,BUILD]   Release version (default: 2.1), optionally with comma build (e.g. 2.1,1)
+#   BUILD             Optional second positional positive-integer build number (e.g. 2.1 1)
 #   --universal       Build universal arm64 + x86_64 binary via install.sh --universal
 #
 # Environment:
 #   PREVIEW_BUILD_NUMBER   Alternative way to pass the build number (e.g. 5)
 #
 # Examples:
-#   ./scripts/release.sh 2.0,1 --universal
-#   ./scripts/release.sh 2.0 1 --universal
-#   PREVIEW_BUILD_NUMBER=1 ./scripts/release.sh 2.0 --universal
-#   ./scripts/release.sh 2.0
+#   ./scripts/release.sh 2.1,1 --universal
+#   ./scripts/release.sh 2.1 1 --universal
+#   PREVIEW_BUILD_NUMBER=1 ./scripts/release.sh 2.1 --universal
+#   ./scripts/release.sh 2.1
 #
 # Output:
 #   With build number: dist/PreviewPlusPlus-v<VERSION>-build<BUILD>-macos.zip and version "<VERSION>,<BUILD>"
@@ -50,7 +50,7 @@ for arg in "$@"; do
     esac
 done
 
-RAW_VERSION="${RAW_VERSION:-2.0}"
+RAW_VERSION="${RAW_VERSION:-2.1}"
 if [[ "${RAW_VERSION}" == *,* ]]; then
     APP_VERSION="${RAW_VERSION%%,*}"
     BUILD_NUMBER="${RAW_VERSION#*,}"
@@ -65,7 +65,7 @@ elif [[ -n "${PREVIEW_BUILD_NUMBER:-}" ]]; then
     EXPLICIT_BUILD_NUMBER=true
 else
     APP_VERSION="${RAW_VERSION}"
-    BUILD_NUMBER="2"
+    BUILD_NUMBER="1"
     EXPLICIT_BUILD_NUMBER=false
 fi
 
