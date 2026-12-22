@@ -348,7 +348,8 @@ struct PreviewCommands: Commands {
             Button("Copy with Source") {
                 guard let session = activeSession, let tab = session.activeTab else { return }
                 if tab.kind == .epub {
-                    session.copyEPUBSelection(in: tab)
+                    // Starts now, so a click right after the shortcut cannot change what is copied.
+                    Task.immediate { await session.copyEPUBSelection(in: tab) }
                 } else if let selection = session.activePDFSelection {
                     session.copyPDFSelection(selection, in: tab)
                 }

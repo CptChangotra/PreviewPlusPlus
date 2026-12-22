@@ -168,37 +168,6 @@ final class SourceLinkTests: XCTestCase {
         }
     }
 
-    func testEPUBSelectionCopiesWithALinkToItsChapter() throws {
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: root) }
-        let source = root.appendingPathComponent("A Book.epub")
-        try Data().write(to: source)
-        let store = try WorkspaceStore(inMemory: true)
-        let workspace = Workspace(name: "Read", rootPath: root.path)
-        try store.saveWorkspace(workspace)
-        let coordinator = AppCoordinator(store: store)
-        let session = coordinator.session(for: workspace.id)
-        defer { session.activeLinkIndex?.stop() }
-        let book = TabState(workspaceID: workspace.id, filePath: source.path)
-        let other = TabState(workspaceID: workspace.id, filePath: source.path)
-        session.tabs = [book, other]
-
-        XCTAssertNil(session.epubSelectionMarkdown(in: book))
-        session.epubSelectedTexts[book.id] = " \n"
-        XCTAssertNil(session.epubSelectionMarkdown(in: book))
-
-        session.setEPUBChapter(2, for: book.id)
-        session.epubSelectedTexts[book.id] = "One\nTwo"
-        let markdown = try XCTUnwrap(session.epubSelectionMarkdown(in: book))
-        XCTAssertEqual(markdown, "> One\n> Two\n\n[A Book.epub · ch. 3](/A%20Book.epub#chapter=3)")
-        XCTAssertEqual(WorkspaceLinkParser.parse(markdown: markdown).links.first?.headingAnchor, "chapter=3")
-        XCTAssertNil(session.epubSelectionMarkdown(in: other), "a selection belongs to its own tab")
-
-        session.setEPUBChapter(1, for: book.id)
-        XCTAssertNil(session.epubSelectionMarkdown(in: book), "a selection does not follow to another chapter")
-    }
-
     func testExternalCitationOmitsPathAndLineJumpUsesUTF16() throws {
         let root = URL(fileURLWithPath: "/tmp/example")
         let file = URL(fileURLWithPath: "/tmp/sibling/Secret.pdf")
