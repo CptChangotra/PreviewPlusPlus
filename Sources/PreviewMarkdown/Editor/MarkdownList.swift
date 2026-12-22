@@ -3,6 +3,8 @@ import AppKit
 extension NSAttributedString.Key {
     static let markdownHidden = Self("PreviewPlusPlus.Hidden")
     static let markdownBullet = Self("PreviewPlusPlus.Bullet")
+    /// A hidden mark that begins a line, such as a heading's `#`, which keeps a glyph of no width.
+    static let markdownLineStart = Self("PreviewPlusPlus.LineStart")
 }
 
 /// TextKit's foreground colour alone leaves the advance of each delimiter in the line.
@@ -31,12 +33,24 @@ extension MarkdownEditorView.Coordinator: @preconcurrency NSLayoutManagerDelegat
             }
             if hidden {
                 if modified == nil { modified = Array(UnsafeBufferPointer(start: props, count: range.length)) }
-                modified?[i].insert(.null)
+                // TextKit lays out null glyphs that begin a line at the end of the line above. The line then seems
+                // to start a word later, and loses the space before it. A control glyph of no width stays put.
+                let startsLine = storage.attribute(.markdownLineStart, at: index, effectiveRange: nil) != nil
+                modified?[i].insert(startsLine ? .controlCharacter : .null)
             }
         }
         guard let modified else { return 0 }
         layoutManager.setGlyphs(glyphs, properties: modified, characterIndexes: indexes, font: font, forGlyphRange: range)
         return range.length
+    }
+
+    public nonisolated func layoutManager(
+        _ layoutManager: NSLayoutManager, shouldUse action: NSLayoutManager.ControlCharacterAction,
+        forControlCharacterAt index: Int
+    ) -> NSLayoutManager.ControlCharacterAction {
+        guard let storage = layoutManager.textStorage, index < storage.length,
+              storage.attribute(.markdownLineStart, at: index, effectiveRange: nil) != nil else { return action }
+        return .zeroAdvancement
     }
 }
 

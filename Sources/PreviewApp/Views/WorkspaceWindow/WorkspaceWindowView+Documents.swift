@@ -149,6 +149,13 @@ extension WorkspaceWindowView {
             .onChange(of: isFocusedPane ? session.markdownFindMatches(in: markdownBinding.wrappedValue) : [], initial: true) { _, matches in
                 guard isFocusedPane else { return }
                 session.findMatchCount = matches.count
+            }
+            // Only a new search moves the cursor. Edits shift the matches too, and must leave it where it is.
+            .onChange(of: MarkdownFindRequest(isActive: isFocusedPane && session.isFindPresented, query: session.findQuery, options: session.findOptions), initial: true) { _, request in
+                guard request.isActive else { return }
+                let matches = session.markdownFindMatches(in: markdownBinding.wrappedValue)
+                // Vim's `/` lands on the first match after the cursor, and `?` on the last before it.
+                if let index = session.vimSearch?.matchIndex(in: matches) { session.findMatchIndex = index }
                 showMarkdownFindMatch(matches, in: tab.id)
             }
             .onChange(of: session.findMatchIndex) { _, _ in
@@ -199,6 +206,13 @@ extension WorkspaceWindowView {
             .onChange(of: isFocusedPane && session.isFindPresented ? session.markdownFindMatches(in: controller.readingText ?? textBinding.wrappedValue) : [], initial: true) { _, matches in
                 guard isFocusedPane else { return }
                 session.findMatchCount = matches.count
+            }
+            // Only a new search moves the cursor. Edits shift the matches too, and must leave it where it is.
+            .onChange(of: MarkdownFindRequest(isActive: isFocusedPane && session.isFindPresented, query: session.findQuery, options: session.findOptions), initial: true) { _, request in
+                guard request.isActive else { return }
+                let matches = session.markdownFindMatches(in: controller.readingText ?? textBinding.wrappedValue)
+                // Vim's `/` lands on the first match after the cursor, and `?` on the last before it.
+                if let index = session.vimSearch?.matchIndex(in: matches) { session.findMatchIndex = index }
                 showMarkdownFindMatch(matches, in: tab.id)
             }
             .onChange(of: session.findMatchIndex) { _, _ in

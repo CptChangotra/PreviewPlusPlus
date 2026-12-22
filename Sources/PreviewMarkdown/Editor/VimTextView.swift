@@ -39,7 +39,7 @@ public class VimTextView: NSTextView {
         if isOn {
             let keys = VimKeys(view: self)
             keys.onModeChange = { [weak self] _ in self?.vimModeChanged() }
-            keys.onFind = { [weak self] in self?.editorController?.onFindRequest?() }
+            keys.onFind = { [weak self] in self?.editorController?.onFindRequest?($0) }
             keys.onFindStep = { [weak self] in self?.editorController?.onFindStep?($0) }
             keys.insertEnd = { [weak self] in self?.endOfInsertion(from: $0, to: $1) ?? $1 }
             vim = keys

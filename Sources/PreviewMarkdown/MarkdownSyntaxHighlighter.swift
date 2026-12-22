@@ -1036,6 +1036,8 @@ public final class MarkdownSyntaxHighlighter: @unchecked Sendable {
         guard let prefix = leadingHeadingPrefixRange(ns: ns, in: range) else { return }
         if !cursorInside {
             collapseRange(in: textStorage, range: prefix, font: hiddenFont)
+            // The heading keeps its space above whether or not the cursor shows its `#`.
+            textStorage.addAttribute(.markdownLineStart, value: true, range: NSRange(location: prefix.location, length: 1))
         } else {
             textStorage.addAttribute(.foregroundColor, value: mutedColor, range: prefix)
         }

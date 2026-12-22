@@ -119,8 +119,8 @@ final class VimKeysTests: XCTestCase {
         window.contentView = view
         var modes: [VimMode] = [], finds = 0, steps: [Int] = []
         vim.onModeChange = { modes.append($0) }
-        vim.onFind = { finds += 1 }
-        vim.onFindStep = { steps.append($0) }
+        vim.onFind = { _ in finds += 1 }
+        vim.onFindStep = { steps.append($0.forward ? 1 : -1) }
         func key(_ characters: String, _ flags: NSEvent.ModifierFlags = [], code: UInt16 = 0) throws -> NSEvent {
             try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags, timestamp: 0, windowNumber: 0, context: nil,
                                            characters: characters, charactersIgnoringModifiers: characters, isARepeat: false, keyCode: code))
@@ -142,6 +142,90 @@ final class VimKeysTests: XCTestCase {
         XCTAssertEqual(view.string, "one two")
         XCTAssertTrue(vim.handle(try key("r", .control)))
         XCTAssertEqual(view.string, "two")
+    }
+
+    func testSearchStartsAtTheCursorAndRemembersItsDirection() {
+        let (_, vim) = editor("one two three", at: 4)
+        var searches: [VimSearch] = [], steps: [VimSearch] = []
+        vim.onFind = { searches.append($0) }
+        vim.onFindStep = { steps.append($0) }
+        vim.press("/nN")
+        vim.press("?nN")
+        XCTAssertEqual(searches, [VimSearch(from: 4, forward: true), VimSearch(from: 4, forward: false)])
+        // After `?`, `n` keeps going up and `N` goes down, as in Vim.
+        XCTAssertEqual(steps.map(\.forward), [true, false, false, true])
+    }
+
+    func testSearchMatchesCountFromTheCursorAndWrap() {
+        let matches = [NSRange(location: 2, length: 1), NSRange(location: 6, length: 1), NSRange(location: 9, length: 1)]
+        XCTAssertEqual(VimSearch(from: 2, forward: true).matchIndex(in: matches), 1, "a match under the cursor is skipped")
+        XCTAssertEqual(VimSearch(from: 0, forward: true).matchIndex(in: matches), 0)
+        XCTAssertEqual(VimSearch(from: 9, forward: true).matchIndex(in: matches), 0, "wraps to the top")
+        XCTAssertEqual(VimSearch(from: 6, forward: false).matchIndex(in: matches), 0)
+        XCTAssertEqual(VimSearch(from: 2, forward: false).matchIndex(in: matches), 2, "wraps to the bottom")
+        XCTAssertNil(VimSearch(from: 0, forward: true).matchIndex(in: []))
+    }
+
+    func testSearchInVisualModeStretchesTheSelectionToTheMatch() {
+        let (view, vim) = editor("one two three")
+        var modes: [VimMode] = []
+        vim.onModeChange = { modes.append($0) }
+        vim.press("v/")
+        vim.reveal(NSRange(location: 8, length: 5))
+        // Like Vim: the selection ends on the first letter of the match.
+        XCTAssertEqual(view.selectedRange(), NSRange(location: 0, length: 9))
+        XCTAssertEqual(vim.mode, .visual)
+        XCTAssertEqual(modes, [.visual], "the search never leaves Visual mode")
+        vim.finishSearch()
+        vim.press("d")
+        XCTAssertEqual(view.string, "hree")
+
+        let (back, upward) = editor("one two three", at: 8)
+        upward.press("v?")
+        upward.reveal(NSRange(location: 4, length: 3))
+        XCTAssertEqual(back.selectedRange(), NSRange(location: 4, length: 5))
+        upward.press("o")
+        XCTAssertEqual(back.selectedRange(), NSRange(location: 4, length: 5), "the anchor stayed where `v` was typed")
+    }
+
+    func testSearchInNormalModeMovesTheCursorWithoutSelecting() {
+        let (view, vim) = editor("one two three")
+        vim.press("/")
+        vim.reveal(NSRange(location: 4, length: 3))
+        XCTAssertEqual(view.selectedRange(), NSRange(location: 4, length: 0))
+        XCTAssertEqual(vim.mode, .normal)
+        vim.press("x")
+        XCTAssertEqual(view.string, "one wo three")
+    }
+
+    func testCancelledSearchGoesBackAndAConfirmedOneStays() {
+        let (view, vim) = editor("one two three")
+        vim.press("vl/")
+        vim.reveal(NSRange(location: 8, length: 5))
+        vim.cancelSearch()
+        XCTAssertEqual(view.selectedRange(), NSRange(location: 0, length: 2))
+        XCTAssertEqual(vim.mode, .visual)
+
+        vim.press("\u{1B}/")
+        vim.reveal(NSRange(location: 8, length: 5))
+        vim.finishSearch()
+        vim.cancelSearch()
+        XCTAssertEqual(view.selectedRange(), NSRange(location: 8, length: 0))
+
+        // Keys typed in the text end the search, so a late cancel changes nothing.
+        vim.press("/")
+        vim.reveal(NSRange(location: 4, length: 3))
+        vim.press("l")
+        vim.cancelSearch()
+        XCTAssertEqual(view.selectedRange(), NSRange(location: 5, length: 0))
+    }
+
+    func testVisualGStopsAtTheFirstLetterOfTheLastLineAsInVim() {
+        let (view, vim) = editor("one\n  two three")
+        vim.press("vG")
+        XCTAssertEqual(view.selectedRange(), NSRange(location: 0, length: 7))
+        vim.press("$")
+        XCTAssertEqual(view.selectedRange(), NSRange(location: 0, length: 15))
     }
 
     func testYankUsesTheClipboard() {

@@ -352,6 +352,10 @@ struct WorkspaceWindowView: View {
                         session.shortcutGuideEntries = nil
                         return true
                     }
+                    if session.isFindPresented && isFindFieldFocused {
+                        session.closeFind()
+                        return true
+                    }
                     if session.tabDragController.cancelDrag(session: session) {
                         return true
                     }

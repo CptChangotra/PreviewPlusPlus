@@ -15,8 +15,10 @@ final class VimKeys {
     /// What has been typed of a command, such as `2d`.
     private(set) var pending = ""
     var onModeChange: ((VimMode) -> Void)?
-    var onFind: (() -> Void)?
-    var onFindStep: ((Int) -> Void)?
+    /// `/` and `?`, which open the find bar from the cursor.
+    var onFind: ((VimSearch) -> Void)?
+    /// `n` and `N`, which go to the next match from the cursor.
+    var onFindStep: ((VimSearch) -> Void)?
     /// An editing command was used in text that can only be read.
     var onEditReadOnly: (() -> Void)?
     /// Where typed text really ends, for text that was completed behind the caret, such as closing braces.
@@ -35,6 +37,10 @@ final class VimKeys {
     private var lastChange: (keys: [(Character, Bool)], inserted: String?)?
     private var isRepeating = false
     private var changed = false
+    /// `?` searches upward, and then `n` does too.
+    private var searchForward = true
+    /// Where the cursor and selection were when `/` was typed, to go back to if the search is cancelled.
+    private var searchOrigin: (anchor: Int, cursor: Int, mode: VimMode)?
 
     private let pasteboard: NSPasteboard
 
@@ -111,6 +117,7 @@ final class VimKeys {
             return
         }
         syncWithSelection()
+        searchOrigin = nil
         if pending.isEmpty { currentKeys = []; changed = false }
         currentKeys.append((key, control))
         if control {
@@ -229,9 +236,8 @@ final class VimKeys {
             if range.length > 0 { toggleCase(range); move(to: text.clamp(range.upperBound)) }
         case "u": for _ in 0..<(count ?? 1) { view.undoManager?.undo() }; settle()
         case ".": repeatChange()
-        case "/": onFind?()
-        case "n": onFindStep?(1)
-        case "N": onFindStep?(-1)
+        case "/", "?": search(forward: key == "/")
+        case "n", "N": onFindStep?(VimSearch(from: cursor, forward: (key == "n") == searchForward))
         default: break
         }
         return true
@@ -296,11 +302,55 @@ final class VimKeys {
             mode = .normal
             replace(range, with: key == "u" ? old.lowercased() : old.uppercased())
             move(to: range.location)
-        case "/": leaveVisual(); onFind?()
+        // The selection stretches to the match, as with any other motion.
+        case "/", "?": search(forward: key == "/")
+        case "n", "N": onFindStep?(VimSearch(from: cursor, forward: (key == "n") == searchForward))
         default: break
         }
         return true
     }
+
+    // MARK: - Search
+
+    private func search(forward: Bool) {
+        searchForward = forward
+        searchOrigin = (anchor, cursor, mode)
+        onFind?(VimSearch(from: cursor, forward: forward))
+    }
+
+    /// Goes to a match the find bar chose. In Visual mode the selection stretches to its first character, as in Vim.
+    func reveal(_ match: NSRange) {
+        guard mode != .insert else {
+            view.setSelectedRange(match)
+            return
+        }
+        wantedColumn = nil
+        if mode.isVisual {
+            cursor = min(match.location, text.before(text.length))
+            showVisual()
+        } else {
+            move(to: text.clamp(match.location))
+        }
+    }
+
+    /// The search was confirmed, so the cursor stays at the match.
+    func finishSearch() { searchOrigin = nil }
+
+    /// Esc in the find bar puts the cursor and selection back where `/` was typed.
+    func cancelSearch() {
+        guard let origin = searchOrigin else { return }
+        searchOrigin = nil
+        anchor = origin.anchor
+        mode = origin.mode
+        if mode.isVisual {
+            cursor = origin.cursor
+            showVisual()
+        } else {
+            move(to: origin.cursor)
+        }
+    }
+
+    // MARK: - Operators
 
     private func operate(_ name: Character, _ tail: Substring, _ count: Int?) -> Bool {
         guard let key = tail.first else { return false }
