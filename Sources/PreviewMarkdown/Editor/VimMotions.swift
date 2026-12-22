@@ -260,3 +260,21 @@ struct VimText {
         }
     }
 }
+
+/// A search typed with `/`, `?`, `n` or `N`, which starts at the cursor as in Vim.
+public struct VimSearch: Equatable, Sendable {
+    public var from: Int
+    public var forward: Bool
+
+    public init(from: Int, forward: Bool) {
+        self.from = from
+        self.forward = forward
+    }
+
+    /// The first match after the cursor, or the last one before it going up. Both wrap around the ends of the text.
+    public func matchIndex(in matches: [NSRange]) -> Int? {
+        guard !matches.isEmpty else { return nil }
+        if forward { return matches.firstIndex { $0.location > from } ?? 0 }
+        return matches.lastIndex { $0.location < from } ?? matches.count - 1
+    }
+}

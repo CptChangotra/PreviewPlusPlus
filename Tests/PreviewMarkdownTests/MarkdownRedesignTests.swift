@@ -163,6 +163,32 @@ final class MarkdownRedesignTests: XCTestCase {
         view.mouseDown(with: try event(.leftMouseDown, point))
     }
 
+    /// A hidden `#` used to be laid out at the end of the line above, so the heading lost its space above and stuck
+    /// to a block over it, then jumped down once the cursor showed the `#`.
+    @MainActor
+    func testHeadingKeepsItsSpaceAboveWhetherOrNotItsMarkIsHidden() throws {
+        let source = "---\nname: Dijkstra\ntags: [a, b]\n---\n# Shortest paths\n\nBody"
+        let ns = source as NSString
+        let mark = ns.range(of: "# Shortest").location, closing = ns.range(of: "---\n#").location
+        func measure(cursor: Int) throws -> (lineStart: Int, gap: CGFloat, top: CGFloat) {
+            let (view, window, coordinator) = makeEditor(source) { _ in }
+            defer { window.close() }
+            view.setSelectedRange(NSRange(location: cursor, length: 0))
+            coordinator.applyHighlighting(to: view, cursor: cursor)
+            let layout = try XCTUnwrap(view.layoutManager)
+            layout.ensureLayout(for: try XCTUnwrap(view.textContainer))
+            var glyphs = NSRange()
+            let heading = layout.glyphIndexForCharacter(at: ns.range(of: "Shortest").location)
+            let used = layout.lineFragmentUsedRect(forGlyphAt: heading, effectiveRange: &glyphs)
+            let above = layout.lineFragmentUsedRect(forGlyphAt: layout.glyphIndexForCharacter(at: closing), effectiveRange: nil)
+            return (layout.characterRange(forGlyphRange: glyphs, actualGlyphRange: nil).location, used.minY - above.maxY, used.minY)
+        }
+        let hidden = try measure(cursor: 0), shown = try measure(cursor: mark + 4)
+        XCTAssertEqual(hidden.lineStart, mark, "the hidden # stays on the heading's line")
+        XCTAssertEqual(hidden.top, shown.top, accuracy: 0.5, "the heading stays put when the cursor enters it")
+        XCTAssertGreaterThan(hidden.gap, MarkdownBlockMetrics.margin + MarkdownBlockMetrics.padding + 16, "space between the block and the heading")
+    }
+
     @MainActor
     func testClickFollowsRenderedLinkInEditAndReadOnly() throws {
         let source = "Intro\nSee [[Plan|the plan]] and [local](Other.md) or [top](#intro) now."

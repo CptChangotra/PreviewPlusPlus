@@ -306,8 +306,10 @@ public final class WorkspaceSessionController {
         didSet { findMatchIndex = 0 }
     }
     public var isFindPresented = false {
-        didSet { if !isFindPresented { pdfSearchResult = nil } }
+        didSet { if !isFindPresented { pdfSearchResult = nil; vimSearch = nil } }
     }
+    /// The find bar was opened with Vim's `/` or `?`, so matches count from the cursor and Enter returns to the text.
+    var vimSearch: VimSearch?
     public internal(set) var findFocusRequest = 0
     public var findMatchCount = 0
     public var findMatchIndex = 0

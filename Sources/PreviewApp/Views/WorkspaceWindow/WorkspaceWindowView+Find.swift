@@ -9,6 +9,13 @@ import PreviewPDF
 import SwiftUI
 import UniformTypeIdentifiers
 
+/// What decides the match a text shows when a search begins or changes.
+struct MarkdownFindRequest: Equatable {
+    var isActive: Bool
+    var query: String
+    var options: DocumentFindOptions
+}
+
 extension WorkspaceWindowView {
     func showMarkdownFindMatch(_ matches: [NSRange], in tabID: UUID) {
         guard !matches.isEmpty else { return }
@@ -30,7 +37,7 @@ extension WorkspaceWindowView {
                 .font(.callout)
                 .frame(width: 180)
                 .onSubmit {
-                    session.findNext()
+                    session.submitFind()
                 }
             FindOptionsControls(options: $session.findOptions)
             if session.findExpressionInvalid {
@@ -72,10 +79,7 @@ extension WorkspaceWindowView {
             .disabled(session.findMatchCount == 0)
 
             Button {
-                session.isFindPresented = false
-                if let view = session.activeMarkdownController?.textView {
-                    view.window?.makeFirstResponder(view)
-                }
+                session.closeFind()
             } label: {
                 Image(systemName: "xmark.circle.fill")
                     .font(.caption)

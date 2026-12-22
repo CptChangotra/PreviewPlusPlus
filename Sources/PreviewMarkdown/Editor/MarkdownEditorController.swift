@@ -73,8 +73,10 @@ public final class MarkdownEditorController: ObservableObject {
     public var onDetachedEdit: ((String) -> Void)?
     public var onCodeCopied: (() -> Void)?
     /// Vim's `/`, `n` and `N`, which use the app's own Find.
-    public var onFindRequest: (() -> Void)?
-    public var onFindStep: ((Int) -> Void)?
+    /// Vim's `/` and `?`.
+    public var onFindRequest: ((VimSearch) -> Void)?
+    /// Vim's `n` and `N`.
+    public var onFindStep: ((VimSearch) -> Void)?
     /// A `#tag` was clicked: its name, the view it is drawn in and where.
     public var onTagClick: ((String, NSView, NSRect) -> Void)?
     @Published public var headingScrollRequest: MarkdownHeadingScrollRequest?
@@ -164,10 +166,21 @@ public final class MarkdownEditorController: ObservableObject {
         }
         pendingTextMatch = nil
         guard range.upperBound <= textView.string.utf16.count else { return }
-        textView.setSelectedRange(range)
+        if let view = textView as? VimTextView, view.hasVimCommands, let vim = view.vim {
+            // Vim moves the cursor to a match, and a selection stretches to it.
+            vim.reveal(range)
+        } else {
+            textView.setSelectedRange(range)
+        }
         textView.scrollRangeToVisible(range)
         textView.showFindIndicator(for: range)
     }
+
+    /// Enter in the find bar after Vim's `/`: the cursor stays at the match.
+    public func finishVimSearch() { vimTextView?.vim?.finishSearch() }
+
+    /// Esc in the find bar after Vim's `/`: the cursor goes back to where it was.
+    public func cancelVimSearch() { vimTextView?.vim?.cancelSearch() }
 
     func editorDidMount() {
         if let match = pendingTextMatch { revealTextMatch(match) }

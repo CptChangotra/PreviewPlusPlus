@@ -74,6 +74,60 @@ final class PaneNavigationTests: XCTestCase {
 
     // MARK: - Vim
 
+    /// `/` in Visual mode stretches the selection to the match, Enter returns to the text, Esc goes back, and `n`
+    /// counts from the cursor.
+    func testVimSearchThroughTheFindBar() throws {
+        let id = openTabs("A")[0]
+        let controller = session.markdownController(for: id)
+        let view = MarkdownNSTextView(frame: NSRect(x: 0, y: 0, width: 400, height: 300))
+        view.isRichText = false
+        view.string = "one two one two"
+        window.contentView = view
+        controller.textView = view
+        view.setVim(true)
+        let vim = try XCTUnwrap(view.vim)
+        vim.onFind = { controller.onFindRequest?($0) }
+        vim.onFindStep = { controller.onFindStep?($0) }
+        view.setSelectedRange(NSRange(location: 4, length: 0))
+
+        vim.press("v/")
+        XCTAssertTrue(session.isFindPresented)
+        XCTAssertEqual(session.vimSearch, VimSearch(from: 4, forward: true))
+        session.findQuery = "one"
+        session.submitFind()
+        XCTAssertNil(session.vimSearch)
+        XCTAssertTrue(session.isFindPresented, "the matches stay marked for n and N")
+        XCTAssertEqual(session.findMatchIndex, 1)
+        XCTAssertEqual(view.selectedRange(), NSRange(location: 4, length: 5), "up to the first letter of the match")
+        XCTAssertEqual(vim.mode, .visual)
+
+        vim.press("\u{1B}N")
+        XCTAssertEqual(view.selectedRange(), NSRange(location: 0, length: 0))
+        XCTAssertEqual(session.findMatchIndex, 0)
+
+        vim.press("w/")
+        controller.revealTextMatch(NSRange(location: 8, length: 3))
+        XCTAssertEqual(view.selectedRange(), NSRange(location: 8, length: 0))
+        session.closeFind()
+        XCTAssertFalse(session.isFindPresented)
+        XCTAssertNil(session.vimSearch)
+        XCTAssertEqual(view.selectedRange(), NSRange(location: 4, length: 0), "Esc puts the cursor back")
+
+        vim.press("n")
+        XCTAssertTrue(session.isFindPresented, "n searches for the last text again")
+        XCTAssertEqual(view.selectedRange(), NSRange(location: 8, length: 0))
+        XCTAssertEqual(vim.mode, .normal)
+
+        // ⌘F opens the bar without a Vim search, so Enter keeps stepping through the matches.
+        session.closeFind()
+        session.openFind()
+        XCTAssertNil(session.vimSearch)
+        session.findMatchCount = 2
+        let before = session.findMatchIndex
+        session.submitFind()
+        XCTAssertEqual(session.findMatchIndex, (before + 1) % 2)
+    }
+
     func testWindowKeysWalkFromTheLeftPaneThroughFourPanes() {
         let ids = openTabs("ABCD")
         for (left, right) in zip(ids, ids.dropFirst()) { XCTAssertTrue(session.splitTab(right, beside: left, after: true)) }

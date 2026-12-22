@@ -1,5 +1,6 @@
-import Foundation
+import AppKit
 import PreviewCore
+import PreviewMarkdown
 
 extension WorkspaceSessionController {
     var findExpressionInvalid: Bool {
@@ -100,6 +101,47 @@ extension WorkspaceSessionController {
         guard let tab = activeTab, [.pdf, .markdown, .text, .rtf, .json, .image].contains(tab.kind) else { return }
         isFindPresented = true
         findFocusRequest += 1
+    }
+
+    /// Esc in the find bar or its close button. A search begun with Vim's `/` puts the cursor back, as Vim does.
+    func closeFind() {
+        let cancelsVimSearch = vimSearch != nil
+        isFindPresented = false
+        guard let controller = activeMarkdownController else { return }
+        if cancelsVimSearch { controller.cancelVimSearch() }
+        if let view = controller.textView ?? controller.vimTextView { view.window?.makeFirstResponder(view) }
+    }
+
+    /// Enter in the find bar. After Vim's `/` it lands on the match and hands the keys back to the text, keeping
+    /// the matches marked so `n` and `N` go on from there.
+    func submitFind() {
+        guard let search = vimSearch, let tab = activeTab, tab.kind.isEditableText else { findNext(); return }
+        vimSearch = nil
+        let controller = markdownController(for: tab.id)
+        controller.finishVimSearch()
+        revealVimMatch(search, with: controller)
+        if let view = controller.vimTextView { view.window?.makeFirstResponder(view) }
+    }
+
+    func openVimSearch(_ search: VimSearch) {
+        openFind()
+        if isFindPresented { vimSearch = search }
+    }
+
+    /// Vim's `n` and `N` go to the next match from the cursor, wherever it has moved since.
+    func stepVimSearch(_ search: VimSearch, in tabID: UUID) {
+        guard !findQuery.isEmpty else { openVimSearch(search); return }
+        // The last search still counts after the bar was closed.
+        if !isFindPresented { isFindPresented = true }
+        revealVimMatch(search, with: markdownController(for: tabID))
+    }
+
+    private func revealVimMatch(_ search: VimSearch, with controller: MarkdownEditorController) {
+        guard let text = controller.readingText ?? controller.textView?.string else { return }
+        let matches = markdownFindMatches(in: text)
+        guard let index = search.matchIndex(in: matches) else { return }
+        findMatchIndex = index
+        controller.revealTextMatch(matches[index])
     }
 
     public func findNext() { stepFind(by: 1) }

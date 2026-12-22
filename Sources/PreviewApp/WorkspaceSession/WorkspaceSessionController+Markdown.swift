@@ -54,8 +54,8 @@ extension WorkspaceSessionController {
         controller.onCodeCopied = { [weak self] in
             self?.showStatus("Copied to clipboard!")
         }
-        controller.onFindRequest = { [weak self] in self?.openFind() }
-        controller.onFindStep = { [weak self] step in step > 0 ? self?.findNext() : self?.findPrevious() }
+        controller.onFindRequest = { [weak self] in self?.openVimSearch($0) }
+        controller.onFindStep = { [weak self] in self?.stepVimSearch($0, in: tabID) }
         controller.onTagClick = { [weak self] name, view, rect in
             self?.showNotes(tagged: name, from: view, at: rect, in: tabID)
         }
