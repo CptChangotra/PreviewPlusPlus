@@ -97,4 +97,19 @@ extension WorkspaceSessionController {
     func copyPDFSelection(_ selection: PDFSelection, in tab: TabState) {
         if let markdown = selectionMarkdown(selection, in: tab) { copyMarkdown(markdown) }
     }
+
+    func epubSelectionMarkdown(in tab: TabState) -> String? {
+        guard tab.kind == .epub, let text = epubSelectedTexts[tab.id],
+              !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+        return SourceLocation.chapter(epubChapterIndices[tab.id, default: 0])
+            .markdown(text, file: tab.fileURL, root: citationRoot)
+    }
+
+    func copyEPUBSelection(in tab: TabState) {
+        if let markdown = epubSelectionMarkdown(in: tab) {
+            copyMarkdown(markdown)
+        } else {
+            showStatus("Select text to copy it with its source")
+        }
+    }
 }
