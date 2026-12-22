@@ -1,0 +1,111 @@
+/* Writing: coloured letters below an invisible text field. */
+
+.note {
+  display: flex;
+  flex-direction: column;
+}
+
+.note-halves {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+
+.writing,
+.reading {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: auto;
+  scrollbar-gutter: stable;
+}
+
+.note-halves.both .reading {
+  border-inline-start: 1px solid var(--line);
+}
+
+.letter-button {
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border-color: transparent;
+  background: transparent;
+  color: var(--muted);
+}
+
+.letter-button:hover {
+  color: var(--ink);
+}
+
+.save-status {
+  padding: 0 6px;
+  color: var(--muted);
+  font-size: 12.5px;
+}
+
+.editor-sheet {
+  display: grid;
+  max-width: 52em;
+  min-height: 100%;
+  margin: 0 auto;
+  font-family: var(--mono);
+  line-height: 1.62;
+}
+
+/* Both layers must break lines at exactly the same places. */
+.editor-colors,
+.editor-field {
+  grid-area: 1 / 1;
+  min-width: 0;
+  margin: 0;
+  padding: 1.7em 1.7em 40vh;
+  border: 0;
+  font: inherit;
+  font-variant-ligatures: none;
+  letter-spacing: 0;
+  overflow-wrap: anywhere;
+  tab-size: 4;
+  white-space: pre-wrap;
+  word-break: normal;
+}
+
+.numbered .editor-colors,
+.numbered .editor-field {
+  padding-inline-start: 4em;
+}
+
+.editor-field {
+  overflow: hidden;
+  outline: none !important;
+  background: transparent;
+  caret-color: var(--accent);
+  color: transparent;
+  resize: none;
+}
+
+.editor-colors {
+  counter-reset: line;
+  pointer-events: none;
+}
+
+.line {
+  position: relative;
+  min-height: 1lh;
+}
+
+.numbered .line::before {
+  position: absolute;
+  right: 100%;
+  width: 3em;
+  padding-inline-end: 1.2em;
+  color: color-mix(in oklab, var(--muted) 60%, transparent);
+  content: counter(line);
+  counter-increment: line;
+  font-size: 0.85em;
+  line-height: calc(1lh / 0.85);
+  text-align: end;
+}
+
+.completion {
+  width: 320px;
+  padding: 4px;
+}

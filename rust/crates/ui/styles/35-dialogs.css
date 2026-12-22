@@ -1,0 +1,197 @@
+/* What appears above the window. */
+
+.backdrop {
+  position: fixed;
+  z-index: 50;
+  inset: 0;
+  display: grid;
+  align-items: start;
+  justify-items: center;
+  overflow: auto;
+  padding: 11vh 16px 16px;
+  background: rgb(15 20 17 / 34%);
+}
+
+.dialog {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  width: min(480px, 100%);
+  padding: 20px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  outline: none;
+  background: var(--panel);
+  box-shadow: var(--shadow);
+}
+
+.dialog.small {
+  width: min(390px, 100%);
+}
+
+.dialog.wide {
+  width: min(680px, 100%);
+}
+
+.dialog h1,
+.dialog h2 {
+  font-size: 16px;
+  font-weight: 650;
+}
+
+.dialog h3 {
+  color: var(--muted);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.dialog form {
+  display: grid;
+  gap: 14px;
+}
+
+.dialog label:not(.setting) {
+  display: grid;
+  gap: 5px;
+}
+
+.dialog-buttons {
+  display: flex;
+  justify-content: end;
+  gap: 8px;
+}
+
+.dialog.palette {
+  gap: 0;
+  width: min(600px, 100%);
+  padding: 6px;
+}
+
+.palette input {
+  padding: 9px 11px;
+  border-color: transparent;
+  background: transparent;
+  outline: none;
+  font-size: 16px;
+}
+
+.palette ul {
+  max-height: 52vh;
+  overflow: auto;
+}
+
+.palette ul:not(:empty) {
+  margin-top: 5px;
+  padding-top: 5px;
+  border-top: 1px solid var(--line);
+}
+
+.palette-empty {
+  padding: 10px 12px;
+  color: var(--muted);
+}
+
+.setting {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+/* A tick goes in front of what it is about. */
+.setting:has(> input[type="checkbox"]) {
+  justify-content: start;
+  gap: 11px;
+}
+
+.setting input[type="range"] {
+  flex: 1;
+  max-width: 200px;
+  margin-inline-start: auto;
+}
+
+.setting output {
+  min-width: 1.5em;
+  text-align: end;
+}
+
+.setting small {
+  display: block;
+  color: var(--muted);
+}
+
+.setting input[type="number"] {
+  width: 74px;
+}
+
+.shortcut-columns {
+  columns: 2 250px;
+  column-gap: 30px;
+}
+
+.shortcut-columns dl {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 5px 12px;
+  margin: 0;
+}
+
+.shortcut-columns dd {
+  margin: 0;
+}
+
+.shortcut-columns section {
+  break-inside: avoid;
+  margin-bottom: 16px;
+}
+
+kbd {
+  padding: 1px 6px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: var(--paper);
+  font: 12px var(--sans);
+}
+
+.color-choice {
+  display: flex;
+  gap: 8px;
+}
+
+.folder-choice {
+  display: grid;
+  gap: 8px;
+}
+
+.folder-path {
+  overflow-wrap: anywhere;
+  color: var(--muted);
+  font-size: 12.5px;
+}
+
+.folder-list {
+  height: 210px;
+  overflow: auto;
+  padding: 4px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--paper);
+}
+
+.folder-list button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  border: 0;
+  text-align: start;
+}
+
+.signature {
+  width: 100%;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: #fff;
+  cursor: crosshair;
+  touch-action: none;
+}

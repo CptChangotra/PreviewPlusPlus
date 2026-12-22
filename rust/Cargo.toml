@@ -1,0 +1,93 @@
+[workspace]
+resolver = "3"
+members = ["crates/*", "xtask"]
+# The desktop shell needs WebKitGTK headers and the UI targets WebAssembly, so a
+# plain `cargo build` or `cargo test` covers everything that builds anywhere.
+default-members = [
+    "crates/cli",
+    "crates/epub",
+    "crates/highlight",
+    "crates/library",
+    "crates/links",
+    "crates/markdown",
+    "crates/model",
+    "crates/ocr",
+    "crates/pdf",
+    "crates/server",
+    "crates/storage",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.92"
+license = "GPL-3.0-or-later"
+publish = false
+
+[workspace.dependencies]
+# Our own crates
+model = { path = "crates/model" }
+highlight = { path = "crates/highlight" }
+storage = { path = "crates/storage" }
+library = { path = "crates/library" }
+links = { path = "crates/links" }
+pdf = { path = "crates/pdf" }
+markdown = { path = "crates/markdown" }
+epub = { path = "crates/epub" }
+ocr = { path = "crates/ocr" }
+server = { path = "crates/server" }
+
+# Shared foundations
+anyhow = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+uuid = { version = "1", features = ["serde", "v4"] }
+
+# Documents
+ammonia = "4"
+flate2 = "1"
+hayro = "0.10"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp", "bmp", "tiff"] }
+lopdf = "0.48"
+pulldown-cmark = "0.13"
+quick-xml = "0.43"
+regex = "1"
+zip = { version = "9", default-features = false, features = ["deflate"] }
+
+# Files and storage
+notify = "9"
+rusqlite = { version = "0.44", features = ["bundled"] }
+sha2 = "0.11"
+tempfile = "3"
+trash = "5"
+unicode-normalization = "0.1"
+
+# Server
+axum = "0.8"
+rust-embed = { version = "8", features = ["mime-guess"] }
+tokio = { version = "1", features = ["fs", "macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
+
+# Backtraces keep their line numbers, and builds link much faster.
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.release]
+lto = "thin"
+strip = true
+
+# Unoptimised WebAssembly is so large that browsers take seconds to start it.
+[profile.wasm-dev]
+inherits = "dev"
+opt-level = 1
+debug = false
+
+# WebAssembly is downloaded by the browser, so size matters more than speed.
+[profile.wasm-release]
+inherits = "release"
+opt-level = "s"
+lto = "fat"
+codegen-units = 1
+panic = "abort"

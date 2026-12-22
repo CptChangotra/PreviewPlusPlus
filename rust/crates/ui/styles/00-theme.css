@@ -1,0 +1,44 @@
+/* Colours, type and measures. Everything else refers to these.
+   `--workspace` is the colour the user gave the workspace; the app sets it on <html>. */
+
+:root {
+  --desk: #e9ebe6;
+  --panel: #f6f7f4;
+  --paper: #ffffff;
+  --ink: #1d2420;
+  --muted: #5f6b64;
+  --line: #d5dad2;
+  --shade: rgb(29 36 32 / 6%);
+  --shadow: 0 1px 2px rgb(29 36 32 / 10%), 0 10px 30px rgb(29 36 32 / 16%);
+  --leaf-shadow: 0 1px 2px rgb(29 36 32 / 14%), 0 3px 12px rgb(29 36 32 / 8%);
+  --danger: #b3362e;
+
+  /* Workspace colours are chosen for dots, not for text. This makes them readable. */
+  --accent: color-mix(in oklab, var(--workspace, #61a67a) 62%, #10201a);
+  --accent-soft: color-mix(in oklab, var(--workspace, #61a67a) 18%, transparent);
+  --on-accent: #ffffff;
+
+  --sans: system-ui, "Adwaita Sans", Cantarell, "Segoe UI", sans-serif;
+  --serif: "Source Serif 4", "Noto Serif", Charter, Cambria, Georgia, serif;
+  --mono: "Adwaita Mono", "Source Code Pro", "Cascadia Code", Consolas, "DejaVu Sans Mono", monospace;
+
+  --radius: 7px;
+  --header: 42px;
+  color-scheme: light;
+}
+
+:root[data-theme="dark"] {
+  --desk: #141816;
+  --panel: #1b201d;
+  --paper: #222825;
+  --ink: #e3e9e4;
+  --muted: #93a099;
+  --line: #303833;
+  --shade: rgb(227 233 228 / 8%);
+  --shadow: 0 1px 2px rgb(0 0 0 / 40%), 0 12px 34px rgb(0 0 0 / 50%);
+  --leaf-shadow: 0 1px 3px rgb(0 0 0 / 50%);
+  --danger: #ee8279;
+  --accent: color-mix(in oklab, var(--workspace, #61a67a) 72%, #ffffff);
+  --on-accent: #10201a;
+  color-scheme: dark;
+}

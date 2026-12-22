@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Application
+Name=Preview++
+GenericName=Document Reader and Notes
+Comment=Read and annotate PDFs, and write linked notes next to them
+Comment[de]=PDFs lesen und markieren, und daneben verknüpfte Notizen schreiben
+Exec=previewplusplus %F
+Icon=previewplusplus
+Terminal=false
+StartupNotify=true
+StartupWMClass=previewplusplus
+Categories=Office;Viewer;Education;
+Keywords=pdf;markdown;latex;epub;notes;annotate;study;
+MimeType=application/pdf;application/epub+zip;text/markdown;inode/directory;

@@ -1,0 +1,7 @@
+/target
+/crates/ui/dist
+/packages
+/.env
+# Yours to fill. Only the first note belongs to the project.
+/documents/*
+!/documents/Welcome.md

@@ -1,0 +1,20 @@
+Preview++ for Linux and the browser
+
+A rewrite in Rust of Preview++ for macOS (Copyright (c) 2026 Vaasu Changotra). Like the
+original, it is licensed under the GNU General Public License v3.0 or later. See LICENSE.
+
+The name, logo and icon of Preview++ are not covered by that license. See TRADEMARKS.md in
+the project's repository.
+
+
+Included in the app
+-------------------
+
+MathJax 4.0.6      Apache License 2.0    https://www.mathjax.org
+                   crates/ui/vendor/MathJax-LICENSE.txt
+Mermaid 12.4.1     MIT License           https://mermaid.js.org
+                   crates/ui/vendor/Mermaid-LICENSE.txt
+
+The Rust packages the app is built from are listed in Cargo.lock, each with its own license.
+`cargo xtask licenses` prints all the texts. The Fedora package contains them as
+THIRD-PARTY-LICENSES.txt.

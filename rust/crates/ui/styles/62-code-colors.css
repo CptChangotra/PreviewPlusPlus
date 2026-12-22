@@ -1,0 +1,65 @@
+/* Coloured text, in the editor and in code blocks. */
+
+:root {
+  --hl-red: #a8453c;
+  --hl-green: #35744f;
+  --hl-blue: #33689a;
+  --hl-violet: #79509c;
+  --hl-amber: #8a6114;
+}
+
+:root[data-theme="dark"] {
+  --hl-red: #ea9187;
+  --hl-green: #8fc9a4;
+  --hl-blue: #8fbce6;
+  --hl-violet: #c4a3e2;
+  --hl-amber: #dbb56a;
+}
+
+.hl-keyword {
+  color: var(--hl-violet);
+}
+
+.hl-text {
+  color: var(--hl-green);
+}
+
+.hl-number,
+.hl-math {
+  color: var(--hl-amber);
+}
+
+.hl-comment {
+  color: var(--muted);
+}
+
+.hl-link {
+  color: var(--hl-blue);
+}
+
+.hl-tag {
+  color: var(--accent);
+}
+
+.hl-code {
+  color: var(--hl-red);
+}
+
+.hl-marker {
+  color: color-mix(in oklab, var(--muted) 80%, transparent);
+}
+
+/* A different width would move the letters away from the cursor. The font is monospaced,
+   so bold is safe, but slanted letters may lean out of their place. */
+.hl-heading,
+.hl-strong {
+  font-weight: 700;
+}
+
+.hl-heading {
+  color: var(--accent);
+}
+
+.hl-emphasis {
+  font-style: italic;
+}

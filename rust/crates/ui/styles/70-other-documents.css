@@ -1,0 +1,69 @@
+/* Books, pictures and the graph. */
+
+.book,
+.picture {
+  display: flex;
+  flex-direction: column;
+}
+
+.book-chapter {
+  overflow: hidden;
+  padding-inline-start: 8px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.book-progress {
+  color: var(--muted);
+  font-size: 12.5px;
+}
+
+.book-page {
+  flex: 1;
+  width: 100%;
+  border: 0;
+}
+
+.picture-area {
+  display: grid;
+  flex: 1;
+  place-items: safe center;
+  min-height: 0;
+  overflow: auto;
+  padding: 20px;
+  background: var(--desk);
+}
+
+.picture-area img {
+  min-width: 0;
+  min-height: 0;
+  object-fit: contain;
+}
+
+.graph {
+  position: relative;
+  overflow: hidden;
+  background: var(--desk);
+}
+
+.graph canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  cursor: grab;
+  touch-action: none;
+}
+
+.graph canvas.over-node {
+  cursor: pointer;
+}
+
+.graph-hint {
+  position: absolute;
+  bottom: 24px;
+  width: 100%;
+  color: var(--muted);
+  pointer-events: none;
+  text-align: center;
+}

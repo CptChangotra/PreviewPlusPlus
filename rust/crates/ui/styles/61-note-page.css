@@ -1,0 +1,226 @@
+/* A rendered note. */
+
+.reading {
+  background: var(--paper);
+}
+
+.note-page {
+  max-width: 46em;
+  margin: 0 auto;
+  padding: 1.6em 2em 30vh;
+  font-family: var(--serif);
+  line-height: 1.65;
+  overflow-wrap: break-word;
+}
+
+.note-page > * + * {
+  margin-top: 0.9em;
+}
+
+.note-page :is(h1, h2, h3, h4, h5, h6) {
+  font-weight: 650;
+  line-height: 1.25;
+  text-wrap: balance;
+}
+
+.note-page * + :is(h1, h2, h3, h4, h5, h6) {
+  margin-top: 1.6em;
+}
+
+.note-page h1 {
+  font-size: 1.85em;
+}
+
+.note-page h2 {
+  font-size: 1.42em;
+}
+
+.note-page h3 {
+  font-size: 1.18em;
+}
+
+.note-page :is(h4, h5, h6) {
+  font-size: 1em;
+}
+
+.note-page a {
+  color: var(--accent);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.note-page a.missing {
+  color: var(--muted);
+  text-decoration-style: dashed;
+}
+
+.note-page a.tag {
+  padding: 0 7px 1px;
+  border-radius: 99px;
+  background: var(--accent-soft);
+  font-family: var(--sans);
+  font-size: 0.85em;
+  text-decoration: none;
+}
+
+.note-page :is(ul, ol) {
+  padding-inline-start: 1.6em;
+  list-style: revert;
+}
+
+.note-page li + li {
+  margin-top: 0.25em;
+}
+
+.note-page li:has(> input[type="checkbox"], > p > input[type="checkbox"]) {
+  margin-inline-start: -1.4em;
+  list-style: none;
+}
+
+.note-page li input[type="checkbox"] {
+  margin: 0 0.5em 0 0;
+  cursor: pointer;
+}
+
+.note-page blockquote {
+  margin-inline: 0;
+  padding-inline-start: 1em;
+  border-inline-start: 3px solid var(--line);
+  color: var(--muted);
+}
+
+.note-page [class*="markdown-alert"] {
+  --mark: #4b83b5;
+  padding: 0.7em 1em;
+  border: 0;
+  border-inline-start: 3px solid var(--mark);
+  border-radius: 0 var(--radius) var(--radius) 0;
+  background: color-mix(in oklab, var(--mark) 10%, transparent);
+  color: inherit;
+}
+
+.note-page .markdown-alert-tip {
+  --mark: #4b9b77 !important;
+}
+
+.note-page .markdown-alert-important {
+  --mark: #8f6fc0 !important;
+}
+
+.note-page .markdown-alert-warning {
+  --mark: #cf9130 !important;
+}
+
+.note-page .markdown-alert-caution {
+  --mark: #c9544b !important;
+}
+
+/* The kind of box, which would otherwise only be told by its colour. */
+.note-page [class*="markdown-alert"]::before {
+  display: block;
+  color: var(--mark);
+  font-family: var(--sans);
+  font-size: 0.85em;
+  font-weight: 650;
+  content: "Note";
+}
+
+.note-page .markdown-alert-tip::before {
+  content: "Tip";
+}
+
+.note-page .markdown-alert-important::before {
+  content: "Important";
+}
+
+.note-page .markdown-alert-warning::before {
+  content: "Warning";
+}
+
+.note-page .markdown-alert-caution::before {
+  content: "Caution";
+}
+
+.note-page code {
+  padding: 0.1em 0.35em;
+  border-radius: 4px;
+  background: var(--shade);
+  font-family: var(--mono);
+  font-size: 0.87em;
+}
+
+.note-page pre {
+  overflow: auto;
+  padding: 0.85em 1.1em;
+  border-radius: var(--radius);
+  background: var(--panel);
+  box-shadow: inset 0 0 0 1px var(--line);
+  line-height: 1.5;
+}
+
+.note-page pre code {
+  padding: 0;
+  background: none;
+}
+
+.note-page table {
+  display: block;
+  width: max-content;
+  max-width: 100%;
+  overflow: auto;
+  border-collapse: collapse;
+}
+
+.note-page :is(th, td) {
+  padding: 0.35em 0.8em;
+  border: 1px solid var(--line);
+}
+
+.note-page th {
+  background: var(--panel);
+  font-weight: 650;
+}
+
+.note-page hr {
+  border: 0;
+  border-top: 1px solid var(--line);
+}
+
+.note-page img {
+  max-width: 100%;
+  border-radius: 4px;
+}
+
+.note-page a.embed {
+  display: block;
+}
+
+.note-page a.embed img {
+  box-shadow: var(--leaf-shadow);
+}
+
+.note-page .math-display {
+  display: block;
+  overflow: auto;
+  padding: 0.3em 0;
+  text-align: center;
+}
+
+.note-page .diagram {
+  margin-inline: 0;
+  text-align: center;
+}
+
+.note-page .diagram.problem,
+.note-page .blocked {
+  color: var(--danger);
+  font-family: var(--sans);
+  font-size: 0.9em;
+}
+
+.note-page .footnote-definition,
+.note-page .footnotes {
+  color: var(--muted);
+  font-size: 0.9em;
+}

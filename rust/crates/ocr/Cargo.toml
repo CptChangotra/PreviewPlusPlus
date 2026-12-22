@@ -1,0 +1,12 @@
+[package]
+name = "ocr"
+description = "Reads text in scans with Tesseract"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+model.workspace = true
+thiserror.workspace = true

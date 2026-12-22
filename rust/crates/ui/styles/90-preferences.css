@@ -1,0 +1,69 @@
+/* What the user asked their system for. */
+
+@media (prefers-reduced-motion: no-preference) {
+  button,
+  .tab {
+    transition: background-color 0.12s, color 0.12s;
+  }
+
+  .notice {
+    animation: arrive 0.18s ease-out;
+  }
+
+  @keyframes arrive {
+    from {
+      opacity: 0;
+      transform: translateY(8px);
+    }
+  }
+}
+
+@media (prefers-contrast: more) {
+  :root {
+    --muted: #3c4640;
+    --line: #7d8880;
+  }
+
+  :root[data-theme="dark"] {
+    --muted: #c3cdc6;
+    --line: #7f8c84;
+  }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .backdrop {
+    background: var(--desk);
+  }
+}
+
+@media print {
+  html,
+  body,
+  .frame,
+  .body,
+  .content,
+  .panes,
+  .pane,
+  .note,
+  .note-halves,
+  .reading {
+    display: block !important;
+    height: auto !important;
+    overflow: visible !important;
+  }
+
+  .header,
+  .sidebar,
+  .details,
+  .toolbar,
+  .writing,
+  .notices,
+  .hidden {
+    display: none !important;
+  }
+
+  .note-page {
+    max-width: none;
+    padding: 0;
+  }
+}

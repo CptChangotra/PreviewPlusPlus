@@ -1,0 +1,18 @@
+[package]
+name = "pdf"
+description = "Reads, renders, annotates, rearranges and redacts PDF files"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+flate2.workspace = true
+hayro.workspace = true
+image.workspace = true
+lopdf.workspace = true
+model.workspace = true
+thiserror.workspace = true
+uuid.workspace = true
+base64 = "0.22"

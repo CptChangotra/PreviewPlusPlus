@@ -1,0 +1,16 @@
+[package]
+name = "markdown"
+description = "Understands notes: their outline, links and tags, and how they look"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+ammonia.workspace = true
+highlight.workspace = true
+model.workspace = true
+percent-encoding = "2"
+pulldown-cmark = { workspace = true, features = ["html"] }
+regex.workspace = true

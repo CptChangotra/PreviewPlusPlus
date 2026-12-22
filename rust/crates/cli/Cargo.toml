@@ -1,0 +1,29 @@
+[package]
+name = "cli"
+description = "The ppp command: documents as JSON, and the server for browsers"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "ppp"
+path = "src/main.rs"
+
+[dependencies]
+anyhow.workspace = true
+clap = { version = "4", features = ["derive", "env"] }
+epub.workspace = true
+image.workspace = true
+library.workspace = true
+model.workspace = true
+ocr.workspace = true
+pdf.workspace = true
+serde_json.workspace = true
+server.workspace = true
+tokio.workspace = true
+tracing-subscriber.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

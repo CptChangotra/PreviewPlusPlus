@@ -1,0 +1,17 @@
+[package]
+name = "links"
+description = "Follows links between the documents of a workspace"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+library.workspace = true
+markdown.workspace = true
+model.workspace = true
+unicode-normalization.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

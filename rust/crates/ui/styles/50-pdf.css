@@ -1,0 +1,237 @@
+/* Pages, and what lies on them. */
+
+.pdf {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+}
+
+.pages {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  outline: none;
+  background: var(--desk);
+}
+
+.pages.marking {
+  cursor: text;
+}
+
+.pages.drawing,
+.pages.placing {
+  cursor: crosshair;
+  touch-action: none;
+}
+
+.pages-content {
+  position: relative;
+  margin: 0 auto;
+}
+
+.page {
+  position: absolute;
+  background: #fff;
+  box-shadow: var(--leaf-shadow);
+  user-select: none;
+}
+
+.page.dark {
+  background: #1c211e;
+}
+
+.page-picture,
+.page-overlay {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.page-overlay {
+  overflow: visible;
+  pointer-events: none;
+}
+
+.page-link {
+  position: absolute;
+  border-radius: 2px;
+}
+
+.page-link:hover {
+  background: var(--accent-soft);
+}
+
+.selected-words {
+  fill: color-mix(in srgb, var(--workspace, #61a67a) 42%, transparent);
+  mix-blend-mode: multiply;
+}
+
+.page.dark .selected-words {
+  mix-blend-mode: screen;
+}
+
+.selected-frame {
+  fill: none;
+  stroke: var(--accent);
+  stroke-dasharray: 4 3;
+  vector-effect: non-scaling-stroke;
+}
+
+.handle {
+  fill: var(--paper);
+  stroke: var(--accent);
+  vector-effect: non-scaling-stroke;
+}
+
+.match {
+  fill: rgb(247 200 60 / 45%);
+  mix-blend-mode: multiply;
+}
+
+.match.current {
+  fill: rgb(240 130 30 / 65%);
+}
+
+.page.dark .match {
+  mix-blend-mode: normal;
+}
+
+.redaction {
+  fill: rgb(20 20 20 / 82%);
+}
+
+.drawn-highlight {
+  mix-blend-mode: multiply;
+  opacity: 0.45;
+}
+
+.drawn-line {
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.drawn-box {
+  fill: none;
+  stroke: var(--accent);
+  stroke-dasharray: 3 3;
+  vector-effect: non-scaling-stroke;
+}
+
+.page-overlay text {
+  font-family: Helvetica, "Nimbus Sans", Arial, "Liberation Sans", sans-serif;
+  white-space: pre;
+}
+
+.page-number {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-inline-end: 8px;
+  color: var(--muted);
+}
+
+.page-number input {
+  width: 42px;
+  padding: 3px 6px;
+  text-align: center;
+}
+
+.colors {
+  display: flex;
+  align-items: center;
+  margin-inline-start: 6px;
+}
+
+.find-bar {
+  position: absolute;
+  z-index: 6;
+  top: 46px;
+  right: 18px;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 5px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--paper);
+  box-shadow: var(--shadow);
+}
+
+.find-bar input {
+  width: 200px;
+  border-color: transparent;
+}
+
+.find-count {
+  padding: 0 8px;
+  color: var(--muted);
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.floating {
+  position: absolute;
+  z-index: 4;
+}
+
+.bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  width: max-content;
+  max-width: 340px;
+  padding: 4px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--paper);
+  box-shadow: var(--shadow);
+}
+
+.bar-text {
+  flex-basis: 100%;
+  max-height: 130px;
+  overflow: auto;
+  padding: 6px 8px 4px;
+  white-space: pre-wrap;
+}
+
+.note-editor textarea {
+  width: 230px;
+  padding: 9px 11px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--paper);
+  box-shadow: var(--shadow);
+  resize: both;
+}
+
+.text-box-editor {
+  overflow: hidden;
+  border: 0;
+  border-radius: 0;
+  outline: 1px dashed var(--accent);
+  background: rgb(255 255 255 / 75%);
+  font-family: Helvetica, "Nimbus Sans", Arial, "Liberation Sans", sans-serif;
+  resize: none;
+}
+
+.redaction-bar {
+  position: absolute;
+  z-index: 6;
+  bottom: 20px;
+  left: 50%;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  width: max-content;
+  max-width: 94%;
+  padding: 10px 12px 10px 16px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--paper);
+  box-shadow: var(--shadow);
+  transform: translateX(-50%);
+}

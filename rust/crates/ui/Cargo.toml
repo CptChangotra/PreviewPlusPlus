@@ -1,0 +1,35 @@
+[package]
+name = "ui"
+description = "The interface, compiled to WebAssembly"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+highlight.workspace = true
+model.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+uuid = { workspace = true, features = ["js"] }
+console_error_panic_hook = "0.1"
+gloo-net = { version = "0.8", default-features = false, features = ["eventsource", "http", "json"] }
+futures-util = { version = "0.3", default-features = false }
+js-sys = "0.3"
+leptos = { version = "0.8", features = ["csr"] }
+send_wrapper = "0.6"
+wasm-bindgen = "=0.2.130"
+wasm-bindgen-futures = "0.4"
+
+[dependencies.web-sys]
+version = "0.3"
+features = [
+    "Blob", "BlobPropertyBag", "CanvasRenderingContext2d", "Clipboard", "ClipboardEvent", "CssStyleDeclaration",
+    "DataTransfer", "DataTransferItem", "DataTransferItemList", "Document", "DomRect", "DragEvent", "Element",
+    "File", "FileList", "FileReader", "HtmlAnchorElement", "HtmlCanvasElement", "HtmlDocument", "HtmlElement", "HtmlIFrameElement",
+    "HtmlImageElement", "HtmlInputElement", "HtmlTextAreaElement", "IntersectionObserver", "IntersectionObserverEntry",
+    "IntersectionObserverInit", "KeyboardEvent", "Location", "MediaQueryList", "MouseEvent", "Navigator", "Node", "NodeList",
+    "PointerEvent", "ResizeObserver", "ResizeObserverEntry", "ScrollBehavior", "ScrollIntoViewOptions", "ScrollLogicalPosition",
+    "ScrollToOptions", "Selection", "Storage", "TextMetrics", "Url", "WheelEvent", "Window",
+]

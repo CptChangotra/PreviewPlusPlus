@@ -1,0 +1,10 @@
+# Only the source code goes into the image.
+.env
+.git
+crates/ui/dist
+documents
+packages
+target
+**/*.md
+compose.yaml
+Dockerfile

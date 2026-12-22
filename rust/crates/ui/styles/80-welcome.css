@@ -1,0 +1,63 @@
+/* What is shown while nothing is open. */
+
+.welcome,
+.sign-in {
+  display: grid;
+  flex: 1;
+  align-content: center;
+  justify-items: center;
+  gap: 18px;
+  padding: 24px;
+  text-align: center;
+}
+
+.welcome img,
+.sign-in img {
+  width: 76px;
+  height: 76px;
+}
+
+.welcome h1,
+.sign-in h1 {
+  font-size: 21px;
+  font-weight: 650;
+}
+
+.welcome > p {
+  max-width: 34em;
+  color: var(--muted);
+}
+
+.welcome-commands {
+  display: grid;
+  gap: 2px;
+  width: min(320px, 100%);
+}
+
+.welcome-commands button {
+  display: flex;
+  justify-content: space-between;
+  width: 100%;
+  border-color: transparent;
+  background: transparent;
+}
+
+.welcome-commands button:hover {
+  background: var(--shade);
+}
+
+.sign-in {
+  height: 100%;
+}
+
+.sign-in > :is(label, button) {
+  width: min(280px, 100%);
+}
+
+.sign-in input {
+  width: 100%;
+}
+
+.problem {
+  color: var(--danger);
+}
