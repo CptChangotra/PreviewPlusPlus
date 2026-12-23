@@ -250,6 +250,8 @@ Edits autosave automatically across documents.
 
 Free and open source. Fork it, fix it, open a pull request. You'll be helping students study better.
 
+Big thank you to [Eugene Moy](https://github.com/wushugene) and [Akram](https://github.com/M-Akram-H) for being the first contributors to this repo!
+
 Preview++ is a modular Swift 6 package built on Apple's own frameworks. [Architecture.md](Architecture.md) has the module map and technical decisions, [CONTRIBUTING.md](CONTRIBUTING.md) the PR guidelines, and [AGENTS.md](AGENTS.md) the rules for coding agents.
 
 ```zsh
