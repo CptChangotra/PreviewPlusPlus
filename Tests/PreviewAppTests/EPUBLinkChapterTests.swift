@@ -25,9 +25,12 @@ final class EPUBLinkChapterTests: XCTestCase {
         <a id="to-one" href="one.xhtml">One</a> <a id="to-here" href="#spot">Here</a>
         <a id="to-named" href="#named">Named</a> <a id="to-top" href="#">Top</a></p>
         """
+        // Having a stylesheet file, as most books do, changes how WebKit holds on to a link's spot.
+        try "p { color: black }".write(to: folder.appendingPathComponent("book.css"), atomically: true, encoding: .utf8)
         for name in ["one", "two", "three", "notes"] {
             try """
-            <html xmlns="http://www.w3.org/1999/xhtml"><head><title>\(name)</title></head>
+            <html xmlns="http://www.w3.org/1999/xhtml"><head><title>\(name)</title>
+            <link rel="stylesheet" type="text/css" href="book.css"/></head>
             <body>\(links)<p id="a">Words of \(name)</p>\(filler)<p id="spot">Spot</p>\(filler)<p><a name="named">Named</a></p>\(filler)</body></html>
             """.write(to: page(name), atomically: true, encoding: .utf8)
         }
@@ -46,15 +49,30 @@ final class EPUBLinkChapterTests: XCTestCase {
         )
         session.selectTab(book.id)
         window = NSWindow(
-            contentRect: CGRect(x: 0, y: 0, width: 600, height: 400), styleMask: .borderless, backing: .buffered, defer: true
+            contentRect: CGRect(x: -6000, y: 0, width: 600, height: 400), styleMask: .borderless, backing: .buffered, defer: true
         )
         window.isReleasedWhenClosed = false
         window.contentView = NSHostingView(rootView: Reader(session: session, tabID: book.id))
         window.contentView?.layoutSubtreeIfNeeded()
         try await waitForPage("one")
+        try showPage()
+        try await wait("the page is visible") { try await run("document.visibilityState") as? String == "visible" }
+    }
+
+    /// WebKit treats a page in a window that is off the screen as hidden, and a hidden page scrolls to links differently.
+    private func showPage() throws {
+        window.orderBack(nil)
+        let web = try XCTUnwrap(webView)
+        let selector = NSSelectorFromString("_setWindowOcclusionDetectionEnabled:")
+        try XCTSkipUnless(web.responds(to: selector), "WebKit no longer lets a test show a page off the screen")
+        typealias Setter = @convention(c) (NSObject, Selector, Bool) -> Void
+        unsafeBitCast(web.method(for: selector), to: Setter.self)(web, selector, false)
+        web.isHidden = true
+        web.isHidden = false
     }
 
     override func tearDown() async throws {
+        window.orderOut(nil)
         window.contentView = nil
         session.activeLinkIndex?.stop()
         try? FileManager.default.removeItem(at: folder)
@@ -188,6 +206,18 @@ final class EPUBLinkChapterTests: XCTestCase {
         XCTAssertEqual(chapter, 0)
     }
 
+    func testAHighlightDoesNotMoveThePageBackToTheLastLink() async throws {
+        try await run("document.getElementById('to-here').click(); 0")
+        try await Task.sleep(for: .milliseconds(300))
+        try await scroll(to: 300)
+        try await highlight()
+        try await waitForScroll(300, "after a link within the chapter")
+        try await follow("to-three", to: "three")
+        try await scroll(to: 300)
+        try await highlight()
+        try await waitForScroll(300, "after a link to another chapter")
+    }
+
     func testALinkToTheTopCanBeUndoneAndOneThatGoesNowhereAddsNoStep() async throws {
         try await run("document.getElementById('to-top').click(); 0")
         try await Task.sleep(for: .milliseconds(300))
@@ -250,6 +280,17 @@ final class EPUBLinkChapterTests: XCTestCase {
         XCTAssertTrue(session.navigateBack())
         try await waitForPage("one")
         try await waitForScroll(1200, "back in one")
+    }
+
+    func testBackReturnsFromASearchResultInAnotherChapter() async throws {
+        try await scroll(to: 700)
+        session.setEPUBChapter(2, for: book.id)
+        session.epubSearchReveals[book.id] = EPUBTextRevealRequest(text: "Words of three", occurrence: 0)
+        try await waitForPage("three")
+        try await wait("the result is selected") { try await run("getSelection().toString()") as? String == "Words of three" }
+        XCTAssertTrue(session.navigateBack())
+        try await waitForPage("one")
+        try await waitForScroll(700, "back in one")
     }
 
     func testAPageOutsideTheChaptersSavesNothing() async throws {

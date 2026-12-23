@@ -559,6 +559,11 @@ enum EPUBPaginationScript {
             return Math.min(maxScroll, Math.max(0, Math.round(sy + element.getBoundingClientRect().top - room)));
         }
 
+        // While the address names a link's spot, WebKit can go back there after any layout, even once the reader has moved on.
+        function forgetLinkedSpot() {
+            if (location.href.includes('#')) history.replaceState(history.state, '', location.href.split('#')[0]);
+        }
+
         function currentScrollMetrics() {
             const scroller = document.scrollingElement || document.documentElement;
             const sy = Math.max(0, window.scrollY);
@@ -622,6 +627,10 @@ enum EPUBPaginationScript {
             const nextLayoutKey = cfg.layoutKey || '';
             const layoutChanged = !state.cfg || state.lastLayoutKey !== nextLayoutKey;
 
+            // The styles below move the text after the page has already scrolled to its link's spot.
+            const linkedSpot = !hasExplicitTarget && !state.cfg ? linkedElement(location.hash) : null;
+            forgetLinkedSpot();
+
             // Only tool, color, or annotations changed: never touch scroll position.
             if (!hasExplicitTarget && !layoutChanged && state.cfg) {
                 const preservedX = window.scrollX;
@@ -636,8 +645,6 @@ enum EPUBPaginationScript {
                 return;
             }
 
-            // The styles below move the text after the page has already scrolled to its link's spot.
-            const linkedSpot = !hasExplicitTarget && !state.cfg ? linkedElement(location.hash) : null;
             let reflowAnchorRange = null;
             let reflowAnchorTop = 0;
             if (!hasExplicitTarget && layoutChanged && state.cfg && window.scrollY > 1) {
@@ -780,6 +787,8 @@ enum EPUBPaginationScript {
                 }
             }
         });
+
+        window.addEventListener('hashchange', forgetLinkedSpot);
 
         // Back returns to where a link was followed from, so the page says where it is before it moves.
         window.addEventListener('click', (event) => {
