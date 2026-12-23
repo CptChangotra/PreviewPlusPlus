@@ -63,11 +63,13 @@ public struct EPUBReaderView: View {
     private let onDocumentClick: (() -> Void)?
     private let revealRequest: EPUBTextRevealRequest?
     private let spotRequest: EPUBSpotRequest?
+    private let onTextRevealed: ((EPUBTextRevealRequest) -> Void)?
     private let onPositionChanged: ((Int, String?, Double?, Double?) -> Void)?
     private let onJumpWithinChapter: (() -> Void)?
     private let onOutsideChapters: ((Bool) -> Void)?
     private let onResetAppearance: (() -> Void)?
     private let selectionReader: EPUBSelectionReader?
+    private let onCopyWithSource: (() -> Void)?
     private let onSelectionChanged: ((Bool) -> Void)?
     private let onSelectedTextChanged: ((String) -> Void)?
     private let onCreateAnnotation: ((EPUBAnnotation) -> Void)?
@@ -101,11 +103,13 @@ public struct EPUBReaderView: View {
         onDocumentClick: (() -> Void)? = nil,
         revealRequest: EPUBTextRevealRequest? = nil,
         spotRequest: EPUBSpotRequest? = nil,
+        onTextRevealed: ((EPUBTextRevealRequest) -> Void)? = nil,
         onPositionChanged: ((Int, String?, Double?, Double?) -> Void)? = nil,
         onJumpWithinChapter: (() -> Void)? = nil,
         onOutsideChapters: ((Bool) -> Void)? = nil,
         onResetAppearance: (() -> Void)? = nil,
         selectionReader: EPUBSelectionReader? = nil,
+        onCopyWithSource: (() -> Void)? = nil,
         onSelectionChanged: ((Bool) -> Void)? = nil,
         onSelectedTextChanged: ((String) -> Void)? = nil,
         onCreateAnnotation: ((EPUBAnnotation) -> Void)? = nil,
@@ -128,11 +132,13 @@ public struct EPUBReaderView: View {
         self.onDocumentClick = onDocumentClick
         self.revealRequest = revealRequest
         self.spotRequest = spotRequest
+        self.onTextRevealed = onTextRevealed
         self.onPositionChanged = onPositionChanged
         self.onJumpWithinChapter = onJumpWithinChapter
         self.onOutsideChapters = onOutsideChapters
         self.onResetAppearance = onResetAppearance
         self.selectionReader = selectionReader
+        self.onCopyWithSource = onCopyWithSource
         self.onSelectionChanged = onSelectionChanged
         self.onSelectedTextChanged = onSelectedTextChanged
         self.onCreateAnnotation = onCreateAnnotation
@@ -206,6 +212,7 @@ public struct EPUBReaderView: View {
                         onDocumentClick: onDocumentClick,
                         revealRequest: revealRequest,
                         spotRequest: spotRequest,
+                        onTextRevealed: onTextRevealed,
                         onPositionReported: { cfi, scrollY, scrollRatio in
                             pendingTargetCFI = nil
                             pendingTargetScrollY = nil
@@ -228,6 +235,7 @@ public struct EPUBReaderView: View {
                         onJumpWithinChapter: onJumpWithinChapter,
                         onOutsideChapters: onOutsideChapters,
                         selectionReader: selectionReader,
+                        onCopyWithSource: onCopyWithSource,
                         onSelectionChanged: onSelectionChanged,
                         onSelectedTextChanged: onSelectedTextChanged,
                         onCreateAnnotation: { kind, color, startCFI, endCFI, quotedText in
@@ -476,6 +484,22 @@ public struct EPUBReaderView: View {
     }
 }
 
+/// WebKit builds the right-click menu, so the reader's own command joins it just before it opens.
+final class EPUBPageView: WKWebView {
+    var hasSelection = false
+    var onCopyWithSource: (() -> Void)?
+
+    override func willOpenMenu(_ menu: NSMenu, with event: NSEvent) {
+        super.willOpenMenu(menu, with: event)
+        guard hasSelection, onCopyWithSource != nil else { return }
+        let item = NSMenuItem(title: "Copy with Source", action: #selector(copyWithSource), keyEquivalent: "")
+        item.target = self
+        menu.insertItem(item, at: 0)
+    }
+
+    @objc private func copyWithSource() { onCopyWithSource?() }
+}
+
 struct EPUBWebView: NSViewRepresentable {
     @Environment(\.documentTopInset) private var topInset
     let chapterURL: URL
@@ -496,6 +520,7 @@ struct EPUBWebView: NSViewRepresentable {
     var onDocumentClick: (() -> Void)? = nil
     var revealRequest: EPUBTextRevealRequest? = nil
     var spotRequest: EPUBSpotRequest? = nil
+    var onTextRevealed: ((EPUBTextRevealRequest) -> Void)? = nil
     var onPositionReported: ((String?, Double?, Double?) -> Void)? = nil
     var onChapterStep: ((Int) -> Void)? = nil
     /// The chapter a page belongs to, or `nil` for a page outside the reading order.
@@ -504,6 +529,7 @@ struct EPUBWebView: NSViewRepresentable {
     var onJumpWithinChapter: (() -> Void)? = nil
     var onOutsideChapters: ((Bool) -> Void)? = nil
     var selectionReader: EPUBSelectionReader? = nil
+    var onCopyWithSource: (() -> Void)? = nil
     var onSelectionChanged: ((Bool) -> Void)? = nil
     var onSelectedTextChanged: ((String) -> Void)? = nil
     var onCreateAnnotation: ((EPUBAnnotationKind, EPUBAnnotationColor, String, String, String) -> Void)? = nil
@@ -519,7 +545,7 @@ struct EPUBWebView: NSViewRepresentable {
     func makeNSView(context: Context) -> WKWebView {
         let config = Coordinator.makeConfiguration()
         context.coordinator.configure(config.userContentController)
-        let webView = WKWebView(frame: .zero, configuration: config)
+        let webView = EPUBPageView(frame: .zero, configuration: config)
         context.coordinator.clickMonitor = DocumentClickMonitor(view: webView, onClick: onDocumentClick)
         webView.navigationDelegate = context.coordinator
         webView.setValue(false, forKey: "drawsBackground")
@@ -531,7 +557,9 @@ struct EPUBWebView: NSViewRepresentable {
         selectionReader?.webView = webView
         coordinator.selectionReader = selectionReader
         coordinator.clickMonitor?.onClick = onDocumentClick
+        coordinator.onTextRevealed = onTextRevealed
         coordinator.onPositionReported = onPositionReported
+        (webView as? EPUBPageView)?.onCopyWithSource = onCopyWithSource
         coordinator.onChapterStep = onChapterStep
         coordinator.chapterForPage = chapterForPage
         coordinator.onLinkedChapterOpened = onLinkedChapterOpened
@@ -581,7 +609,7 @@ struct EPUBWebView: NSViewRepresentable {
         }
 
         let spotChanged = spotRequest != nil && coordinator.lastSpotRequestID != spotRequest?.id
-        if revealChanged { coordinator.isReturningToSpot = false }
+        if revealChanged, revealRequest != nil { coordinator.isReturningToSpot = false }
         if spotChanged, let spotRequest {
             coordinator.lastSpotRequestID = spotRequest.id
             coordinator.isReturningToSpot = true
@@ -658,6 +686,7 @@ struct EPUBWebView: NSViewRepresentable {
         var highlightColor: EPUBAnnotationColor = .yellow
         var topInset: CGFloat = 0
         var clickMonitor: DocumentClickMonitor?
+        var onTextRevealed: ((EPUBTextRevealRequest) -> Void)?
         var onPositionReported: ((String?, Double?, Double?) -> Void)?
         var onChapterStep: ((Int) -> Void)?
         var chapterForPage: ((URL) -> (index: Int, fileURL: URL)?)?
@@ -748,6 +777,7 @@ struct EPUBWebView: NSViewRepresentable {
                 }
             case "selectionState":
                 let hasSelection = body["hasSelection"] as? Bool ?? false
+                (message.webView as? EPUBPageView)?.hasSelection = hasSelection
                 onSelectionChanged?(hasSelection)
             case "selectionText":
                 onSelectedTextChanged?(body["text"] as? String ?? "")
@@ -797,6 +827,7 @@ struct EPUBWebView: NSViewRepresentable {
 
         /// The old page is gone, along with its selection and anything it reported late.
         func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
+            (webView as? EPUBPageView)?.hasSelection = false
             onSelectionChanged?(false)
             // `loadTask` or an unfinished `chapterNavigation` means the reader has since asked for another chapter.
             isLinkedPage = navigation !== chapterNavigation && chapterForPage != nil
@@ -875,25 +906,9 @@ struct EPUBWebView: NSViewRepresentable {
 
         func revealText(in webView: WKWebView) {
             guard let revealRequest, !revealRequest.text.isEmpty else { return }
-            webView.callAsyncJavaScript(#"""
-            const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, {
-                acceptNode: node => node.parentElement.closest('script,style,[hidden]') ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT
-            });
-            let corpus = '';
-            const nodes = [];
-            while (walker.nextNode()) {
-                const node = walker.currentNode;
-                nodes.push({ node, start: corpus.length, end: corpus.length + node.length });
-                corpus += node.data;
-            }
-            const slash = String.fromCharCode(92);
-            const special = '.+*?^$' + '{}' + '()|[]' + slash;
-            const literal = text.trim().split(/\s+/).map(part =>
-                [...part].map(ch => special.includes(ch) ? slash + ch : ch).join('')
-            ).join(slash + 's*');
-            if (!literal) return false;
-            const pattern = new RegExp(literal, 'gu');
-            const matches = [...corpus.matchAll(pattern)];
+            webView.callAsyncJavaScript(EPUBPassageScript.functions + #"""
+            const { corpus, nodes } = readPage();
+            const matches = findText(corpus, text);
             const hit = matches[occurrence] ?? matches[0];
             if (!hit) return false;
             const start = nodes.find(entry => entry.end > hit.index);
@@ -905,10 +920,14 @@ struct EPUBWebView: NSViewRepresentable {
             const selection = window.getSelection();
             selection.removeAllRanges();
             selection.addRange(range);
-            start.node.parentElement.scrollIntoView({ block: 'center' });
+            // The words themselves, because a paragraph can be taller than the window.
+            const box = range.getBoundingClientRect();
+            window.scrollBy(0, box.top + (box.height - window.innerHeight) / 2);
             return true;
             """#, arguments: ["text": revealRequest.text, "occurrence": revealRequest.occurrence],
-            in: nil, in: Self.readerWorld) { _ in }
+            in: nil, in: Self.readerWorld) { [weak self] result in
+                if case .success = result { self?.onTextRevealed?(revealRequest) }
+            }
         }
 
         func applyTypographyCSS(to webView: WKWebView) {

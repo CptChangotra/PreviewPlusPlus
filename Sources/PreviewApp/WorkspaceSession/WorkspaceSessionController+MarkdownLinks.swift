@@ -403,16 +403,15 @@ extension WorkspaceSessionController {
             updateTabPDFPosition(tabID: tabID, pageIndex: page, zoomScale: tab.zoomScale, recordHistoryJump: true)
             return
         case .epub:
-            guard let chapter = SourceLocation.index(anchor, key: "chapter") else { return }
+            guard let link = SourceLocation.chapterLink(anchor) else { return }
             if let loading = epubLoadTasks[tabID] {
                 Task { @MainActor [weak self] in
                     await loading.value
-                    guard let self, self.tabs.contains(where: { $0.id == tabID && $0.fileURL == tab.fileURL }),
-                          self.epubDocuments[tabID]?.chapters.indices.contains(chapter) == true else { return }
-                    self.setEPUBChapter(chapter, for: tabID)
+                    guard let self, self.tabs.contains(where: { $0.id == tabID && $0.fileURL == tab.fileURL }) else { return }
+                    self.openEPUBPassage(link.passage, inChapter: link.chapter, for: tabID)
                 }
-            } else if epubDocuments[tabID]?.chapters.indices.contains(chapter) == true {
-                setEPUBChapter(chapter, for: tabID)
+            } else {
+                openEPUBPassage(link.passage, inChapter: link.chapter, for: tabID)
             }
             return
         case .markdown:

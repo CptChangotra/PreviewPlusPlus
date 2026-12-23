@@ -122,7 +122,7 @@ Use the [Homebrew commands](#quick-install) above, or build from source:
 - **Vim motions**: Modes, counts, text objects and `.` in notes, text, RTF and JSON files, with a cursor in your workspace's colour. Off by default, like line numbers: **Settings → Markdown**.
 - **Works offline**: [MathJax](https://www.mathjax.org/) ([Apache-2.0](Sources/PreviewMarkdown/Resources/MathJax-LICENSE.txt)) math, [Mermaid](https://mermaid.js.org/) ([MIT](Sources/PreviewMarkdown/Resources/Mermaid-LICENSE.txt)) diagrams and embedded PDFs.
 - **Linked notes**: `[[wikilinks]]` with file suggestions at the cursor, backlinks, `#tags` and a knowledge graph (`⌘⌥⇧G`).
-- **Copy with Source (`⌃⌘C`)**: Paste a quote into a note with a link back to its page or chapter.
+- **Copy with Source (`⌃⌘C`)**: Paste a quote into a note with a link back to its page, or to the passage in a book.
 
 ### And more
 - **EPUBs and images**: Read and view them in the same window. Books can't run scripts or go online.

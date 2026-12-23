@@ -168,6 +168,25 @@ final class SourceLinkTests: XCTestCase {
         }
     }
 
+    func testAPassageSurvivesTheTripThroughANote() throws {
+        let file = URL(fileURLWithPath: "/tmp/Books/A Book.epub")
+        for (words, occurrence) in [
+            ("plain words", 0), ("again & again", 4), ("a &text=b &match=9 (c) [d] #e", 1), ("100% *sure* \"yes\" <b>", 0), ("他说:这是第一", 2)
+        ] {
+            let passage = EPUBTextRevealRequest(text: words, occurrence: occurrence)
+            let markdown = SourceLocation.chapter(2, passage: passage).markdown("Quote", file: file, root: nil)
+            let anchor = try XCTUnwrap(WorkspaceLinkParser.parse(markdown: markdown).links.first?.headingAnchor, words)
+            let link = try XCTUnwrap(SourceLocation.chapterLink(anchor), words)
+            XCTAssertEqual(link.chapter, 2, words)
+            XCTAssertEqual(link.passage, passage)
+        }
+        XCTAssertNil(SourceLocation.chapterLink("chapter=3")?.passage, "links from before passages")
+        XCTAssertEqual(SourceLocation.chapterLink("chapter=3&match=0&text=a")?.passage?.occurrence, 0)
+        for invalid in ["", "chapter=0", "chapter=x&text=a", "text=a", "&text=chapter=2", "page=2&text=a"] {
+            XCTAssertNil(SourceLocation.chapterLink(invalid), invalid)
+        }
+    }
+
     func testExternalCitationOmitsPathAndLineJumpUsesUTF16() throws {
         let root = URL(fileURLWithPath: "/tmp/example")
         let file = URL(fileURLWithPath: "/tmp/sibling/Secret.pdf")

@@ -88,8 +88,8 @@ final class EPUBCopyWithSourceTests: XCTestCase {
         try await select("b")
         await copy()
         let markdown = try XCTUnwrap(copied)
-        XCTAssertEqual(markdown, "> Another line\n\n[A Book.epub · ch. 2](/A%20Book.epub#chapter=2)")
-        XCTAssertEqual(WorkspaceLinkParser.parse(markdown: markdown).links.first?.headingAnchor, "chapter=2")
+        XCTAssertEqual(markdown, "> Another line\n\n[A Book.epub · ch. 2](/A%20Book.epub#chapter=2&text=Another%20line)")
+        XCTAssertEqual(WorkspaceLinkParser.parse(markdown: markdown).links.first?.headingAnchor, "chapter=2&text=Another line")
         XCTAssertEqual(session.statusMessage, "Copied as Markdown")
     }
 
@@ -97,7 +97,7 @@ final class EPUBCopyWithSourceTests: XCTestCase {
         try await show("two é")
         try await select("a")
         await copy()
-        XCTAssertTrue(try XCTUnwrap(copied).hasSuffix("[A Book.epub · ch. 2](/A%20Book.epub#chapter=2)"), copied ?? "")
+        XCTAssertTrue(try XCTUnwrap(copied).hasSuffix("[A Book.epub · ch. 2](/A%20Book.epub#chapter=2&text=Second%20page)"), copied ?? "")
 
         try await show("notes")
         try await select("a")
@@ -120,6 +120,7 @@ final class EPUBCopyWithSourceTests: XCTestCase {
         try await select("a")
         await copy()
         XCTAssertTrue(try XCTUnwrap(copied).hasPrefix("> \(long)\n\n"))
+        XCTAssertTrue(try XCTUnwrap(copied).hasSuffix("#chapter=3&text=word%20word%20word%20word%20word%20word%20word%20word)"))
     }
 
     func testNothingSelectedLeavesTheClipboardAlone() async throws {

@@ -110,6 +110,19 @@ extension WorkspaceSessionController {
         tabHistories[tabID]?.visit(NavigationLocation(chapterIndex: epubChapterIndices[tabID, default: 0]))
     }
 
+    /// Without a passage, a link to the chapter that is already open leaves the page where it is.
+    func openEPUBPassage(_ passage: EPUBTextRevealRequest?, inChapter chapter: Int, for tabID: UUID) {
+        guard epubDocuments[tabID]?.chapters.indices.contains(chapter) == true else { return }
+        if passage != nil, epubChapterIndices[tabID, default: 0] == chapter { recordEPUBJumpWithinChapter(for: tabID) }
+        setEPUBChapter(chapter, for: tabID)
+        if let passage { epubSearchReveals[tabID] = passage }
+    }
+
+    /// Shown once. Otherwise the reader would be taken back to it whenever the tab opens again.
+    func finishEPUBReveal(_ request: EPUBTextRevealRequest, for tabID: UUID) {
+        if epubSearchReveals[tabID] == request { epubSearchReveals.removeValue(forKey: tabID) }
+    }
+
     /// Scrolling is not recorded as it happens, so the place being left is filled in just before leaving it.
     func updateEPUBHistorySpot(for tabID: UUID) {
         guard tabs.first(where: { $0.id == tabID })?.kind == .epub, let current = tabHistories[tabID]?.current else { return }

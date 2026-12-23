@@ -25,13 +25,18 @@ final class EPUBLinkChapterTests: XCTestCase {
         <a id="to-one" href="one.xhtml">One</a> <a id="to-here" href="#spot">Here</a>
         <a id="to-named" href="#named">Named</a> <a id="to-top" href="#">Top</a></p>
         """
+        let passages = """
+        <p id="split">Ends here.</p><p id="next">Starts (again) &amp; costs 100% <i>mo</i>re, "sure"?</p><p id="chinese">他说:这是第一段很长的没有空格的中文文字,用来测试链接是否能找到它。</p>
+        <p id="tall">\(String(repeating: "Long running text without a break. ", count: 300))<b id="buried">Buried words</b>
+        \(String(repeating: "Long running text without a break. ", count: 300))</p>
+        """
         // Having a stylesheet file, as most books do, changes how WebKit holds on to a link's spot.
         try "p { color: black }".write(to: folder.appendingPathComponent("book.css"), atomically: true, encoding: .utf8)
         for name in ["one", "two", "three", "notes"] {
             try """
             <html xmlns="http://www.w3.org/1999/xhtml"><head><title>\(name)</title>
             <link rel="stylesheet" type="text/css" href="book.css"/></head>
-            <body>\(links)<p id="a">Words of \(name)</p>\(filler)<p id="spot">Spot</p>\(filler)<p><a name="named">Named</a></p>\(filler)</body></html>
+            <body>\(links)<p id="a">Words of \(name)</p>\(filler)\(name == "two" ? passages : "")<p id="spot">Spot</p>\(filler)<p><a name="named">Named</a></p>\(filler)</body></html>
             """.write(to: page(name), atomically: true, encoding: .utf8)
         }
         let store = try WorkspaceStore(inMemory: true)
@@ -293,6 +298,115 @@ final class EPUBLinkChapterTests: XCTestCase {
         try await waitForScroll(700, "back in one")
     }
 
+    // MARK: - Links to a passage
+
+    /// Selects with a script, copies with the command, and returns the link as it is written in the note.
+    private func copyLink(selecting script: String) async throws -> String {
+        try await run("{ const r = document.createRange(); \(script); getSelection().removeAllRanges(); getSelection().addRange(r); } 0")
+        let pasteboard = NSPasteboard.withUniqueName()
+        defer { pasteboard.releaseGlobally() }
+        await session.copyEPUBSelection(in: book, pasteboard: pasteboard)
+        let markdown = try XCTUnwrap(pasteboard.string(forType: .string))
+        return try XCTUnwrap(WorkspaceLinkParser.parse(markdown: markdown).links.first?.rawTarget)
+    }
+
+    private func open(_ link: String) throws {
+        let note = folder.appendingPathComponent("Note.md")
+        try Data().write(to: note)
+        let tab = TabState(workspaceID: book.workspaceID, filePath: note.path)
+        if !session.tabs.contains(where: { $0.filePath == note.path }) { session.tabs.append(tab) }
+        session.activeLinkIndex?.rebuildSynchronously()
+        session.openMarkdownLink(.init(target: link, isWikilink: false, openInNewTab: true), from: tab)
+    }
+
+    /// Where the selection is on the screen, and that it starts in the element the link was copied from.
+    private func assertShown(_ element: String, _ what: String) async throws {
+        try await wait("\(what) is selected") { try await run("!getSelection().isCollapsed && \(element).contains(getSelection().anchorNode)") as? Bool == true }
+        let top = try await run("getSelection().getRangeAt(0).getBoundingClientRect().top") as? Double ?? -1
+        XCTAssertTrue((40..<360).contains(top), "\(what) is on the screen, at \(top)")
+        try await wait("the request is used up") { session.epubSearchReveals[book.id] == nil }
+    }
+
+    func testALinkOpensThePassageItWasCopiedFrom() async throws {
+        session.setEPUBChapter(1, for: book.id)
+        try await waitForPage("two")
+        let filler = "document.querySelectorAll('p')[120]"
+        let cases = [
+            ("a repeated line", "r.selectNodeContents(\(filler))", filler, "&match="),
+            ("across paragraphs", "r.setStart(document.getElementById('split').firstChild, 5); r.setEnd(document.getElementById('next').firstChild, 14)",
+             "document.getElementById('split')", "text=here.%20Starts%20%28again%29"),
+            ("punctuation", "r.selectNodeContents(document.getElementById('next'))", "document.getElementById('next')", "100%25%20more%2C%20%22sure%22%3F"),
+            ("no spaces", "r.selectNodeContents(document.getElementById('chinese'))", "document.getElementById('chinese')", "&text=%E4%BB%96"),
+            ("inside a tall paragraph", "r.selectNodeContents(document.getElementById('buried'))", "document.getElementById('buried')", "text=Buried%20words")
+        ]
+        for (what, script, element, part) in cases {
+            let link = try await copyLink(selecting: script)
+            XCTAssertTrue(link.contains(part), "\(what): \(link)")
+            XCTAssertLessThan(link.count, 300, what)
+            // From another chapter, then from another place in this one.
+            session.setEPUBChapter(0, for: book.id)
+            try await waitForPage("one")
+            try open(link)
+            try await waitForPage("two")
+            try await assertShown(element, what)
+            try await run("getSelection().removeAllRanges(); 0")
+            try await scroll(to: 150)
+            try open(link)
+            try await assertShown(element, "\(what), again")
+            XCTAssertTrue(session.navigateBack())
+            try await waitForScroll(150, "back from \(what)")
+        }
+    }
+
+    func testALinkWhoseWordsAreGoneOpensTheChapter() async throws {
+        try open("Book.epub#chapter=3&text=Not%20in%20this%20edition")
+        try await waitForPage("three")
+        XCTAssertEqual(chapter, 2)
+        try await waitForScroll(0, "at the top")
+        XCTAssertTrue(session.navigateBack())
+        XCTAssertEqual(chapter, 0)
+    }
+
+    func testAPassageIsShownOnlyOnce() async throws {
+        try open("Book.epub#chapter=1&text=Spot")
+        try await assertShown("document.getElementById('spot')", "the passage")
+        try await scroll(to: 150)
+        // Another tab, and then this one again.
+        window.contentView = nil
+        window.contentView = NSHostingView(rootView: Reader(session: session, tabID: book.id))
+        window.contentView?.layoutSubtreeIfNeeded()
+        try await waitForPage("one")
+        try await waitForScroll(150, "the reader's own place")
+    }
+
+    func testTheRightClickMenuCopiesASelection() async throws {
+        let page = try XCTUnwrap(webView as? EPUBPageView)
+        let event = try XCTUnwrap(NSEvent.mouseEvent(
+            with: .rightMouseDown, location: .zero, modifierFlags: [], timestamp: 1, windowNumber: 0,
+            context: nil, eventNumber: 1, clickCount: 1, pressure: 1
+        ))
+        func menu() -> [NSMenuItem] {
+            let menu = NSMenu()
+            menu.addItem(withTitle: "Copy", action: nil, keyEquivalent: "")
+            page.willOpenMenu(menu, with: event)
+            return menu.items
+        }
+        XCTAssertEqual(menu().map(\.title), ["Copy"], "nothing is selected")
+        try await run("getSelection().selectAllChildren(document.getElementById('a')); 0")
+        try await wait("the selection is known") { page.hasSelection }
+        let items = menu()
+        XCTAssertEqual(items.map(\.title), ["Copy with Source", "Copy"])
+        let pasteboard = NSPasteboard(name: .init("link-\(book.id)"))
+        defer { pasteboard.releaseGlobally() }
+        _ = page.perform(try XCTUnwrap(items[0].action), with: items[0])
+        try await wait("it is copied") { pasteboard.string(forType: .string)?.hasPrefix("> Words of one\n\n") == true }
+        try await follow("to-three", to: "three")
+        XCTAssertEqual(menu().map(\.title), ["Copy"], "the selection went with its page")
+        page.hasSelection = true
+        page.onCopyWithSource = nil
+        XCTAssertEqual(menu().map(\.title), ["Copy"], "a picture has no command")
+    }
+
     func testAPageOutsideTheChaptersSavesNothing() async throws {
         try await highlight()
         XCTAssertEqual(session.epubAnnotationsByTab[book.id]?.count, 1)
@@ -372,6 +486,7 @@ private struct Reader: View {
                 revealAnnotationRequest: session.epubRevealAnnotationRequest,
                 revealRequest: session.epubSearchReveals[tabID],
                 spotRequest: session.epubSpotRequests[tabID],
+                onTextRevealed: { session.finishEPUBReveal($0, for: tabID) },
                 onPositionChanged: { chapter, cfi, scrollY, ratio in
                     session.updateEPUBPosition(
                         chapterIndex: chapter, cfi: cfi, scrollOffsetY: scrollY, scrollRatio: ratio, for: tabID
@@ -380,6 +495,7 @@ private struct Reader: View {
                 onJumpWithinChapter: { session.recordEPUBJumpWithinChapter(for: tabID) },
                 onOutsideChapters: { session.setEPUBOutsideChapters($0, for: tabID) },
                 selectionReader: session.epubSelectionReader(for: tabID),
+                onCopyWithSource: { Task { await session.copyEPUBSelection(in: session.tabs[0], pasteboard: .init(name: .init("link-\(tabID)"))) } },
                 onCreateAnnotation: { session.addEPUBAnnotation($0, for: tabID) }
             )
             .environment(\.documentTopInset, 40)
