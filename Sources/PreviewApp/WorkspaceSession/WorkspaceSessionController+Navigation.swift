@@ -116,8 +116,8 @@ extension WorkspaceSessionController {
         if passage != nil, epubChapterIndices[tabID, default: 0] == chapter { recordEPUBJumpWithinChapter(for: tabID) }
         setEPUBChapter(chapter, for: tabID)
         guard let passage else { return }
-        // An open Find bar would move the page to its own match.
-        isFindPresented = false
+        // An open Find bar would move the page to its own match. A book that took a while to open can be behind another tab.
+        if uiState.activeTabID == tabID { isFindPresented = false }
         epubSearchReveals[tabID] = passage
     }
 
@@ -285,6 +285,8 @@ extension WorkspaceSessionController {
                 epubBookStates[tabID]?.scrollRatio = nil
             }
             epubChapterIndices[tabID] = clamped
+            // What was still to be shown is in the chapter being left.
+            epubSearchReveals.removeValue(forKey: tabID)
             if let spot = location.epubSpot {
                 epubLiveCFIs[tabID] = spot.cfi
                 epubLiveScrollOffsets[tabID] = spot.scrollY

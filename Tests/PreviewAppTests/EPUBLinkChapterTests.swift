@@ -391,6 +391,24 @@ final class EPUBLinkChapterTests: XCTestCase {
         try await assertShown("document.getElementById('buried')", "the passage")
     }
 
+    func testABookThatOpensLateLeavesFindInAnotherTabAlone() throws {
+        let note = TabState(workspaceID: book.workspaceID, filePath: folder.appendingPathComponent("Other.md").path)
+        session.tabs.append(note)
+        session.selectTab(note.id)
+        session.openFind()
+        session.openEPUBPassage(EPUBTextRevealRequest(text: "Spot"), inChapter: 2, for: book.id)
+        XCTAssertTrue(session.isFindPresented)
+        XCTAssertEqual(chapter, 2)
+    }
+
+    func testBackDropsAPassageThatWasNotShownYet() async throws {
+        try open("Book.epub#chapter=3&text=Spot")
+        XCTAssertNotNil(session.epubSearchReveals[book.id])
+        XCTAssertTrue(session.navigateBack())
+        XCTAssertEqual(chapter, 0)
+        XCTAssertNil(session.epubSearchReveals[book.id])
+    }
+
     /// WebKit can say the old page finished after another chapter was asked for.
     private func finishTheOldPageLate() throws {
         window.contentView?.layoutSubtreeIfNeeded()
