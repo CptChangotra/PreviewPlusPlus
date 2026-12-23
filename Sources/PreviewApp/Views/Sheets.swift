@@ -39,23 +39,7 @@ struct NewWorkspaceSheet: View {
                 Text("Color")
                     .font(.caption.weight(.medium))
                     .foregroundStyle(.secondary)
-                HStack(spacing: 10) {
-                    ForEach(WorkspaceColor.allCases) { option in
-                        Button {
-                            color = option
-                        } label: {
-                            Circle()
-                                .fill(option.swiftUIColor)
-                                .frame(width: 22, height: 22)
-                                .overlay(
-                                    Circle()
-                                        .strokeBorder(Color.primary.opacity(color == option ? 0.85 : 0), lineWidth: 2)
-                                )
-                        }
-                        .buttonStyle(.plain)
-                        .help(option.displayName)
-                    }
-                }
+                WorkspaceColorDots(selected: color) { color = $0 }
             }
 
             VStack(alignment: .leading, spacing: 6) {
@@ -529,23 +513,7 @@ struct NewGroupSheet: View {
                 Text("Color")
                     .font(.caption.weight(.medium))
                     .foregroundStyle(.secondary)
-                HStack(spacing: 10) {
-                    ForEach(WorkspaceColor.allCases) { option in
-                        Button {
-                            color = option
-                        } label: {
-                            Circle()
-                                .fill(option.swiftUIColor)
-                                .frame(width: 22, height: 22)
-                                .overlay(
-                                    Circle()
-                                        .strokeBorder(Color.primary.opacity(color == option ? 0.85 : 0), lineWidth: 2)
-                                )
-                        }
-                        .buttonStyle(.plain)
-                        .help(option.displayName)
-                    }
-                }
+                WorkspaceColorDots(selected: color) { color = $0 }
             }
 
             if !session.tabs.isEmpty {
@@ -596,6 +564,34 @@ struct NewGroupSheet: View {
         )
         dismiss()
         session.switchToGroup(created)
+    }
+}
+
+/// The workspace colors as a row of dots; the selected one is ringed.
+struct WorkspaceColorDots: View {
+    let selected: WorkspaceColor
+    var size: CGFloat = 22
+    var spacing: CGFloat = 10
+    var ringWidth: CGFloat = 2
+    var ringOpacity: Double = 0.85
+    let pick: (WorkspaceColor) -> Void
+
+    var body: some View {
+        HStack(spacing: spacing) {
+            ForEach(WorkspaceColor.allCases) { option in
+                Button { pick(option) } label: {
+                    Circle()
+                        .fill(option.swiftUIColor)
+                        .frame(width: size, height: size)
+                        .overlay(
+                            Circle()
+                                .strokeBorder(Color.primary.opacity(selected == option ? ringOpacity : 0), lineWidth: ringWidth)
+                        )
+                }
+                .buttonStyle(.plain)
+                .help(option.displayName)
+            }
+        }
     }
 }
 

@@ -51,10 +51,10 @@ final class PreviewPDFTests: XCTestCase {
         try engine.addPage(style: .grid, in: doc)
         XCTAssertEqual(doc.pageCount, 3)
 
-        try engine.rotatePage(at: 1, by: 90, in: doc)
+        engine.rotatePages([try XCTUnwrap(doc.page(at: 1))], by: 90, in: doc)
         XCTAssertEqual(doc.page(at: 1)?.rotation, 90)
 
-        try engine.deletePage(at: 2, in: doc)
+        _ = try engine.deletePages([try XCTUnwrap(doc.page(at: 2))], in: doc)
         XCTAssertEqual(doc.pageCount, 2)
 
         let outURL = tempDir.appendingPathComponent("styled.pdf")
@@ -78,10 +78,6 @@ final class PreviewPDFTests: XCTestCase {
         let slidCount = engine.slideInPages(from: source, pageIndices: IndexSet([0, 2]), into: target, at: 1)
         XCTAssertEqual(slidCount, 2)
         XCTAssertEqual(target.pageCount, 4)
-
-        let mergedCount = engine.merge(document: source, into: target)
-        XCTAssertEqual(mergedCount, 3)
-        XCTAssertEqual(target.pageCount, 7)
     }
 
     func testEmbedImageAndSignatureAndAnnotations() throws {
@@ -287,17 +283,6 @@ final class PreviewPDFTests: XCTestCase {
         let flattenedDoc = try engine.openDocument(at: flattened)
         XCTAssertEqual(flattenedDoc.page(at: 0)?.annotations.count, 0)
         XCTAssertEqual(try Data(contentsOf: source), before)
-    }
-
-    func testInkHitTestUsesTheStrokeAndIgnoresOtherAnnotationTypes() throws {
-        let doc = PDFDocument()
-        try engine.addPage(style: .blank, in: doc)
-        let page = try XCTUnwrap(doc.page(at: 0))
-        let point = CGPoint(x: 100, y: 100)
-        let stroke = try engine.addInkStroke(points: [CGPoint(x: 75, y: 75), CGPoint(x: 125, y: 125)], onPageAt: 0, in: doc)
-        engine.addShape(.rectangle, from: CGPoint(x: 50, y: 50), to: CGPoint(x: 140, y: 140), on: page, color: .systemBlue)
-        XCTAssertTrue(engine.inkAnnotation(at: point, on: page) === stroke)
-        XCTAssertNil(engine.inkAnnotation(at: CGPoint(x: 80, y: 120), on: page))
     }
 
     func testFreeTextStylingAndAnnotationCollection() throws {

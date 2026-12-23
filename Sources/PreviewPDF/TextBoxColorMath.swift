@@ -132,8 +132,6 @@ public final class PDFFreeTextBoxAnnotation: PDFAnnotation {
     public var preservedAlignment: (observed: NSTextAlignment, exact: NSTextAlignment)?
     public var preservedFont: (observed: NSFont?, exact: NSFont)?
 
-    var drawsDashedBorderInPageCoordinates: Bool { !dashPattern.isEmpty }
-
     private var dashPattern: [CGFloat] {
         guard let border, border.style == .dashed, border.lineWidth > 0 else { return [] }
         return border.dashPattern?.compactMap { value in

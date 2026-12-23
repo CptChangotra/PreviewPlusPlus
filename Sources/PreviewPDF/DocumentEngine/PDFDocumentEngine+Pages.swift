@@ -20,13 +20,6 @@ extension PDFDocumentEngine {
         return page
     }
 
-    public func rotatePage(at index: Int, by deltaDegrees: Int, in document: PDFDocument) throws {
-        guard let page = document.page(at: index) else {
-            throw PDFEngineError.invalidPageIndex(index)
-        }
-        rotatePages([page], by: deltaDegrees, in: document)
-    }
-
     @discardableResult
     public func rotatePages(_ pages: [PDFPage], by deltaDegrees: Int, in document: PDFDocument) -> [PDFPage] {
         var rotated: [PDFPage] = []
@@ -39,13 +32,6 @@ extension PDFDocumentEngine {
             rotated.append(page)
         }
         return rotated
-    }
-
-    public func deletePage(at index: Int, in document: PDFDocument) throws {
-        guard index >= 0, index < document.pageCount else {
-            throw PDFEngineError.invalidPageIndex(index)
-        }
-        document.removePage(at: index)
     }
 
     /// Resolves all page identities against `document`, deletes them in descending index order,
@@ -93,7 +79,8 @@ extension PDFDocumentEngine {
         document.insert(page, at: clampedDest)
     }
 
-    public func duplicatePages(_ pages: [PDFPage], in document: PDFDocument) -> [(index: Int, page: PDFPage)] {
+    /// `pages` that are in `document`, once each, with their indices, in page order.
+    private func indexedPages(_ pages: [PDFPage], in document: PDFDocument) -> [(Int, PDFPage)] {
         var resolved: [(Int, PDFPage)] = []
         var seen: Set<ObjectIdentifier> = []
         for page in pages {
@@ -104,6 +91,11 @@ extension PDFDocumentEngine {
             resolved.append((idx, page))
         }
         resolved.sort { $0.0 < $1.0 }
+        return resolved
+    }
+
+    public func duplicatePages(_ pages: [PDFPage], in document: PDFDocument) -> [(index: Int, page: PDFPage)] {
+        let resolved = indexedPages(pages, in: document)
         var inserted: [(index: Int, page: PDFPage)] = []
         var offset = 0
         for (originalIndex, sourcePage) in resolved {
@@ -117,16 +109,7 @@ extension PDFDocumentEngine {
     }
 
     public func extractPages(_ pages: [PDFPage], from document: PDFDocument) -> PDFDocument {
-        var resolved: [(Int, PDFPage)] = []
-        var seen: Set<ObjectIdentifier> = []
-        for page in pages {
-            let oid = ObjectIdentifier(page)
-            let idx = document.index(for: page)
-            guard !seen.contains(oid), idx != NSNotFound else { continue }
-            seen.insert(oid)
-            resolved.append((idx, page))
-        }
-        resolved.sort { $0.0 < $1.0 }
+        let resolved = indexedPages(pages, in: document)
         let extracted = PDFDocument()
         for (_, page) in resolved {
             guard let copy = copyPage(page) else { continue }
@@ -136,14 +119,6 @@ extension PDFDocumentEngine {
     }
 
     // MARK: - Merge & Slide-In Pages
-
-    /// Appends copies of all pages from `source` to the end of `target`. Returns number of pages inserted.
-    @discardableResult
-    public func merge(document source: PDFDocument, into target: PDFDocument) -> Int {
-        guard !source.isLocked else { return 0 }
-        let indices = IndexSet(integersIn: 0..<source.pageCount)
-        return slideInPages(from: source, pageIndices: indices, into: target, at: target.pageCount)
-    }
 
     /// Copies selected pages from `source` into `target` at `insertionIndex`.
     /// Never moves live `PDFPage` instances out of `source`.
@@ -179,16 +154,6 @@ extension PDFDocumentEngine {
             return copied
         }
         return nil
-    }
-
-    /// Merges multiple PDF files on disk into a single PDF file at `outputURL`.
-    public func mergeFiles(urls: [URL], outputURL: URL) throws {
-        let merged = PDFDocument()
-        for url in urls {
-            let source = try openDocument(at: url)
-            merge(document: source, into: merged)
-        }
-        try save(merged, to: outputURL)
     }
 
     // MARK: - Private Vector Page Generators

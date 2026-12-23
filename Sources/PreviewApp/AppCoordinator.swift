@@ -42,7 +42,6 @@ public final class AppCoordinator {
     @ObservationIgnored var shortcutGuideWindow: NSPanel?
     var pendingFrontWindowID: UUID?
     var initialLaunchWindowID: UUID?
-    var pendingWindowIDsToOpen: [UUID] = []
     var recentFinderOpenTimestamps: [String: Date] = [:]
     public let cliQueue = CLICommandQueue()
     public let foreignFileCache: ForeignFileCacheService

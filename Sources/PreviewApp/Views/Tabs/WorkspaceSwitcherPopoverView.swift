@@ -277,27 +277,15 @@ struct WorkspaceSwitcherPopoverView: View {
                     .font(.caption2)
                     .foregroundStyle(.secondary)
                 Spacer()
-                ForEach(WorkspaceColor.allCases) { color in
-                    Button {
-                        if var group = session.activeGroup {
-                            group.color = color
-                            coordinator.updateGroup(group)
-                        } else {
-                            var updated = session.workspace
-                            updated.color = color
-                            coordinator.updateWorkspace(updated)
-                        }
-                    } label: {
-                        Circle()
-                            .fill(color.swiftUIColor)
-                            .frame(width: 11, height: 11)
-                            .overlay(
-                                Circle()
-                                    .strokeBorder(Color.primary.opacity(session.headerColor == color ? 0.85 : 0), lineWidth: 1.5)
-                            )
+                WorkspaceColorDots(selected: session.headerColor, size: 11, spacing: 6, ringWidth: 1.5) { color in
+                    if var group = session.activeGroup {
+                        group.color = color
+                        coordinator.updateGroup(group)
+                    } else {
+                        var updated = session.workspace
+                        updated.color = color
+                        coordinator.updateWorkspace(updated)
                     }
-                    .buttonStyle(.plain)
-                    .help(color.displayName)
                 }
             }
             .padding(.horizontal, 6)

@@ -98,16 +98,6 @@ extension FileSystemService {
         return false
     }
 
-    /// Searches PDF and Markdown files across a list of root directories with strict depth bounds.
-    public func searchPDFAndMarkdownFiles(
-        query: String,
-        in roots: [URL],
-        limit: Int = 36,
-        maxDepth: Int = 4
-    ) -> [WorkspaceSearchResult] {
-        searchFiles(query: query, in: roots, kinds: [.pdf, .markdown], limit: limit, maxDepth: maxDepth)
-    }
-
     /// Searches selected document formats across bounded home-folder scopes.
     public func searchFiles(
         query: String,

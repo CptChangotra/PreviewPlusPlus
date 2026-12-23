@@ -221,30 +221,6 @@ public struct MarkdownAutocompleteEngine: Sendable {
         }
     }
 
-    /// Toggles inline wrapper (`**`, `*`, `` ` ``) around `selectedRange` or inserts an empty pair.
-    public func toggleWrap(
-        in text: String,
-        selectedRange: NSRange,
-        marker: String
-    ) -> (newText: String, newSelection: NSRange) {
-        let nsText = NSMutableString(string: text)
-        let selected = nsText.substring(with: selectedRange)
-        if selected.hasPrefix(marker) && selected.hasSuffix(marker) && selected.count >= marker.count * 2 {
-            let inner = String(selected.dropFirst(marker.count).dropLast(marker.count))
-            nsText.replaceCharacters(in: selectedRange, with: inner)
-            return (nsText as String, NSRange(location: selectedRange.location, length: (inner as NSString).length))
-        }
-        let wrapped = "\(marker)\(selected)\(marker)"
-        nsText.replaceCharacters(in: selectedRange, with: wrapped)
-        let cursorRange: NSRange
-        if selected.isEmpty {
-            cursorRange = NSRange(location: selectedRange.location + (marker as NSString).length, length: 0)
-        } else {
-            cursorRange = NSRange(location: selectedRange.location, length: (wrapped as NSString).length)
-        }
-        return (nsText as String, cursorRange)
-    }
-
     /// Auto-formats a Markdown document cleanly while preserving fenced code blocks.
     public func formatDocument(_ markdown: String) -> String {
         let normalized = markdown

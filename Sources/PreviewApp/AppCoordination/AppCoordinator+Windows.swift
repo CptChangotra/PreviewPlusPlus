@@ -386,15 +386,6 @@ extension AppCoordinator {
         }
     }
 
-    public func registerWindowOpener(_ opener: @escaping (UUID) -> Void) {
-        onRequestOpenWindow = opener
-        let queued = pendingWindowIDsToOpen
-        pendingWindowIDsToOpen.removeAll()
-        for id in queued {
-            opener(id)
-        }
-    }
-
     func cycleWindows(backward: Bool, from session: WorkspaceSessionController) -> Bool {
         let open = openWindowsBySessionID.keys.filter { openWindowsBySessionID[$0]?.window != nil }
         guard open.count > 1 else { return false }

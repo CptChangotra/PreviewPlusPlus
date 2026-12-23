@@ -210,24 +210,7 @@ extension MarkdownHTMLRenderer {
             return "<img src=\"\(escapeHTML(destination))\" alt=\"\(alt)\"\(widthStyle)>"
         }
 
-        let resolvedFile: URL?
-        if let customResolver = context.resolveImageURL {
-            resolvedFile = customResolver(destination, isWikilink)
-        } else if let baseDirectoryURL {
-            let decoded = destination.removingPercentEncoding ?? destination
-            let baseDir = baseDirectoryURL.hasDirectoryPath
-                ? baseDirectoryURL
-                : URL(fileURLWithPath: baseDirectoryURL.path, isDirectory: true)
-            let candidate = URL(fileURLWithPath: decoded, relativeTo: baseDir).standardizedFileURL
-            if let wsRoot = context.workspaceRootURL,
-               !WorkspaceScopeGate.isInsideWorkspace(fileURL: candidate, workspaceRootURL: wsRoot) {
-                resolvedFile = nil
-            } else {
-                resolvedFile = candidate
-            }
-        } else {
-            resolvedFile = nil
-        }
+        let resolvedFile = context.localImageFile(destination, isWikilink: isWikilink, relativeTo: baseDirectoryURL)
 
         guard let resolvedFile, FileManager.default.fileExists(atPath: resolvedFile.path) else {
             let filename = URL(fileURLWithPath: destination.removingPercentEncoding ?? destination).lastPathComponent
@@ -259,17 +242,6 @@ extension MarkdownHTMLRenderer {
         let src = escapeHTML(components.string ?? "")
         let encodedPath = anchorToken(resolvedFile.standardizedFileURL.path)
         return "<a class=\"image-click\" href=\"previewpp-image-click:\(encodedPath)\"><img src=\"\(src)\" alt=\"\(alt)\"\(sizeAttrs)\(styleAttr)></a>"
-    }
-
-    private func localImageSource(_ escaped: String) -> String? {
-        guard let baseDirectoryURL,
-              let file = URL(string: unescapeHTML(escaped), relativeTo: baseDirectoryURL)?.absoluteURL,
-              file.isFileURL, file.host == nil || file.host == "" || file.host == "localhost" else { return nil }
-        var components = URLComponents()
-        components.scheme = MarkdownLocalImages.scheme
-        components.host = "local"
-        components.path = file.standardizedFileURL.path
-        return components.string.map(escapeHTML)
     }
 
     private static let inlineMarkers: Set<UInt8> = [33, 35, 36, 42, 60, 61, 91, 92, 95, 96, 126]

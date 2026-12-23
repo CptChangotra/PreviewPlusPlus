@@ -8,23 +8,7 @@ import UniformTypeIdentifiers
 
 // MARK: - Reorder & External PDF Drop Models
 
-struct PDFPageReorderDrag: Codable, Sendable {
-    static let contentType = UTType(exportedAs: "com.previewplusplus.pdf-page-reorder", conformingTo: .data)
-
-    let tabID: UUID
-    let sourceIndex: Int
-
-    static func provider(for sourceIndex: Int, in tabID: UUID) -> NSItemProvider {
-        let provider = NSItemProvider()
-        let payload = Self(tabID: tabID, sourceIndex: sourceIndex)
-        guard let data = try? JSONEncoder().encode(payload) else { return provider }
-        provider.registerDataRepresentation(forTypeIdentifier: contentType.identifier, visibility: .ownProcess) { completion in
-            completion(data, nil)
-            return nil
-        }
-        return provider
-    }
-
+enum PDFPageReorderDrag {
     /// Maps an insertion gap (`0...pageCount`) to the destination index expected by `PDFDocumentEngine.movePage`.
     static func resolvedMoveDestination(sourceIndex: Int, gapIndex: Int, pageCount: Int) -> Int? {
         guard sourceIndex >= 0, sourceIndex < pageCount else { return nil }
@@ -158,34 +142,6 @@ enum PDFPageDropSupport {
         for url in otherURLs {
             session.receiveDroppedFile(url, openInTab: true)
         }
-    }
-
-    static func handlePageReorderDrop(
-        providers: [NSItemProvider],
-        gapIndex: Int,
-        tabID: UUID,
-        session: WorkspaceSessionController
-    ) -> Bool {
-        let typeID = PDFPageReorderDrag.contentType.identifier
-        guard let provider = providers.first(where: { $0.hasItemConformingToTypeIdentifier(typeID) }) else {
-            return false
-        }
-        provider.loadDataRepresentation(forTypeIdentifier: typeID) { [weak session] data, _ in
-            guard let data, let drag = try? JSONDecoder().decode(PDFPageReorderDrag.self, from: data) else { return }
-            Task { @MainActor in
-                guard let session,
-                      drag.tabID == tabID,
-                      let doc = session.pdfDocuments[tabID],
-                      let sourcePage = doc.page(at: drag.sourceIndex),
-                      let destinationIndex = PDFPageReorderDrag.resolvedMoveDestination(
-                          sourceIndex: drag.sourceIndex,
-                          gapIndex: gapIndex,
-                          pageCount: doc.pageCount
-                      ) else { return }
-                session.movePDFPage(sourcePage, to: destinationIndex, in: tabID)
-            }
-        }
-        return true
     }
 
     static func acceptLeftSidebarDrop(
@@ -369,20 +325,7 @@ private final class PDFPagesNativeFileDropNSView<Content: View>: NSView {
     }
 
     override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation {
-        guard acceptsExternalFileDrop(sender),
-              let (_, doc) = session?.activePDFDocument() else {
-            dropState?.isFileDropTargeted = false
-            dropState?.dropGapIndex = nil
-            return []
-        }
-        let point = topLeftPoint(for: sender)
-        dropState?.isFileDropTargeted = true
-        dropState?.dropGapIndex = PDFPageDropSupport.insertionIndex(
-            for: point,
-            cardFrames: dropState?.cardFrames ?? [:],
-            pageCount: doc.pageCount
-        )
-        return .copy
+        draggingEntered(sender)
     }
 
     override func draggingExited(_ sender: NSDraggingInfo?) {

@@ -72,7 +72,7 @@ final class CopyNotMoveTests: XCTestCase {
         try FileManager.default.setAttributes([.modificationDate: fixedMtime], ofItemAtPath: sourceURL.path)
 
         session.openFile(targetURL, inNewTab: true)
-        session.slideInPDFFromURL(sourceURL, at: 1)
+        session.slideInPDFs(from: [sourceURL], at: 1)
 
         let tabID = try XCTUnwrap(session.activeTab?.id)
         let doc = try XCTUnwrap(session.pdfDocuments[tabID])

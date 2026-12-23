@@ -593,9 +593,6 @@ struct TerminalEmulator: Sendable {
         tabStops = Set(stride(from: 8, to: 1000, by: 8))
     }
 
-    /// A redraw that is never finished must not freeze the window.
-    mutating func endSynchronizing() { isSynchronizing = false }
-
     // MARK: - Colours and styles
 
     private mutating func setStyle(_ parameters: [[Int]]) {

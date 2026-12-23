@@ -102,15 +102,6 @@ public final class WorkspaceSessionController {
     var rightInspectorOverlay: SideIslandOverlay = .hidden
     public var permissionDeniedFolderURL: URL?
     @ObservationIgnored let titleBarRegionsBox = TitleBarRegionsBox()
-    var titleBarHitRegions: [TitleBarHitRegion] {
-        get { titleBarRegionsBox.allRegions }
-        set {
-            titleBarRegionsBox.regionsByID.removeAll()
-            for region in newValue {
-                titleBarRegionsBox.regionsByID[UUID()] = region
-            }
-        }
-    }
 
     public var isNewGroupSheetPresented = false
     public var isMarkdownPrintSheetPresented = false

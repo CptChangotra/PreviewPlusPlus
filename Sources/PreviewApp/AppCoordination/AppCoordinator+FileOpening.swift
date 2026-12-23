@@ -52,13 +52,6 @@ extension AppCoordinator {
         requestOpenWindow(id)
     }
 
-    /// Handles a file opened from Finder: always opens in its own independent window.
-    /// If Preview++ just cold-launched with an untouched countdown window, converts that window directly
-    /// so Finder double-click doesn't leave an extra startup window behind.
-    public func openFileFromFinder(_ url: URL, now: Date = Date()) {
-        openFilesFromFinder([url], now: now)
-    }
-
     /// Handles files opened externally (Finder Open With or `ppp <files>`), reusing an untouched startup
     /// countdown window when fresh, or opening all files together in one clean independent window.
     public func openFilesFromFinder(_ urls: [URL], now: Date = Date()) {

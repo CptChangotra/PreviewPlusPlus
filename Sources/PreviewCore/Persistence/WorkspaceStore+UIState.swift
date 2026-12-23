@@ -18,14 +18,29 @@ extension WorkspaceStore {
         defaultLeftSidebarVisible: Bool = true,
         defaultRightInspectorVisible: Bool = false
     ) throws -> WorkspaceUIState {
+        try fetchUIState(
+            table: "workspace_ui_state", ownerColumn: "workspace_id", ownerID: workspaceID,
+            defaultLeftSidebarVisible: defaultLeftSidebarVisible,
+            defaultRightInspectorVisible: defaultRightInspectorVisible
+        )
+    }
+
+    /// Workspaces and groups keep their window state in tables with the same columns.
+    func fetchUIState(
+        table: String,
+        ownerColumn: String,
+        ownerID: UUID,
+        defaultLeftSidebarVisible: Bool,
+        defaultRightInspectorVisible: Bool
+    ) throws -> WorkspaceUIState {
         let rows = try db.query("""
             SELECT active_tab_id, focused_pane_id, left_sidebar_visible, right_inspector_visible,
                    active_tag_filter, left_scroll_offset, right_scroll_offset,
                    window_x, window_y, window_width, window_height,
                    is_full_screen, left_sidebar_width, right_inspector_width
-            FROM workspace_ui_state
-            WHERE workspace_id = ?;
-            """, bindings: [.text(workspaceID.uuidString)]) { row in
+            FROM \(table)
+            WHERE \(ownerColumn) = ?;
+            """, bindings: [.text(ownerID.uuidString)]) { row in
             let frame = Self.decodeWindowFrame(
                 x: row.optionalDouble(at: 7),
                 y: row.optionalDouble(at: 8),
@@ -35,7 +50,7 @@ extension WorkspaceStore {
             let leftW = row.optionalDouble(at: 12) ?? WorkspaceUIState.defaultLeftSidebarWidth
             let rightW = row.optionalDouble(at: 13) ?? WorkspaceUIState.defaultRightInspectorWidth
             return WorkspaceUIState(
-                workspaceID: workspaceID,
+                workspaceID: ownerID,
                 activeTabID: row.string(at: 0).flatMap(UUID.init(uuidString:)),
                 focusedPaneID: row.string(at: 1).flatMap(UUID.init(uuidString:)),
                 isLeftSidebarVisible: row.bool(at: 2),
@@ -50,21 +65,25 @@ extension WorkspaceStore {
             )
         }
         return rows.first ?? WorkspaceUIState(
-            workspaceID: workspaceID,
+            workspaceID: ownerID,
             isLeftSidebarVisible: defaultLeftSidebarVisible,
             isRightInspectorVisible: defaultRightInspectorVisible
         )
     }
 
     public func saveUIState(_ state: WorkspaceUIState) throws {
+        try saveUIState(state, table: "workspace_ui_state", ownerColumn: "workspace_id", ownerID: state.workspaceID)
+    }
+
+    func saveUIState(_ state: WorkspaceUIState, table: String, ownerColumn: String, ownerID: UUID) throws {
         try db.execute("""
-            INSERT INTO workspace_ui_state (
-                workspace_id, active_tab_id, focused_pane_id, left_sidebar_visible,
+            INSERT INTO \(table) (
+                \(ownerColumn), active_tab_id, focused_pane_id, left_sidebar_visible,
                 right_inspector_visible, active_tag_filter, left_scroll_offset, right_scroll_offset,
                 window_x, window_y, window_width, window_height,
                 is_full_screen, left_sidebar_width, right_inspector_width
             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            ON CONFLICT(workspace_id) DO UPDATE SET
+            ON CONFLICT(\(ownerColumn)) DO UPDATE SET
                 active_tab_id = excluded.active_tab_id,
                 focused_pane_id = excluded.focused_pane_id,
                 left_sidebar_visible = excluded.left_sidebar_visible,
@@ -80,7 +99,7 @@ extension WorkspaceStore {
                 left_sidebar_width = excluded.left_sidebar_width,
                 right_inspector_width = excluded.right_inspector_width;
             """, bindings: [
-                .text(state.workspaceID.uuidString),
+                .text(ownerID.uuidString),
                 state.activeTabID.map { .text($0.uuidString) } ?? .null,
                 state.focusedPaneID.map { .text($0.uuidString) } ?? .null,
                 .integer(state.isLeftSidebarVisible ? 1 : 0),

@@ -309,9 +309,6 @@ final class PreviewMarkdownTests: XCTestCase {
         let messy = "#Title   \r\n\r\n\r\n+   First item\n```py\n#keep_unmodified\n```\n"
         let formatted = autocomplete.formatDocument(messy)
         XCTAssertEqual(formatted, "# Title\n\n- First item\n```py\n#keep_unmodified\n```\n")
-
-        let wrapped = autocomplete.toggleWrap(in: "hello world", selectedRange: NSRange(location: 6, length: 5), marker: "**")
-        XCTAssertEqual(wrapped.newText, "hello **world**")
     }
 
     @MainActor

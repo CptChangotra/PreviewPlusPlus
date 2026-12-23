@@ -474,23 +474,7 @@ extension WorkspaceSessionController {
             let rounded = (nextSize * 2).rounded() / 2
             style.font = NSFont(descriptor: style.font.fontDescriptor, size: rounded) ?? style.font.withSize(rounded)
         }
-        if var draftStyle = activeFreeTextSession?.draft.style {
-            clampedApply(&draftStyle)
-            textBoxController.update(style: draftStyle)
-            return
-        }
-        if let (tab, document) = editablePDFDocument(), textBoxController.selection?.tabID == tab.id {
-            textBoxController.stepCoalescedFormatHold(in: document, displayBox: .cropBox, apply: clampedApply) { [weak self] in
-                guard let self else { return }
-                self.pdfAnnotationRevisions[tab.id, default: 0] += 1
-            }
-            return
-        }
-        if pdfInteractionMode == .freeText {
-            var style = toolTextBoxStyle ?? TextBoxPreferences.load()
-            clampedApply(&style)
-            toolTextBoxStyle = style
-        }
+        stepTextBoxHold(clampedApply)
     }
 
     public func stepTextBoxBorderWidthHold(delta: CGFloat) {
@@ -504,6 +488,11 @@ extension WorkspaceSessionController {
                 style.borderDash = TextBoxStyle.scaledDashPattern(forLineWidth: rounded)
             }
         }
+        stepTextBoxHold(clampedApply)
+    }
+
+    /// One step of a held size or border key: the box being typed in, else the selected boxes, else the tool's style.
+    private func stepTextBoxHold(_ clampedApply: (inout TextBoxStyle) -> Void) {
         if var draftStyle = activeFreeTextSession?.draft.style {
             clampedApply(&draftStyle)
             textBoxController.update(style: draftStyle)

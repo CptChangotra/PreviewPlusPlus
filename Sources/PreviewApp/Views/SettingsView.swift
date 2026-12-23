@@ -431,24 +431,10 @@ private struct WorkspacesSettingsTab: View {
                 NameProblemLabel(problem: isUnchanged ? nil : nameProblem)
 
                 LabeledContent("Color") {
-                    HStack(spacing: 8) {
-                        ForEach(WorkspaceColor.allCases) { color in
-                            Button {
-                                var updated = ws
-                                updated.color = color
-                                coordinator.updateWorkspace(updated)
-                            } label: {
-                                Circle()
-                                    .fill(color.swiftUIColor)
-                                    .frame(width: 16, height: 16)
-                                    .overlay(
-                                        Circle()
-                                            .strokeBorder(Color.primary.opacity(ws.color == color ? 0.9 : 0), lineWidth: 2)
-                                    )
-                            }
-                            .buttonStyle(.plain)
-                            .help(color.displayName)
-                        }
+                    WorkspaceColorDots(selected: ws.color, size: 16, spacing: 8, ringOpacity: 0.9) { color in
+                        var updated = ws
+                        updated.color = color
+                        coordinator.updateWorkspace(updated)
                     }
                 }
             }

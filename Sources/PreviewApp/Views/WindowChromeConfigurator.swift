@@ -5,103 +5,32 @@ import SwiftUI
 
 /// Tracks workspace window events and coordinates custom title bar interactions.
 struct WindowChromeConfigurator: NSViewRepresentable {
-    let titleBarHeight: CGFloat
-    let titleBarTopInset: CGFloat
-    let titleBarOrigin: CGPoint
-    var onBecomeKey: () -> Void
-    var onFullScreenChanged: (Bool, CGFloat) -> Void
-    var shouldMaximizeOnDoubleClick: (CGPoint) -> Bool
-    var onEscapePressed: () -> Bool
-    var onOptionArrowStep: (Int) -> Bool
-    var onNumberKeyPressed: (Int) -> Bool
-    var onStartupBooksToggle: () -> Bool
-    var onCtrlTabPressed: (Bool) -> Bool
+    var titleBarHeight: CGFloat = AppGlassLayout.headerHeight
+    var titleBarTopInset: CGFloat = 8
+    var titleBarOrigin: CGPoint = .zero
+    var onBecomeKey: () -> Void = {}
+    var onFullScreenChanged: (Bool, CGFloat) -> Void = { _, _ in }
+    var shouldMaximizeOnDoubleClick: (CGPoint) -> Bool = { _ in true }
+    var onEscapePressed: () -> Bool = { false }
+    var onOptionArrowStep: (Int) -> Bool = { _ in false }
+    var onNumberKeyPressed: (Int) -> Bool = { _ in false }
+    var onStartupBooksToggle: () -> Bool = { false }
+    var onCtrlTabPressed: (Bool) -> Bool = { _ in false }
     /// A key pressed while the tab switcher is open.
-    var onTabSwitcherKey: (NSEvent) -> Bool
-    var onVimKey: (NSEvent, NSWindow) -> NSEvent?
-    var onCtrlShiftArrow: (Int) -> Bool
-    var onNavigateHistory: (Int) -> Bool
-    var onPDFArrowPressed: (MoveCommandDirection) -> Bool
-    var onControlReleased: () -> Void
-    var onUndoStateChanged: () -> Void
-    var onWindowAttached: (NSWindow) -> Void
-    var onWindowFrameChanged: (NSWindow) -> Void
-    var onWindowWillClose: (NSWindow) -> Void
-    var onWindowClosed: () -> Void
-
-    init(
-        titleBarHeight: CGFloat = AppGlassLayout.headerHeight,
-        titleBarTopInset: CGFloat = 8,
-        titleBarOrigin: CGPoint = .zero,
-        onBecomeKey: @escaping () -> Void = {},
-        onFullScreenChanged: @escaping (Bool, CGFloat) -> Void = { _, _ in },
-        shouldMaximizeOnDoubleClick: @escaping (CGPoint) -> Bool = { _ in true },
-        onEscapePressed: @escaping () -> Bool = { false },
-        onOptionArrowStep: @escaping (Int) -> Bool = { _ in false },
-        onNumberKeyPressed: @escaping (Int) -> Bool = { _ in false },
-        onStartupBooksToggle: @escaping () -> Bool = { false },
-        onCtrlTabPressed: @escaping (Bool) -> Bool = { _ in false },
-        onTabSwitcherKey: @escaping (NSEvent) -> Bool = { _ in false },
-        onVimKey: @escaping (NSEvent, NSWindow) -> NSEvent? = { event, _ in event },
-        onCtrlShiftArrow: @escaping (Int) -> Bool = { _ in false },
-        onNavigateHistory: @escaping (Int) -> Bool = { _ in false },
-        onPDFArrowPressed: @escaping (MoveCommandDirection) -> Bool = { _ in false },
-        onControlReleased: @escaping () -> Void = {},
-        onUndoStateChanged: @escaping () -> Void = {},
-        onWindowAttached: @escaping (NSWindow) -> Void = { _ in },
-        onWindowFrameChanged: @escaping (NSWindow) -> Void = { _ in },
-        onWindowWillClose: @escaping (NSWindow) -> Void = { _ in },
-        onWindowClosed: @escaping () -> Void = {}
-    ) {
-        self.titleBarHeight = titleBarHeight
-        self.titleBarTopInset = titleBarTopInset
-        self.titleBarOrigin = titleBarOrigin
-        self.onBecomeKey = onBecomeKey
-        self.onFullScreenChanged = onFullScreenChanged
-        self.shouldMaximizeOnDoubleClick = shouldMaximizeOnDoubleClick
-        self.onEscapePressed = onEscapePressed
-        self.onOptionArrowStep = onOptionArrowStep
-        self.onNumberKeyPressed = onNumberKeyPressed
-        self.onStartupBooksToggle = onStartupBooksToggle
-        self.onCtrlTabPressed = onCtrlTabPressed
-        self.onTabSwitcherKey = onTabSwitcherKey
-        self.onVimKey = onVimKey
-        self.onCtrlShiftArrow = onCtrlShiftArrow
-        self.onNavigateHistory = onNavigateHistory
-        self.onPDFArrowPressed = onPDFArrowPressed
-        self.onControlReleased = onControlReleased
-        self.onUndoStateChanged = onUndoStateChanged
-        self.onWindowAttached = onWindowAttached
-        self.onWindowFrameChanged = onWindowFrameChanged
-        self.onWindowWillClose = onWindowWillClose
-        self.onWindowClosed = onWindowClosed
-    }
+    var onTabSwitcherKey: (NSEvent) -> Bool = { _ in false }
+    var onVimKey: (NSEvent, NSWindow) -> NSEvent? = { event, _ in event }
+    var onCtrlShiftArrow: (Int) -> Bool = { _ in false }
+    var onNavigateHistory: (Int) -> Bool = { _ in false }
+    var onPDFArrowPressed: (MoveCommandDirection) -> Bool = { _ in false }
+    var onControlReleased: () -> Void = {}
+    var onUndoStateChanged: () -> Void = {}
+    var onWindowAttached: (NSWindow) -> Void = { _ in }
+    var onWindowFrameChanged: (NSWindow) -> Void = { _ in }
+    var onWindowWillClose: (NSWindow) -> Void = { _ in }
+    var onWindowClosed: () -> Void = {}
 
     func makeCoordinator() -> Coordinator {
-        Coordinator(
-            titleBarHeight: titleBarHeight,
-            titleBarTopInset: titleBarTopInset,
-            titleBarOrigin: titleBarOrigin,
-            onBecomeKey: onBecomeKey,
-            onFullScreenChanged: onFullScreenChanged,
-            shouldMaximizeOnDoubleClick: shouldMaximizeOnDoubleClick,
-            onEscapePressed: onEscapePressed,
-            onOptionArrowStep: onOptionArrowStep,
-            onNumberKeyPressed: onNumberKeyPressed,
-            onStartupBooksToggle: onStartupBooksToggle,
-            onCtrlTabPressed: onCtrlTabPressed,
-            onTabSwitcherKey: onTabSwitcherKey,
-            onVimKey: onVimKey,
-            onCtrlShiftArrow: onCtrlShiftArrow,
-            onNavigateHistory: onNavigateHistory,
-            onPDFArrowPressed: onPDFArrowPressed,
-            onControlReleased: onControlReleased,
-            onUndoStateChanged: onUndoStateChanged,
-            onWindowAttached: onWindowAttached,
-            onWindowFrameChanged: onWindowFrameChanged,
-            onWindowWillClose: onWindowWillClose,
-            onWindowClosed: onWindowClosed
-        )
+        Coordinator(config: self)
     }
 
     func makeNSView(context: Context) -> ChromeObserverNSView {
@@ -111,28 +40,7 @@ struct WindowChromeConfigurator: NSViewRepresentable {
     }
 
     func updateNSView(_ nsView: ChromeObserverNSView, context: Context) {
-        context.coordinator.titleBarHeight = titleBarHeight
-        context.coordinator.titleBarTopInset = titleBarTopInset
-        context.coordinator.titleBarOrigin = titleBarOrigin
-        context.coordinator.onBecomeKey = onBecomeKey
-        context.coordinator.onFullScreenChanged = onFullScreenChanged
-        context.coordinator.shouldMaximizeOnDoubleClick = shouldMaximizeOnDoubleClick
-        context.coordinator.onEscapePressed = onEscapePressed
-        context.coordinator.onOptionArrowStep = onOptionArrowStep
-        context.coordinator.onNumberKeyPressed = onNumberKeyPressed
-        context.coordinator.onStartupBooksToggle = onStartupBooksToggle
-        context.coordinator.onCtrlTabPressed = onCtrlTabPressed
-        context.coordinator.onTabSwitcherKey = onTabSwitcherKey
-        context.coordinator.onVimKey = onVimKey
-        context.coordinator.onCtrlShiftArrow = onCtrlShiftArrow
-        context.coordinator.onNavigateHistory = onNavigateHistory
-        context.coordinator.onPDFArrowPressed = onPDFArrowPressed
-        context.coordinator.onControlReleased = onControlReleased
-        context.coordinator.onUndoStateChanged = onUndoStateChanged
-        context.coordinator.onWindowAttached = onWindowAttached
-        context.coordinator.onWindowFrameChanged = onWindowFrameChanged
-        context.coordinator.onWindowWillClose = onWindowWillClose
-        context.coordinator.onWindowClosed = onWindowClosed
+        context.coordinator.config = self
         if let window = nsView.window {
             context.coordinator.attach(to: window)
             context.coordinator.alignTrafficLights(in: window)
@@ -144,28 +52,7 @@ struct WindowChromeConfigurator: NSViewRepresentable {
 
     @MainActor
     final class Coordinator: NSObject {
-        var titleBarHeight: CGFloat
-        var titleBarTopInset: CGFloat
-        var titleBarOrigin: CGPoint
-        var onBecomeKey: () -> Void
-        var onFullScreenChanged: (Bool, CGFloat) -> Void
-        var shouldMaximizeOnDoubleClick: (CGPoint) -> Bool
-        var onEscapePressed: () -> Bool
-        var onOptionArrowStep: (Int) -> Bool
-        var onNumberKeyPressed: (Int) -> Bool
-        var onStartupBooksToggle: () -> Bool
-        var onCtrlTabPressed: (Bool) -> Bool
-        var onTabSwitcherKey: (NSEvent) -> Bool
-        var onVimKey: (NSEvent, NSWindow) -> NSEvent?
-        var onCtrlShiftArrow: (Int) -> Bool
-        var onNavigateHistory: (Int) -> Bool
-        var onPDFArrowPressed: (MoveCommandDirection) -> Bool
-        var onControlReleased: () -> Void
-        var onUndoStateChanged: () -> Void
-        var onWindowAttached: (NSWindow) -> Void
-        var onWindowFrameChanged: (NSWindow) -> Void
-        var onWindowWillClose: (NSWindow) -> Void
-        var onWindowClosed: () -> Void
+        var config: WindowChromeConfigurator
         private weak var observedWindow: NSWindow?
         private weak var observedTitlebarSuperview: NSView?
         private var preZoomFrame: NSRect?
@@ -192,58 +79,14 @@ struct WindowChromeConfigurator: NSViewRepresentable {
                 return false
             }
             switch Self.arrowDirection(for: keyCode) {
-            case .up: return onOptionArrowStep(-1)
-            case .down: return onOptionArrowStep(1)
+            case .up: return config.onOptionArrowStep(-1)
+            case .down: return config.onOptionArrowStep(1)
             default: return false
             }
         }
 
-        init(
-            titleBarHeight: CGFloat,
-            titleBarTopInset: CGFloat,
-            titleBarOrigin: CGPoint,
-            onBecomeKey: @escaping () -> Void,
-            onFullScreenChanged: @escaping (Bool, CGFloat) -> Void,
-            shouldMaximizeOnDoubleClick: @escaping (CGPoint) -> Bool,
-            onEscapePressed: @escaping () -> Bool,
-            onOptionArrowStep: @escaping (Int) -> Bool,
-            onNumberKeyPressed: @escaping (Int) -> Bool,
-            onStartupBooksToggle: @escaping () -> Bool,
-            onCtrlTabPressed: @escaping (Bool) -> Bool,
-            onTabSwitcherKey: @escaping (NSEvent) -> Bool,
-            onVimKey: @escaping (NSEvent, NSWindow) -> NSEvent?,
-            onCtrlShiftArrow: @escaping (Int) -> Bool,
-            onNavigateHistory: @escaping (Int) -> Bool,
-            onPDFArrowPressed: @escaping (MoveCommandDirection) -> Bool,
-            onControlReleased: @escaping () -> Void,
-            onUndoStateChanged: @escaping () -> Void,
-            onWindowAttached: @escaping (NSWindow) -> Void,
-            onWindowFrameChanged: @escaping (NSWindow) -> Void,
-            onWindowWillClose: @escaping (NSWindow) -> Void,
-            onWindowClosed: @escaping () -> Void
-        ) {
-            self.titleBarHeight = titleBarHeight
-            self.titleBarTopInset = titleBarTopInset
-            self.titleBarOrigin = titleBarOrigin
-            self.onBecomeKey = onBecomeKey
-            self.onFullScreenChanged = onFullScreenChanged
-            self.shouldMaximizeOnDoubleClick = shouldMaximizeOnDoubleClick
-            self.onEscapePressed = onEscapePressed
-            self.onOptionArrowStep = onOptionArrowStep
-            self.onNumberKeyPressed = onNumberKeyPressed
-            self.onStartupBooksToggle = onStartupBooksToggle
-            self.onCtrlTabPressed = onCtrlTabPressed
-            self.onTabSwitcherKey = onTabSwitcherKey
-            self.onVimKey = onVimKey
-            self.onCtrlShiftArrow = onCtrlShiftArrow
-            self.onNavigateHistory = onNavigateHistory
-            self.onPDFArrowPressed = onPDFArrowPressed
-            self.onControlReleased = onControlReleased
-            self.onUndoStateChanged = onUndoStateChanged
-            self.onWindowAttached = onWindowAttached
-            self.onWindowFrameChanged = onWindowFrameChanged
-            self.onWindowWillClose = onWindowWillClose
-            self.onWindowClosed = onWindowClosed
+        init(config: WindowChromeConfigurator) {
+            self.config = config
         }
 
         deinit {
@@ -318,14 +161,14 @@ struct WindowChromeConfigurator: NSViewRepresentable {
                             guard let self, let window else { return }
                             switch name {
                             case NSWindow.didBecomeKeyNotification:
-                                self.onBecomeKey()
+                                self.config.onBecomeKey()
                                 self.scheduleTrafficLightAlignment(in: window)
                             case NSWindow.didResignKeyNotification, NSWindow.didDeminiaturizeNotification:
                                 self.alignTrafficLights(in: window)
                                 self.scheduleTrafficLightAlignment(in: window)
                             case NSWindow.willCloseNotification:
-                                self.onWindowWillClose(window)
-                                self.onWindowClosed()
+                                self.config.onWindowWillClose(window)
+                                self.config.onWindowClosed()
                                 return
                             case NSWindow.willEnterFullScreenNotification, NSWindow.willExitFullScreenNotification:
                                 self.fullScreenTransitionTarget = name == NSWindow.willEnterFullScreenNotification
@@ -340,12 +183,12 @@ struct WindowChromeConfigurator: NSViewRepresentable {
                                 self.alignTrafficLights(in: window)
                                 self.scheduleTrafficLightAlignment(in: window)
                             case NSWindow.didMoveNotification, NSWindow.didEndLiveResizeNotification:
-                                self.onWindowFrameChanged(window)
+                                self.config.onWindowFrameChanged(window)
                             case NSWindow.didChangeScreenNotification:
                                 self.notifyFullScreenState(for: window)
                                 self.alignTrafficLights(in: window)
                                 self.scheduleTrafficLightAlignment(in: window)
-                                self.onWindowFrameChanged(window)
+                                self.config.onWindowFrameChanged(window)
                             case NSWindow.didResizeNotification:
                                 self.notifyFullScreenState(for: window)
                                 self.alignTrafficLights(in: window)
@@ -367,16 +210,16 @@ struct WindowChromeConfigurator: NSViewRepresentable {
                     let token = center.addObserver(forName: name, object: nil, queue: .main) { [weak self, weak window] _ in
                         MainActor.assumeIsolated {
                             guard let self, let window, window.isKeyWindow else { return }
-                            self.onUndoStateChanged()
+                            self.config.onUndoStateChanged()
                         }
                     }
                     observers.append(token)
                 }
 
-                onWindowAttached(window)
+                config.onWindowAttached(window)
 
                 if window.isKeyWindow {
-                    onBecomeKey()
+                    config.onBecomeKey()
                 }
                 notifyFullScreenState(for: window)
 
@@ -390,7 +233,7 @@ struct WindowChromeConfigurator: NSViewRepresentable {
                         }
                         let yFromTop = win.frame.height - event.locationInWindow.y
                         guard !win.styleMask.contains(.fullScreen), win.attachedSheet == nil,
-                              yFromTop >= 0, yFromTop <= (self.titleBarTopInset + self.titleBarHeight) else {
+                              yFromTop >= 0, yFromTop <= (self.config.titleBarTopInset + self.config.titleBarHeight) else {
                             return event
                         }
                         if (win as? WorkspaceWindow)?.isPointInTrafficLights(event.locationInWindow) == true {
@@ -400,7 +243,7 @@ struct WindowChromeConfigurator: NSViewRepresentable {
                         if hitView is NSControl {
                             return event
                         }
-                        if self.shouldMaximizeOnDoubleClick(CGPoint(x: event.locationInWindow.x, y: yFromTop)) {
+                        if self.config.shouldMaximizeOnDoubleClick(CGPoint(x: event.locationInWindow.x, y: yFromTop)) {
                             if self.performSystemTitleBarDoubleClickAction(in: win) {
                                 return nil
                             }
@@ -422,21 +265,21 @@ struct WindowChromeConfigurator: NSViewRepresentable {
                         // Ctrl+Tab / Ctrl+Shift+Tab: window-scoped MRU tab switcher
                         if event.keyCode == 48 && [.control, [.control, .shift], .option, [.option, .shift]].contains(modifiers) {
                             let backward = modifiers.contains(.shift)
-                            if self.onCtrlTabPressed(backward) {
+                            if self.config.onCtrlTabPressed(backward) {
                                 return nil
                             }
                         }
 
-                        if self.onTabSwitcherKey(event) { return nil }
+                        if self.config.onTabSwitcherKey(event) { return nil }
 
                         // Everything else belongs to the program running in a focused terminal.
                         if win.firstResponder is TerminalView { return event }
 
-                        guard let event = self.onVimKey(event, win) else { return nil }
+                        guard let event = self.config.onVimKey(event, win) else { return nil }
 
                         // Esc (keyCode 53): deselect persistent annotation tools / popups / switcher
                         if event.keyCode == 53 && (modifiers.isEmpty || modifiers == .control) {
-                            if self.onEscapePressed() {
+                            if self.config.onEscapePressed() {
                                 return nil
                             }
                             return event
@@ -449,7 +292,7 @@ struct WindowChromeConfigurator: NSViewRepresentable {
                            chars.count == 1,
                            let digit = Int(chars),
                            (1...9).contains(digit) {
-                            if self.onNumberKeyPressed(digit) {
+                            if self.config.onNumberKeyPressed(digit) {
                                 return nil
                             }
                         }
@@ -459,7 +302,7 @@ struct WindowChromeConfigurator: NSViewRepresentable {
                            !(win.firstResponder is NSTextView),
                            let chars = event.charactersIgnoringModifiers,
                            chars.lowercased() == "b" {
-                            if self.onStartupBooksToggle() {
+                            if self.config.onStartupBooksToggle() {
                                 return nil
                             }
                         }
@@ -476,7 +319,7 @@ struct WindowChromeConfigurator: NSViewRepresentable {
                                 return event
                             }
                             let direction = event.keyCode == 123 ? -1 : 1
-                            if self.onCtrlShiftArrow(direction) {
+                            if self.config.onCtrlShiftArrow(direction) {
                                 return nil
                             }
                         }
@@ -485,7 +328,7 @@ struct WindowChromeConfigurator: NSViewRepresentable {
                            win.attachedSheet == nil,
                            !(win.firstResponder is NSTextView), !(win.firstResponder is NSControl),
                            (win.firstResponder as? InteractivePDFView)?.handlesTextBoxKeyboardEvents != true,
-                           self.onPDFArrowPressed(direction) {
+                           self.config.onPDFArrowPressed(direction) {
                             return nil
                         }
 
@@ -494,15 +337,15 @@ struct WindowChromeConfigurator: NSViewRepresentable {
                             let isEditableText = (win.firstResponder as? NSTextView)?.isEditable == true
                             if !isEditableText && (event.keyCode == 123 || event.keyCode == 124) {
                                 let direction = event.keyCode == 123 ? -1 : 1
-                                _ = self.onNavigateHistory(direction)
+                                _ = self.config.onNavigateHistory(direction)
                                 return nil
                             }
                             if let chars = event.charactersIgnoringModifiers?.lowercased() {
                                 if chars == "ö" {
-                                    _ = self.onNavigateHistory(-1)
+                                    _ = self.config.onNavigateHistory(-1)
                                     return nil
                                 } else if chars == "ä" {
-                                    _ = self.onNavigateHistory(1)
+                                    _ = self.config.onNavigateHistory(1)
                                     return nil
                                 }
                             }
@@ -519,7 +362,7 @@ struct WindowChromeConfigurator: NSViewRepresentable {
                             return event
                         }
                         if event.modifierFlags.intersection([.control, .option]).isEmpty {
-                            self.onControlReleased()
+                            self.config.onControlReleased()
                         }
                         return event
                     }
@@ -661,8 +504,8 @@ struct WindowChromeConfigurator: NSViewRepresentable {
                 }
 
                 let targetInWindow = NSPoint(
-                    x: titleBarOrigin.x + AppGlassLayout.trafficLightInset.x + CGFloat(index) * 20,
-                    y: window.frame.height - titleBarOrigin.y - AppGlassLayout.trafficLightInset.y
+                    x: config.titleBarOrigin.x + AppGlassLayout.trafficLightInset.x + CGFloat(index) * 20,
+                    y: window.frame.height - config.titleBarOrigin.y - AppGlassLayout.trafficLightInset.y
                 )
                 let targetInSuperview = superview.convert(targetInWindow, from: nil)
                 var buttonOrigin = button.frame.origin
@@ -680,7 +523,7 @@ struct WindowChromeConfigurator: NSViewRepresentable {
             let isFS = fullScreenTransitionTarget ?? window.styleMask.contains(.fullScreen)
             let screenTop = window.screen?.safeAreaInsets.top ?? 0
             let inset: CGFloat = isFS ? max(24, screenTop) : 0
-            onFullScreenChanged(isFS, inset)
+            config.onFullScreenChanged(isFS, inset)
         }
     }
 }

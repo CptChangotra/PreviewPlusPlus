@@ -59,10 +59,6 @@ public final class LocationPermissionPrompter {
         }
     }
 
-    public func clearDeclinedState(for url: URL) {
-        declinedPathsThisSession.remove(url.standardizedFileURL.path)
-    }
-
     /// Checks access for `url`, and if denied, prompts the user directly to re-authorize it via `NSOpenPanel`
     /// or jump straight to macOS Privacy Settings.
     @discardableResult

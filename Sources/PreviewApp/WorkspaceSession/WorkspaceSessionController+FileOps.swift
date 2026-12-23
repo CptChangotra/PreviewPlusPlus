@@ -307,11 +307,6 @@ extension WorkspaceSessionController {
         }
     }
 
-    private func suppressWatcherDuring(_ work: () throws -> Void) rethrows {
-        fileWatcher?.suppressNotifications(for: 0.65)
-        try work()
-    }
-
     // MARK: - Path & Permission Helpers
 
     func relativePath(for url: URL) -> String {
