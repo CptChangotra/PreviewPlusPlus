@@ -22,12 +22,13 @@ final class EPUBLinkChapterTests: XCTestCase {
         let filler = String(repeating: "<p>Enough text to make this page scroll well past one screen.</p>", count: 80)
         let links = """
         <p><a id="to-three" href="three.xhtml#spot">Three</a> <a id="to-notes" href="notes.xhtml">Notes</a>
-        <a id="to-one" href="one.xhtml">One</a> <a id="to-here" href="#spot">Here</a></p>
+        <a id="to-one" href="one.xhtml">One</a> <a id="to-here" href="#spot">Here</a>
+        <a id="to-named" href="#named">Named</a> <a id="to-top" href="#">Top</a></p>
         """
         for name in ["one", "two", "three", "notes"] {
             try """
             <html xmlns="http://www.w3.org/1999/xhtml"><head><title>\(name)</title></head>
-            <body>\(links)<p id="a">Words of \(name)</p>\(filler)<p id="spot">Spot</p>\(filler)</body></html>
+            <body>\(links)<p id="a">Words of \(name)</p>\(filler)<p id="spot">Spot</p>\(filler)<p><a name="named">Named</a></p>\(filler)</body></html>
             """.write(to: page(name), atomically: true, encoding: .utf8)
         }
         let store = try WorkspaceStore(inMemory: true)
@@ -96,6 +97,19 @@ final class EPUBLinkChapterTests: XCTestCase {
         return try XCTUnwrap(top as? Double)
     }
 
+    private func scroll(to y: Int) async throws {
+        try await run("scrollTo(0, \(y)); 0")
+        try await wait("the place is saved") { abs((session.epubInitialScrollY(for: book.id) ?? -1) - Double(y)) < 2 }
+    }
+
+    private func waitForScroll(_ y: Double, _ what: String) async throws {
+        try await wait(what) { abs((try await run("scrollY") as? Double ?? -1) - y) < 2 }
+        // Nothing may move it once it is there.
+        try await Task.sleep(for: .milliseconds(300))
+        let settled = try await run("scrollY") as? Double
+        XCTAssertEqual(settled ?? -1, y, accuracy: 2, what)
+    }
+
     private func highlight() async throws {
         try await run("getSelection().selectAllChildren(document.getElementById('a')); 0")
         try await Task.sleep(for: .milliseconds(200))
@@ -139,6 +153,103 @@ final class EPUBLinkChapterTests: XCTestCase {
         XCTAssertTrue(session.navigateForward())
         try await waitForPage("three")
         XCTAssertEqual(chapter, 2)
+    }
+
+    func testBackReturnsToTheSpotALinkWasFollowedFrom() async throws {
+        try await scroll(to: 700)
+        try await follow("to-three", to: "three")
+        try await scroll(to: 1500)
+        XCTAssertTrue(session.navigateBack())
+        try await waitForPage("one")
+        try await waitForScroll(700, "back in one")
+        XCTAssertEqual(session.epubInitialScrollY(for: book.id) ?? 0, 700, accuracy: 2, "and it is what gets saved")
+        XCTAssertTrue(session.navigateForward())
+        try await waitForPage("three")
+        try await waitForScroll(1500, "forward in three")
+    }
+
+    func testBackReturnsFromALinkWithinTheChapter() async throws {
+        for (link, target) in [("to-here", "document.getElementById('spot')"), ("to-named", "document.getElementsByName('named')[0]")] {
+            try await scroll(to: 200)
+            try await run("document.getElementById('\(link)').click(); 0")
+            try await wait("\(link) scrolls") { (try await run("scrollY") as? Double ?? 0) > 1000 }
+            let top = try await run("\(target).getBoundingClientRect().top") as? Double
+            XCTAssertEqual(top ?? 0, 64, accuracy: 2, "clear of the controls over the page")
+            let landed = try await run("scrollY") as? Double ?? 0
+            // Right away, before the page has reported the new place on its own.
+            XCTAssertTrue(session.navigateBack())
+            try await waitForScroll(200, "back from \(link)")
+            XCTAssertFalse(session.canGoBack, "one link is one step")
+            XCTAssertTrue(session.navigateForward())
+            try await waitForScroll(landed, "forward to \(link)")
+            XCTAssertTrue(session.navigateBack())
+            try await waitForScroll(200, "back again from \(link)")
+        }
+        XCTAssertEqual(chapter, 0)
+    }
+
+    func testALinkToTheTopCanBeUndoneAndOneThatGoesNowhereAddsNoStep() async throws {
+        try await run("document.getElementById('to-top').click(); 0")
+        try await Task.sleep(for: .milliseconds(300))
+        XCTAssertFalse(session.canGoBack)
+        try await scroll(to: 900)
+        try await run("document.getElementById('to-top').click(); 0")
+        try await waitForScroll(0, "at the top")
+        XCTAssertTrue(session.navigateBack())
+        try await waitForScroll(900, "back from the top")
+    }
+
+    func testBackReturnsToTheSpotAfterChangingTheChapterWithoutALink() async throws {
+        try await scroll(to: 800)
+        session.setEPUBChapter(1, for: book.id)
+        try await waitForPage("two")
+        try await scroll(to: 400)
+        // Straight after a scroll, so the key has to report the place itself.
+        try await run("scrollTo(0, 650); dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight' })); 0")
+        try await waitForPage("three")
+        XCTAssertEqual(chapter, 2)
+        XCTAssertTrue(session.navigateBack())
+        try await waitForPage("two")
+        try await waitForScroll(650, "back in two")
+        XCTAssertTrue(session.navigateBack())
+        try await waitForPage("one")
+        try await waitForScroll(800, "back in one")
+    }
+
+    func testBackReturnsFromAPageOutsideTheChapters() async throws {
+        XCTAssertFalse(session.canGoBack)
+        try await scroll(to: 700)
+        try await follow("to-notes", to: "notes")
+        XCTAssertTrue(session.canGoBack)
+        try await run("document.getElementById('to-here').click(); 0")
+        try await Task.sleep(for: .milliseconds(300))
+        XCTAssertTrue(session.navigateBack())
+        try await waitForPage("one")
+        try await waitForScroll(700, "back in one")
+        XCTAssertFalse(session.canGoBack)
+        XCTAssertFalse(session.canGoForward)
+    }
+
+    func testBackStartsFromTheChapterTheBookWasResumedIn() async throws {
+        // The history starts when the tab is selected, before the saved chapter is known.
+        session.epubChapterIndices[book.id] = 1
+        try await waitForPage("two")
+        try await scroll(to: 500)
+        try await follow("to-three", to: "three")
+        XCTAssertTrue(session.navigateBack())
+        try await waitForPage("two")
+        try await waitForScroll(500, "back in two")
+        XCTAssertFalse(session.canGoBack)
+    }
+
+    func testAnOldSearchResultDoesNotMoveThePlaceBackReturnsTo() async throws {
+        session.epubSearchReveals[book.id] = EPUBTextRevealRequest(text: "Words of", occurrence: 0)
+        try await Task.sleep(for: .milliseconds(300))
+        try await scroll(to: 1200)
+        try await follow("to-three", to: "three")
+        XCTAssertTrue(session.navigateBack())
+        try await waitForPage("one")
+        try await waitForScroll(1200, "back in one")
     }
 
     func testAPageOutsideTheChaptersSavesNothing() async throws {
@@ -212,15 +323,21 @@ private struct Reader: View {
                     get: { session.epubChapterIndices[tabID, default: 0] },
                     set: { session.setEPUBChapter($0, for: tabID) }
                 ),
+                initialCFI: session.epubInitialCFI(for: tabID),
+                initialScrollY: session.epubInitialScrollY(for: tabID),
+                initialScrollRatio: session.epubInitialScrollRatio(for: tabID),
                 annotations: session.epubAnnotationsByTab[tabID] ?? [],
                 applySelectionRequest: session.epubApplyAnnotationRequest,
                 revealAnnotationRequest: session.epubRevealAnnotationRequest,
                 revealRequest: session.epubSearchReveals[tabID],
+                spotRequest: session.epubSpotRequests[tabID],
                 onPositionChanged: { chapter, cfi, scrollY, ratio in
                     session.updateEPUBPosition(
                         chapterIndex: chapter, cfi: cfi, scrollOffsetY: scrollY, scrollRatio: ratio, for: tabID
                     )
                 },
+                onJumpWithinChapter: { session.recordEPUBJumpWithinChapter(for: tabID) },
+                onOutsideChapters: { session.setEPUBOutsideChapters($0, for: tabID) },
                 selectionReader: session.epubSelectionReader(for: tabID),
                 onCreateAnnotation: { session.addEPUBAnnotation($0, for: tabID) }
             )

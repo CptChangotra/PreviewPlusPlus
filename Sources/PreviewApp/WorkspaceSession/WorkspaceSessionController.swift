@@ -155,6 +155,9 @@ public final class WorkspaceSessionController {
     @ObservationIgnored var epubSelectionReaders: [UUID: EPUBSelectionReader] = [:]
     public var epubApplyAnnotationRequest: EPUBAnnotationApplyRequest?
     public var epubRevealAnnotationRequest: EPUBAnnotationRevealRequest?
+    var epubSpotRequests: [UUID: EPUBSpotRequest] = [:]
+    /// Tabs showing a page of the book that is in no chapter, such as its notes.
+    var epubTabsOutsideChapters: Set<UUID> = []
     public var pdfRevisions: [UUID: Int] = [:]
     public internal(set) var pdfRedactions: [UUID: [PDFRedaction]] = [:]
     public internal(set) var isExportingRedactedCopy = false

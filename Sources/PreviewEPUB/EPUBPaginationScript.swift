@@ -541,14 +541,22 @@ enum EPUBPaginationScript {
             return nodePathForRange(findVisibleFirstRange());
         }
 
-        function linkedElement() {
-            const raw = location.hash.slice(1);
+        function linkedElement(hash) {
+            const raw = hash.slice(1);
             if (!raw) return null;
+            const find = (name) => document.getElementById(name) || document.querySelector(`a[name="${CSS.escape(name)}"]`);
             try {
-                return document.getElementById(raw) || document.getElementById(decodeURIComponent(raw));
+                return find(raw) || find(decodeURIComponent(raw));
             } catch (_) {
                 return null;
             }
+        }
+
+        // The page scrolls there by itself, leaving the room set by `scroll-padding-top`.
+        function linkedScrollY(element) {
+            const { sy, maxScroll } = currentScrollMetrics();
+            const room = 24 + ((state.cfg && state.cfg.topInset) || 0);
+            return Math.min(maxScroll, Math.max(0, Math.round(sy + element.getBoundingClientRect().top - room)));
         }
 
         function currentScrollMetrics() {
@@ -629,7 +637,7 @@ enum EPUBPaginationScript {
             }
 
             // The styles below move the text after the page has already scrolled to its link's spot.
-            const linkedSpot = !hasExplicitTarget && !state.cfg ? linkedElement() : null;
+            const linkedSpot = !hasExplicitTarget && !state.cfg ? linkedElement(location.hash) : null;
             let reflowAnchorRange = null;
             let reflowAnchorTop = 0;
             if (!hasExplicitTarget && layoutChanged && state.cfg && window.scrollY > 1) {
@@ -656,6 +664,7 @@ enum EPUBPaginationScript {
             const layoutStyle = ensureStyleElement('previewpp-layout-style');
             if (layoutStyle) {
                 layoutStyle.textContent = `
+                    html { scroll-padding-top: ${24 + cfg.topInset}px !important; }
                     body {
                         max-width: 720px !important;
                         margin: ${28 + cfg.topInset}px auto 28px !important;
@@ -691,8 +700,7 @@ enum EPUBPaginationScript {
                     window.scrollTo(0, Math.round(Math.min(1, Math.max(0, cfg.targetScrollRatio)) * maxScroll));
                 }
             } else if (linkedSpot) {
-                const top = linkedSpot.getBoundingClientRect().top;
-                window.scrollTo(0, Math.max(0, Math.round(window.scrollY + top - 24 - cfg.topInset)));
+                window.scrollTo(0, linkedScrollY(linkedSpot));
             } else if (reflowAnchorRange) {
                 const nextTop = reflowAnchorRange.getBoundingClientRect().top;
                 const delta = nextTop - reflowAnchorTop;
@@ -773,6 +781,25 @@ enum EPUBPaginationScript {
             }
         });
 
+        // Back returns to where a link was followed from, so the page says where it is before it moves.
+        window.addEventListener('click', (event) => {
+            const link = event.target instanceof Element ? event.target.closest('a, area') : null;
+            const href = link && (link.getAttribute('href') ?? link.getAttributeNS('http://www.w3.org/1999/xlink', 'href'));
+            if (!href) return;
+            reportPosition(true);
+            let url;
+            try { url = new URL(href, document.baseURI); } catch (_) { return; }
+            if (!url.href.includes('#') || url.href.split('#')[0] !== location.href.split('#')[0]) return;
+            const element = linkedElement(url.hash);
+            const isTop = url.hash === '' || url.hash.toLowerCase() === '#top';
+            if (!element && !isTop) return;
+            const { sy, maxScroll } = currentScrollMetrics();
+            const nextY = element ? linkedScrollY(element) : 0;
+            if (Math.abs(nextY - sy) < 2) return;
+            postBridge({ type: 'jump' });
+            postBridge({ type: 'position', cfi: '', scrollY: nextY, scrollRatio: maxScroll > 0 ? nextY / maxScroll : 0 });
+        });
+
         // Up/Down, Page Up/Page Down and Home/End scroll the chapter; Left/Right switch chapters.
         window.addEventListener('keydown', (event) => {
             if (event.defaultPrevented || event.isComposing || event.ctrlKey || event.metaKey || event.shiftKey) return;
@@ -799,6 +826,7 @@ enum EPUBPaginationScript {
 
             if (!event.altKey && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) {
                 event.preventDefault();
+                reportPosition(true);
                 postBridge({
                     type: 'chapterStep',
                     delta: event.key === 'ArrowLeft' ? -1 : 1

@@ -1,6 +1,7 @@
 import AppKit
 import PDFKit
 import PreviewCore
+import PreviewEPUB
 import SwiftUI
 
 extension WorkspaceSessionController {
@@ -81,6 +82,10 @@ extension WorkspaceSessionController {
 
     public func setEPUBChapter(_ chapterIndex: Int, for tabID: UUID) {
         let old = epubChapterIndices[tabID, default: 0]
+        if !isNavigatingHistory && old != chapterIndex {
+            ensureHistoryInitialized(for: tabID)
+            updateEPUBHistorySpot(for: tabID)
+        }
         epubChapterIndices[tabID] = chapterIndex
         if old != chapterIndex {
             clearEPUBSelection(for: tabID)
@@ -94,9 +99,39 @@ extension WorkspaceSessionController {
             epubSearchReveals.removeValue(forKey: tabID)
         }
         if !isNavigatingHistory && old != chapterIndex {
-            ensureHistoryInitialized(for: tabID, fallbackLocation: NavigationLocation(chapterIndex: old))
             tabHistories[tabID]?.visit(NavigationLocation(chapterIndex: chapterIndex))
         }
+    }
+
+    /// A link led to another spot in the chapter that is already open.
+    func recordEPUBJumpWithinChapter(for tabID: UUID) {
+        ensureHistoryInitialized(for: tabID)
+        updateEPUBHistorySpot(for: tabID)
+        tabHistories[tabID]?.visit(NavigationLocation(chapterIndex: epubChapterIndices[tabID, default: 0]))
+    }
+
+    /// Scrolling is not recorded as it happens, so the place being left is filled in just before leaving it.
+    func updateEPUBHistorySpot(for tabID: UUID) {
+        guard tabs.first(where: { $0.id == tabID })?.kind == .epub, let current = tabHistories[tabID]?.current else { return }
+        tabHistories[tabID]?.updateCurrentInPlace(NavigationLocation(
+            filePath: current.filePath,
+            chapterIndex: epubChapterIndices[tabID, default: 0],
+            epubSpot: epubSpot(for: tabID)
+        ))
+    }
+
+    private func epubSpot(for tabID: UUID) -> EPUBSpot? {
+        let spot = EPUBSpot(
+            cfi: epubInitialCFI(for: tabID),
+            scrollY: epubInitialScrollY(for: tabID),
+            scrollRatio: epubInitialScrollRatio(for: tabID)
+        )
+        return spot == EPUBSpot() ? nil : spot
+    }
+
+    func setEPUBOutsideChapters(_ isOutside: Bool, for tabID: UUID) {
+        guard epubTabsOutsideChapters.contains(tabID) != isOutside else { return }
+        if isOutside { epubTabsOutsideChapters.insert(tabID) } else { epubTabsOutsideChapters.remove(tabID) }
     }
 
     func stepEPUBChapter(by delta: Int) {
@@ -129,7 +164,7 @@ extension WorkspaceSessionController {
 
     public var canGoBack: Bool {
         guard let tabID = uiState.activeTabID else { return false }
-        return tabHistories[tabID]?.canGoBack ?? false
+        return epubTabsOutsideChapters.contains(tabID) || tabHistories[tabID]?.canGoBack ?? false
     }
 
     public var canGoForward: Bool {
@@ -139,8 +174,14 @@ extension WorkspaceSessionController {
 
     @discardableResult
     public func navigateBack() -> Bool {
-        guard let tabID = uiState.activeTabID,
-              var history = tabHistories[tabID],
+        guard let tabID = uiState.activeTabID else { return false }
+        if epubTabsOutsideChapters.remove(tabID) != nil {
+            // The chapter's place was kept, so going back to it takes no step in the history.
+            epubSpotRequests[tabID] = EPUBSpotRequest(spot: epubSpot(for: tabID) ?? EPUBSpot(scrollY: 0))
+            return true
+        }
+        updateEPUBHistorySpot(for: tabID)
+        guard var history = tabHistories[tabID],
               let target = history.goBack() else { return false }
         tabHistories[tabID] = history
         applyNavigationLocation(target, in: tabID)
@@ -149,8 +190,9 @@ extension WorkspaceSessionController {
 
     @discardableResult
     public func navigateForward() -> Bool {
-        guard let tabID = uiState.activeTabID,
-              var history = tabHistories[tabID],
+        guard let tabID = uiState.activeTabID else { return false }
+        updateEPUBHistorySpot(for: tabID)
+        guard var history = tabHistories[tabID],
               let target = history.goForward() else { return false }
         tabHistories[tabID] = history
         applyNavigationLocation(target, in: tabID)
@@ -170,7 +212,7 @@ extension WorkspaceSessionController {
         case .pdf:
             return NavigationLocation(filePath: filePath, pageIndex: tab.pdfPageIndex)
         case .epub:
-            return NavigationLocation(filePath: filePath, chapterIndex: epubChapterIndices[tabID, default: 0])
+            return NavigationLocation(filePath: filePath, chapterIndex: epubChapterIndices[tabID, default: 0], epubSpot: epubSpot(for: tabID))
         case .markdown, .text, .rtf, .json:
             let loc = markdownController(for: tabID).textView?.selectedRange().location ?? 0
             return NavigationLocation(filePath: filePath, cursorLocation: loc)
@@ -225,6 +267,12 @@ extension WorkspaceSessionController {
                 epubBookStates[tabID]?.scrollRatio = nil
             }
             epubChapterIndices[tabID] = clamped
+            if let spot = location.epubSpot {
+                epubLiveCFIs[tabID] = spot.cfi
+                epubLiveScrollOffsets[tabID] = spot.scrollY
+                epubLiveScrollRatios[tabID] = spot.scrollRatio
+                epubSpotRequests[tabID] = EPUBSpotRequest(spot: spot)
+            }
         } else if let anchor = location.headingAnchor, tabs[idx].kind == .markdown {
             scrollTabToHeading(tabID, anchor: anchor)
         } else if let cursorLocation = location.cursorLocation, tabs[idx].kind.isEditableText,

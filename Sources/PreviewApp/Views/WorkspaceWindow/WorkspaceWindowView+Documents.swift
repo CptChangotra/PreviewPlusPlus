@@ -300,6 +300,7 @@ extension WorkspaceWindowView {
                     revealAnnotationRequest: isFocusedPane ? session.epubRevealAnnotationRequest : nil,
                     onDocumentClick: { focusClickedPane(pane.id) },
                     revealRequest: session.epubSearchReveals[tab.id],
+                    spotRequest: session.epubSpotRequests[tab.id],
                     onPositionChanged: { chapterIndex, cfi, scrollY, scrollRatio in
                         session.updateEPUBPosition(
                             chapterIndex: chapterIndex,
@@ -309,6 +310,8 @@ extension WorkspaceWindowView {
                             for: tab.id
                         )
                     },
+                    onJumpWithinChapter: { session.recordEPUBJumpWithinChapter(for: tab.id) },
+                    onOutsideChapters: { session.setEPUBOutsideChapters($0, for: tab.id) },
                     onResetAppearance: {
                         session.resetEPUBAppearance(for: tab.id)
                     },
