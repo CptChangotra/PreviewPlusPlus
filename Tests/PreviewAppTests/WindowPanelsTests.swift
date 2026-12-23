@@ -250,6 +250,27 @@ final class WindowPanelsTests: XCTestCase {
         XCTAssertEqual(session.pictures.count, 1)
     }
 
+    func testCopyWithSourceIsOffWhileAPictureHasTheKeyboard() throws {
+        try Data().write(to: folder.appendingPathComponent("Book.epub"))
+        open("Log.txt")
+        session.togglePictureInPicture()
+        let picture = try XCTUnwrap(session.pictures.first)
+        let book = TabState(workspaceID: session.workspace.id, filePath: folder.appendingPathComponent("Book.epub").path)
+        session.tabs.append(book)
+        session.selectTab(book.id)
+        XCTAssertTrue(session.canCopyWithSource)
+
+        let note = Notification(name: NSWindow.didBecomeKeyNotification)
+        picture.windowDidBecomeKey(note)
+        XCTAssertFalse(session.canCopyWithSource)
+        picture.windowDidResignKey(note)
+        XCTAssertTrue(session.canCopyWithSource)
+
+        picture.windowDidBecomeKey(note)
+        session.closePicture(picture.id)
+        XCTAssertTrue(session.canCopyWithSource, "closing the picture gives the command back")
+    }
+
     func testOpenBackgroundTabInPictureWithoutSwitchingActiveTab() throws {
         open("Note.md")
         open("Log.txt")

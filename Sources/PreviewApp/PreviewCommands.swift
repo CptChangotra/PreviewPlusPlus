@@ -337,13 +337,16 @@ struct PreviewCommands: Commands {
     private var documentCommands: some Commands {
         CommandMenu("PDF Tools") {
             Button("Copy with Source") {
-                if let session = activeSession, let tab = session.activeTab, let selection = session.activePDFSelection {
+                guard let session = activeSession, let tab = session.activeTab else { return }
+                if tab.kind == .epub {
+                    // Starts now, so a click right after the shortcut cannot change what is copied.
+                    Task.immediate { await session.copyEPUBSelection(in: tab) }
+                } else if let selection = session.activePDFSelection {
                     session.copyPDFSelection(selection, in: tab)
                 }
             }
             .keyboardShortcut("c", modifiers: [.control, .command])
-            .disabled(activeKind != .pdf || activeSession?.isWorkspaceContentSearchPresented == true
-                      || activeSession?.activePDFSelection == nil || activeSession?.activePDFDocument()?.doc.allowsCopying != true)
+            .disabled(activeSession?.canCopyWithSource != true)
             Divider()
 
             Button("Highlight (Apply / Arm Selection)") {
