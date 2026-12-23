@@ -294,12 +294,16 @@ final class VimKeysTests: XCTestCase {
             func block(_ color: NSColor) throws -> (pixels: Int, box: Int) {
                 let bitmap = try XCTUnwrap(view.bitmapImageRepForCachingDisplay(in: view.bounds))
                 view.cacheDisplay(in: view.bounds, to: bitmap)
+                // The bitmap holds the display's color space, but colorAt labels its pixels as generic RGB.
+                // So convert the expected color to the bitmap's space and compare the stored values.
+                let wanted = try XCTUnwrap(color.usingColorSpace(bitmap.colorSpace))
                 var columns = Set<Int>(), rows = Set<Int>(), pixels = 0
                 for y in 0..<bitmap.pixelsHigh {
                     for x in 0..<bitmap.pixelsWide {
-                        guard let found = bitmap.colorAt(x: x, y: y)?.usingColorSpace(.sRGB),
-                              abs(found.redComponent - color.redComponent) < 0.25,
-                              abs(found.greenComponent - color.greenComponent) < 0.25, found.blueComponent < 0.3 else { continue }
+                        guard let found = bitmap.colorAt(x: x, y: y),
+                              abs(found.redComponent - wanted.redComponent) < 0.1,
+                              abs(found.greenComponent - wanted.greenComponent) < 0.1,
+                              abs(found.blueComponent - wanted.blueComponent) < 0.1 else { continue }
                         columns.insert(x); rows.insert(y); pixels += 1
                     }
                 }
