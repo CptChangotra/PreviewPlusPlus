@@ -312,9 +312,13 @@ extension WorkspaceWindowView {
                     onResetAppearance: {
                         session.resetEPUBAppearance(for: tab.id)
                     },
+                    selectionReader: session.epubSelectionReader(for: tab.id),
                     onSelectionChanged: { hasSelection in
-                        session.epubSelectionStates[tab.id] = hasSelection
-                        if !hasSelection { session.epubSelectedTexts.removeValue(forKey: tab.id) }
+                        if hasSelection {
+                            session.epubSelectionStates[tab.id] = true
+                        } else {
+                            session.clearEPUBSelection(for: tab.id)
+                        }
                     },
                     onSelectedTextChanged: { session.epubSelectedTexts[tab.id] = $0 },
                     onCreateAnnotation: { created in

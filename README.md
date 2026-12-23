@@ -208,7 +208,7 @@ Edits autosave automatically across documents.
 | `⌘L` / `⌘R` | Rotate Left / Rotate Right (PDF & Image) |
 | `⌘F` / `⌘G` / `⌘⇧G` | Find / Find Next / Find Previous |
 | `⌘⇧F` | Find in Workspace. Filter by format, select with ↑/↓, open with Return or use ⌘Return for a new tab |
-| `⌃⌘C` | Copy a PDF selection or the selected search result as Markdown with its source |
+| `⌃⌘C` | Copy a PDF or EPUB selection or the selected search result as Markdown with its source |
 | `⌘Z` / `⌘⇧Z` | Undo / Redo (Markdown editor, PDF annotations/pages & Trash) |
 | `↩` | Open Selected File in Sidebar |
 | `⌃⌘N` / `⌘D` / `⌘⌫` | New Folder / Duplicate / Move Selected Sidebar Items to Trash |

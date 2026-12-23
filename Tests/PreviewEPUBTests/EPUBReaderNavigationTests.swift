@@ -118,6 +118,47 @@ final class EPUBReaderNavigationTests: XCTestCase {
         }
     }
 
+    @MainActor
+    func testANewPageAndAClosedReaderClearTheSelection() async throws {
+        _ = NSApplication.shared
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let coordinator = EPUBWebView.Coordinator()
+        let config = EPUBWebView.Coordinator.makeConfiguration()
+        coordinator.configure(config.userContentController)
+        let webView = WKWebView(frame: CGRect(x: 0, y: 0, width: 720, height: 480), configuration: config)
+        webView.navigationDelegate = coordinator
+        coordinator.rootDirectoryURL = folder
+        let reader = EPUBSelectionReader()
+        reader.webView = webView
+        coordinator.selectionReader = reader
+        var hasSelection = true
+        for name in ["one", "two"] {
+            let page = folder.appendingPathComponent("\(name).xhtml")
+            try "<html xmlns=\"http://www.w3.org/1999/xhtml\"><body><p>\(name)</p></body></html>"
+                .write(to: page, atomically: true, encoding: .utf8)
+            hasSelection = true
+            let cleared = expectation(description: "Cleared for \(name)")
+            cleared.assertForOverFulfill = false
+            coordinator.onSelectionChanged = {
+                hasSelection = $0
+                if !$0 { cleared.fulfill() }
+            }
+            webView.loadFileURL(page, allowingReadAccessTo: folder)
+            await fulfillment(of: [cleared], timeout: 15)
+        }
+
+        hasSelection = true
+        let replacement = WKWebView(frame: .zero)
+        reader.webView = replacement
+        EPUBWebView.dismantleNSView(webView, coordinator: coordinator)
+        XCTAssertFalse(hasSelection)
+        XCTAssertTrue(reader.webView === replacement, "a tab that moved keeps its new page")
+        EPUBWebView.dismantleNSView(replacement, coordinator: coordinator)
+        XCTAssertNil(reader.webView)
+    }
+
     func testOPFPackageParserExtractsMetadataAndChapters() throws {
         let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("opf-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: tmp, withIntermediateDirectories: true)

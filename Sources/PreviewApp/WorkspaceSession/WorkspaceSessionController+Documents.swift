@@ -378,8 +378,8 @@ extension WorkspaceSessionController {
         epubLiveScrollOffsets.removeValue(forKey: tabID)
         epubLiveScrollRatios.removeValue(forKey: tabID)
         epubAnnotationsByTab.removeValue(forKey: tabID)
-        epubSelectionStates.removeValue(forKey: tabID)
-        epubSelectedTexts.removeValue(forKey: tabID)
+        clearEPUBSelection(for: tabID)
+        epubSelectionReaders.removeValue(forKey: tabID)
         if !preserveHistory {
             tabHistories.removeValue(forKey: tabID)
         }

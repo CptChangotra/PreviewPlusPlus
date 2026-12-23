@@ -114,6 +114,7 @@ final class PictureInPicture: NSObject, Identifiable, NSWindowDelegate {
     func close() {
         let closing = panel
         panel = nil
+        releaseKey()
         closing?.delegate = nil
         closing?.onClose = nil
         closing?.orderOut(nil)
@@ -153,6 +154,15 @@ final class PictureInPicture: NSObject, Identifiable, NSWindowDelegate {
             width: min(limit.width, max(PictureInPicturePanel.minimumSize.width, size.width)).rounded(),
             height: min(limit.height, max(PictureInPicturePanel.minimumSize.height, size.height)).rounded()
         )
+    }
+
+    func windowDidBecomeKey(_ notification: Notification) { session?.coordinator.keyPictureID = id }
+
+    func windowDidResignKey(_ notification: Notification) { releaseKey() }
+
+    private func releaseKey() {
+        guard let coordinator = session?.coordinator, coordinator.keyPictureID == id else { return }
+        coordinator.keyPictureID = nil
     }
 
     func windowDidEndLiveResize(_ notification: Notification) {

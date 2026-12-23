@@ -53,6 +53,7 @@ public struct EPUBReaderView: View {
     private let revealRequest: EPUBTextRevealRequest?
     private let onPositionChanged: ((Int, String?, Double?, Double?) -> Void)?
     private let onResetAppearance: (() -> Void)?
+    private let selectionReader: EPUBSelectionReader?
     private let onSelectionChanged: ((Bool) -> Void)?
     private let onSelectedTextChanged: ((String) -> Void)?
     private let onCreateAnnotation: ((EPUBAnnotation) -> Void)?
@@ -87,6 +88,7 @@ public struct EPUBReaderView: View {
         revealRequest: EPUBTextRevealRequest? = nil,
         onPositionChanged: ((Int, String?, Double?, Double?) -> Void)? = nil,
         onResetAppearance: (() -> Void)? = nil,
+        selectionReader: EPUBSelectionReader? = nil,
         onSelectionChanged: ((Bool) -> Void)? = nil,
         onSelectedTextChanged: ((String) -> Void)? = nil,
         onCreateAnnotation: ((EPUBAnnotation) -> Void)? = nil,
@@ -110,6 +112,7 @@ public struct EPUBReaderView: View {
         self.revealRequest = revealRequest
         self.onPositionChanged = onPositionChanged
         self.onResetAppearance = onResetAppearance
+        self.selectionReader = selectionReader
         self.onSelectionChanged = onSelectionChanged
         self.onSelectedTextChanged = onSelectedTextChanged
         self.onCreateAnnotation = onCreateAnnotation
@@ -191,6 +194,7 @@ public struct EPUBReaderView: View {
                         onChapterStep: { delta in
                             moveChapter(by: delta)
                         },
+                        selectionReader: selectionReader,
                         onSelectionChanged: onSelectionChanged,
                         onSelectedTextChanged: onSelectedTextChanged,
                         onCreateAnnotation: { kind, color, startCFI, endCFI, quotedText in
@@ -460,6 +464,7 @@ struct EPUBWebView: NSViewRepresentable {
     var revealRequest: EPUBTextRevealRequest? = nil
     var onPositionReported: ((String?, Double?, Double?) -> Void)? = nil
     var onChapterStep: ((Int) -> Void)? = nil
+    var selectionReader: EPUBSelectionReader? = nil
     var onSelectionChanged: ((Bool) -> Void)? = nil
     var onSelectedTextChanged: ((String) -> Void)? = nil
     var onCreateAnnotation: ((EPUBAnnotationKind, EPUBAnnotationColor, String, String, String) -> Void)? = nil
@@ -481,6 +486,8 @@ struct EPUBWebView: NSViewRepresentable {
 
     func updateNSView(_ webView: WKWebView, context: Context) {
         let coordinator = context.coordinator
+        selectionReader?.webView = webView
+        coordinator.selectionReader = selectionReader
         coordinator.clickMonitor?.onClick = onDocumentClick
         coordinator.onPositionReported = onPositionReported
         coordinator.onChapterStep = onChapterStep
@@ -551,6 +558,9 @@ struct EPUBWebView: NSViewRepresentable {
     static func dismantleNSView(_ webView: WKWebView, coordinator: Coordinator) {
         coordinator.clickMonitor = nil
         coordinator.loadTask?.cancel()
+        // A tab that moved to another pane already has a new web view here.
+        if coordinator.selectionReader?.webView === webView { coordinator.selectionReader?.webView = nil }
+        coordinator.onSelectionChanged?(false)
         webView.navigationDelegate = nil
         webView.configuration.userContentController.removeScriptMessageHandler(
             forName: "epubBridge",
@@ -586,6 +596,7 @@ struct EPUBWebView: NSViewRepresentable {
         var clickMonitor: DocumentClickMonitor?
         var onPositionReported: ((String?, Double?, Double?) -> Void)?
         var onChapterStep: ((Int) -> Void)?
+        var selectionReader: EPUBSelectionReader?
         var onSelectionChanged: ((Bool) -> Void)?
         var onSelectedTextChanged: ((String) -> Void)?
         var onCreateAnnotation: ((EPUBAnnotationKind, EPUBAnnotationColor, String, String, String) -> Void)?
@@ -702,6 +713,11 @@ struct EPUBWebView: NSViewRepresentable {
             if url.isFileURL { return WorkspaceScopeGate.isInsideWorkspace(fileURL: url, workspaceRootURL: rootDirectoryURL) }
             // Frames with inline content have no file of their own.
             return !isMainFrame && ["about", "data"].contains(url.scheme?.lowercased() ?? "")
+        }
+
+        /// The old page is gone, along with its selection and anything it reported late.
+        func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
+            onSelectionChanged?(false)
         }
 
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {

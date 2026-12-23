@@ -161,6 +161,7 @@ public final class WorkspaceSessionController {
     public var epubAnnotationsByTab: [UUID: [EPUBAnnotation]] = [:]
     @ObservationIgnored var epubSelectionStates: [UUID: Bool] = [:]
     @ObservationIgnored var epubSelectedTexts: [UUID: String] = [:]
+    @ObservationIgnored var epubSelectionReaders: [UUID: EPUBSelectionReader] = [:]
     public var epubApplyAnnotationRequest: EPUBAnnotationApplyRequest?
     public var epubRevealAnnotationRequest: EPUBAnnotationRevealRequest?
     public var pdfRevisions: [UUID: Int] = [:]

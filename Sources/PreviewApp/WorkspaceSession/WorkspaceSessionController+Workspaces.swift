@@ -144,6 +144,7 @@ extension WorkspaceSessionController {
         epubAnnotationsByTab.removeAll()
         epubSelectionStates.removeAll()
         epubSelectedTexts.removeAll()
+        epubSelectionReaders.removeAll()
         epubLiveCFIs.removeAll()
         epubLiveScrollOffsets.removeAll()
         epubLiveScrollRatios.removeAll()
