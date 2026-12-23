@@ -1,0 +1,215 @@
+import AppKit
+@testable import PreviewApp
+import PreviewCore
+@testable import PreviewEPUB
+import SwiftUI
+import WebKit
+import XCTest
+
+/// Links inside a book, followed in the real reader, because the page and the session must agree on the chapter.
+@MainActor
+final class EPUBLinkChapterTests: XCTestCase {
+    private var folder: URL!
+    private var coordinator: AppCoordinator!
+    private var session: WorkspaceSessionController!
+    private var book: TabState!
+    private var window: NSWindow!
+
+    override func setUp() async throws {
+        _ = NSApplication.shared
+        folder = FileManager.default.temporaryDirectory.appendingPathComponent("Link-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let filler = String(repeating: "<p>Enough text to make this page scroll well past one screen.</p>", count: 80)
+        let links = """
+        <p><a id="to-three" href="three.xhtml#spot">Three</a> <a id="to-notes" href="notes.xhtml">Notes</a>
+        <a id="to-one" href="one.xhtml">One</a> <a id="to-here" href="#spot">Here</a></p>
+        """
+        for name in ["one", "two", "three", "notes"] {
+            try """
+            <html xmlns="http://www.w3.org/1999/xhtml"><head><title>\(name)</title></head>
+            <body>\(links)<p id="a">Words of \(name)</p>\(filler)<p id="spot">Spot</p>\(filler)</body></html>
+            """.write(to: page(name), atomically: true, encoding: .utf8)
+        }
+        let store = try WorkspaceStore(inMemory: true)
+        let workspace = Workspace(name: "Read", rootPath: folder.path)
+        try store.saveWorkspace(workspace)
+        coordinator = AppCoordinator(store: store)
+        session = coordinator.session(for: workspace.id)
+        let source = folder.appendingPathComponent("Book.epub")
+        try Data().write(to: source)
+        book = TabState(workspaceID: workspace.id, filePath: source.path)
+        session.tabs = [book]
+        session.epubDocuments[book.id] = EPUBDocument(
+            sourceURL: source, title: "Book", author: nil, rootDirectoryURL: folder,
+            chapters: ["one", "two", "three"].map { EPUBChapter(id: $0, title: $0, fileURL: page($0)) }
+        )
+        session.selectTab(book.id)
+        window = NSWindow(
+            contentRect: CGRect(x: 0, y: 0, width: 600, height: 400), styleMask: .borderless, backing: .buffered, defer: true
+        )
+        window.isReleasedWhenClosed = false
+        window.contentView = NSHostingView(rootView: Reader(session: session, tabID: book.id))
+        window.contentView?.layoutSubtreeIfNeeded()
+        try await waitForPage("one")
+    }
+
+    override func tearDown() async throws {
+        window.contentView = nil
+        session.activeLinkIndex?.stop()
+        try? FileManager.default.removeItem(at: folder)
+    }
+
+    private var chapter: Int { session.epubChapterIndices[book.id, default: 0] }
+    private var webView: WKWebView? { session.epubSelectionReader(for: book.id).webView }
+
+    private func page(_ name: String) -> URL { folder.appendingPathComponent("\(name).xhtml") }
+
+    @discardableResult
+    private func run(_ script: String) async throws -> Any? {
+        try await XCTUnwrap(webView).evaluateJavaScript(script)
+    }
+
+    private func wait(_ what: String, until done: () async throws -> Bool) async throws {
+        for _ in 0..<250 {
+            if try await done() { return }
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        XCTFail("Timed out: \(what)")
+    }
+
+    /// The page is up, styled, and has had time to report where it is.
+    private func waitForPage(_ name: String) async throws {
+        try await wait("\(name) opens") {
+            guard let webView, !webView.isLoading, webView.url?.lastPathComponent == "\(name).xhtml" else { return false }
+            return try await run("!!document.getElementById('previewpp-layout-style')") as? Bool == true
+        }
+        try await Task.sleep(for: .milliseconds(300))
+    }
+
+    private func follow(_ link: String, to name: String) async throws {
+        try await run("document.getElementById('\(link)').click(); 0")
+        try await waitForPage(name)
+    }
+
+    private func spotTop() async throws -> Double {
+        let top = try await run("document.getElementById('spot').getBoundingClientRect().top")
+        return try XCTUnwrap(top as? Double)
+    }
+
+    private func highlight() async throws {
+        try await run("getSelection().selectAllChildren(document.getElementById('a')); 0")
+        try await Task.sleep(for: .milliseconds(200))
+        session.epubApplyAnnotationRequest = EPUBAnnotationApplyRequest(kind: .highlight, color: .yellow)
+        try await Task.sleep(for: .milliseconds(400))
+    }
+
+    func testALinkChangesTheChapterAndKeepsItsSpot() async throws {
+        try await follow("to-three", to: "three")
+        XCTAssertEqual(chapter, 2)
+        let top = try await spotTop()
+        XCTAssertGreaterThanOrEqual(top, 40, "clear of the controls over the page")
+        XCTAssertLessThan(top, 120)
+        XCTAssertGreaterThan(session.epubInitialScrollY(for: book.id) ?? 0, 100, "the new place is what gets saved")
+    }
+
+    func testALinkWithinThePageKeepsTheChapter() async throws {
+        session.setEPUBChapter(1, for: book.id)
+        try await waitForPage("two")
+        try await run("document.getElementById('to-here').click(); 0")
+        try await Task.sleep(for: .milliseconds(300))
+        XCTAssertEqual(chapter, 1)
+        XCTAssertEqual(webView?.url?.lastPathComponent, "two.xhtml")
+    }
+
+    func testAHighlightAfterALinkBelongsToTheNewChapter() async throws {
+        try await follow("to-three", to: "three")
+        try await highlight()
+        let made = try XCTUnwrap(session.epubAnnotationsByTab[book.id]?.first)
+        XCTAssertEqual(made.chapterIndex, 2)
+        XCTAssertEqual(made.quotedText, "Words of three")
+        let marks = try await run("document.querySelectorAll('mark.pp-epub-ann').length") as? Int
+        XCTAssertEqual(marks, 1)
+    }
+
+    func testBackAndForwardFollowTheLink() async throws {
+        try await follow("to-three", to: "three")
+        XCTAssertTrue(session.navigateBack())
+        try await waitForPage("one")
+        XCTAssertEqual(chapter, 0)
+        XCTAssertTrue(session.navigateForward())
+        try await waitForPage("three")
+        XCTAssertEqual(chapter, 2)
+    }
+
+    func testAPageOutsideTheChaptersSavesNothing() async throws {
+        try await highlight()
+        XCTAssertEqual(session.epubAnnotationsByTab[book.id]?.count, 1)
+        try await run("scrollTo(0, 300); 0")
+        try await wait("the place is saved") { abs((session.epubInitialScrollY(for: book.id) ?? 0) - 300) < 2 }
+
+        try await follow("to-notes", to: "notes")
+        let marks = try await run("document.querySelectorAll('mark.pp-epub-ann').length") as? Int
+        XCTAssertEqual(marks, 0, "the chapter's highlights don't belong here")
+        try await run("scrollTo(0, 900); 0")
+        try await highlight()
+        XCTAssertEqual(chapter, 0)
+        XCTAssertEqual(session.epubInitialScrollY(for: book.id) ?? 0, 300, accuracy: 2)
+        XCTAssertEqual(session.epubAnnotationsByTab[book.id]?.count, 1)
+
+        // Highlights work again once a link leads back to the chapter.
+        try await follow("to-one", to: "one")
+        let restored = try await run("document.querySelectorAll('mark.pp-epub-ann').length") as? Int
+        XCTAssertEqual(restored, 1)
+    }
+
+    func testALateReportFromThePageBeforeIsIgnored() async throws {
+        try await follow("to-three", to: "three")
+        let place = session.epubInitialScrollY(for: book.id)
+        for (name, saved) in [("one", place), ("three", 77)] {
+            _ = try await XCTUnwrap(webView).callAsyncJavaScript(
+                "webkit.messageHandlers.epubBridge.postMessage({ type: 'position', cfi: '', scrollY: 77, scrollRatio: 0.1, page });",
+                arguments: ["page": page(name).absoluteString], contentWorld: EPUBWebView.Coordinator.readerWorld
+            )
+            try await Task.sleep(for: .milliseconds(200))
+            XCTAssertEqual(session.epubInitialScrollY(for: book.id), saved, "reported by \(name)")
+        }
+    }
+
+    func testAnOldSearchResultDoesNotMoveTheLinkedPage() async throws {
+        session.epubSearchReveals[book.id] = EPUBTextRevealRequest(text: "Words of", occurrence: 0)
+        try await Task.sleep(for: .milliseconds(300))
+        try await follow("to-three", to: "three")
+        let top = try await spotTop()
+        XCTAssertLessThan(top, 120)
+        XCTAssertGreaterThanOrEqual(top, 40)
+    }
+}
+
+/// The reader, connected to the session the way the workspace window connects it.
+private struct Reader: View {
+    let session: WorkspaceSessionController
+    let tabID: UUID
+
+    var body: some View {
+        if let document = session.epubDocuments[tabID] {
+            EPUBReaderView(
+                document: document,
+                chapterIndex: Binding(
+                    get: { session.epubChapterIndices[tabID, default: 0] },
+                    set: { session.setEPUBChapter($0, for: tabID) }
+                ),
+                annotations: session.epubAnnotationsByTab[tabID] ?? [],
+                applySelectionRequest: session.epubApplyAnnotationRequest,
+                revealRequest: session.epubSearchReveals[tabID],
+                onPositionChanged: { chapter, cfi, scrollY, ratio in
+                    session.updateEPUBPosition(
+                        chapterIndex: chapter, cfi: cfi, scrollOffsetY: scrollY, scrollRatio: ratio, for: tabID
+                    )
+                },
+                selectionReader: session.epubSelectionReader(for: tabID),
+                onCreateAnnotation: { session.addEPUBAnnotation($0, for: tabID) }
+            )
+            .environment(\.documentTopInset, 40)
+        }
+    }
+}

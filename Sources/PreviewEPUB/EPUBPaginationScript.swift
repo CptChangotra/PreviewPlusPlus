@@ -226,7 +226,7 @@ enum EPUBPaginationScript {
 
         function postBridge(payload) {
             try {
-                window.webkit?.messageHandlers?.epubBridge?.postMessage(payload);
+                window.webkit?.messageHandlers?.epubBridge?.postMessage({ ...payload, page: location.href });
             } catch (_) {}
         }
 
@@ -541,6 +541,16 @@ enum EPUBPaginationScript {
             return nodePathForRange(findVisibleFirstRange());
         }
 
+        function linkedElement() {
+            const raw = location.hash.slice(1);
+            if (!raw) return null;
+            try {
+                return document.getElementById(raw) || document.getElementById(decodeURIComponent(raw));
+            } catch (_) {
+                return null;
+            }
+        }
+
         function currentScrollMetrics() {
             const scroller = document.scrollingElement || document.documentElement;
             const sy = Math.max(0, window.scrollY);
@@ -618,6 +628,8 @@ enum EPUBPaginationScript {
                 return;
             }
 
+            // The styles below move the text after the page has already scrolled to its link's spot.
+            const linkedSpot = !hasExplicitTarget && !state.cfg ? linkedElement() : null;
             let reflowAnchorRange = null;
             let reflowAnchorTop = 0;
             if (!hasExplicitTarget && layoutChanged && state.cfg && window.scrollY > 1) {
@@ -678,6 +690,9 @@ enum EPUBPaginationScript {
                 } else if (typeof cfg.targetScrollRatio === 'number' && cfg.targetScrollRatio >= 0) {
                     window.scrollTo(0, Math.round(Math.min(1, Math.max(0, cfg.targetScrollRatio)) * maxScroll));
                 }
+            } else if (linkedSpot) {
+                const top = linkedSpot.getBoundingClientRect().top;
+                window.scrollTo(0, Math.max(0, Math.round(window.scrollY + top - 24 - cfg.topInset)));
             } else if (reflowAnchorRange) {
                 const nextTop = reflowAnchorRange.getBoundingClientRect().top;
                 const delta = nextTop - reflowAnchorTop;
