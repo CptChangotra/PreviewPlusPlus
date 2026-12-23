@@ -212,14 +212,15 @@ final class EPUBCommandTests: XCTestCase {
         XCTAssertNil(session.epubInitialCFI(for: tab.id))
         XCTAssertNil(session.epubBookStates[tab.id]?.cfi)
 
-        // Back navigation via history also clears stale CFI from the previous chapter
+        // Back returns to the place in the chapter it goes to, not the one in the chapter it leaves
         session.stepEPUBChapter(by: -1)
         session.updateEPUBPosition(chapterIndex: 1, cfi: "epubcfi(/4!9:0)", for: tab.id)
         session.stepEPUBChapter(by: 1)
         XCTAssertEqual(session.epubChapterIndices[tab.id], 2)
+        session.updateEPUBPosition(chapterIndex: 2, cfi: "epubcfi(/4!3:0)", for: tab.id)
         XCTAssertTrue(session.navigateBack())
         XCTAssertEqual(session.epubChapterIndices[tab.id], 1)
-        XCTAssertNil(session.epubInitialCFI(for: tab.id))
+        XCTAssertEqual(session.epubInitialCFI(for: tab.id), "epubcfi(/4!9:0)")
     }
 
     @MainActor

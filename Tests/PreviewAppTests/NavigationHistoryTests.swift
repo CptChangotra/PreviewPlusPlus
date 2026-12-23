@@ -71,6 +71,36 @@ final class NavigationHistoryTests: XCTestCase {
     }
 
     @MainActor
+    func testBackFromAnotherFileReturnsToTheSpotInTheBookInOneStep() throws {
+        let folder = FileManager.default.temporaryDirectory
+            .appendingPathComponent("preview-nav-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+
+        let coordinator = AppCoordinator(store: try WorkspaceStore(inMemory: true))
+        let session = WorkspaceSessionController(
+            workspace: Workspace(name: "Study", rootPath: folder.path), coordinator: coordinator
+        )
+        let book = folder.appendingPathComponent("Book.epub")
+        let note = folder.appendingPathComponent("Note.md")
+        try Data("placeholder".utf8).write(to: book)
+        try Data("# Note".utf8).write(to: note)
+
+        session.openFile(book, inNewTab: true)
+        let bookID = try XCTUnwrap(session.activeTab?.id)
+        session.updateEPUBPosition(chapterIndex: 2, cfi: nil, scrollOffsetY: 640, scrollRatio: 0.5, for: bookID)
+        session.replaceSplitPaneTab(bookID, with: note, kind: .markdown)
+        XCTAssertEqual(session.activeTab?.kind, .markdown)
+
+        XCTAssertTrue(session.navigateBack())
+        let returnedID = try XCTUnwrap(session.activeTab?.id)
+        XCTAssertEqual(session.activeTab?.kind, .epub)
+        XCTAssertEqual(session.epubChapterIndices[returnedID], 2)
+        XCTAssertEqual(session.epubInitialScrollY(for: returnedID), 640)
+        XCTAssertFalse(session.canGoBack)
+    }
+
+    @MainActor
     func testZoomModeTransitionsBetweenFitAndCustom() throws {
         let folder = FileManager.default.temporaryDirectory
             .appendingPathComponent("preview-zoommode-\(UUID().uuidString)", isDirectory: true)

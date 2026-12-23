@@ -29,6 +29,17 @@ public struct EPUBAnnotationRevealRequest: Equatable, Sendable {
     }
 }
 
+/// Sent when Back or Forward returns to a place in the book.
+public struct EPUBSpotRequest: Equatable, Sendable {
+    public let id: UUID
+    public let spot: EPUBSpot
+
+    public init(id: UUID = UUID(), spot: EPUBSpot) {
+        self.id = id
+        self.spot = spot
+    }
+}
+
 /// Native WebKit-based EPUB reader: displays one full chapter with vertical scrolling,
 /// Up/Down scroll navigation, Left/Right chapter switching, Aa themes, and persistent highlights/notes.
 public struct EPUBReaderView: View {
@@ -51,7 +62,10 @@ public struct EPUBReaderView: View {
     private let revealAnnotationRequest: EPUBAnnotationRevealRequest?
     private let onDocumentClick: (() -> Void)?
     private let revealRequest: EPUBTextRevealRequest?
+    private let spotRequest: EPUBSpotRequest?
     private let onPositionChanged: ((Int, String?, Double?, Double?) -> Void)?
+    private let onJumpWithinChapter: (() -> Void)?
+    private let onOutsideChapters: ((Bool) -> Void)?
     private let onResetAppearance: (() -> Void)?
     private let selectionReader: EPUBSelectionReader?
     private let onSelectionChanged: ((Bool) -> Void)?
@@ -86,7 +100,10 @@ public struct EPUBReaderView: View {
         revealAnnotationRequest: EPUBAnnotationRevealRequest? = nil,
         onDocumentClick: (() -> Void)? = nil,
         revealRequest: EPUBTextRevealRequest? = nil,
+        spotRequest: EPUBSpotRequest? = nil,
         onPositionChanged: ((Int, String?, Double?, Double?) -> Void)? = nil,
+        onJumpWithinChapter: (() -> Void)? = nil,
+        onOutsideChapters: ((Bool) -> Void)? = nil,
         onResetAppearance: (() -> Void)? = nil,
         selectionReader: EPUBSelectionReader? = nil,
         onSelectionChanged: ((Bool) -> Void)? = nil,
@@ -110,7 +127,10 @@ public struct EPUBReaderView: View {
         self.revealAnnotationRequest = revealAnnotationRequest
         self.onDocumentClick = onDocumentClick
         self.revealRequest = revealRequest
+        self.spotRequest = spotRequest
         self.onPositionChanged = onPositionChanged
+        self.onJumpWithinChapter = onJumpWithinChapter
+        self.onOutsideChapters = onOutsideChapters
         self.onResetAppearance = onResetAppearance
         self.selectionReader = selectionReader
         self.onSelectionChanged = onSelectionChanged
@@ -185,6 +205,7 @@ public struct EPUBReaderView: View {
                         isFocused: isFocused,
                         onDocumentClick: onDocumentClick,
                         revealRequest: revealRequest,
+                        spotRequest: spotRequest,
                         onPositionReported: { cfi, scrollY, scrollRatio in
                             pendingTargetCFI = nil
                             pendingTargetScrollY = nil
@@ -194,6 +215,18 @@ public struct EPUBReaderView: View {
                         onChapterStep: { delta in
                             moveChapter(by: delta)
                         },
+                        chapterForPage: { url in
+                            document.chapterIndex(at: url, current: safeIndex)
+                                .map { ($0, document.chapters[$0].fileURL) }
+                        },
+                        onLinkedChapterOpened: { index in
+                            pendingTargetCFI = nil
+                            pendingTargetScrollY = nil
+                            pendingTargetScrollRatio = nil
+                            if index != safeIndex { chapterIndex = index } else { onJumpWithinChapter?() }
+                        },
+                        onJumpWithinChapter: onJumpWithinChapter,
+                        onOutsideChapters: onOutsideChapters,
                         selectionReader: selectionReader,
                         onSelectionChanged: onSelectionChanged,
                         onSelectedTextChanged: onSelectedTextChanged,
@@ -462,8 +495,14 @@ struct EPUBWebView: NSViewRepresentable {
     let isFocused: Bool
     var onDocumentClick: (() -> Void)? = nil
     var revealRequest: EPUBTextRevealRequest? = nil
+    var spotRequest: EPUBSpotRequest? = nil
     var onPositionReported: ((String?, Double?, Double?) -> Void)? = nil
     var onChapterStep: ((Int) -> Void)? = nil
+    /// The chapter a page belongs to, or `nil` for a page outside the reading order.
+    var chapterForPage: ((URL) -> (index: Int, fileURL: URL)?)? = nil
+    var onLinkedChapterOpened: ((Int) -> Void)? = nil
+    var onJumpWithinChapter: (() -> Void)? = nil
+    var onOutsideChapters: ((Bool) -> Void)? = nil
     var selectionReader: EPUBSelectionReader? = nil
     var onSelectionChanged: ((Bool) -> Void)? = nil
     var onSelectedTextChanged: ((String) -> Void)? = nil
@@ -471,7 +510,10 @@ struct EPUBWebView: NSViewRepresentable {
     var onClickAnnotation: ((UUID) -> Void)? = nil
 
     func makeCoordinator() -> Coordinator {
-        Coordinator()
+        let coordinator = Coordinator()
+        // A new page opens at the saved place, so a request from before it was made is already done.
+        coordinator.lastSpotRequestID = spotRequest?.id
+        return coordinator
     }
 
     func makeNSView(context: Context) -> WKWebView {
@@ -491,6 +533,10 @@ struct EPUBWebView: NSViewRepresentable {
         coordinator.clickMonitor?.onClick = onDocumentClick
         coordinator.onPositionReported = onPositionReported
         coordinator.onChapterStep = onChapterStep
+        coordinator.chapterForPage = chapterForPage
+        coordinator.onLinkedChapterOpened = onLinkedChapterOpened
+        coordinator.onJumpWithinChapter = onJumpWithinChapter
+        coordinator.onOutsideChapters = onOutsideChapters
         coordinator.onSelectionChanged = onSelectionChanged
         coordinator.onSelectedTextChanged = onSelectedTextChanged
         coordinator.onCreateAnnotation = onCreateAnnotation
@@ -534,11 +580,25 @@ struct EPUBWebView: NSViewRepresentable {
             coordinator.pendingScrollToAnnotationID = revealAnnotationRequest.annotationID
         }
 
-        if coordinator.lastLoadedURL != chapterURL {
+        let spotChanged = spotRequest != nil && coordinator.lastSpotRequestID != spotRequest?.id
+        if revealChanged { coordinator.isReturningToSpot = false }
+        if spotChanged, let spotRequest {
+            coordinator.lastSpotRequestID = spotRequest.id
+            coordinator.isReturningToSpot = true
+            coordinator.targetCFI = spotRequest.spot.cfi
+            coordinator.targetScrollY = spotRequest.spot.scrollY
+            coordinator.targetScrollRatio = spotRequest.spot.scrollRatio
+        }
+
+        // A highlight, a search result, or a place to return to is in the chapter, so a linked page outside it has to give way.
+        let leavesLinkedPage = coordinator.isOutsideChapters
+            && (spotChanged || revealAnnChanged || (revealChanged && revealRequest != nil))
+        if coordinator.lastLoadedURL != chapterURL || leavesLinkedPage {
             coordinator.lastLoadedURL = chapterURL
             coordinator.loadChapter(chapterURL, in: rootDirectoryURL, webView: webView)
         } else if coordinator.loadTask == nil && coordinator.chapterNavigation == nil && !webView.isLoading {
-            if configChanged { coordinator.applyTypographyCSS(to: webView) }
+            if configChanged || spotChanged { coordinator.applyTypographyCSS(to: webView) }
+            if spotChanged { coordinator.finishReturningToSpot() }
             if applyChanged, let req = applySelectionRequest {
                 coordinator.applySelectionAnnotation(req.kind, color: req.color, in: webView)
             }
@@ -561,6 +621,7 @@ struct EPUBWebView: NSViewRepresentable {
         // A tab that moved to another pane already has a new web view here.
         if coordinator.selectionReader?.webView === webView { coordinator.selectionReader?.webView = nil }
         coordinator.onSelectionChanged?(false)
+        if coordinator.isOutsideChapters { coordinator.onOutsideChapters?(false) }
         webView.navigationDelegate = nil
         webView.configuration.userContentController.removeScriptMessageHandler(
             forName: "epubBridge",
@@ -580,6 +641,9 @@ struct EPUBWebView: NSViewRepresentable {
         var revealRequest: EPUBTextRevealRequest?
         var lastApplyRequestID: UUID?
         var lastRevealAnnotationID: UUID?
+        var lastSpotRequestID: UUID?
+        /// The chapter is opening at a place the reader was before. An old search result must not move it.
+        var isReturningToSpot = false
         var pendingScrollToAnnotationID: UUID?
         var isFocused = false
         var fontScalePercent: Int = 100
@@ -596,6 +660,16 @@ struct EPUBWebView: NSViewRepresentable {
         var clickMonitor: DocumentClickMonitor?
         var onPositionReported: ((String?, Double?, Double?) -> Void)?
         var onChapterStep: ((Int) -> Void)?
+        var chapterForPage: ((URL) -> (index: Int, fileURL: URL)?)?
+        var onLinkedChapterOpened: ((Int) -> Void)?
+        var onJumpWithinChapter: (() -> Void)?
+        var onOutsideChapters: ((Bool) -> Void)?
+        /// The page came from a link in the book, not from the reader opening a chapter.
+        private var isLinkedPage = false
+        /// A linked page can be outside the reading order. It has no chapter to save a place or a highlight under.
+        fileprivate var isOutsideChapters = false {
+            didSet { if isOutsideChapters != oldValue { onOutsideChapters?(isOutsideChapters) } }
+        }
         var selectionReader: EPUBSelectionReader?
         var onSelectionChanged: ((Bool) -> Void)?
         var onSelectedTextChanged: ((String) -> Void)?
@@ -655,12 +729,18 @@ struct EPUBWebView: NSViewRepresentable {
             guard message.name == "epubBridge",
                   let body = message.body as? [String: Any],
                   let type = body["type"] as? String else { return }
+            // A page that was just replaced can still report. Its place and highlights belong to another chapter.
+            if let page = (body["page"] as? String).flatMap(URL.init(string:)),
+               page.path != message.webView?.url?.path { return }
+            if isOutsideChapters, ["position", "jump", "createAnnotation"].contains(type) { return }
             switch type {
             case "position":
                 let cfi = (body["cfi"] as? String).flatMap { $0.isEmpty ? nil : $0 }
                 let scrollY = (body["scrollY"] as? NSNumber)?.doubleValue
                 let scrollRatio = (body["scrollRatio"] as? NSNumber)?.doubleValue
                 onPositionReported?(cfi, scrollY, scrollRatio)
+            case "jump":
+                onJumpWithinChapter?()
             case "chapterStep":
                 let delta = body["delta"] as? Int ?? 0
                 if delta != 0 {
@@ -718,25 +798,59 @@ struct EPUBWebView: NSViewRepresentable {
         /// The old page is gone, along with its selection and anything it reported late.
         func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
             onSelectionChanged?(false)
+            // `loadTask` or an unfinished `chapterNavigation` means the reader has since asked for another chapter.
+            isLinkedPage = navigation !== chapterNavigation && chapterForPage != nil
+            guard isLinkedPage, loadTask == nil, chapterNavigation == nil,
+                  let url = webView.url, let chapterForPage else {
+                isOutsideChapters = false
+                return
+            }
+            targetCFI = nil
+            targetScrollY = nil
+            targetScrollRatio = nil
+            guard let chapter = chapterForPage(url) else {
+                isOutsideChapters = true
+                return
+            }
+            isOutsideChapters = false
+            // Already on screen, so changing the chapter must not load it again and lose the link's spot.
+            lastLoadedURL = chapter.fileURL
+            onLinkedChapterOpened?(chapter.index)
+        }
+
+        /// A link followed before the chapter finished loading takes its place.
+        func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+            if navigation === chapterNavigation { chapterNavigation = nil }
+        }
+
+        func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+            if navigation === chapterNavigation { chapterNavigation = nil }
         }
 
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
             applyTypographyCSS(to: webView)
-            targetCFI = nil
-            targetScrollY = nil
-            targetScrollRatio = nil
+            let revealsText = !isLinkedPage && !isReturningToSpot
+            finishReturningToSpot()
             if let pendingScrollToAnnotationID {
                 self.pendingScrollToAnnotationID = nil
                 scrollToAnnotation(id: pendingScrollToAnnotationID, in: webView)
             }
-            revealText(in: webView)
+            if revealsText { revealText(in: webView) }
             if let navigation, navigation === chapterNavigation {
                 chapterNavigation = nil
                 if isFocused { webView.window?.makeFirstResponder(webView) }
             }
         }
 
+        func finishReturningToSpot() {
+            isReturningToSpot = false
+            targetCFI = nil
+            targetScrollY = nil
+            targetScrollRatio = nil
+        }
+
         func applySelectionAnnotation(_ kind: EPUBAnnotationKind, color: EPUBAnnotationColor, in webView: WKWebView) {
+            guard !isOutsideChapters else { return }
             webView.callAsyncJavaScript(
                 "return window.__ppApplySelectionAnnotation ? window.__ppApplySelectionAnnotation(kind, color, bg, solid) : false;",
                 arguments: [
@@ -806,8 +920,8 @@ struct EPUBWebView: NSViewRepresentable {
                 targetCFI: targetCFI,
                 targetScrollY: targetScrollY,
                 targetScrollRatio: targetScrollRatio,
-                annotations: annotations,
-                activeTool: activeTool,
+                annotations: isOutsideChapters ? [] : annotations,
+                activeTool: isOutsideChapters ? nil : activeTool,
                 highlightColor: highlightColor,
                 topInset: topInset
             )
