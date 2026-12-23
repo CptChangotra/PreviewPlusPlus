@@ -162,6 +162,20 @@ final class EPUBLinkChapterTests: XCTestCase {
         XCTAssertEqual(restored, 1)
     }
 
+    func testAHighlightOrSearchResultLeadsBackFromAPageOutsideTheChapters() async throws {
+        try await highlight()
+        let made = try XCTUnwrap(session.epubAnnotationsByTab[book.id]?.first)
+        try await follow("to-notes", to: "notes")
+        session.jumpToEPUBAnnotation(made)
+        try await waitForPage("one")
+
+        try await follow("to-notes", to: "notes")
+        session.epubSearchReveals[book.id] = EPUBTextRevealRequest(text: "Words of one", occurrence: 0)
+        try await waitForPage("one")
+        let found = try await run("getSelection().toString()") as? String
+        XCTAssertEqual(found, "Words of one")
+    }
+
     func testALateReportFromThePageBeforeIsIgnored() async throws {
         try await follow("to-three", to: "three")
         let place = session.epubInitialScrollY(for: book.id)
@@ -200,6 +214,7 @@ private struct Reader: View {
                 ),
                 annotations: session.epubAnnotationsByTab[tabID] ?? [],
                 applySelectionRequest: session.epubApplyAnnotationRequest,
+                revealAnnotationRequest: session.epubRevealAnnotationRequest,
                 revealRequest: session.epubSearchReveals[tabID],
                 onPositionChanged: { chapter, cfi, scrollY, ratio in
                     session.updateEPUBPosition(

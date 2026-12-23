@@ -549,7 +549,9 @@ struct EPUBWebView: NSViewRepresentable {
             coordinator.pendingScrollToAnnotationID = revealAnnotationRequest.annotationID
         }
 
-        if coordinator.lastLoadedURL != chapterURL {
+        // A highlight or search result is in the chapter, so a linked page outside it has to give way.
+        let leavesLinkedPage = coordinator.isOutsideChapters && (revealAnnChanged || (revealChanged && revealRequest != nil))
+        if coordinator.lastLoadedURL != chapterURL || leavesLinkedPage {
             coordinator.lastLoadedURL = chapterURL
             coordinator.loadChapter(chapterURL, in: rootDirectoryURL, webView: webView)
         } else if coordinator.loadTask == nil && coordinator.chapterNavigation == nil && !webView.isLoading {
@@ -616,7 +618,7 @@ struct EPUBWebView: NSViewRepresentable {
         /// The page came from a link in the book, not from the reader opening a chapter.
         private var isLinkedPage = false
         /// A linked page can be outside the reading order. It has no chapter to save a place or a highlight under.
-        private var isOutsideChapters = false
+        fileprivate var isOutsideChapters = false
         var selectionReader: EPUBSelectionReader?
         var onSelectionChanged: ((Bool) -> Void)?
         var onSelectedTextChanged: ((String) -> Void)?
