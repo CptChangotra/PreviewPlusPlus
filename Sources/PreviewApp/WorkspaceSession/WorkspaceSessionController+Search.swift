@@ -1,6 +1,22 @@
 import AppKit
 import PreviewCore
+import PreviewEPUB
 import PreviewMarkdown
+
+extension DocumentKind {
+    /// Kinds with a find bar for searching inside the open document.
+    var supportsDocumentFind: Bool {
+        self == .pdf || self == .image || self == .epub || isEditableText
+    }
+}
+
+/// What an EPUB find searched. A new query, options or book starts a fresh search.
+struct EPUBFindScan: Equatable {
+    let tabID: UUID
+    let url: URL
+    let query: String
+    let options: DocumentFindOptions
+}
 
 extension WorkspaceSessionController {
     var findExpressionInvalid: Bool {
@@ -98,7 +114,7 @@ extension WorkspaceSessionController {
     }
 
     public func openFind() {
-        guard let tab = activeTab, [.pdf, .markdown, .text, .rtf, .json, .image].contains(tab.kind) else { return }
+        guard let tab = activeTab, tab.kind.supportsDocumentFind else { return }
         isFindPresented = true
         findFocusRequest += 1
     }
@@ -156,5 +172,49 @@ extension WorkspaceSessionController {
     func markdownFindMatches(in text: String) -> [NSRange] {
         guard isFindPresented, let pattern = try? DocumentSearchPattern(findQuery, options: findOptions) else { return [] }
         return pattern.ranges(in: text)
+    }
+
+    // MARK: - EPUB find
+
+    func epubFindScan(for tab: TabState, focused: Bool) -> EPUBFindScan? {
+        guard focused, isFindPresented, tab.kind == .epub, epubDocuments[tab.id] != nil,
+              !findQuery.isEmpty, !findExpressionInvalid else { return nil }
+        return EPUBFindScan(tabID: tab.id, url: tab.fileURL, query: findQuery, options: findOptions)
+    }
+
+    /// Searches every chapter off the main thread, then shows the first match from the chapter being read on.
+    func findInEPUB(_ scan: EPUBFindScan) async {
+        guard epubFindResult?.scan != scan else { return }
+        findMatchCount = 0
+        // Typing a word shouldn't read the whole book once per letter.
+        if coordinator.usesPersistentAppServices {
+            do { try await Task.sleep(for: .milliseconds(150)) }
+            catch { return }
+        }
+        guard let chapterURLs = epubDocuments[scan.tabID]?.chapters.map(\.fileURL),
+              let pattern = try? DocumentSearchPattern(scan.query, options: scan.options) else { return }
+        let worker = Task.detached(priority: .userInitiated) {
+            EPUBChapterText.matches(of: pattern, inChapters: chapterURLs)
+        }
+        let matches = await withTaskCancellationHandler {
+            await worker.value
+        } onCancel: { worker.cancel() }
+        guard !Task.isCancelled, let tab = activeTab, epubFindScan(for: tab, focused: true) == scan else { return }
+        epubFindResult = (scan, matches)
+        findMatchCount = matches.count
+        let chapter = epubChapterIndices[tab.id, default: 0]
+        findMatchIndex = matches.firstIndex { $0.chapter >= chapter } ?? 0
+        revealEPUBFindMatch(in: tab.id)
+    }
+
+    /// Opens the chapter of the current match and selects it there.
+    /// A result for an older query is ignored: typing resets the index before the new search is done.
+    func revealEPUBFindMatch(in tabID: UUID) {
+        guard let result = epubFindResult, let tab = tabs.first(where: { $0.id == tabID }),
+              epubFindScan(for: tab, focused: true) == result.scan,
+              result.matches.indices.contains(findMatchIndex) else { return }
+        let match = result.matches[findMatchIndex]
+        setEPUBChapter(match.chapter, for: tabID)
+        epubSearchReveals[tabID] = match.request
     }
 }

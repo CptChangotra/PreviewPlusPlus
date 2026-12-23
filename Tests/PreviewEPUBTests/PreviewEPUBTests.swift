@@ -242,4 +242,34 @@ final class PreviewEPUBTests: XCTestCase {
         XCTAssertEqual(healed.chapters.count, 1)
         XCTAssertTrue(fm.fileExists(atPath: healed.chapters[0].fileURL.path))
     }
+
+    func testFindMatchesWholeBookInReadingOrderWithOptionsAndSkipsUnreadableChapters() throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent("EPUBFind-\(UUID().uuidString)", isDirectory: true)
+        try fm.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: root) }
+        func chapter(_ name: String, _ body: String) throws -> URL {
+            let url = root.appendingPathComponent(name)
+            try Data(#"<html xmlns="http://www.w3.org/1999/xhtml"><head><title>Fox title</title></head><body>\#(body)</body></html>"#.utf8).write(to: url)
+            return url
+        }
+        let chapters = [
+            try chapter("one.xhtml", "<p>The quick fox.</p><p>Another Fox here.</p>"),
+            root.appendingPathComponent("missing.xhtml"),
+            try chapter("three.xhtml", "<p>No match.</p>"),
+            try chapter("four.xhtml", "<p>A fox at the end.</p>"),
+        ]
+
+        let anyCase = try XCTUnwrap(DocumentSearchPattern("fox", options: DocumentFindOptions()))
+        let found = EPUBChapterText.matches(of: anyCase, inChapters: chapters)
+        XCTAssertEqual(found.map(\.chapter), [0, 0, 3], "the head's title is not part of the page")
+        XCTAssertEqual(found[1].request, EPUBTextRevealRequest(text: "Fox", occurrence: 0))
+        XCTAssertEqual(found[2].request, EPUBTextRevealRequest(text: "fox", occurrence: 0))
+
+        var matchCase = DocumentFindOptions()
+        matchCase.matchCase = true
+        let exact = try XCTUnwrap(DocumentSearchPattern("fox", options: matchCase))
+        XCTAssertEqual(EPUBChapterText.matches(of: exact, inChapters: chapters).map(\.chapter), [0, 3])
+        XCTAssertEqual(EPUBChapterText.matches(of: anyCase, inChapters: chapters, limit: 2).count, 2)
+    }
 }

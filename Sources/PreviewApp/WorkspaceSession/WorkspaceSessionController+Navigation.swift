@@ -90,6 +90,8 @@ extension WorkspaceSessionController {
             epubBookStates[tabID]?.cfi = nil
             epubBookStates[tabID]?.scrollOffsetY = nil
             epubBookStates[tabID]?.scrollRatio = nil
+            // The reader selects a reveal again on every chapter load; a stale one would jump to it on the next page.
+            epubSearchReveals.removeValue(forKey: tabID)
         }
         if !isNavigatingHistory && old != chapterIndex {
             ensureHistoryInitialized(for: tabID, fallbackLocation: NavigationLocation(chapterIndex: old))

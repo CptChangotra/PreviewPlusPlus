@@ -50,6 +50,12 @@ extension WorkspaceWindowView {
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .help("Checking scanned pages for text")
+                } else if session.findMatchCount == 0, let tab = session.activeTab,
+                          let scan = session.epubFindScan(for: tab, focused: true),
+                          session.epubFindResult?.scan != scan {
+                    Text("Searching…")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                 } else {
                     Text(
                         session.findMatchCount == 0

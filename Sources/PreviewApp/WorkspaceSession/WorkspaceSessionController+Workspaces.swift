@@ -127,6 +127,7 @@ extension WorkspaceSessionController {
         epubLoadTasks.removeAll()
         cleanPDFSnapshots.removeAll()
         pdfSearchResult = nil
+        epubFindResult = nil
         pdfOCRRevisions.removeAll()
         pdfRevisions.removeAll()
         pdfAnnotationRevisions.removeAll()

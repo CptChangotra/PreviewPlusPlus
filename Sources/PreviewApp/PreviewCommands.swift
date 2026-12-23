@@ -207,7 +207,7 @@ struct PreviewCommands: Commands {
                 activeSession?.openFind()
             }
             .keyboardShortcut("f", modifiers: .command)
-            .disabled(activeKind != .pdf && activeKind?.isEditableText != true && activeKind != .image)
+            .disabled(activeKind?.supportsDocumentFind != true)
 
             Button("Find in Workspace…") {
                 activeSession?.toggleWorkspaceContentSearch()
@@ -219,13 +219,13 @@ struct PreviewCommands: Commands {
                 activeSession?.findNext()
             }
             .keyboardShortcut("g", modifiers: .command)
-            .disabled(activeKind != .pdf && activeKind?.isEditableText != true && activeKind != .image)
+            .disabled(activeKind?.supportsDocumentFind != true)
 
             Button("Find Previous") {
                 activeSession?.findPrevious()
             }
             .keyboardShortcut("g", modifiers: [.command, .shift])
-            .disabled(activeKind != .pdf && activeKind?.isEditableText != true && activeKind != .image)
+            .disabled(activeKind?.supportsDocumentFind != true)
         }
 
         CommandMenu("Panes") {

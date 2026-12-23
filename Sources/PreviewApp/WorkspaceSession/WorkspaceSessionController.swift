@@ -298,7 +298,7 @@ public final class WorkspaceSessionController {
         didSet { findMatchIndex = 0 }
     }
     public var isFindPresented = false {
-        didSet { if !isFindPresented { pdfSearchResult = nil; vimSearch = nil } }
+        didSet { if !isFindPresented { pdfSearchResult = nil; epubFindResult = nil; vimSearch = nil } }
     }
     /// The find bar was opened with Vim's `/` or `?`, so matches count from the cursor and Enter returns to the text.
     var vimSearch: VimSearch?
@@ -307,6 +307,7 @@ public final class WorkspaceSessionController {
     public var findMatchIndex = 0
 
     var epubSearchReveals: [UUID: EPUBTextRevealRequest] = [:]
+    var epubFindResult: (scan: EPUBFindScan, matches: [EPUBFindMatch])?
     var isWorkspaceContentSearchPresented = false
 
     public init(

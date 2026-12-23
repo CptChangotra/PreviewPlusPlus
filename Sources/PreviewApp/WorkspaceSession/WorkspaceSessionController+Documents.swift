@@ -365,6 +365,7 @@ extension WorkspaceSessionController {
         cleanPDFSnapshots.removeValue(forKey: tabID)
         textBoxController.select(nil, in: tabID)
         if pdfSearchResult?.request.tabID == tabID { pdfSearchResult = nil }
+        if epubFindResult?.scan.tabID == tabID { epubFindResult = nil }
         pdfOCRRevisions.removeValue(forKey: tabID)
         epubSearchReveals.removeValue(forKey: tabID)
         pdfDocuments.removeValue(forKey: tabID)
