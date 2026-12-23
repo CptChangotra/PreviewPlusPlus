@@ -62,8 +62,16 @@ public enum EPUBChapterText {
             return EPUBTextRevealRequest(text: "", occurrence: 0)
         }
         let match = source.substring(with: range)
-        let preceding = source.substring(to: range.location)
-        return EPUBTextRevealRequest(text: match, occurrence: preceding.components(separatedBy: match).count - 1)
+        // Counted as the page counts them: every place the words start, also inside another match.
+        var occurrence = 0
+        var next = 0
+        while next < range.location {
+            let found = source.range(of: match, options: .literal, range: NSRange(location: next, length: range.upperBound - next))
+            guard found.location < range.location else { break }
+            occurrence += 1
+            next = found.location + 1
+        }
+        return EPUBTextRevealRequest(text: match, occurrence: occurrence)
     }
 
     private final class Reader: NSObject, XMLParserDelegate {

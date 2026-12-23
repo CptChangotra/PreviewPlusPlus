@@ -115,12 +115,17 @@ extension WorkspaceSessionController {
         guard epubDocuments[tabID]?.chapters.indices.contains(chapter) == true else { return }
         if passage != nil, epubChapterIndices[tabID, default: 0] == chapter { recordEPUBJumpWithinChapter(for: tabID) }
         setEPUBChapter(chapter, for: tabID)
-        if let passage { epubSearchReveals[tabID] = passage }
+        guard let passage else { return }
+        // An open Find bar would move the page to its own match.
+        isFindPresented = false
+        epubSearchReveals[tabID] = passage
     }
 
     /// Shown once. Otherwise the reader would be taken back to it whenever the tab opens again.
-    func finishEPUBReveal(_ request: EPUBTextRevealRequest, for tabID: UUID) {
-        if epubSearchReveals[tabID] == request { epubSearchReveals.removeValue(forKey: tabID) }
+    /// The next chapter can be waiting to show the same words.
+    func finishEPUBReveal(_ request: EPUBTextRevealRequest, inChapter chapter: Int, for tabID: UUID) {
+        guard epubChapterIndices[tabID, default: 0] == chapter, epubSearchReveals[tabID] == request else { return }
+        epubSearchReveals.removeValue(forKey: tabID)
     }
 
     /// Scrolling is not recorded as it happens, so the place being left is filled in just before leaving it.

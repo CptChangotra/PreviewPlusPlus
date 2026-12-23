@@ -29,6 +29,8 @@ final class EPUBLinkChapterTests: XCTestCase {
         <p id="split">Ends here.</p><p id="next">Starts (again) &amp; costs 100% <i>mo</i>re, "sure"?</p><p id="chinese">他说:这是第一段很长的没有空格的中文文字,用来测试链接是否能找到它。</p>
         <p id="tall">\(String(repeating: "Long running text without a break. ", count: 300))<b id="buried">Buried words</b>
         \(String(repeating: "Long running text without a break. ", count: 300))</p>
+        <p id="echo">\(String(repeating: "no ", count: 12))</p>
+        <div id="box" style="height: 120px; overflow-y: auto">\(String(repeating: "<p>In the box.</p>", count: 40))<p id="boxed">Boxed words</p>\(String(repeating: "<p>In the box.</p>", count: 40))</div>
         """
         // Having a stylesheet file, as most books do, changes how WebKit holds on to a link's spot.
         try "p { color: black }".write(to: folder.appendingPathComponent("book.css"), atomically: true, encoding: .utf8)
@@ -358,6 +360,74 @@ final class EPUBLinkChapterTests: XCTestCase {
         }
     }
 
+    func testALinkFindsTheRightStartInWordsThatRepeat() async throws {
+        session.setEPUBChapter(1, for: book.id)
+        try await waitForPage("two")
+        let link = try await copyLink(selecting: "const t = document.getElementById('echo').firstChild; r.setStart(t, 3); r.setEnd(t, 11)")
+        try await run("getSelection().removeAllRanges(); 0")
+        try open(link)
+        try await assertShown("document.getElementById('echo')", "the echo")
+        let start = try await run("getSelection().getRangeAt(0).startOffset") as? Int
+        XCTAssertEqual(start, 3)
+    }
+
+    func testALinkScrollsABoxInsideThePage() async throws {
+        try open("Book.epub#chapter=2&text=Boxed%20words")
+        try await waitForPage("two")
+        try await assertShown("document.getElementById('boxed')", "the boxed words")
+        let inside = try await run("""
+        (() => { const b = document.getElementById('box').getBoundingClientRect(), w = getSelection().getRangeAt(0).getBoundingClientRect(); return w.top >= b.top && w.bottom <= b.bottom; })()
+        """) as? Bool
+        XCTAssertEqual(inside, true, "not cut off by the box")
+    }
+
+    func testALinkClosesFindSoItCannotMoveThePage() async throws {
+        session.openFind()
+        session.findQuery = "Enough"
+        XCTAssertNotNil(session.epubFindScan(for: book, focused: true))
+        try open("Book.epub#chapter=2&text=Buried%20words")
+        XCTAssertNil(session.epubFindScan(for: book, focused: true))
+        try await waitForPage("two")
+        try await assertShown("document.getElementById('buried')", "the passage")
+    }
+
+    /// WebKit can say the old page finished after another chapter was asked for.
+    private func finishTheOldPageLate() throws {
+        window.contentView?.layoutSubtreeIfNeeded()
+        let web = try XCTUnwrap(webView)
+        let coordinator = try XCTUnwrap(web.navigationDelegate as? EPUBWebView.Coordinator)
+        XCTAssertNotNil(coordinator.chapterNavigation, "the next chapter is on its way")
+        coordinator.webView(web, didFinish: nil)
+    }
+
+    func testAPageThatFinishesLateDoesNotUseUpTheLink() async throws {
+        try open("Book.epub#chapter=3&text=Spot")
+        try finishTheOldPageLate()
+        try await waitForPage("three")
+        try await assertShown("document.getElementById('spot')", "the passage")
+    }
+
+    func testAPageThatFinishesLateDoesNotUndoBack() async throws {
+        try await scroll(to: 700)
+        session.setEPUBChapter(2, for: book.id)
+        try await waitForPage("three")
+        XCTAssertTrue(session.navigateBack())
+        try finishTheOldPageLate()
+        try await waitForPage("one")
+        try await waitForScroll(700, "back in one")
+    }
+
+    func testTheSameWordsInTheNextChapterAreStillShown() async throws {
+        let request = EPUBTextRevealRequest(text: "Words of")
+        session.epubSearchReveals[book.id] = request
+        window.contentView?.layoutSubtreeIfNeeded()
+        // The first chapter's answer is still on its way.
+        session.setEPUBChapter(2, for: book.id)
+        session.epubSearchReveals[book.id] = request
+        try await waitForPage("three")
+        try await assertShown("document.getElementById('a')", "the match")
+    }
+
     func testALinkWhoseWordsAreGoneOpensTheChapter() async throws {
         try open("Book.epub#chapter=3&text=Not%20in%20this%20edition")
         try await waitForPage("three")
@@ -486,7 +556,7 @@ private struct Reader: View {
                 revealAnnotationRequest: session.epubRevealAnnotationRequest,
                 revealRequest: session.epubSearchReveals[tabID],
                 spotRequest: session.epubSpotRequests[tabID],
-                onTextRevealed: { session.finishEPUBReveal($0, for: tabID) },
+                onTextRevealed: { session.finishEPUBReveal($1, inChapter: $0, for: tabID) },
                 onPositionChanged: { chapter, cfi, scrollY, ratio in
                     session.updateEPUBPosition(
                         chapterIndex: chapter, cfi: cfi, scrollOffsetY: scrollY, scrollRatio: ratio, for: tabID

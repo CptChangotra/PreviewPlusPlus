@@ -2,7 +2,8 @@
 enum EPUBPassageScript {
     static let functions = #"""
     const readPage = () => {
-        const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, {
+        // A drawing that is a chapter of its own has no body.
+        const walker = document.createTreeWalker(document.body ?? document.documentElement, NodeFilter.SHOW_TEXT, {
             acceptNode: node => node.parentElement.closest('script,style,[hidden]') ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT
         });
         let corpus = '';
@@ -14,13 +15,21 @@ enum EPUBPassageScript {
         }
         return { corpus, nodes };
     };
+    // Every place the text starts, also inside another match, so that each one has its own number.
     const findText = (corpus, text) => {
         const slash = String.fromCharCode(92);
         const special = '.+*?^$' + '{}' + '()|[]' + slash;
         const literal = text.trim().split(/\s+/).map(part =>
             [...part].map(ch => special.includes(ch) ? slash + ch : ch).join('')
         ).join(slash + 's*');
-        return literal ? [...corpus.matchAll(new RegExp(literal, 'gu'))] : [];
+        const matches = [];
+        if (!literal) return matches;
+        const pattern = new RegExp(literal, 'gu');
+        for (let match; (match = pattern.exec(corpus));) {
+            matches.push(match);
+            pattern.lastIndex = match.index + (corpus.codePointAt(match.index) > 0xFFFF ? 2 : 1);
+        }
+        return matches;
     };
     // The first words of a range, and which match of them on the page it starts at.
     const openingWords = (range) => {

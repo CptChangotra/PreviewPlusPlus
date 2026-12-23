@@ -65,11 +65,13 @@ final class EPUBCopyWithSourceTests: XCTestCase {
 
     private func page(_ name: String) -> URL { folder.appendingPathComponent("\(name).xhtml") }
 
-    private func show(_ name: String) async throws {
-        let loaded = expectation(description: "Loaded \(name)")
+    private func show(_ name: String) async throws { try await show(page(name)) }
+
+    private func show(_ url: URL) async throws {
+        let loaded = expectation(description: "Loaded \(url.lastPathComponent)")
         let observer = LoadObserver { loaded.fulfill() }
         webView.navigationDelegate = observer
-        webView.loadFileURL(page(name), allowingReadAccessTo: folder)
+        webView.loadFileURL(url, allowingReadAccessTo: folder)
         await fulfillment(of: [loaded], timeout: 15)
         webView.navigationDelegate = nil
     }
@@ -91,6 +93,23 @@ final class EPUBCopyWithSourceTests: XCTestCase {
         XCTAssertEqual(markdown, "> Another line\n\n[A Book.epub · ch. 2](/A%20Book.epub#chapter=2&text=Another%20line)")
         XCTAssertEqual(WorkspaceLinkParser.parse(markdown: markdown).links.first?.headingAnchor, "chapter=2&text=Another line")
         XCTAssertEqual(session.statusMessage, "Copied as Markdown")
+    }
+
+    /// A drawing can be a chapter of its own, and it has no body.
+    func testCopiesFromADrawing() async throws {
+        let drawing = folder.appendingPathComponent("map.svg")
+        try """
+        <svg xmlns="http://www.w3.org/2000/svg" width="300" height="100"><text id="a" x="10" y="40">Map of the coast</text></svg>
+        """.write(to: drawing, atomically: true, encoding: .utf8)
+        let old = try XCTUnwrap(session.epubDocuments[book.id])
+        session.epubDocuments[book.id] = EPUBDocument(
+            sourceURL: old.sourceURL, title: old.title, author: nil, rootDirectoryURL: folder,
+            chapters: [EPUBChapter(id: "map", title: "Map", fileURL: drawing)]
+        )
+        try await show(drawing)
+        try await select("a")
+        await copy()
+        XCTAssertEqual(copied, "> Map of the coast\n\n[A Book.epub · ch. 1](/A%20Book.epub#chapter=1&text=Map%20of%20the%20coast)")
     }
 
     func testCitesThePageAnInBookLinkLedTo() async throws {

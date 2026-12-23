@@ -24,7 +24,10 @@ public final class EPUBSelectionReader {
             EPUBPassageScript.functions + """
             const selection = window.getSelection();
             if (!selection || selection.isCollapsed) return null;
-            return { text: selection.toString(), page: location.href, ...openingWords(selection.getRangeAt(0)) };
+            let opening = {};
+            // Without them the quote is still copied, with a link to its chapter.
+            try { opening = openingWords(selection.getRangeAt(0)); } catch {}
+            return { text: selection.toString(), page: location.href, ...opening };
             """,
             contentWorld: EPUBWebView.Coordinator.readerWorld
         ) as? [String: Any]

@@ -63,7 +63,7 @@ public struct EPUBReaderView: View {
     private let onDocumentClick: (() -> Void)?
     private let revealRequest: EPUBTextRevealRequest?
     private let spotRequest: EPUBSpotRequest?
-    private let onTextRevealed: ((EPUBTextRevealRequest) -> Void)?
+    private let onTextRevealed: ((_ chapter: Int, EPUBTextRevealRequest) -> Void)?
     private let onPositionChanged: ((Int, String?, Double?, Double?) -> Void)?
     private let onJumpWithinChapter: (() -> Void)?
     private let onOutsideChapters: ((Bool) -> Void)?
@@ -103,7 +103,7 @@ public struct EPUBReaderView: View {
         onDocumentClick: (() -> Void)? = nil,
         revealRequest: EPUBTextRevealRequest? = nil,
         spotRequest: EPUBSpotRequest? = nil,
-        onTextRevealed: ((EPUBTextRevealRequest) -> Void)? = nil,
+        onTextRevealed: ((_ chapter: Int, EPUBTextRevealRequest) -> Void)? = nil,
         onPositionChanged: ((Int, String?, Double?, Double?) -> Void)? = nil,
         onJumpWithinChapter: (() -> Void)? = nil,
         onOutsideChapters: ((Bool) -> Void)? = nil,
@@ -212,7 +212,7 @@ public struct EPUBReaderView: View {
                         onDocumentClick: onDocumentClick,
                         revealRequest: revealRequest,
                         spotRequest: spotRequest,
-                        onTextRevealed: onTextRevealed,
+                        onTextRevealed: { [chapterIndex] in onTextRevealed?(chapterIndex, $0) },
                         onPositionReported: { cfi, scrollY, scrollRatio in
                             pendingTargetCFI = nil
                             pendingTargetScrollY = nil
@@ -860,6 +860,8 @@ struct EPUBWebView: NSViewRepresentable {
 
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
             applyTypographyCSS(to: webView)
+            // Another chapter was asked for since, and the place to open it at is still needed.
+            guard loadTask == nil, chapterNavigation == nil || navigation === chapterNavigation else { return }
             let revealsText = !isLinkedPage && !isReturningToSpot
             finishReturningToSpot()
             if let pendingScrollToAnnotationID {
@@ -920,13 +922,22 @@ struct EPUBWebView: NSViewRepresentable {
             const selection = window.getSelection();
             selection.removeAllRanges();
             selection.addRange(range);
-            // The words themselves, because a paragraph can be taller than the window.
-            const box = range.getBoundingClientRect();
-            window.scrollBy(0, box.top + (box.height - window.innerHeight) / 2);
+            // Then the words themselves, because a paragraph can be taller than the window or the box it scrolls in.
+            const parent = start.node.parentElement;
+            parent.scrollIntoView({ block: 'center' });
+            const middle = rect => rect.top + rect.height / 2;
+            for (let box = parent; box && box !== document.body && box !== document.documentElement; box = box.parentElement) {
+                if (box.scrollHeight > box.clientHeight && getComputedStyle(box).overflowY !== 'visible') {
+                    box.scrollTop += middle(range.getBoundingClientRect()) - middle(box.getBoundingClientRect());
+                }
+            }
+            window.scrollBy(0, middle(range.getBoundingClientRect()) - window.innerHeight / 2);
             return true;
             """#, arguments: ["text": revealRequest.text, "occurrence": revealRequest.occurrence],
-            in: nil, in: Self.readerWorld) { [weak self] result in
-                if case .success = result { self?.onTextRevealed?(revealRequest) }
+            in: nil, in: Self.readerWorld) { [weak self, onTextRevealed] result in
+                // A chapter that is loading again still has to show it.
+                guard case .success = result, let self, loadTask == nil, chapterNavigation == nil else { return }
+                onTextRevealed?(revealRequest)
             }
         }
 

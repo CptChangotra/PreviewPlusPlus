@@ -105,6 +105,15 @@ final class PreviewEPUBTests: XCTestCase {
         XCTAssertEqual(req, EPUBTextRevealRequest(text: "", occurrence: 0))
     }
 
+    /// The page counts every place the words start, also inside another match.
+    func testRevealRequestCountsMatchesThatOverlap() {
+        let text = "no no no no no"
+        for (location, occurrence) in [(0, 0), (3, 1), (6, 2), (9, 3)] {
+            let request = EPUBChapterText.revealRequest(for: NSRange(location: location, length: 5), in: text)
+            XCTAssertEqual(request, EPUBTextRevealRequest(text: "no no", occurrence: occurrence))
+        }
+    }
+
     func testOpensNestedWrapperContainerLeadingSlashCaseVariantOPFFallbackAndDirectoryBundle() throws {
         let fm = FileManager.default
         let tempRoot = fm.temporaryDirectory.appendingPathComponent("PreviewEPUBVariants-\(UUID().uuidString)", isDirectory: true)

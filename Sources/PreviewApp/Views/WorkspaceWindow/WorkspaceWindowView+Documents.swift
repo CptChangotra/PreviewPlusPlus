@@ -301,7 +301,7 @@ extension WorkspaceWindowView {
                     onDocumentClick: { focusClickedPane(pane.id) },
                     revealRequest: session.epubSearchReveals[tab.id],
                     spotRequest: session.epubSpotRequests[tab.id],
-                    onTextRevealed: { session.finishEPUBReveal($0, for: tab.id) },
+                    onTextRevealed: { session.finishEPUBReveal($1, inChapter: $0, for: tab.id) },
                     onPositionChanged: { chapterIndex, cfi, scrollY, scrollRatio in
                         session.updateEPUBPosition(
                             chapterIndex: chapterIndex,
