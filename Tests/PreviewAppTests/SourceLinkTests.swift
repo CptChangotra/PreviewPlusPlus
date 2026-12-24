@@ -182,6 +182,11 @@ final class SourceLinkTests: XCTestCase {
         }
         XCTAssertNil(SourceLocation.chapterLink("chapter=3")?.passage, "links from before passages")
         XCTAssertEqual(SourceLocation.chapterLink("chapter=3&match=0&text=a")?.passage?.occurrence, 0)
+        for wordless in ["chapter=3&text=", "chapter=3&match=2&text= \n"] {
+            let link = try XCTUnwrap(SourceLocation.chapterLink(wordless), wordless)
+            XCTAssertEqual(link.chapter, 2, wordless)
+            XCTAssertNil(link.passage, "no words to show: \(wordless)")
+        }
         for invalid in ["", "chapter=0", "chapter=x&text=a", "text=a", "&text=chapter=2", "page=2&text=a"] {
             XCTAssertNil(SourceLocation.chapterLink(invalid), invalid)
         }

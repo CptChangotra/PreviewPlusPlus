@@ -30,8 +30,9 @@ enum SourceLocation: Sendable {
         let fields = anchor[..<(words?.lowerBound ?? anchor.endIndex)].split(separator: "&").map(String.init)
         guard let first = fields.first, let chapter = index(first, key: "chapter") else { return nil }
         let match = fields.lazy.compactMap { index($0, key: "match") }.first ?? 0
-        let passage = words.map { EPUBTextRevealRequest(text: String(anchor[$0.upperBound...]), occurrence: match) }
-        return (chapter, passage)
+        let text = words.map { String(anchor[$0.upperBound...]) } ?? ""
+        // Without words, it is a link to the chapter.
+        return (chapter, text.allSatisfy(\.isWhitespace) ? nil : EPUBTextRevealRequest(text: text, occurrence: match))
     }
 
     static func index(_ anchor: String, key: String) -> Int? {
