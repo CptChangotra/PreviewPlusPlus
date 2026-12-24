@@ -1,6 +1,7 @@
 use crate::{Access, Host};
 use library::TrashCan;
 use std::{path::PathBuf, sync::Arc};
+use update::Updater;
 
 pub struct Config {
     /// The app's own data: database and caches. Never documents.
@@ -10,4 +11,5 @@ pub struct Config {
     pub trash: TrashCan,
     pub access: Access,
     pub host: Arc<dyn Host>,
+    pub updater: Arc<Updater>,
 }

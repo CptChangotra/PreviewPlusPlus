@@ -10,6 +10,7 @@ use std::{
     thread::JoinHandle,
 };
 use tokio::{net::TcpListener, sync::oneshot};
+use update::Updater;
 use uuid::Uuid;
 
 pub struct Backend {
@@ -21,8 +22,13 @@ pub struct Backend {
 }
 
 impl Backend {
-    /// Returns once requests are answered.
-    pub fn start(data: PathBuf, paths: &[PathBuf], host: Arc<dyn Host>) -> anyhow::Result<Self> {
+    /// Returns once requests are answered. `prepare` is what the first window should hear about.
+    pub fn start(
+        data: PathBuf,
+        host: Arc<dyn Host>,
+        updater: Updater,
+        prepare: impl FnOnce(&App),
+    ) -> anyhow::Result<Self> {
         let token = format!("{}{}", Uuid::new_v4().simple(), Uuid::new_v4().simple());
         let app = Arc::new(App::new(Config {
             data: data.clone(),
@@ -30,12 +36,9 @@ impl Backend {
             trash: TrashCan::System,
             access: Access::Token(token.clone()),
             host,
+            updater: Arc::new(updater),
         })?);
-        for path in paths {
-            if let Err(error) = app.open(path) {
-                tracing::warn!("{}: {}", path.display(), error.message);
-            }
-        }
+        prepare(&app);
         let runtime = tokio::runtime::Runtime::new()?;
         // Port 0 lets the system pick a free one.
         let listener = runtime
@@ -74,11 +77,25 @@ impl Backend {
 mod tests {
     use super::*;
     use server::NoHost;
+    use update::{Install, Source, UpdateError};
+
+    /// No test may depend on the internet.
+    struct Offline;
+
+    impl Source for Offline {
+        fn releases(&self) -> update::Result<String> {
+            Err(UpdateError::Unreachable)
+        }
+        fn open(&self, _: &str) -> update::Result<Box<dyn std::io::Read>> {
+            Err(UpdateError::Unreachable)
+        }
+    }
 
     #[test]
     fn serves_the_owner_of_the_token_and_cleans_up() {
         let data = tempfile::tempdir().unwrap();
-        let backend = Backend::start(data.path().into(), &[], Arc::new(NoHost)).unwrap();
+        let updater = Updater::with_source(data.path(), Install::Source, Offline);
+        let backend = Backend::start(data.path().into(), Arc::new(NoHost), updater, |_| {}).unwrap();
         let instance = Instance::find(data.path()).unwrap();
         assert_eq!(backend.entrance(), format!("http://127.0.0.1:{}/?token={}", instance.port, instance.token));
 

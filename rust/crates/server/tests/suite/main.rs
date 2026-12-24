@@ -6,4 +6,5 @@ mod files;
 mod notes;
 mod pdfs;
 mod support;
+mod updates;
 mod workspaces;

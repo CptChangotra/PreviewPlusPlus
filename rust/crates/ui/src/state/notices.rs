@@ -37,13 +37,15 @@ impl App {
         self.notices.update(|notices| notices.retain(|notice| notice.id != id));
     }
 
-    fn show(self, text: String, is_error: bool) {
+    /// Returns what it takes to dismiss it early.
+    pub(super) fn show(self, text: String, is_error: bool) -> Option<Uuid> {
         // Saying the same thing twice helps nobody.
         if self.notices.with_untracked(|notices| notices.iter().any(|notice| notice.text == text)) {
-            return;
+            return None;
         }
         let id = Uuid::new_v4();
         self.notices.update(|notices| notices.push(Notice { id, text, is_error }));
         set_timeout(move || self.dismiss(id), SHOWN_FOR);
+        Some(id)
     }
 }

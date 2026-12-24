@@ -15,6 +15,7 @@ use crate::{
 };
 use leptos::{html, prelude::*};
 use model::{
+    file::file_name,
     pdf::{Annotation, AnnotationShape, InkColor, Point, RedactionMark},
     search::Place,
     session::{PdfLayout, ViewState, Zoom},
@@ -115,6 +116,14 @@ impl Viewer {
         };
         viewer.keep_place();
         viewer.follow_jumps();
+        app.hold_while(move || {
+            let name = document.path.with(|path| file_name(path).to_owned());
+            if viewer.marks.with(|marks| !marks.is_empty()) {
+                return Some(format!("There are marked areas in “{name}” that have not been removed yet."));
+            }
+            let is_drawing = viewer.editing.with(Option::is_some) || viewer.ink.with(Option::is_some);
+            is_drawing.then(|| format!("You are still writing in “{name}”."))
+        });
         viewer
     }
 

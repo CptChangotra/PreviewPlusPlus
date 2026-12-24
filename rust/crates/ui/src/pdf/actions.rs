@@ -145,7 +145,9 @@ impl Viewer {
         let (path, count) = (self.document.path.get_untracked(), untrack(|| self.document.page_count()));
         let first = self.view.with_untracked(|view| view.page);
         self.app.tell("Reading the pages. This takes a few seconds each.");
+        let hold = self.app.hold("The text of scanned pages is still being read.");
         spawn_local(async move {
+            let _hold = hold;
             let mut found = 0;
             for page in (first..count).chain(0..first) {
                 let has_text = match self.document.project.pdf_text(&path, page).await {

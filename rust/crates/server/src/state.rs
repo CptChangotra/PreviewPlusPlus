@@ -40,6 +40,8 @@ impl App {
         }
         let (events, _) = broadcast::channel(256);
         let documents = Documents::new(config.data.join("ocr"));
+        let windows = events.clone();
+        config.updater.listen(move |update| drop(windows.send(ServerEvent::UpdateChanged { update })));
         Ok(Self {
             config,
             store,

@@ -12,6 +12,7 @@ use server::{Access, App, Config, NoHost};
 use std::{path::PathBuf, sync::Arc};
 use tempfile::TempDir;
 use tower::ServiceExt;
+use update::{Install, Source, UpdateError, Updater};
 
 /// A server with an empty documents folder, like a fresh container.
 pub struct TestApp {
@@ -60,6 +61,7 @@ impl TestApp {
             trash: TrashCan::Folder(documents.join(".trash")),
             access,
             host: Arc::new(NoHost),
+            updater: Arc::new(Updater::with_source(temp.path(), Install::Server, Pretend)),
         };
         let router = server::router(Arc::new(App::new(config).unwrap()));
         let workspace = Workspace {
@@ -115,6 +117,18 @@ impl TestApp {
 
 pub fn request(method: Method, address: &str) -> axum::http::request::Builder {
     Request::builder().method(method).uri(address).header(header::HOST, "localhost:8080")
+}
+
+/// A GitHub with version 99.0.0.
+struct Pretend;
+
+impl Source for Pretend {
+    fn releases(&self) -> update::Result<String> {
+        Ok(r#"[{ "tag_name": "fedora-v99.0.0", "draft": false, "assets": [] }]"#.into())
+    }
+    fn open(&self, _: &str) -> update::Result<Box<dyn std::io::Read>> {
+        Err(UpdateError::Unreachable)
+    }
 }
 
 /// What a window hears from the server.

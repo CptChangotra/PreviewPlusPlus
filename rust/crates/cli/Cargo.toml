@@ -24,6 +24,7 @@ serde_json.workspace = true
 server.workspace = true
 tokio.workspace = true
 tracing-subscriber.workspace = true
+update.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true

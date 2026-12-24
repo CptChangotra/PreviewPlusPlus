@@ -1,5 +1,6 @@
 //! Messages the server pushes to open windows.
 
+use crate::update::AppUpdate;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -17,4 +18,13 @@ pub enum ServerEvent {
         path: String,
     },
     WorkspacesChanged,
+    /// Nothing means that there is no newer version to talk about.
+    UpdateChanged {
+        update: Option<AppUpdate>,
+    },
+    /// The app has been started again by an update. If the versions are the same, it did not work.
+    Updated {
+        from: String,
+        to: String,
+    },
 }

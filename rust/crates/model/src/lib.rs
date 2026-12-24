@@ -14,4 +14,5 @@ pub mod pdf;
 pub mod search;
 pub mod session;
 pub mod settings;
+pub mod update;
 pub mod workspace;

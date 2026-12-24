@@ -9,6 +9,7 @@ use leptos::{prelude::*, task::spawn_local};
 use model::{
     app::ErrorCode,
     document::FileVersion,
+    file::file_name,
     pdf::{Annotation, AnnotationShape, InkColor, PageLink, PdfEdit, PdfEditRequest, PdfInfo},
 };
 use std::{
@@ -169,6 +170,7 @@ impl PdfDocument {
 
     /// Goes on after the view has been closed, so that the last stroke is not lost.
     async fn work(self, queue: Arc<Mutex<Queue>>, path: String, mut version: FileVersion) {
+        let _hold = self.app.hold(format!("“{}” is still being saved.", file_name(&path)));
         let next = || {
             let mut queue = queue.lock().unwrap_or_else(PoisonError::into_inner);
             let job = queue.jobs.pop_front();

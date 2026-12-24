@@ -10,6 +10,8 @@ pub trait Host: Send + Sync {
     fn reveal(&self, path: &Path);
     /// Puts the window above all others.
     fn come_to_front(&self);
+    /// Closes the app and starts it again, with `open` in view.
+    fn restart(&self, open: Option<PathBuf>);
 }
 
 /// A server without a desktop.
@@ -27,4 +29,5 @@ impl Host for NoHost {
     }
     fn reveal(&self, _: &Path) {}
     fn come_to_front(&self) {}
+    fn restart(&self, _: Option<PathBuf>) {}
 }

@@ -2,9 +2,11 @@
 
 mod documents;
 mod files;
+mod holds;
 mod notices;
 mod overlay;
 mod startup;
+mod updates;
 mod workspace;
 
 pub use documents::Jump;
@@ -17,7 +19,9 @@ use crate::{
     browser::Debounce,
 };
 use leptos::{prelude::*, task::spawn_local};
-use model::{app::Capabilities, file::FileNode, session::Session, settings::Settings, workspace::Workspace};
+use model::{
+    app::Capabilities, file::FileNode, session::Session, settings::Settings, update::AppUpdate, workspace::Workspace,
+};
 use uuid::Uuid;
 
 /// Handles to the shared state. Copying one is free and always refers to the same window.
@@ -39,6 +43,10 @@ pub struct App {
     pub changed: RwSignal<Vec<String>>,
     pub overlay: RwSignal<Option<Overlay>>,
     pub notices: RwSignal<Vec<Notice>>,
+    /// A newer version of the app, while there is something to say about it.
+    pub update: RwSignal<Option<AppUpdate>>,
+    /// Why the app should not be restarted right now.
+    holds: RwSignal<Vec<(Uuid, String)>>,
     /// A place some pane should scroll to.
     pub jump: RwSignal<Option<(Uuid, Jump)>>,
     /// The tag whose uses the details sidebar lists.

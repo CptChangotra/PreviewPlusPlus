@@ -10,7 +10,7 @@ use leptos::{prelude::*, task::spawn_local};
 use model::{
     app::{ApiError, ErrorCode},
     document::{DocumentKind, FileVersion},
-    file::SaveText,
+    file::{SaveText, file_name},
     markdown::{RenderRequest, RenderedNote},
 };
 use std::sync::{Arc, Mutex, PoisonError};
@@ -90,6 +90,14 @@ impl NoteDocument {
             matches!(document.status.get_untracked(), Status::Unsaved | Status::Conflict)
         });
         on_cleanup(save_the_rest);
+        app.hold_while(move || {
+            let name = path.with(|path| file_name(path).to_owned());
+            match document.status.get() {
+                Status::Conflict => Some(format!("There are two versions of “{name}”. Choose one first.")),
+                Status::Unsaved => Some(format!("“{name}” is not saved yet.")),
+                _ => None,
+            }
+        });
         document
     }
 
@@ -153,6 +161,7 @@ impl NoteDocument {
     }
 
     async fn work(self, outbox: Arc<Mutex<Outbox>>, path: String) {
+        let _hold = self.app.hold(format!("“{}” is still being saved.", file_name(&path)));
         let next = || {
             let mut outbox = outbox.lock().unwrap_or_else(PoisonError::into_inner);
             let job = outbox.base.clone().zip(outbox.waiting.take());

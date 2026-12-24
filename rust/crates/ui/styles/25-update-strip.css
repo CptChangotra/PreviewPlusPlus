@@ -1,0 +1,37 @@
+/* News about a newer version, below the documents so that nothing in them moves. */
+
+.update-strip {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 14px;
+  padding: 6px 8px 6px 16px;
+  border-top: 1px solid var(--line);
+  background: color-mix(in oklab, var(--accent) 12%, var(--panel));
+}
+
+.update-strip p {
+  flex: 1 1 260px;
+  margin: 0;
+}
+
+.update-strip small {
+  margin-inline-start: 8px;
+  color: var(--muted);
+  font-size: inherit;
+}
+
+.update-strip a {
+  color: var(--accent);
+}
+
+.update-strip progress {
+  width: 180px;
+  accent-color: var(--accent);
+}
+
+.update-size {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}

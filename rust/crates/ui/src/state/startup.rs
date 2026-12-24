@@ -31,6 +31,8 @@ impl App {
             changed: RwSignal::new(Vec::new()),
             overlay: RwSignal::new(None),
             notices: RwSignal::new(Vec::new()),
+            update: RwSignal::new(None),
+            holds: RwSignal::new(Vec::new()),
             jump: RwSignal::new(None),
             tag: RwSignal::new(None),
             is_dark: Signal::derive(move || {
@@ -106,6 +108,8 @@ impl App {
                     }
                 }
                 Ok(ServerEvent::WorkspacesChanged) => self.refresh_workspaces().await,
+                Ok(ServerEvent::UpdateChanged { update }) => self.update_changed(update),
+                Ok(ServerEvent::Updated { from, to }) => self.updated(&from, &to),
                 _ => {}
             }
         }

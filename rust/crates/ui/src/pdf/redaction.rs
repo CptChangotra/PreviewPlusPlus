@@ -13,7 +13,9 @@ pub fn RedactionBar(viewer: Viewer) -> impl IntoView {
         let request = RedactionRequest { base: info.version, marks: viewer.marks.get_untracked() };
         let path = viewer.document.path.get_untracked();
         is_saving.set(true);
+        let hold = viewer.app.hold("A redacted copy is still being made.");
         spawn_local(async move {
+            let _hold = hold;
             let result = viewer.document.project.redact(&path, &request).await;
             is_saving.set(false);
             match result {

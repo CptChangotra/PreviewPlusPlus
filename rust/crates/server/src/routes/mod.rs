@@ -8,6 +8,7 @@ mod notes;
 mod pdfs;
 mod raw;
 mod recognition;
+mod updates;
 mod workspaces;
 
 use crate::{
@@ -44,6 +45,7 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/capabilities", get(app::capabilities))
         .route("/events", get(app::events))
         .route("/settings", get(app::settings).put(app::save_settings))
+        .nest("/update", update_routes())
         .route("/folders", get(workspaces::folders))
         .route("/open", post(workspaces::open))
         .route("/dialogs/folder", post(workspaces::pick_folder))
@@ -58,6 +60,17 @@ pub fn router(app: Arc<App>) -> Router {
         .merge(ui)
         .layer(middleware::from_fn_with_state(app.clone(), access::guard))
         .with_state(app)
+}
+
+fn update_routes() -> Router<Arc<App>> {
+    Router::new()
+        .route("/check", post(updates::check))
+        .route("/download", post(updates::download))
+        .route("/stop", post(updates::stop))
+        .route("/put-off", post(updates::put_off))
+        .route("/install", post(updates::install))
+        .route("/retry", post(updates::retry))
+        .route("/restart", post(updates::restart))
 }
 
 fn workspace_routes() -> Router<Arc<App>> {

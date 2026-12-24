@@ -5,6 +5,7 @@ use model::app::APP_NAME;
 use server::{Access, App, Config, NoHost};
 use std::sync::Arc;
 use tokio::net::TcpListener;
+use update::{Install, Updater};
 
 #[tokio::main]
 pub async fn run(options: Serve) -> anyhow::Result<()> {
@@ -24,6 +25,7 @@ pub async fn run(options: Serve) -> anyhow::Result<()> {
     let app = App::new(Config {
         trash: TrashCan::Folder(options.documents.join(".trash")),
         documents: Some(options.documents),
+        updater: Arc::new(Updater::new(&options.data, Install::Server)),
         data: options.data,
         access,
         host: Arc::new(NoHost),

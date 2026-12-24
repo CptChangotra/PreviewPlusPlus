@@ -5,6 +5,7 @@ mod notices;
 mod panes;
 mod sign_in;
 mod tab_bar;
+mod update_strip;
 mod welcome;
 mod workspace_menu;
 
@@ -20,6 +21,7 @@ use model::app::APP_NAME;
 use notices::Notices;
 use panes::Tabs;
 use sign_in::SignIn;
+use update_strip::UpdateStrip;
 use welcome::Welcome;
 
 #[component]
@@ -45,6 +47,7 @@ pub fn Root() -> impl IntoView {
             Screen::Ready => view! { <Frame /> }.into_any(),
         }}
         <Notices />
+        <UpdateStrip />
     }
 }
 

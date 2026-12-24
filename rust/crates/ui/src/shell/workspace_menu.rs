@@ -48,6 +48,7 @@ pub fn WorkspaceMenu() -> impl IntoView {
             <Show when=native>
                 <MenuItem label="Open a single file…" glyph=Glyph::Document press=move |()| app.pick_document() />
             </Show>
+            <MenuItem label="Check for updates" glyph=Glyph::Download press=move |()| app.check_for_updates() />
             <Show when=move || app.capabilities.get().password>
                 <MenuItem label="Sign out" press=sign_out />
             </Show>

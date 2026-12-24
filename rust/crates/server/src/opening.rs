@@ -28,12 +28,16 @@ impl App {
     /// Shows a document or folder in the window. If no window is ready yet, the first one will.
     pub fn open(&self, path: &Path) -> std::result::Result<(), ApiError> {
         let opened = self.locate(path).map_err(ApiError::from)?;
-        let event = ServerEvent::OpenDocument { workspace: opened.workspace, path: opened.path };
+        self.deliver(ServerEvent::OpenDocument { workspace: opened.workspace, path: opened.path });
+        Ok(())
+    }
+
+    /// Tells the windows, or the first one that will be there.
+    pub(crate) fn deliver(&self, event: ServerEvent) {
         let mut waiting = self.waiting.lock().unwrap_or_else(PoisonError::into_inner);
         if let Err(broadcast::error::SendError(event)) = self.events.send(event) {
             waiting.push(event);
         }
-        Ok(())
     }
 
     /// Everything from now on, starting with what was opened while nobody was listening.

@@ -1,0 +1,20 @@
+[package]
+name = "update"
+description = "Finds a newer version of the app, downloads it and installs it"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+model.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+tempfile.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+# ring instead of the default, aws-lc-rs, which needs CMake to be built for Windows.
+rustls = { version = "0.23", default-features = false, features = ["logging", "ring", "std", "tls12"] }
+ureq = { version = "3", default-features = false, features = ["platform-verifier", "rustls-no-provider"] }

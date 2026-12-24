@@ -4,6 +4,7 @@
   display: flex;
   flex-direction: column;
   height: 100%;
+  min-height: 0;
 }
 
 .header {
@@ -118,6 +119,7 @@
 }
 
 .body {
+  position: relative;
   display: flex;
   flex: 1;
   min-height: 0;
@@ -209,7 +211,7 @@
   .details {
     position: absolute;
     z-index: 5;
-    top: var(--header);
+    top: 0;
     bottom: 0;
     box-shadow: var(--shadow);
   }

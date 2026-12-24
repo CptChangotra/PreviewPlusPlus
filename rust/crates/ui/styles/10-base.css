@@ -13,7 +13,10 @@ body {
   overflow: hidden;
 }
 
+/* A column: the app, the messages in front of it, and below it the news about an update. */
 body {
+  display: flex;
+  flex-direction: column;
   background: var(--desk);
   color: var(--ink);
   font: 13.5px/1.45 var(--sans);

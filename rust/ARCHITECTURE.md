@@ -30,6 +30,7 @@ Each has one job. Arrows only point downwards: nothing in a lower row knows abou
 | | `epub` | reads books |
 | | `ocr` | reads scans with Tesseract |
 | | `links` | which document links to which |
+| Updates | `update` | finds, downloads, checks and installs newer versions |
 | Foundations | `library` | the files: safe paths, tree, saving, trash, watching |
 | | `storage` | SQLite: workspaces, tabs, tags, settings |
 | | `highlight` | colours source text |
@@ -74,6 +75,24 @@ The checker has to agree with MathJax, which draws the formulas. `data/compare.h
 of correct and broken ones to both and lists where they differ. Use it after changing `read` or
 updating MathJax.
 
+## Updates
+
+`crates/update` is the only code that talks to the internet by itself, and only to GitHub.
+
+| File | Job |
+| :--- | :--- |
+| `github`, `release`, `version` | the list of releases, and what counts as newer |
+| `schedule` | once a day, also when the app is started ten times |
+| `folder`, `download` | fetches a package to a folder only the user can open, and checks it |
+| `install` | which kind of installation this is, and how `dnf` replaces it |
+| `updater` | the step an update has come to. Everything goes through it |
+
+The server passes each step on to the windows as an event, and `ui/src/shell/update_strip.rs` shows it.
+Whatever a restart would interrupt takes a `Hold` (`ui/src/state/holds.rs`). While there is one, the
+app only starts again when the user says so. New features that work in the background need one, too.
+
+`desktop/src/restart.rs` starts the new version, which waits until the old one is gone.
+
 ## Rules that must hold
 
 **Files are safe.**
@@ -88,6 +107,12 @@ updating MathJax.
 - Without a password, the server only answers to local names and refuses to start on a public address.
 - Requests that change something must come from the app's own page.
 - The interface may load nothing from the internet. Its content security policy enforces that.
+
+**Updates are only installed when they are certain to be ours.**
+- Lists and packages come over HTTPS, from this project's releases and nowhere else.
+- A package without a SHA-256 from GitHub is refused, like one that does not match it.
+- `--updated-from` and the last word of `--version` stay as they are. Versions that people have
+  installed rely on them to start the next one.
 
 **Positions in a PDF** are in points from the top left corner of the page as displayed. Only
 `pdf::space` knows about rotation, and that PDF files count from the bottom.

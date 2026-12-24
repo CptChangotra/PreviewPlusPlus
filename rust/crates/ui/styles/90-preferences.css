@@ -60,6 +60,7 @@
   .writing,
   .problem-bar,
   .notices,
+  .update-strip,
   .hidden {
     display: none !important;
   }

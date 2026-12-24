@@ -23,6 +23,7 @@ storage.workspace = true
 thiserror.workspace = true
 tokio.workspace = true
 tracing.workspace = true
+update.workspace = true
 uuid.workspace = true
 futures-util = { version = "0.3", default-features = false }
 percent-encoding = "2"

@@ -46,6 +46,7 @@ pub fn SettingsDialog() -> impl IntoView {
             {toggle("Dark PDF pages", "For PDFs you open from now on. Photos keep their colours", |s| s.dark_pdf_pages, |s, on| s.dark_pdf_pages = on)}
             {toggle("Pictures from the internet", "Notes may load them. Off keeps everything offline. Takes effect after reloading", |s| s.remote_images, |s, on| s.remote_images = on)}
             {toggle("“Ask” button", "Copies selected text as a question for a chat site", |s| s.ask_enabled, |s, on| s.ask_enabled = on)}
+            {toggle("Check for updates each day", "Asks GitHub for the newest version. Nothing about you is sent", |s| s.check_for_updates, |s, on| s.check_for_updates = on)}
             {workspace.map(|workspace| view! { <WorkspaceSettings workspace /> })}
         </Dialog>
     }

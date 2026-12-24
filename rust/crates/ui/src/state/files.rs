@@ -104,7 +104,9 @@ impl App {
     /// Copies files from the user's computer into the workspace, then runs `done` with their paths.
     pub fn upload(self, folder: String, files: Vec<web_sys::File>, done: impl FnOnce(Vec<String>) + 'static) {
         let Some(project) = self.project() else { return };
+        let hold = self.hold("Files are still being copied.");
         spawn_local(async move {
+            let _hold = hold;
             let mut paths = Vec::new();
             for file in files {
                 match project.upload(&folder, &file.name(), &file).await {

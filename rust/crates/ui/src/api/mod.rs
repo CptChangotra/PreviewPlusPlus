@@ -5,9 +5,11 @@ mod documents;
 mod files;
 mod pdfs;
 mod request;
+mod updates;
 
 pub use app::*;
 pub use request::{Result, encode};
+pub use updates::*;
 
 use uuid::Uuid;
 

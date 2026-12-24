@@ -36,4 +36,8 @@ impl Host for Desktop {
         // Fails only while the app is closing.
         let _ = self.window.send_event(Request::ComeToFront);
     }
+
+    fn restart(&self, open: Option<PathBuf>) {
+        let _ = self.window.send_event(Request::Restart(open));
+    }
 }

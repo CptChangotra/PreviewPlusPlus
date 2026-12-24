@@ -16,6 +16,8 @@ pub struct Settings {
     pub dark_pdf_pages: bool,
     /// Lets notes load pictures from the internet. Off keeps rendering fully offline.
     pub remote_images: bool,
+    /// Asks GitHub once a day whether there is a newer version of the app.
+    pub check_for_updates: bool,
     /// Shows the "Ask" button, which copies text for a chat site.
     pub ask_enabled: bool,
 }
@@ -30,6 +32,7 @@ impl Default for Settings {
             check_formulas: true,
             dark_pdf_pages: false,
             remote_images: false,
+            check_for_updates: true,
             ask_enabled: true,
         }
     }

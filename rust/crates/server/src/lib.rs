@@ -6,6 +6,7 @@
 //! * `access` decides who may talk to the server.
 //! * `projects` keeps a folder, a link index and a file watcher per open workspace.
 //! * `documents` holds what is expensive to recompute, and the undo history.
+//! * `updates` looks for newer versions of the app.
 //! * `routes` translates between HTTP and the crates that do the work.
 
 mod access;
@@ -19,6 +20,7 @@ mod opening;
 mod projects;
 mod routes;
 mod state;
+mod updates;
 
 pub use access::Access;
 pub use config::Config;
@@ -38,6 +40,7 @@ pub async fn serve(
     stop: impl Future<Output = ()> + Send + 'static,
 ) -> io::Result<()> {
     let (stopping, stopped) = oneshot::channel();
+    let updates = updates::look_daily(app.clone());
     let server = axum::serve(listener, router(app)).with_graceful_shutdown(async {
         stop.await;
         let _ = stopping.send(());
@@ -52,6 +55,7 @@ pub async fn serve(
     tokio::select! {
         result = server => result,
         () = out_of_patience => Ok(()),
+        () = updates => Ok(()),
     }
 }
 

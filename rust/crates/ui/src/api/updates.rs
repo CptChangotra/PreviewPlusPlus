@@ -1,0 +1,33 @@
+//! Newer versions of the app. How far they are comes through the events.
+
+use super::{Result, request::post};
+use model::update::{AppUpdate, Restart};
+
+/// Asks GitHub. `None` means that this is the newest version.
+pub async fn check_for_updates() -> Result<Option<AppUpdate>> {
+    post("/api/update/check", &()).await
+}
+
+#[derive(Clone, Copy, Debug)]
+pub enum UpdateAction {
+    Download,
+    Stop,
+    PutOff,
+    Install,
+    Retry,
+}
+
+pub async fn update(action: UpdateAction) -> Result<()> {
+    let route = match action {
+        UpdateAction::Download => "download",
+        UpdateAction::Stop => "stop",
+        UpdateAction::PutOff => "put-off",
+        UpdateAction::Install => "install",
+        UpdateAction::Retry => "retry",
+    };
+    post(&format!("/api/update/{route}"), &()).await
+}
+
+pub async fn restart(restart: &Restart) -> Result<()> {
+    post("/api/update/restart", restart).await
+}

@@ -211,9 +211,14 @@
   font-size: 12px;
 }
 
+/* Takes no room itself. The messages rise from it, in front of everything. */
 .notices {
-  position: fixed;
+  position: relative;
   z-index: 60;
+}
+
+.notice-stack {
+  position: absolute;
   right: 18px;
   bottom: 18px;
   display: grid;

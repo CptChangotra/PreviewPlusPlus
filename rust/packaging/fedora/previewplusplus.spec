@@ -1,5 +1,5 @@
 Name:           previewplusplus
-Version:        0.2.0
+Version:        0.3.0
 Release:        1%{?dist}
 Summary:        Read and annotate PDFs, and write linked notes next to them
 # Ours first, then those of the libraries. Their texts are in THIRD-PARTY-LICENSES.txt.
@@ -16,6 +16,8 @@ BuildRequires:  rust-std-static-wasm32-unknown-unknown
 # Reads scanned pages. The app works without it.
 Recommends:     tesseract
 Recommends:     tesseract-langpack-eng
+# Asks for the password when the app updates itself.
+Recommends:     polkit
 
 # Cargo strips the programs already, so there is nothing to put into a debug package.
 %global debug_package %{nil}
@@ -52,6 +54,9 @@ desktop-file-validate %{buildroot}%{_datadir}/applications/com.previewplusplus.a
 %{_datadir}/icons/hicolor/512x512/apps/previewplusplus.png
 
 %changelog
+* Tue Dec 22 2026 Preview++ contributors - 0.3.0-1
+- Finds, downloads and installs newer versions by itself
+
 * Tue Dec 22 2026 Preview++ contributors - 0.2.0-1
 - Library of symbols, suggestions and checks for LaTeX formulas in notes
 

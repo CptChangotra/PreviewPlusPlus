@@ -59,6 +59,22 @@ refuses it. The build takes about ten minutes the first time.
 The desktop app keeps its own data in `~/.local/share/previewplusplus` and moves deleted files to the
 system's trash. Scanned pages can be read when `tesseract` is installed.
 
+### Updates
+
+Once a day the app asks GitHub for the list of releases, and shows a strip at the lower edge when
+there is a newer version, pre-releases included. “Download and install” does the rest: it downloads
+while you go on working, checks the file, asks for your password, and starts again with the same
+documents. If something is unsaved or unfinished, it waits for you to press “Restart and install”.
+
+- **Asking right away:** the menu at the top left, “Check for updates”.
+- **Turning it off:** Settings, “Check for updates each day”. Then the app never asks by itself.
+- **What GitHub sees:** a request like that of any browser, with the version of the app. Nothing about
+  you or your documents is sent.
+
+In a container, or when built from source, the app only says that there is something newer. Get the
+new source and run the command from above again. Versions 0.1.0 and 0.2.0 cannot update themselves
+yet, so the first version that can has to be installed by hand.
+
 ## Formulas without knowing LaTeX
 
 - **From the library:** press `∑` above a note and click on a symbol. There are about 850, from `√` to
@@ -112,6 +128,9 @@ cargo run -p desktop             needs `webkit2gtk4.1-devel`
 cargo clippy --all-targets       hints, there should be none
 cargo fmt --all                  formatting
 ```
+
+[RELEASING.md](packaging/fedora/RELEASING.md) says how to publish a new version, so that installed
+apps find it.
 
 ## License
 
