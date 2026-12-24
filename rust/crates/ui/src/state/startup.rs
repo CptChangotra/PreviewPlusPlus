@@ -121,6 +121,17 @@ impl App {
                 self.screen.set(Screen::Ready);
                 return self.listen().await;
             }
+            // What the window was opened for is there from the first moment. An empty window before it
+            // would be drawn for nothing.
+            if let Start::Place(id) = self.start
+                && self.workspace.get_untracked().is_none()
+                && self.is_known(id)
+            {
+                self.enter(id).await;
+                if self.screen.get_untracked() == Screen::SignIn {
+                    return;
+                }
+            }
             self.screen.set(Screen::Ready);
             futures_util::join!(self.refresh_recents(), self.refresh_closed_window());
             // After signing in again, the window goes on where it was.
@@ -131,11 +142,13 @@ impl App {
         });
     }
 
+    fn is_known(self, id: Uuid) -> bool {
+        self.workspaces.with_untracked(|all| all.iter().any(|place| place.id == id))
+    }
+
     fn begin_window(self) {
-        let is_known = |id: &Uuid| self.workspaces.with_untracked(|all| all.iter().any(|place| place.id == *id));
         match self.start {
-            Start::Place(id) if is_known(&id) => self.switch_to(id),
-            Start::Choose(id) if is_known(&id) => self.offer_workspaces(id),
+            Start::Choose(id) if self.is_known(id) => self.offer_workspaces(id),
             Start::Solo => self.become_solo(),
             // New users are shown around instead of an empty workspace.
             Start::Tour => self.offer_tour(),

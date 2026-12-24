@@ -36,6 +36,11 @@ impl Access {
             Self::Password(secret) | Self::Token(secret) => Some(secret),
         }
     }
+
+    /// Whether people may come from other computers, over a network that takes its time.
+    pub(crate) fn is_from_afar(&self) -> bool {
+        matches!(self, Self::Password(_))
+    }
 }
 
 pub async fn guard(State(app): State<Arc<App>>, request: Request, next: Next) -> Response {

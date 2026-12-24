@@ -68,3 +68,16 @@ async fn a_second_desktop_process_shows_the_token_itself() {
     assert_eq!(ask("secret").await, StatusCode::OK);
     assert_eq!(ask("wrong").await, StatusCode::UNAUTHORIZED);
 }
+
+#[tokio::test]
+async fn only_what_goes_over_a_network_is_packed() {
+    for (access, expected) in [
+        (Access::Localhost, ""),
+        (Access::Token("secret".into()), ""),
+        (Access::Password("correct horse".into()), "gzip"),
+    ] {
+        let page = request(Method::GET, "/").header(header::ACCEPT_ENCODING, "gzip, deflate");
+        let answer = TestApp::with(access).send(page.body(Body::empty()).unwrap()).await;
+        assert_eq!(answer.header(header::CONTENT_ENCODING), expected);
+    }
+}

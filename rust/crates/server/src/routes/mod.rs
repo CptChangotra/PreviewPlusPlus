@@ -85,7 +85,11 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/workspaces/{id}", patch(workspaces::update).delete(workspaces::remove))
         .nest("/workspaces/{id}", workspace_routes())
         .layer(DefaultBodyLimit::max(MAX_UPLOAD_BYTES));
-    let ui = Router::new().fallback(get(assets::serve)).layer(CompressionLayer::new());
+    // On the same computer, packing the interface takes far longer than handing it over as it is.
+    let mut ui = Router::new().fallback(get(assets::serve));
+    if app.config.access.is_from_afar() {
+        ui = ui.layer(CompressionLayer::new());
+    }
     Router::new()
         .nest("/api", api)
         .merge(ui)
