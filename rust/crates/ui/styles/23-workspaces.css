@@ -69,7 +69,7 @@
 }
 
 .switcher-row:is(:hover, :focus-visible) {
-  outline: none;
+  outline-color: transparent;
   background: var(--fill-hover);
 }
 

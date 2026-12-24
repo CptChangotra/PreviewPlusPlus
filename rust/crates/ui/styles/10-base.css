@@ -71,6 +71,13 @@ button:hover:not(:disabled) {
   background: var(--fill-hover);
 }
 
+/* What lights up under the pointer has round corners, and they can reach a pixel beyond the part that the
+   browser engine paints anew. That left dots behind. An outline belongs to that part, even a clear one. */
+:where(button, .tab, .switcher-row, .choice, .recents-row, .tab-row, .terminal-tab, .page-link),
+.tab::before {
+  outline: 1px solid transparent;
+}
+
 button:disabled {
   opacity: 0.45;
 }

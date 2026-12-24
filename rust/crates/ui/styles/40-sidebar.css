@@ -189,7 +189,7 @@
 }
 
 .file-row > button:focus-visible {
-  outline: none;
+  outline-color: transparent;
   background: var(--selected);
 }
 

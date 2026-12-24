@@ -128,7 +128,7 @@
 .menu-item.open,
 .menu-item:hover:not(:disabled),
 .menu-item:focus-visible {
-  outline: none;
+  outline-color: transparent;
   background: color-mix(in srgb, var(--tint) 80%, #000000) !important;
   color: #ffffff;
 }
