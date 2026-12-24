@@ -1,7 +1,6 @@
 //! Opening documents and going to places in them.
 
 use super::{App, Side};
-use crate::browser;
 use leptos::prelude::*;
 use model::{
     document::DocumentKind,
@@ -99,7 +98,7 @@ impl App {
         if let Some(group) = group {
             self.put_on_list(group.id, path.to_owned());
         }
-        if browser::is_narrow() {
+        if untrack(|| self.is_phone()) {
             // The list of files covers the document there.
             self.open_island(Side::Left, false);
         }

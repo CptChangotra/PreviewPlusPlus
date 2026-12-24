@@ -98,11 +98,6 @@ pub fn pixel_ratio() -> f64 {
     window().device_pixel_ratio().max(1.0)
 }
 
-/// Whether the islands lie on top of the document, as on a phone. `20-window.css` has the same limit.
-pub fn is_narrow() -> bool {
-    window().match_media("(width < 760px)").ok().flatten().is_some_and(|query| query.matches())
-}
-
 /// Follows the system's light or dark preference.
 pub fn prefers_dark() -> Signal<bool> {
     prefers("(prefers-color-scheme: dark)")

@@ -262,11 +262,7 @@ impl App {
 
     /// The width a terminal on the right gets.
     pub fn terminal_width(self) -> f64 {
-        let left = if self.is_island_in_layout(Side::Left) {
-            self.session.with(|session| session.sidebar.left_width)
-        } else {
-            0.0
-        };
+        let left = if self.is_island_in_layout(Side::Left) { self.island_width(Side::Left) } else { 0.0 };
         self.terminals.layout.with(|layout| layout.fitting_width(self.window_size.get().0, left))
     }
 

@@ -66,8 +66,13 @@ fn Island(side: Side, label: &'static str, children: ChildrenFn) -> impl IntoVie
         if !is_left && app.right_island_shows_terminal() {
             return app.terminal_width();
         }
-        app.session.with(|session| if is_left { session.sidebar.left_width } else { session.sidebar.right_width })
+        app.island_width(side)
     });
+    let enter = move |_| {
+        if !is_open.get_untracked() {
+            app.hover_island(side, true);
+        }
+    };
     // An island that was called by hovering must not leave while something in it is being used.
     let leave = move |event: ev::PointerEvent| {
         if event.buttons() == 0 {
@@ -84,7 +89,6 @@ fn Island(side: Side, label: &'static str, children: ChildrenFn) -> impl IntoVie
                 class:hovering=move || !is_open.get()
                 style:width=move || format!("{}px", width.get())
                 aria-label=label
-                on:pointerleave=leave
             >
                 {children.with_value(|children| children())}
             </aside>
@@ -93,10 +97,18 @@ fn Island(side: Side, label: &'static str, children: ChildrenFn) -> impl IntoVie
     let resizer = move || is_open.get().then(|| view! { <Resizer side width=width /> });
     view! {
         {(!is_left).then_some(resizer)}
-        <Show when=move || is_open.get() || is_above.get()>{panel()}</Show>
+        // The space between the island and the edge belongs to it. The pointer rests there, and the
+        // island passes under it while it slides in, so asking the island alone would make it flicker.
+        <div
+            class="reach"
+            class:edge=move || !is_open.get()
+            class:left=is_left
+            class:right=!is_left
+            on:pointerenter=enter
+            on:pointerleave=leave
+        >
+            <Show when=move || is_open.get() || is_above.get()>{panel()}</Show>
+        </div>
         {is_left.then_some(resizer)}
-        <Show when=move || !is_open.get()>
-            <div class="edge" class:left=is_left class:right=!is_left on:pointerenter=move |_| app.hover_island(side, true)></div>
-        </Show>
     }
 }

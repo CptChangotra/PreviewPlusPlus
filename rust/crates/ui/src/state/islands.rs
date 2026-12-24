@@ -6,6 +6,10 @@
 
 use super::App;
 use leptos::prelude::*;
+use model::session::SidebarState;
+
+/// The app's own windows never get this narrow, so only a phone or a tiny browser window does.
+const PHONE: f64 = 640.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Side {
@@ -66,6 +70,21 @@ impl App {
     /// Whether the island lies above the document right now.
     pub fn is_island_above(self, side: Side) -> bool {
         !self.is_island_in_layout(side) && self.islands.above(side).get() != Above::Hidden
+    }
+
+    /// Whether islands lie on top of the document even when they are switched on, for want of room.
+    pub fn is_phone(self) -> bool {
+        !self.is_desktop() && self.window_size.with(|(width, _)| *width < PHONE)
+    }
+
+    /// The width of an island with the usual things in it. A small window makes it narrower for as
+    /// long as it is small.
+    pub fn island_width(self, side: Side) -> f64 {
+        let chosen = self.session.with(|session| match side {
+            Side::Left => session.sidebar.left_width,
+            Side::Right => session.sidebar.right_width,
+        });
+        SidebarState::fitting(chosen, self.window_size.get().0)
     }
 
     /// Whether the user has opened the island. Hovering at its edge counts only in full screen.

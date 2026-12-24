@@ -80,10 +80,6 @@
   margin: 0 var(--gap) var(--gap);
 }
 
-.window.full .island.hovering {
-  top: calc(var(--header) + var(--gap));
-}
-
 .window.full .edge {
   top: var(--header);
 }

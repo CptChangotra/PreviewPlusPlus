@@ -113,6 +113,8 @@ Everywhere:
 - A tag becomes part of a file's name, as on macOS: “Essay #todo.md”. Here, links still find such a note
   by its name without the tag.
 - Shift+Click chooses several files in a row, Alt+Click single ones, the middle button opens a new tab.
+- Hidden islands wait in the outermost 6 pixels, not 14, because scroll bars are always visible here.
+- On a phone, in the browser version, the islands lie on top of the document for want of room.
 - Split views stop where a pane would get too narrow, and say so.
 - In full screen the bar opens at the very top, because there is no menu bar above it.
 - A green button and F11 mean full screen, a double click on the bar fills the screen.

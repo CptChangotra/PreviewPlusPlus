@@ -89,6 +89,7 @@ fn Window() -> impl IntoView {
         <div
             class="window"
             class:full=is_full
+            class:phone=move || app.is_phone()
             on:dragover=move |event| app.accept_files(&event)
             on:drop=move |event| app.open_dropped(&event)
         >

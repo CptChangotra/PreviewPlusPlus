@@ -35,6 +35,7 @@
 /* The library */
 
 .library {
+  container-type: inline-size;
   display: flex;
   flex: none;
   flex-direction: column;
@@ -324,7 +325,7 @@
   padding: 0;
 }
 
-@media (width < 760px) {
+@container (width < 640px) {
   .library-head {
     flex-wrap: wrap;
   }
@@ -332,7 +333,9 @@
   .library-search {
     flex: 1 1 200px;
   }
+}
 
+@media (width < 760px) {
   .problem-bar {
     flex-wrap: wrap;
   }
