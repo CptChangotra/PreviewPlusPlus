@@ -4,11 +4,14 @@
 #   docker build --file packaging/fedora/Dockerfile --output packages .
 #   sudo dnf install ./packages/previewplusplus-*.rpm
 
-FROM docker.io/library/fedora:45 AS build
+# What is needed to compile. `run.sh` uses this part on its own.
+FROM docker.io/library/fedora:45 AS tools
 RUN --mount=type=cache,target=/var/cache/libdnf5 \
     dnf install -y --setopt=install_weak_deps=False --setopt=keepcache=True \
         cargo rust rust-std-static-wasm32-unknown-unknown gcc lld \
         desktop-file-utils rpm-build webkit2gtk4.1-devel
+
+FROM tools AS build
 WORKDIR /root/rpmbuild
 COPY . BUILD/source
 ENV CARGO_TARGET_DIR=/cache/target

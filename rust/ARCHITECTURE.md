@@ -48,7 +48,8 @@ Each has one job. Arrows only point downwards: nothing in a lower row knows abou
 | | `model` | the types that server and interface exchange |
 
 `xtask` builds the interface and collects the licenses of the libraries. `packaging` holds the Fedora
-package and the plugin for previews in GNOME's file manager.
+package and the plugin for previews in GNOME's file manager. `run.sh` compiles in the same container as
+the package and opens the app from `target`.
 
 ## Inside the interface
 

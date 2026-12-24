@@ -124,8 +124,15 @@ ppp serve --help           run the browser version without Docker
 
 ## Working on the code
 
-[ARCHITECTURE.md](ARCHITECTURE.md) explains how the parts fit together. You need Rust 1.92 or newer,
-a C compiler, and once:
+[ARCHITECTURE.md](ARCHITECTURE.md) explains how the parts fit together. This compiles the app and opens
+it, with test data of its own, and needs no compiler on Fedora but only Docker:
+
+```bash
+./run.sh
+```
+
+`./run.sh --help` says what else it can do. For everything below you need Rust 1.92 or newer, a C
+compiler, and once:
 
 ```bash
 rustup target add wasm32-unknown-unknown
