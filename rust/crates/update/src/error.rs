@@ -28,3 +28,10 @@ pub enum UpdateError {
     #[error("The package could not be stored: {0}")]
     Io(#[from] io::Error),
 }
+
+impl UpdateError {
+    /// Whether a download can go on later with what has arrived.
+    pub fn is_passing(&self) -> bool {
+        matches!(self, Self::Stopped | Self::BrokeOff | Self::Unreachable | Self::TooOften)
+    }
+}

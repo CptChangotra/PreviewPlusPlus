@@ -5,7 +5,7 @@ use crate::api::{self, UpdateAction};
 use leptos::{prelude::*, task::spawn_local};
 use model::{
     app::APP_NAME,
-    update::{AppUpdate, UpdateStep},
+    update::{AppUpdate, Flow, UpdateStep},
 };
 
 impl App {
@@ -42,7 +42,7 @@ impl App {
             return;
         }
         match (before, now) {
-            (Some(UpdateStep::Downloading { .. }), Some(UpdateStep::Downloaded)) => {
+            (Some(UpdateStep::Downloading { flow, .. }), Some(UpdateStep::Downloaded)) if flow != Flow::Paused => {
                 self.update_app(UpdateAction::Install);
             }
             (Some(UpdateStep::Installing), Some(UpdateStep::Installed)) => self.restart(),

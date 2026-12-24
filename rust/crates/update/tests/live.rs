@@ -4,8 +4,8 @@
 //! cargo test -p update --test live -- --ignored
 //! ```
 
-use std::ops::ControlFlow;
-use update::{Download, GitHub, Source, UpdateError, read_releases};
+use std::{io::Read, ops::ControlFlow};
+use update::{Download, File, GitHub, Source, UpdateError, read_releases};
 
 #[test]
 #[ignore = "needs the internet"]
@@ -19,10 +19,20 @@ fn the_releases_are_there_and_a_file_arrives_whole() {
     let temp = tempfile::tempdir().unwrap();
     let folder = temp.path().join("update");
     let mut file = newest.files.iter().min_by_key(|file| file.size).unwrap().clone();
-    let package = Download::prepare(&file, &folder).unwrap().run(&GitHub, |_| ControlFlow::Continue(())).unwrap();
-    assert_eq!(std::fs::metadata(package.path()).unwrap().len(), file.size);
+    let fetch = |file: &File| {
+        let mut download = Download::prepare(file, &folder).unwrap();
+        download.run(&GitHub, |_| ControlFlow::Continue(()))?;
+        download.finish()
+    };
+    let package = fetch(&file).unwrap();
+    let whole = std::fs::read(package.path()).unwrap();
+    assert_eq!(whole.len() as u64, file.size);
+
+    let mut rest = Vec::new();
+    let mut incoming = GitHub.open(&file.url, 5).unwrap();
+    incoming.body.read_to_end(&mut rest).unwrap();
+    assert_eq!((incoming.from, rest.as_slice()), (5, &whole[5..]), "a paused download can go on");
 
     file.sha256 = Some("0".repeat(64));
-    let refused = Download::prepare(&file, &folder).unwrap().run(&GitHub, |_| ControlFlow::Continue(()));
-    assert!(matches!(refused, Err(UpdateError::WrongFile)));
+    assert!(matches!(fetch(&file), Err(UpdateError::WrongFile)));
 }

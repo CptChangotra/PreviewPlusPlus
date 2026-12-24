@@ -89,7 +89,7 @@ mod tests {
         fn releases(&self) -> update::Result<String> {
             Err(UpdateError::Unreachable)
         }
-        fn open(&self, _: &str) -> update::Result<Box<dyn std::io::Read>> {
+        fn open(&self, _: &str, _: u64) -> update::Result<update::Incoming> {
             Err(UpdateError::Unreachable)
         }
     }

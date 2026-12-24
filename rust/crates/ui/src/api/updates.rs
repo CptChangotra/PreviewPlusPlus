@@ -11,6 +11,8 @@ pub async fn check_for_updates() -> Result<Option<AppUpdate>> {
 #[derive(Clone, Copy, Debug)]
 pub enum UpdateAction {
     Download,
+    Pause,
+    Resume,
     Stop,
     PutOff,
     Install,
@@ -20,6 +22,8 @@ pub enum UpdateAction {
 pub async fn update(action: UpdateAction) -> Result<()> {
     let route = match action {
         UpdateAction::Download => "download",
+        UpdateAction::Pause => "pause",
+        UpdateAction::Resume => "resume",
         UpdateAction::Stop => "stop",
         UpdateAction::PutOff => "put-off",
         UpdateAction::Install => "install",

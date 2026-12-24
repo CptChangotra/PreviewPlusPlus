@@ -1,21 +1,22 @@
 //! From "there is a new version" to "it is installed", with a pretend GitHub and pretend system programs.
 #![cfg(unix)]
 
-use model::update::{AppUpdate, UpdateStep};
+use model::update::{AppUpdate, Flow, UpdateStep};
 use serde_json::json;
 use sha2::{Digest, Sha256};
 use std::{
     fs,
-    io::Read,
+    io::{self, Read},
     path::Path,
     process::Command,
     sync::{Arc, Mutex, mpsc},
-    time::Duration,
+    time::{Duration, Instant},
 };
 use tempfile::TempDir;
-use update::{Fedora, Install, REPOSITORY, Result, Source, UpdateError, Updater};
+use update::{Fedora, Incoming, Install, REPOSITORY, Result, Source, UpdateError, Updater};
 
 const PACKAGE: &[u8] = b"the new version";
+const SIZE: u64 = PACKAGE.len() as u64;
 
 /// What GitHub answers. Can be changed while a test runs.
 #[derive(Clone)]
@@ -24,8 +25,38 @@ struct Pretend(Arc<Mutex<Answers>>);
 struct Answers {
     releases: Option<String>,
     package: &'static [u8],
-    /// Downloads wait for a word before the first byte, if there is one to wait for.
+    /// The next download waits for a word after the first piece, if there is one to wait for.
     gate: Option<mpsc::Receiver<()>>,
+    /// Downloads break off after the first piece.
+    breaks_off: bool,
+    /// Then nothing but what has begun gets on.
+    is_offline: bool,
+    /// From which byte on the package was asked for, each time.
+    asked: Vec<u64>,
+}
+
+/// The size of the pieces that a package comes in.
+const PIECE: u64 = 3;
+
+struct Pieces {
+    left: &'static [u8],
+    is_first: bool,
+    gate: Option<mpsc::Receiver<()>>,
+    breaks_off: bool,
+}
+
+impl Read for Pieces {
+    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+        if !std::mem::take(&mut self.is_first) {
+            if self.breaks_off {
+                return Err(io::ErrorKind::ConnectionReset.into());
+            }
+            if let Some(gate) = self.gate.take() {
+                let _ = gate.recv_timeout(Duration::from_secs(10));
+            }
+        }
+        self.left.read(&mut buffer[..PIECE as usize])
+    }
 }
 
 impl Source for Pretend {
@@ -33,14 +64,15 @@ impl Source for Pretend {
         self.0.lock().unwrap().releases.clone().ok_or(UpdateError::Unreachable)
     }
 
-    fn open(&self, _: &str) -> Result<Box<dyn Read>> {
+    fn open(&self, _: &str, from: u64) -> Result<Incoming> {
         let mut answers = self.0.lock().unwrap();
-        let (package, gate) = (answers.package, answers.gate.take());
-        drop(answers);
-        if let Some(gate) = gate {
-            let _ = gate.recv_timeout(Duration::from_secs(10));
+        if answers.is_offline {
+            return Err(UpdateError::Unreachable);
         }
-        Ok(Box::new(package))
+        answers.asked.push(from);
+        let (left, gate) = (&answers.package[from as usize..], answers.gate.take());
+        let body = Box::new(Pieces { left, is_first: true, gate, breaks_off: answers.breaks_off });
+        Ok(Incoming { from, body })
     }
 }
 
@@ -62,6 +94,10 @@ fn release(version: &str) -> String {
         }],
     }])
     .to_string()
+}
+
+fn downloading(done: u64, flow: Flow) -> UpdateStep {
+    UpdateStep::Downloading { done, size: SIZE, flow }
 }
 
 /// Written by another process. A file that this one had open for writing could not be started while
@@ -92,7 +128,14 @@ impl Test {
     }
 
     fn with(install: Install, temp: TempDir) -> Self {
-        let answers = Answers { releases: Some(release("99.0.0")), package: PACKAGE, gate: None };
+        let answers = Answers {
+            releases: Some(release("99.0.0")),
+            package: PACKAGE,
+            gate: None,
+            breaks_off: false,
+            is_offline: false,
+            asked: Vec::new(),
+        };
         let github = Pretend(Arc::new(Mutex::new(answers)));
         let updater = Arc::new(Updater::with_source(temp.path(), install, github.clone()));
         let (tell, heard) = mpsc::channel();
@@ -114,6 +157,33 @@ impl Test {
         }
     }
 
+    /// Waits until this is so.
+    fn until(&self, is_it: impl Fn(&Self) -> bool) {
+        let end = Instant::now() + Duration::from_secs(10);
+        while !is_it(self) {
+            assert!(Instant::now() < end, "it stays like this: {:?}", self.updater.state());
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    }
+
+    fn step(&self) -> UpdateStep {
+        self.updater.state().unwrap().step
+    }
+
+    /// Starts a download that waits for a word after its first piece.
+    fn begin(&self) -> mpsc::Sender<()> {
+        let (go_on, gate) = mpsc::channel();
+        self.answers(|answers| answers.gate = Some(gate));
+        self.updater.check().unwrap();
+        self.updater.download();
+        self.until(|test| test.step() == downloading(PIECE, Flow::Running));
+        go_on
+    }
+
+    fn asked(&self) -> Vec<u64> {
+        self.github.0.lock().unwrap().asked.clone()
+    }
+
     /// How many packages there are, finished or not.
     fn leftovers(&self) -> usize {
         fs::read_dir(self.temp.path().join("cache")).map_or(0, Iterator::count)
@@ -127,7 +197,7 @@ fn a_new_version_is_offered_downloaded_and_installed() {
     assert_eq!(offered.version, "99.0.0");
     assert_eq!(offered.running, env!("CARGO_PKG_VERSION"));
     assert!(offered.page.ends_with("/releases/tag/fedora-v99.0.0"));
-    assert_eq!(offered.step, UpdateStep::Offered { size: PACKAGE.len() as u64 });
+    assert_eq!(offered.step, UpdateStep::Offered { size: SIZE });
 
     test.updater.download();
     test.wait(|step| *step == UpdateStep::Downloaded);
@@ -170,13 +240,7 @@ fn the_daily_look_happens_once_and_keeps_quiet_about_problems() {
 #[test]
 fn a_stopped_download_is_offered_again_and_leaves_nothing() {
     let test = Test::new();
-    let (go_on, gate) = mpsc::channel();
-    test.answers(|answers| answers.gate = Some(gate));
-    test.updater.check().unwrap();
-    test.updater.download();
-    while test.github.0.lock().unwrap().gate.is_some() {
-        std::thread::yield_now();
-    }
+    let go_on = test.begin();
     test.updater.stop();
     test.wait(|step| matches!(step, UpdateStep::Offered { .. }));
 
@@ -191,6 +255,118 @@ fn a_stopped_download_is_offered_again_and_leaves_nothing() {
     assert_eq!(test.leftovers(), 0, "and it goes when it is not wanted");
 }
 
+#[test]
+fn a_paused_download_goes_on_where_it_was() {
+    let test = Test::new();
+    let go_on = test.begin();
+    test.updater.pause();
+    assert_eq!(test.step(), downloading(PIECE, Flow::Paused), "at once, for the user");
+    go_on.send(()).unwrap();
+    let paused = downloading(2 * PIECE, Flow::Paused);
+    test.until(|test| test.step() == paused);
+    std::thread::sleep(Duration::from_millis(50));
+    test.updater.pause();
+    test.updater.install();
+    test.updater.check().unwrap();
+    assert_eq!(test.step(), paused, "nothing but the user ends it");
+
+    test.updater.resume();
+    test.wait(|step| *step == UpdateStep::Downloaded);
+    assert_eq!(test.asked(), [0, 2 * PIECE], "only what was missing");
+    test.updater.install();
+    test.wait(|step| *step == UpdateStep::Installed);
+    assert_eq!(fs::read(test.temp.path().join("installed")).unwrap(), PACKAGE);
+}
+
+#[test]
+fn a_pause_that_ends_at_once_changes_nothing() {
+    let test = Test::new();
+    let go_on = test.begin();
+    test.updater.pause();
+    test.updater.resume();
+    assert_eq!(test.step(), downloading(PIECE, Flow::Running));
+    go_on.send(()).unwrap();
+    test.wait(|step| *step == UpdateStep::Downloaded);
+    assert_eq!(test.asked(), [0]);
+}
+
+#[test]
+fn a_paused_download_can_be_stopped() {
+    let test = Test::new();
+    let go_on = test.begin();
+    test.updater.pause();
+    go_on.send(()).unwrap();
+    test.until(|test| test.step() == downloading(2 * PIECE, Flow::Paused));
+    test.updater.stop();
+    assert_eq!(test.step(), UpdateStep::Offered { size: SIZE });
+    test.until(|test| test.leftovers() == 0);
+    test.updater.resume();
+    assert_eq!(test.step(), UpdateStep::Offered { size: SIZE }, "there is nothing to go on with");
+}
+
+/// Loses the connection after the first piece.
+fn lost() -> Test {
+    let test = Test::new();
+    test.answers(|answers| answers.breaks_off = true);
+    test.updater.check().unwrap();
+    test.updater.download();
+    test.until(|test| !test.asked().is_empty());
+    test.answers(|answers| (answers.breaks_off, answers.is_offline) = (false, true));
+    test.until(|test| test.step() == downloading(PIECE, Flow::Waiting));
+    test
+}
+
+#[test]
+fn a_download_goes_on_by_itself_when_the_internet_is_back() {
+    let test = lost();
+    test.answers(|answers| answers.is_offline = false);
+    test.wait(|step| *step == UpdateStep::Downloaded);
+    assert_eq!(test.asked(), [0, PIECE], "only what was missing");
+    test.updater.install();
+    test.wait(|step| *step == UpdateStep::Installed);
+    assert_eq!(fs::read(test.temp.path().join("installed")).unwrap(), PACKAGE);
+}
+
+#[test]
+fn nobody_has_to_wait_with_a_download() {
+    let test = lost();
+    test.updater.resume();
+    test.until(|test| test.step() == downloading(PIECE, Flow::Waiting));
+    test.updater.pause();
+    test.answers(|answers| answers.is_offline = false);
+    std::thread::sleep(Duration::from_millis(1200));
+    assert_eq!(test.step(), downloading(PIECE, Flow::Paused), "a pause lasts longer than being offline");
+    test.updater.resume();
+    test.wait(|step| *step == UpdateStep::Downloaded);
+
+    let test = lost();
+    test.updater.stop();
+    assert_eq!(test.step(), UpdateStep::Offered { size: SIZE });
+    test.until(|test| test.leftovers() == 0);
+}
+
+#[test]
+fn a_download_that_fails_can_be_started_again() {
+    let test = Test::new();
+    // It ends too early, however often it is asked for.
+    test.answers(|answers| (answers.package, answers.breaks_off) = (&PACKAGE[..PIECE as usize], true));
+    test.updater.check().unwrap();
+    test.updater.download();
+    test.until(|test| {
+        let step = test.step();
+        if step == downloading(PIECE, Flow::Waiting) {
+            test.updater.resume();
+        }
+        matches!(step, UpdateStep::Failed { .. })
+    });
+    let step = test.step();
+    assert_eq!(step, UpdateStep::Failed { problem: "The download broke off.".into(), is_downloaded: false });
+
+    test.answers(|answers| (answers.package, answers.breaks_off) = (PACKAGE, false));
+    test.updater.retry();
+    test.wait(|step| *step == UpdateStep::Downloaded);
+}
+
 /// Threads may start late, and then a stopped download runs next to the one after it.
 #[test]
 fn changing_ones_mind_quickly_does_no_harm() {
@@ -198,7 +374,15 @@ fn changing_ones_mind_quickly_does_no_harm() {
     test.updater.check().unwrap();
     for _ in 0..50 {
         test.updater.download();
+        test.updater.pause();
+        test.updater.resume();
         test.updater.stop();
+    }
+    for _ in 0..50 {
+        test.updater.download();
+        test.updater.pause();
+        std::thread::yield_now();
+        test.updater.resume();
     }
     test.updater.download();
     test.wait(|step| *step == UpdateStep::Downloaded);
@@ -213,7 +397,7 @@ fn a_wrong_file_is_never_installed() {
     test.updater.check().unwrap();
     test.updater.download();
     let step = test.wait(|step| matches!(step, UpdateStep::Failed { .. }));
-    assert!(matches!(step, UpdateStep::Failed { problem } if problem.contains("not the file")));
+    assert!(matches!(step, UpdateStep::Failed { problem, is_downloaded: false } if problem.contains("not the file")));
     test.updater.install();
     assert!(!test.temp.path().join("installed").exists());
 
@@ -231,7 +415,7 @@ fn after_a_missing_password_the_package_is_still_there() {
     test.wait(|step| *step == UpdateStep::Downloaded);
     test.updater.install();
     let step = test.wait(|step| matches!(step, UpdateStep::Failed { .. }));
-    assert_eq!(step, UpdateStep::Failed { problem: "The password was not given.".into() });
+    assert_eq!(step, UpdateStep::Failed { problem: "The password was not given.".into(), is_downloaded: true });
 
     script(test.temp.path(), "pkexec", "shift; exec \"$@\"");
     test.answers(|answers| answers.package = b"would fail now");

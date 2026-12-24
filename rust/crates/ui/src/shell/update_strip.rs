@@ -8,7 +8,7 @@ use crate::{
 use leptos::prelude::*;
 use model::{
     app::APP_NAME,
-    update::{AppUpdate, UpdateStep},
+    update::{AppUpdate, Flow, UpdateStep},
 };
 
 #[component]
@@ -55,15 +55,36 @@ fn contents(app: App, AppUpdate { running, version, page, step }: AppUpdate) -> 
             {link("Download page")}
         }
         .into_any(),
-        UpdateStep::Downloading { size, .. } => {
+        UpdateStep::Downloading { size, flow, .. } => {
+            let (text, hint, label, action) = match flow {
+                Flow::Running => (
+                    format!("Downloading {APP_NAME} {version}…"),
+                    "You can go on working.",
+                    "Pause",
+                    UpdateAction::Pause,
+                ),
+                Flow::Paused => (
+                    format!("The download of {APP_NAME} {version} is paused."),
+                    "It is kept until you close the app.",
+                    "Resume",
+                    UpdateAction::Resume,
+                ),
+                Flow::Waiting => (
+                    format!("The download of {APP_NAME} {version} waits for the internet."),
+                    "It goes on by itself.",
+                    "Try now",
+                    UpdateAction::Resume,
+                ),
+            };
             let done = move || match app.update.get().map(|update| update.step) {
                 Some(UpdateStep::Downloading { done, .. }) => done,
                 _ => size,
             };
             view! {
-                <p role="status">{format!("Downloading {APP_NAME} {version}…")}<small>"You can go on working."</small></p>
+                <p role="status">{text}<small>{hint}</small></p>
                 <progress max=size.to_string() prop:value=move || done() as f64></progress>
                 <span class="update-size">{move || format!("{} of {} MB", megabytes(done()), megabytes(size))}</span>
+                <button type="button" on:click=act(action)>{label}</button>
                 <button type="button" on:click=act(UpdateAction::Stop)>"Stop"</button>
             }
             .into_any()
@@ -82,12 +103,19 @@ fn contents(app: App, AppUpdate { running, version, page, step }: AppUpdate) -> 
             let restart = Callback::new(move |_| app.restart());
             ready(app, format!("{APP_NAME} {version} is installed."), "Restart now", restart)
         }
-        UpdateStep::Failed { problem } => view! {
-            <p role="status">"The update did not work."<small>{problem}</small></p>
-            {link("Download it by hand")}
-            <button type="button" on:click=act(UpdateAction::Retry)>"Try again"</button>
+        UpdateStep::Failed { problem, is_downloaded } => {
+            let (text, label) = if is_downloaded {
+                (format!("{APP_NAME} {version} could not be installed."), "Try again")
+            } else {
+                (format!("The download of {APP_NAME} {version} failed."), "Restart download")
+            };
+            view! {
+                <p role="status">{text}<small>{problem}</small></p>
+                {link("Download it by hand")}
+                <button type="button" class="primary" on:click=act(UpdateAction::Retry)>{label}</button>
+            }
+            .into_any()
         }
-        .into_any(),
     }
 }
 

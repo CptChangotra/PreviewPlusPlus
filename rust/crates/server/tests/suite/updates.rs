@@ -25,7 +25,7 @@ async fn a_server_is_updated_by_hand_and_never_restarts() {
     let app = TestApp::start().await;
     let found: Option<AppUpdate> = app.post("/api/update/check", &()).await.json();
     assert!(matches!(found.unwrap().step, UpdateStep::ByHand { .. }));
-    for step in ["download", "install", "retry", "stop"] {
+    for step in ["download", "pause", "resume", "install", "retry", "stop"] {
         assert_eq!(app.post(&format!("/api/update/{step}"), &()).await.status, StatusCode::OK, "{step}");
     }
     let restart = app.post("/api/update/restart", &()).await;

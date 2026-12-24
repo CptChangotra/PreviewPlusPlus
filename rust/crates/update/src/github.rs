@@ -11,11 +11,21 @@ use ureq::{
 pub trait Source: Send + Sync {
     /// GitHub's list of releases, as JSON.
     fn releases(&self) -> Result<String>;
-    /// Starts to fetch a file.
-    fn open(&self, url: &str) -> Result<Box<dyn Read>>;
+    /// Starts to fetch a file, without the bytes before `from` if that is possible.
+    fn open(&self, url: &str, from: u64) -> Result<Incoming>;
+}
+
+/// A file on its way.
+pub struct Incoming {
+    /// The place of the first byte in the file.
+    pub from: u64,
+    pub body: Box<dyn Read>,
 }
 
 pub struct GitHub;
+
+/// Without a connection, a download does not end but goes silent. This is how long that may last.
+const SILENCE: Duration = Duration::from_secs(15);
 
 /// More than a hundred releases with long texts would need.
 const MAX_LIST_BYTES: u64 = 8 << 20;
@@ -28,10 +38,17 @@ impl Source for GitHub {
         answer.body_mut().with_config().limit(MAX_LIST_BYTES).read_to_string().map_err(explain)
     }
 
-    fn open(&self, url: &str) -> Result<Box<dyn Read>> {
-        let answer = agent(None).get(url).call().map_err(explain)?;
+    fn open(&self, url: &str, from: u64) -> Result<Incoming> {
+        let mut request = agent(None).get(url);
+        if from > 0 {
+            request = request.header("Range", format!("bytes={from}-"));
+        }
+        let answer = request.call().map_err(explain)?;
+        // Who does not know about parts of files sends all of it.
+        let from = if answer.status().as_u16() == 206 { from } else { 0 };
         // The download counts the bytes itself.
-        Ok(Box::new(answer.into_body().into_with_config().limit(u64::MAX).reader()))
+        let body = Box::new(answer.into_body().into_with_config().limit(u64::MAX).reader());
+        Ok(Incoming { from, body })
     }
 }
 
@@ -51,6 +68,7 @@ fn agent(patience: Option<Duration>) -> Agent {
         .timeout_global(patience)
         .timeout_connect(Some(Duration::from_secs(20)))
         .timeout_recv_response(Some(Duration::from_secs(30)))
+        .timeout_per_read(Some(SILENCE))
         .build()
         .into()
 }

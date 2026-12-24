@@ -68,6 +68,8 @@ while you go on working, checks the file, asks for your password, and starts aga
 documents. If something is unsaved or unfinished, it waits for you to press “Restart and install”.
 
 - **Asking right away:** the menu at the top left, File, “Check for Updates…”.
+- **While it downloads:** “Pause” and “Resume” do what they say. If the internet goes away, the
+  download waits and goes on by itself. What has arrived is kept until the app is closed.
 - **Turning it off:** Settings, Updates, “Automatically check for updates”. Then the app never
   asks by itself.
 - **What GitHub sees:** a request like that of any browser, with the version of the app. Nothing about

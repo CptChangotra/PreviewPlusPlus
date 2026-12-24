@@ -101,6 +101,8 @@ fn update_routes() -> Router<Arc<App>> {
     Router::new()
         .route("/check", post(updates::check))
         .route("/download", post(updates::download))
+        .route("/pause", post(updates::pause))
+        .route("/resume", post(updates::resume))
         .route("/stop", post(updates::stop))
         .route("/put-off", post(updates::put_off))
         .route("/install", post(updates::install))

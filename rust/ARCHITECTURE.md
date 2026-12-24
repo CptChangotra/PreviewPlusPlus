@@ -155,8 +155,13 @@ updating MathJax.
 | `github`, `release`, `version` | the list of releases, and what counts as newer |
 | `schedule` | once a day, also when the app is started ten times |
 | `folder`, `download` | fetches a package to a folder only the user can open, and checks it |
+| `patience` | how long a download waits before it tries to go on without a connection |
 | `install` | which kind of installation this is, and how `dnf` replaces it |
 | `updater` | the step an update has come to. Everything goes through it |
+
+A download can be paused, and waits by itself when the connection is lost. What has arrived stays, and
+only the rest is asked for. The checksum at the end is still that of the whole file. When GitHub is
+there but nothing gets on, the download has failed, and the strip offers to start it again.
 
 The server passes each step on to the windows as an event, and `ui/src/shell/update_strip.rs` shows it.
 Whatever a restart would interrupt takes a `Hold` (`ui/src/state/holds.rs`). While there is one, the

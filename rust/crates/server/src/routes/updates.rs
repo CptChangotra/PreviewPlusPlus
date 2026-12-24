@@ -19,6 +19,14 @@ pub async fn download(State(app): Shared) {
     app.config.updater.download();
 }
 
+pub async fn pause(State(app): Shared) {
+    app.config.updater.pause();
+}
+
+pub async fn resume(State(app): Shared) {
+    app.config.updater.resume();
+}
+
 pub async fn stop(State(app): Shared) {
     app.config.updater.stop();
 }

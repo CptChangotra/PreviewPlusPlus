@@ -27,6 +27,7 @@ pub enum UpdateStep {
     Downloading {
         done: u64,
         size: u64,
+        flow: Flow,
     },
     Downloaded,
     Installing,
@@ -34,5 +35,18 @@ pub enum UpdateStep {
     Installed,
     Failed {
         problem: String,
+        /// Whether the package is there, so that only installing it went wrong.
+        is_downloaded: bool,
     },
+}
+
+/// Whether a download gets on. What has arrived is kept in any case.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Flow {
+    Running,
+    /// The user wants it to rest.
+    Paused,
+    /// Without a connection. It goes on by itself.
+    Waiting,
 }

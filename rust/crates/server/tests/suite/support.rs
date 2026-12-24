@@ -223,7 +223,7 @@ impl Source for Pretend {
     fn releases(&self) -> update::Result<String> {
         Ok(r#"[{ "tag_name": "fedora-v99.0.0", "draft": false, "assets": [] }]"#.into())
     }
-    fn open(&self, _: &str) -> update::Result<Box<dyn std::io::Read>> {
+    fn open(&self, _: &str, _: u64) -> update::Result<update::Incoming> {
         Err(UpdateError::Unreachable)
     }
 }
