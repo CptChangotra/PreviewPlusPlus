@@ -149,10 +149,16 @@
   }
 }
 
+/* What passes under the pointer on the way is not meant by it. */
 @keyframes island-from-left {
   from {
     opacity: 0;
     transform: translateX(-100%);
+  }
+
+  from,
+  99% {
+    pointer-events: none;
   }
 }
 
@@ -160,5 +166,10 @@
   from {
     opacity: 0;
     transform: translateX(100%);
+  }
+
+  from,
+  99% {
+    pointer-events: none;
   }
 }

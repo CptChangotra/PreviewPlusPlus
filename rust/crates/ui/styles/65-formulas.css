@@ -259,7 +259,7 @@
   text-decoration-color: var(--hl-amber);
 }
 
-/* What is wrong, on top of the lower edge, so that nothing jumps when it appears. */
+/* What is wrong, on top of the lower edge. The text moves only if the bar would cover the cursor. */
 
 .note {
   position: relative;

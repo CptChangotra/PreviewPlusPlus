@@ -13,7 +13,7 @@ pub fn MainMenu() -> impl IntoView {
     let app = use_app();
     let at = PopupAt::new(None);
     view! {
-        <IconButton glyph=Glyph::Menu label="Menu" press=move |event| at.set(browser::below(&event)) />
+        <IconButton glyph=Glyph::Menu label="Menu" menu=at press=move |event| at.set(browser::below(&event)) />
         <Menu at>
             {MENUS.iter().filter(|menu| untrack(|| menu.is_offered(app))).map(|menu| view! {
                 <SubMenu label=menu.title>

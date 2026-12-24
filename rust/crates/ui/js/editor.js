@@ -201,7 +201,10 @@ export function revealCaret(editor, position) {
   if (!page) return;
   const [, top, bottom] = caretBounds(editor, position);
   const bounds = page.getBoundingClientRect();
-  const [above, below] = [top - bounds.top - 56, bottom - bounds.bottom + 56];
+  // So does the bar that says what is wrong with a formula.
+  const bar = page.parentElement.querySelector(":scope > .problem-bar");
+  const covered = bar ? bounds.bottom - bar.getBoundingClientRect().top + 8 : 0;
+  const [above, below] = [top - bounds.top - 56, bottom - bounds.bottom + Math.max(56, covered)];
   if (above < 0) page.scrollTop += above;
   else if (below > 0) page.scrollTop += below;
 }

@@ -52,7 +52,13 @@ pub fn NavigationPill() -> impl IntoView {
             {step(Command::Forward, Glyph::Forward)}
             <Show when=move || zoom.with(Option::is_some)>
                 <span class="pill-line"></span>
-                <button type="button" class="zoom" title="Zoom" aria-haspopup="menu" on:click=move |event| menu.set(browser::below(&event))>
+                <button
+                    type="button"
+                    class="zoom"
+                    title=move || menu.get().is_none().then_some("Zoom")
+                    aria-haspopup="menu"
+                    on:click=move |event| menu.set(browser::below(&event))
+                >
                     <span>{zoom}</span>
                     <Icon glyph=Glyph::ChevronDown small=true />
                 </button>

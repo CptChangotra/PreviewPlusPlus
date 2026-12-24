@@ -315,7 +315,7 @@ impl Editor {
     }
 
     /// Scrolls as far as needed to see the cursor.
-    pub(super) fn reveal(self) {
+    pub fn reveal(self) {
         if let Some(host) = self.host.get_untracked().filter(|_| self.has_focus()) {
             reveal_caret(&host, &self.place_of(self.selected.get_value().focus));
         }

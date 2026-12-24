@@ -45,7 +45,7 @@ pub fn WorkspacePill(#[prop(optional)] compact: bool) -> impl IntoView {
             class="workspace-pill"
             class:compact=compact
             aria-haspopup="dialog"
-            title=move || format!("{} — Switch Workspace, Group, Folder, or Color", title())
+            title=move || at.get().is_none().then(|| format!("{} — Switch Workspace, Group, Folder, or Color", title()))
             on:click=move |event| at.set(browser::below(&event))
         >
             {move || sign().map(|sign| view! { <span class="workspace-number">{sign}</span> })}

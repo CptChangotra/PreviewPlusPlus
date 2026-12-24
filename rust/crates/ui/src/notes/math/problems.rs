@@ -25,6 +25,12 @@ pub fn ProblemBar(editor: Editor) -> impl IntoView {
     };
     let position = move || format!("{} of {}", current.get() + 1, problems.with(Vec::len));
     let has_several = move || problems.with(Vec::len) > 1;
+    // It must not cover the line it is about, which is where somebody is writing.
+    Effect::new(move || {
+        if shown().is_some() {
+            request_animation_frame(move || editor.reveal());
+        }
+    });
     move || {
         shown().map(|problem| {
             let range = problem.range.clone();
