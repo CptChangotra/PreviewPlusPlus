@@ -1,5 +1,5 @@
 Name:           previewplusplus
-Version:        0.3.1
+Version:        0.3.2
 Release:        1%{?dist}
 Summary:        Read and annotate PDFs, and write linked notes next to them
 # Ours first, then those of the libraries. Their texts are in THIRD-PARTY-LICENSES.txt.
@@ -66,6 +66,10 @@ desktop-file-validate %{buildroot}%{_datadir}/applications/com.previewplusplus.a
 %{_prefix}/lib/sushi/plugins-1/previewplusplus.js
 
 %changelog
+* Thu Dec 24 2026 Preview++ contributors - 0.3.2-1
+- Moves the window every time, not only the first
+- Has the window buttons of Fedora, and maximizes instead of filling the screen
+
 * Thu Dec 24 2026 Preview++ contributors - 0.3.1-1
 - Shows a document sooner after the start
 - Opens a submenu a second time without crashing
