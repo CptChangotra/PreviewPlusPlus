@@ -38,9 +38,15 @@
   display: flex;
   flex: none;
   flex-direction: column;
-  max-height: min(250px, 45vh);
+  max-height: calc(var(--pills-height) + min(250px, 45vh));
+  /* The pills float above it. */
+  padding-top: var(--pills-height);
   border-bottom: 1px solid var(--line);
   background: var(--panel);
+}
+
+.library ~ .writing {
+  --pills-height: 0px;
 }
 
 .library-head {
@@ -203,10 +209,38 @@
 /* Marks in the text. None of them may change the width of a letter. */
 
 .math-box {
-  border-radius: 3px;
-  background: var(--accent-soft);
-  box-shadow: 0 0 0 1px var(--accent);
+  border-radius: 2.5px;
+  background: color-mix(in srgb, var(--ink-full) 5%, transparent);
+  box-shadow: 0 0 0 0.75px color-mix(in srgb, var(--ink-full) 26%, transparent);
   color: transparent;
+}
+
+/* The finished formula, below its source. */
+
+.equation {
+  padding: 8px 12px;
+  max-width: calc(100vw - 80px);
+  color: var(--ink-full);
+  text-align: center;
+  pointer-events: none;
+}
+
+.equation small {
+  display: block;
+  color: var(--muted);
+  font-size: 11px;
+  animation: equation-message 1.8s ease forwards;
+}
+
+@keyframes equation-message {
+  0%,
+  83% {
+    opacity: 1;
+  }
+
+  100% {
+    opacity: 0;
+  }
 }
 
 /* The tint tells them from the browser's own marks for spelling. */
@@ -249,6 +283,11 @@
   border-radius: 9px;
   background: var(--paper);
   box-shadow: var(--shadow);
+}
+
+/* It is longer than the room beside the count of the words. */
+.note:has(> .status-pill.end) > .problem-bar {
+  bottom: 48px;
 }
 
 .problem-bar.hint {

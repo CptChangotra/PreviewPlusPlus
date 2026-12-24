@@ -27,3 +27,10 @@ pub struct PageMatch {
     pub bounds: Rect,
     pub snippet: String,
 }
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct PageMatches {
+    pub matches: Vec<PageMatch>,
+    /// Pages without a text of their own that nobody has read yet.
+    pub scans: Vec<usize>,
+}

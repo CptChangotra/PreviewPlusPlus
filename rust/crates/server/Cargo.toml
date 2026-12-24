@@ -8,17 +8,23 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
-axum.workspace = true
+find.workspace = true
+fonts.workspace = true
+axum = { workspace = true, features = ["ws"] }
 epub.workspace = true
+dirs.workspace = true
 library.workspace = true
 links.workspace = true
 markdown.workspace = true
 model.workspace = true
 ocr.workspace = true
 pdf.workspace = true
+pictures.workspace = true
+rtf.workspace = true
 rust-embed.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+shell.workspace = true
 storage.workspace = true
 thiserror.workspace = true
 tokio.workspace = true
@@ -26,14 +32,19 @@ tracing.workspace = true
 update.workspace = true
 uuid.workspace = true
 futures-util = { version = "0.3", default-features = false }
-percent-encoding = "2"
+percent-encoding.workspace = true
 sha2.workspace = true
 tokio-stream = { version = "0.1", features = ["sync"] }
 tower-http = { version = "0.7", features = ["compression-gzip"] }
 
 [dev-dependencies]
+futures-util = { version = "0.3", default-features = false, features = ["sink"] }
 http-body-util = "0.1"
+image.workspace = true
 tempfile.workspace = true
+# Lets tests wait without waiting.
+tokio = { workspace = true, features = ["test-util"] }
+tokio-tungstenite = "0.29"
 tower = { version = "0.5", features = ["util"] }
 zip.workspace = true
 

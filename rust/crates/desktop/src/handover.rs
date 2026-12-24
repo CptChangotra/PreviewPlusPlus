@@ -1,23 +1,15 @@
-//! There is one window per user. Starting the app again talks to it instead of opening another,
-//! because two servers would overwrite each other's changes.
+//! There is one app per user, however many windows it has. Starting it again talks to the first
+//! one, because two servers would overwrite each other's changes.
 
-use serde::Serialize;
+use model::window::Wish;
 use server::instance::Instance;
-use std::{
-    path::{Path, PathBuf},
-    time::Duration,
-};
+use std::{path::Path, time::Duration};
 
 /// The app may have crashed and left its file behind, so there may be no answer.
 const PATIENCE: Duration = Duration::from_secs(2);
 
-#[derive(Serialize)]
-struct Open<'a> {
-    paths: &'a [PathBuf],
-}
-
 /// Whether an app was running and has taken over.
-pub fn to_running_app(data: &Path, paths: &[PathBuf]) -> bool {
+pub fn to_running_app(data: &Path, wishes: &[Wish]) -> bool {
     let Some(Instance { port, token }) = Instance::find(data) else { return false };
     let agent: ureq::Agent = ureq::Agent::config_builder()
         .timeout_connect(Some(PATIENCE))
@@ -30,7 +22,7 @@ pub fn to_running_app(data: &Path, paths: &[PathBuf]) -> bool {
     let request =
         agent.post(format!("http://127.0.0.1:{port}/api/open")).header("Authorization", format!("Bearer {token}"));
     // Another program may have been given the port since. It would not know the token.
-    request.send_json(Open { paths }).is_ok_and(|answer| answer.status() != 401 && answer.status() != 404)
+    request.send_json(wishes).is_ok_and(|answer| answer.status() != 401 && answer.status() != 404)
 }
 
 #[cfg(test)]
@@ -49,7 +41,7 @@ mod tests {
             let (mut stream, _) = listener.accept().unwrap();
             let mut request = Vec::new();
             let mut buffer = [0; 1024];
-            while !request.ends_with(b"}") && !request.ends_with(b"}\n") {
+            while !request.ends_with(b"]") {
                 let count = stream.read(&mut buffer).unwrap();
                 request.extend_from_slice(&buffer[..count]);
             }
@@ -64,11 +56,11 @@ mod tests {
         let data = tempfile::tempdir().unwrap();
         let (port, request) = listen("200 OK");
         Instance { port, token: "secret".into() }.publish(data.path()).unwrap();
-        assert!(to_running_app(data.path(), &["/a/b.pdf".into()]));
+        assert!(to_running_app(data.path(), &[Wish::Files { paths: vec!["/a/b.pdf".into()] }]));
         let request = request.join().unwrap();
         let (headers, body) = request.split_once("\r\n\r\n").unwrap();
         assert!(headers.contains("Bearer secret"), "{headers}");
-        assert_eq!(serde_json::from_str::<serde_json::Value>(body).unwrap()["paths"][0], "/a/b.pdf");
+        assert_eq!(serde_json::from_str::<serde_json::Value>(body).unwrap()[0]["paths"][0], "/a/b.pdf");
     }
 
     #[test]

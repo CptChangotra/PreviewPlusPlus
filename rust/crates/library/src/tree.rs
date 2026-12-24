@@ -1,15 +1,41 @@
-//! Lists the documents in a workspace.
+//! Lists the files in a workspace.
 
 use crate::{Folder, Result};
 use model::{
     document::{DocumentKind, StatusTag},
-    file::{FileEntry, FileNode},
+    file::{FileEntry, FileNode, file_name},
+    name::natural_order,
 };
-use std::{cmp::Ordering, collections::HashMap, fs, path::Path};
+use std::{collections::HashMap, fs, path::Path};
 
 const MAX_DEPTH: usize = 24;
 /// Folders of generated files that would bury the documents.
 const SKIPPED: [&str; 3] = ["node_modules", "target", "__pycache__"];
+
+/// Files from elsewhere, in the order of their names. Those that are gone are left out.
+pub fn listed_files(paths: &[String], tags: &HashMap<String, StatusTag>) -> Vec<FileNode> {
+    let file = |path: &String| {
+        let is_there = Path::new(path).is_file();
+        is_there.then(|| FileNode {
+            name: file_name(path).to_owned(),
+            path: path.clone(),
+            entry: file_entry(path, tags),
+        })
+    };
+    let mut nodes: Vec<FileNode> = paths.iter().filter_map(file).collect();
+    sort(&mut nodes);
+    nodes
+}
+
+fn file_entry(path: &str, tags: &HashMap<String, StatusTag>) -> FileEntry {
+    let tag = tags.get(path).copied();
+    DocumentKind::detect(path).map_or(FileEntry::Other { tag }, |kind| FileEntry::File { kind, tag })
+}
+
+/// Folders first, then by name.
+pub fn sort(nodes: &mut [FileNode]) {
+    nodes.sort_by(|a, b| b.is_folder().cmp(&a.is_folder()).then_with(|| natural_order(&a.name, &b.name)));
+}
 
 pub fn read_tree(folder: &Folder, tags: &HashMap<String, StatusTag>) -> Result<Vec<FileNode>> {
     // An unreadable root is an error worth showing. An unreadable subfolder is not.
@@ -47,45 +73,13 @@ fn children(folder: &Folder, directory: &Path, tags: &HashMap<String, StatusTag>
                     if depth < MAX_DEPTH { children(folder, &entry.path(), tags, depth + 1) } else { Vec::new() };
                 FileEntry::Folder { children }
             } else {
-                FileEntry::File { kind: DocumentKind::detect(&name)?, tag: tags.get(&path).copied() }
+                file_entry(&path, tags)
             };
             Some(FileNode { name, path, entry })
         })
         .collect();
-    nodes.sort_by(|a, b| a.kind().is_some().cmp(&b.kind().is_some()).then_with(|| natural_order(&a.name, &b.name)));
+    sort(&mut nodes);
     nodes
-}
-
-/// "Lecture 2" comes before "Lecture 10".
-fn natural_order(a: &str, b: &str) -> Ordering {
-    let (mut a, mut b) = (a.chars().peekable(), b.chars().peekable());
-    loop {
-        match (a.peek().copied(), b.peek().copied()) {
-            (Some(x), Some(y)) if x.is_ascii_digit() && y.is_ascii_digit() => {
-                let number = |chars: &mut std::iter::Peekable<std::str::Chars<'_>>| {
-                    let mut value: u128 = 0;
-                    while let Some(digit) = chars.peek().and_then(|c| c.to_digit(10)) {
-                        value = value.saturating_mul(10).saturating_add(digit.into());
-                        chars.next();
-                    }
-                    value
-                };
-                let order = number(&mut a).cmp(&number(&mut b));
-                if order.is_ne() {
-                    return order;
-                }
-            }
-            (Some(x), Some(y)) => {
-                let order = x.to_lowercase().cmp(y.to_lowercase());
-                if order.is_ne() {
-                    return order;
-                }
-                a.next();
-                b.next();
-            }
-            (x, y) => return x.is_some().cmp(&y.is_some()),
-        }
-    }
 }
 
 #[cfg(test)]
@@ -103,7 +97,8 @@ mod tests {
         let tags = HashMap::from([("lecture 2.pdf".to_owned(), StatusTag::Done)]);
         let tree = read_tree(&folder, &tags).unwrap();
         let names: Vec<_> = tree.iter().map(|node| node.name.as_str()).collect();
-        assert_eq!(names, ["zeta", "lecture 2.pdf", "Lecture 10.pdf"]);
+        assert_eq!(names, ["zeta", "lecture 2.pdf", "Lecture 10.pdf", "program.exe"]);
+        assert_eq!(tree[3].entry, FileEntry::Other { tag: None });
         assert_eq!(tree[1].entry, FileEntry::File { kind: DocumentKind::Pdf, tag: Some(StatusTag::Done) });
         assert_eq!(file_paths(&folder).unwrap()[0].0, "zeta/deep.md");
     }

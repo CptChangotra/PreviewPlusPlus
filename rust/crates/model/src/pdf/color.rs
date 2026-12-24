@@ -15,6 +15,8 @@ pub enum InkColor {
 
 impl InkColor {
     pub const ALL: [Self; 5] = [Self::Yellow, Self::Green, Self::Blue, Self::Pink, Self::Black];
+    /// The colours of the tools (Swift: PDFHighlightColor). Black is for text boxes.
+    pub const TOOLS: [Self; 4] = [Self::Yellow, Self::Green, Self::Blue, Self::Pink];
 
     pub const fn label(self) -> &'static str {
         match self {
@@ -24,6 +26,12 @@ impl InkColor {
             Self::Pink => "Pink",
             Self::Black => "Black",
         }
+    }
+
+    /// The next colour of the tools, or the one before.
+    pub fn step(self, by: isize) -> Self {
+        let index = Self::TOOLS.iter().position(|color| *color == self).unwrap_or_default() as isize;
+        Self::TOOLS[(index + by).rem_euclid(Self::TOOLS.len() as isize) as usize]
     }
 
     /// The colour itself, 0 to 1. Highlights are drawn through a multiply blend.
@@ -52,6 +60,12 @@ impl InkColor {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_colours_go_around() {
+        assert_eq!(InkColor::Pink.step(1), InkColor::Yellow);
+        assert_eq!(InkColor::Yellow.step(-1), InkColor::Pink);
+    }
 
     #[test]
     fn nearest_colour_recovers_the_palette() {

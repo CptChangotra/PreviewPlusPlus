@@ -1,0 +1,435 @@
+/* The controls for the look of text boxes, beside a page and in the settings.
+   Swift: TextBoxInspector.swift, TextBoxSettingsView.swift. */
+
+.box-panel {
+  position: absolute;
+  z-index: 7;
+  top: 42px;
+  right: 8px;
+  display: flex;
+  flex-direction: column;
+  width: 278px;
+  max-height: calc(100% - 90px);
+  padding: 10px;
+  border: 0.5px solid color-mix(in srgb, var(--ink-full) 12%, transparent);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--island) 88%, transparent);
+  box-shadow: 0 4px 16px rgb(0 0 0 / 12%);
+  font-size: 11px;
+  backdrop-filter: blur(24px) saturate(1.5);
+}
+
+.box-panel > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 20px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--separator);
+}
+
+.box-panel h2 {
+  font-size: 10.5px;
+  font-weight: 600;
+}
+
+.box-panel .box-format {
+  max-height: 480px;
+  overflow: auto;
+  padding: 16px 8px 8px;
+}
+
+.box-format {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 10px;
+  font-size: 11px;
+}
+
+/* As many as fit beside each other, in the wide window of the settings. */
+.form-rows > .box-format {
+  padding: 12px;
+}
+
+.box-format hr {
+  width: 100%;
+  height: 1px;
+  margin: 0;
+  border: 0;
+  background: var(--separator);
+}
+
+.box-format button,
+.box-panel > header button {
+  flex: none;
+  min-height: 0;
+  padding: 3px 8px;
+  border-radius: 5px;
+  font-size: 11px;
+}
+
+.box-format button.plain {
+  align-self: start;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--system-accent);
+  font-size: 10px;
+}
+
+.format-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.format-row > span:first-child,
+.palette-head > span {
+  flex: 1;
+  color: var(--muted);
+  font-size: 10.5px;
+}
+
+.format-row > input[type="text"] {
+  flex: 1;
+  min-width: 0;
+  height: 22px;
+  padding: 0 6px;
+  border-radius: 5px;
+  font-size: 11px;
+}
+
+.format-row > .format-size {
+  flex: none;
+  width: 54px;
+  text-align: center;
+}
+
+.box-format .format-choice {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  padding: 5px 8px;
+  border: 0.75px solid color-mix(in srgb, var(--ink-full) 18%, transparent);
+  border-radius: 6px;
+  background: var(--field);
+  font-size: 12px;
+  text-align: start;
+}
+
+.format-choice > span {
+  flex: 1;
+  overflow: hidden;
+  /* Fonts bring line heights of their own. */
+  line-height: 16px !important;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.format-choice > .icon {
+  color: var(--muted);
+}
+
+.box-format .format-button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  width: 28px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  background: var(--field);
+  box-shadow: inset 0 0 0 0.75px color-mix(in srgb, var(--ink-full) 18%, transparent);
+  color: var(--ink);
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+}
+
+.box-format .format-button.active {
+  background: color-mix(in srgb, var(--tint) 22%, var(--field));
+  box-shadow: inset 0 0 0 1.5px var(--tint);
+}
+
+.box-format .format-button:disabled {
+  opacity: 0.4;
+}
+
+.box-format .stepper {
+  width: 22px;
+  touch-action: none;
+}
+
+.box-format .format-border {
+  width: auto;
+  min-width: 56px;
+  padding: 0 6px;
+}
+
+.box-format .format-dashed {
+  align-self: start;
+  width: auto;
+  padding: 0 8px;
+}
+
+.format-warning {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: -6px;
+  color: rgb(230 126 0);
+  font-size: 10px;
+}
+
+.format-notice {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--ink-full) 6%, transparent);
+  color: var(--muted);
+  font-size: 10px;
+}
+
+.format-notice span {
+  flex: 1;
+}
+
+.box-format .format-notice button {
+  padding: 0;
+  border: 0;
+  background: none;
+}
+
+.palette-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: -5px;
+}
+
+.swatches {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, 23px);
+  gap: 6px;
+  margin-bottom: -5px;
+}
+
+.box-format .swatch {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 23px;
+  height: 23px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: var(--mark);
+}
+
+.swatch::before {
+  position: absolute;
+  inset: 2.5px;
+  border: 0.6px solid color-mix(in srgb, var(--ink-full) 25%, transparent);
+  border-radius: 50%;
+  background: var(--swatch);
+  content: "";
+}
+
+.swatch.none::before {
+  border: 1px solid var(--muted);
+  background: linear-gradient(to bottom right, transparent calc(50% - 0.75px), var(--muted) 0 calc(50% + 0.75px), transparent 0);
+}
+
+.swatch.active {
+  box-shadow: inset 0 0 0 2px var(--tint);
+}
+
+.swatch .icon {
+  position: relative;
+  width: 9px;
+  height: 9px;
+  stroke-width: 4;
+}
+
+/* The list of fonts. */
+.font-popup {
+  display: grid;
+  gap: 6px;
+  padding: 10px;
+}
+
+.font-popup input {
+  width: 100%;
+  height: 24px;
+  padding: 0 7px;
+  font-size: 12px;
+}
+
+.font-list {
+  width: 240px;
+  height: 260px;
+  overflow: auto;
+}
+
+.font-list > div {
+  position: relative;
+}
+
+.font-list h4,
+.font-list button {
+  position: absolute;
+  right: 0;
+  left: 0;
+  height: 22px;
+  padding: 0 6px;
+  line-height: 22px;
+}
+
+.font-list h4 {
+  margin: 0;
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 600;
+}
+
+.font-list button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  font-size: 12px;
+  text-align: start;
+}
+
+.font-list button:hover {
+  background: var(--fill);
+}
+
+.font-list button.active {
+  background: color-mix(in srgb, var(--tint) 14%, transparent);
+}
+
+.font-list i {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 12px;
+}
+
+.font-list button > span {
+  overflow: hidden;
+  line-height: 22px !important;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.color-panel {
+  display: grid;
+  gap: 8px;
+  padding: 10px 12px;
+  font-size: 11.5px;
+}
+
+.color-panel label {
+  display: grid;
+  grid-template-columns: 50px 130px 38px;
+  align-items: center;
+  gap: 8px;
+}
+
+.color-panel input[type="color"] {
+  grid-column: 2 / -1;
+  width: 100%;
+  height: 26px;
+  padding: 2px;
+}
+
+.color-panel output {
+  color: var(--muted);
+  text-align: end;
+}
+
+/* "Text Box Defaults…" lies above the settings. */
+.dialog.text-box-defaults {
+  width: min(520px, 100%);
+  height: 400px;
+  padding: 16px 0 12px;
+}
+
+.text-box-defaults .settings-page {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+
+.text-box-defaults .dialog-buttons {
+  justify-content: center;
+}
+
+/* The pad for a signature. */
+.dialog.signature {
+  width: 400px;
+}
+
+.signature-pad {
+  position: relative;
+  display: grid;
+  place-items: center;
+  max-width: 100%;
+  overflow: hidden;
+  border-radius: 10px;
+  background: #ffffff;
+  box-shadow: inset 0 0 0 1px rgb(0 0 0 / 14%);
+  color: rgb(0 0 0 / 40%);
+  font-size: 12px;
+}
+
+.signature-pad canvas,
+.signature-pad img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.signature-pad img {
+  padding: 14px;
+  object-fit: contain;
+}
+
+.signature-pad canvas {
+  cursor: crosshair;
+  touch-action: none;
+}
+
+.signature .dialog-buttons span {
+  flex: 1;
+}
+
+.signature .problem {
+  color: var(--danger);
+  font-size: 11px;
+}
+
+/* Fonts and colours of rich text. */
+.rich-panel .font-list {
+  height: 220px;
+}
+
+.rich-sizes {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 4px;
+}
+
+.box-format .rich-sizes .format-button {
+  width: auto;
+}

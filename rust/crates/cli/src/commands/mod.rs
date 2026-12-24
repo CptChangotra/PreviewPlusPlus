@@ -1,10 +1,10 @@
 //! One file per command.
 
 pub mod annotations;
+pub mod glance;
 pub mod list;
 pub mod new;
 pub mod ocr;
-pub mod open;
 pub mod read;
 pub mod serve;
 

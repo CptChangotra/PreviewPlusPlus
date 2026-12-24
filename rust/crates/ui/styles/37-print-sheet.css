@@ -1,0 +1,210 @@
+/* "Print Markdown": options at the left, pages at the right (Swift: MarkdownPrintSheetView.swift). */
+
+.dialog.print-dialog {
+  gap: 0;
+  width: min(1040px, 100%);
+  height: min(760px, 100%);
+  padding: 0;
+  overflow: hidden;
+}
+
+.print-halves {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+
+.print-options {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: start;
+  gap: 16px;
+  overflow: auto;
+  width: 316px;
+  padding: 18px;
+  border-inline-end: 1px solid var(--hairline);
+  font-size: 13px;
+}
+
+.print-options h2 {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 650;
+}
+
+.print-options section {
+  display: grid;
+  gap: 8px;
+  width: 100%;
+}
+
+.print-options h3 {
+  margin: 0;
+  color: var(--muted);
+  font-size: 10.5px;
+  font-weight: 650;
+}
+
+.dialog .print-options :is(label:not(.check-line, .print-margins label, .print-scale), .print-row) {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.print-options select {
+  padding: 2px 6px;
+  background: var(--field);
+}
+
+.print-options .segmented {
+  flex: 1;
+}
+
+.print-options .print-margins {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px 8px;
+}
+
+.print-margins span,
+.print-scale span {
+  color: var(--muted);
+  font-size: 10.5px;
+}
+
+.dialog .print-options .print-scale {
+  display: grid;
+  grid-template-columns: 1fr auto;
+}
+
+.print-scale input {
+  grid-column: 1 / -1;
+}
+
+.print-options input:is([type="text"], [type="number"]) {
+  width: 100%;
+}
+
+.print-preview {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  background: color-mix(in srgb, var(--ink-full) 12%, var(--canvas));
+}
+
+.preview-area {
+  overflow: auto;
+  height: 100%;
+  outline: none;
+}
+
+.preview-sheets {
+  display: grid;
+  justify-content: center;
+  gap: 12px;
+  padding: 14px 0;
+}
+
+.preview-sheet {
+  overflow: hidden;
+  width: var(--width);
+  height: var(--height);
+  box-shadow: 0 1px 6px rgb(0 0 0 / 28%);
+}
+
+.preview-sheet > .print-paper {
+  transform: scale(var(--scale));
+  transform-origin: top left;
+}
+
+.preview-count,
+.preview-progress {
+  position: absolute;
+  border-radius: 999px;
+  background: var(--pill);
+  box-shadow: var(--pill-shadow);
+  backdrop-filter: blur(18px) saturate(1.5);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 500;
+}
+
+.preview-count {
+  top: 12px;
+  right: 18px;
+  padding: 5px 10px;
+}
+
+.preview-progress {
+  bottom: 16px;
+  left: 50%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 14px;
+  white-space: nowrap;
+  translate: -50%;
+}
+
+.preview-progress progress {
+  width: 140px;
+  height: 5px;
+}
+
+.preview-empty {
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 8px;
+  height: 100%;
+  color: var(--muted);
+}
+
+.preview-empty .icon {
+  width: 40px;
+  height: 40px;
+}
+
+.preview-empty :is(h2, p) {
+  margin: 0;
+}
+
+.print-dialog footer {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 18px;
+  border-top: 1px solid var(--hairline);
+}
+
+.print-dialog footer p {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  overflow: hidden;
+  margin: 0;
+  color: var(--danger);
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.print-dialog .dialog-buttons {
+  margin-inline-start: auto;
+}
+
+/* "Save As" */
+.dialog.save-as label {
+  grid-template-columns: 66px 1fr;
+  align-items: center;
+}
+
+.dialog.save-as label span {
+  text-align: end;
+}
+
+.dialog.save-as form {
+  display: grid;
+  gap: 12px;
+}

@@ -1,6 +1,6 @@
 //! PDFs.
 
-use super::{At, Shared, in_project};
+use super::{At, Shared, in_project, notes::pattern};
 use crate::{documents::Direction, error::Result};
 use axum::{
     Json,
@@ -8,13 +8,13 @@ use axum::{
     http::header,
     response::IntoResponse,
 };
-use library::LibraryError;
 use model::{
     document::FileVersion,
-    file::{FileOperationResult, file_stem, parent_of},
-    pdf::{Annotation, PageLink, PageMatch, PdfEditRequest, PdfInfo, RedactionRequest, TextLine},
+    file::FileOperationResult,
+    pdf::{Annotation, ExportRequest, PageLink, PageMatches, PdfEditRequest, PdfInfo, TextLine},
+    search::FindOptions,
 };
-use pdf::RenderOptions;
+use pdf::{PageImage, RenderOptions};
 use serde::Deserialize;
 use uuid::Uuid;
 
@@ -39,6 +39,8 @@ pub struct Picture {
     dark: bool,
     /// Names the content the address stands for, which makes the answer cacheable for good.
     version: Option<String>,
+    /// Annotations to leave out, one per line.
+    without: Option<String>,
 }
 
 pub async fn page(
@@ -49,10 +51,41 @@ pub async fn page(
     in_project(app, id, move |app, project| {
         let open = app.documents.pdf(project, &picture.path)?;
         let options = RenderOptions { scale: picture.scale, dark: picture.dark };
-        let png = open.file.render(picture.page, options)?.to_png();
-        let is_current = picture.version.is_some_and(|version| version == open.version.0);
-        let caching = if is_current { "private, max-age=31536000, immutable" } else { "no-cache" };
-        Ok(([(header::CONTENT_TYPE, "image/png"), (header::CACHE_CONTROL, caching)], png))
+        let image = match picture.without {
+            Some(missing) => {
+                let missing = missing.split('\n').map(str::to_owned).collect();
+                app.documents.without(&open, missing)?.render(picture.page, options)?
+            }
+            None => open.file.render(picture.page, options)?,
+        };
+        Ok(png(&image, picture.version.as_deref() == Some(open.version.0.as_str())))
+    })
+    .await
+}
+
+/// `is_current` means that the address says which version of the file it is about.
+fn png(image: &PageImage, is_current: bool) -> impl IntoResponse + use<> {
+    let caching = if is_current { "private, max-age=31536000, immutable" } else { "no-cache" };
+    ([(header::CONTENT_TYPE, "image/png"), (header::CACHE_CONTROL, caching)], image.to_png())
+}
+
+#[derive(Deserialize)]
+pub struct AtAnnotation {
+    path: String,
+    id: String,
+    version: Option<String>,
+}
+
+/// The whole picture of a picture annotation, however it is turned and cropped.
+pub async fn picture(
+    State(app): Shared,
+    Path(id): Path<Uuid>,
+    Query(at): Query<AtAnnotation>,
+) -> Result<impl IntoResponse> {
+    in_project(app, id, move |app, project| {
+        let open = app.documents.pdf(project, &at.path)?;
+        let image = open.file.annotation_picture(&at.id)?;
+        Ok(png(&image, at.version.as_deref() == Some(open.version.0.as_str())))
     })
     .await
 }
@@ -60,33 +93,54 @@ pub async fn page(
 pub async fn text(State(app): Shared, Path(id): Path<Uuid>, Query(at): Query<AtPage>) -> Result<Json<Vec<TextLine>>> {
     in_project(app, id, move |app, project| {
         let open = app.documents.pdf(project, &at.path)?;
-        let lines = open.file.text(at.page)?;
-        if lines.is_empty() {
-            return Ok(Json(app.documents.recognized.load(&open.version, at.page).unwrap_or_default()));
-        }
-        Ok(Json(lines))
+        Ok(Json(app.documents.known_text(&open, at.page)?.unwrap_or_default()))
     })
     .await
 }
 
-pub async fn links(State(app): Shared, Path(id): Path<Uuid>, Query(at): Query<AtPage>) -> Result<Json<Vec<PageLink>>> {
-    in_project(app, id, move |app, project| Ok(Json(app.documents.pdf(project, &at.path)?.file.links(at.page)?))).await
+pub async fn links(State(app): Shared, Path(id): Path<Uuid>, Query(at): Query<At>) -> Result<Json<Vec<PageLink>>> {
+    in_project(app, id, move |app, project| Ok(Json(app.documents.pdf(project, &at.path)?.file.links()?))).await
 }
 
 #[derive(Deserialize)]
 pub struct Find {
     path: String,
     query: String,
+    #[serde(default)]
+    match_case: bool,
+    #[serde(default)]
+    whole_word: bool,
+    #[serde(default)]
+    regex: bool,
+    #[serde(default)]
+    relaxed: bool,
+    /// Only this scanned page, whose text is recognised first.
+    scan: Option<usize>,
 }
 
-pub async fn search(
-    State(app): Shared,
-    Path(id): Path<Uuid>,
-    Query(find): Query<Find>,
-) -> Result<Json<Vec<PageMatch>>> {
+pub async fn search(State(app): Shared, Path(id): Path<Uuid>, Query(find): Query<Find>) -> Result<Json<PageMatches>> {
     in_project(app, id, move |app, project| {
-        let open = app.documents.pdf(project, &find.path)?;
-        Ok(Json(open.file.search(&find.query, MAX_MATCHES)))
+        let Find { path, query, match_case, whole_word, regex, relaxed, scan } = find;
+        let options = FindOptions { match_case, whole_word, regex, relaxed };
+        let mut found = PageMatches::default();
+        let Some(pattern) = pattern(&query, options)? else { return Ok(Json(found)) };
+        if let Some(page) = scan {
+            let lines = app.documents.recognize(project, &path, page)?;
+            found.matches = pdf::find(&lines, page, &pattern);
+            return Ok(Json(found));
+        }
+        let open = app.documents.pdf(project, &path)?;
+        for page in 0..open.file.page_count() {
+            match app.documents.known_text(&open, page)? {
+                Some(lines) => found.matches.extend(pdf::find(&lines, page, &pattern)),
+                None => found.scans.push(page),
+            }
+            if found.matches.len() >= MAX_MATCHES {
+                break;
+            }
+        }
+        found.matches.truncate(MAX_MATCHES);
+        Ok(Json(found))
     })
     .await
 }
@@ -130,24 +184,17 @@ async fn step(
         .await
 }
 
-/// Writes a redacted copy beside the original, which stays as it is.
-pub async fn redact(
+/// Writes a new file made from a PDF, which itself stays as it is.
+pub async fn export(
     State(app): Shared,
     Path(id): Path<Uuid>,
     Query(at): Query<At>,
-    Json(request): Json<RedactionRequest>,
+    Json(request): Json<ExportRequest>,
 ) -> Result<Json<FileOperationResult>> {
     in_project(app, id, move |app, project| {
-        let open = app.documents.pdf(project, &at.path)?;
-        // Marks placed on an older version might no longer cover what they were meant to.
-        if open.version != request.base {
-            return Err(LibraryError::Conflict.into());
-        }
-        let copy = pdf::redact::export(&open.file, &request.marks)?;
-        let name = format!("{} (redacted).pdf", file_stem(&at.path));
-        let path = library::write_new(&project.folder, parent_of(&at.path), &name, &copy)?;
+        let path = app.documents.export(project, &at.path, &request)?;
         project.touch();
-        Ok(Json(FileOperationResult { path: Some(path) }))
+        Ok(Json(FileOperationResult { path: Some(path), trashed: None }))
     })
     .await
 }

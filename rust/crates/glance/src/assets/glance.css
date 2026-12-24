@@ -1,0 +1,79 @@
+/* A preview scrolls as a whole, and has no app around it. */
+
+html,
+body {
+  height: auto;
+  overflow: visible;
+}
+
+body {
+  display: block;
+  background: var(--sheet);
+}
+
+body.note {
+  --note-font: var(--sans);
+  --text-size: 16px;
+  --readable-width: 700px;
+  --pills-height: 0px;
+}
+
+.note-page {
+  padding-bottom: 48px;
+}
+
+.rendered .blocked {
+  color: var(--quiet);
+}
+
+.preview-end {
+  color: var(--quiet);
+}
+
+/* Links have nowhere to go, except inside the note. */
+.rendered a:not([href]) {
+  cursor: text;
+}
+
+body.book {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+}
+
+body.book > header {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 20px;
+  padding: 20px 24px;
+  border-bottom: 1px solid var(--separator);
+}
+
+body.book .cover {
+  max-width: 150px;
+  max-height: 150px;
+}
+
+body.book h1 {
+  display: -webkit-box;
+  overflow: hidden;
+  font-size: 22px;
+  font-weight: 700;
+  line-height: 1.25;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+
+body.book header p {
+  margin-top: 4px;
+  color: var(--muted);
+  font-size: 14px;
+}
+
+body.book > iframe {
+  flex: 1;
+  width: 100%;
+  min-height: 0;
+  border: 0;
+}

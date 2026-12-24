@@ -1,0 +1,168 @@
+/* A window without a frame from the system, and one that fills the screen.
+   Swift: WindowChromeConfigurator.swift, WorkspaceWindowView+FullScreen.swift. */
+
+/* The page is all there is to see of the window, so its corners are the window's. */
+:root[data-rounded] body {
+  overflow: hidden;
+  border-radius: 14px;
+}
+
+.window-buttons {
+  display: flex;
+  flex: none;
+  gap: 8px;
+  padding: 0 6px 0 8px;
+}
+
+.window-buttons button {
+  display: grid;
+  width: 12px;
+  height: 12px;
+  padding: 0;
+  place-items: center;
+  border: 0.5px solid rgb(0 0 0 / 14%);
+  border-radius: 50%;
+}
+
+.window-buttons .close {
+  background: rgb(255 95 87);
+}
+
+.window-buttons .minimize {
+  background: rgb(254 188 46);
+}
+
+.window-buttons .zoom {
+  background: rgb(40 200 64);
+}
+
+.window-buttons.unfocused:not(:hover) button {
+  background: var(--faint);
+}
+
+/* The signs show up together, for as long as the pointer is near. */
+.window-buttons svg {
+  width: 11px;
+  height: 11px;
+  fill: none;
+  stroke: rgb(0 0 0 / 60%);
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 1.2;
+  opacity: 0;
+}
+
+.window-buttons:is(:hover, :focus-within) svg {
+  opacity: 1;
+}
+
+.new-group {
+  display: none;
+}
+
+:is(.tabs, .full-bar):is(:hover, :focus-within) .new-group {
+  display: grid;
+}
+
+/* Nothing but the document. */
+.window.full {
+  --pills-height: 0px;
+
+  padding: 0;
+}
+
+.window.full .middle {
+  border: 0;
+  border-radius: 0;
+}
+
+.window.full .bottom-terminal {
+  margin: 0 var(--gap) var(--gap);
+}
+
+.window.full .island.hovering {
+  top: calc(var(--header) + var(--gap));
+}
+
+.window.full .edge {
+  top: var(--header);
+}
+
+.window.full .box-panel {
+  top: calc(var(--header) + 12px);
+}
+
+.full-screen-navigation {
+  position: absolute;
+  z-index: 30;
+  inset: 0 0 auto;
+  pointer-events: none;
+}
+
+.full-screen-navigation > * {
+  pointer-events: auto;
+}
+
+.full-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: var(--header);
+  padding: 0 10px 0 8px;
+  border-bottom: 1px solid var(--tab-outline);
+  background: color-mix(in srgb, var(--tab-track) 80%, transparent);
+  backdrop-filter: blur(24px) saturate(1.5);
+}
+
+.full-bar .tab-adders {
+  height: 100%;
+  padding: 0;
+}
+
+.full-controls {
+  display: flex;
+  gap: 8px;
+}
+
+.full-tabs.island {
+  width: 248px;
+  max-height: calc(100vh - var(--header) - var(--gap));
+  margin-inline-start: 8px;
+  border-radius: 12px;
+  box-shadow: 2px 6px 14px rgb(0 0 0 / 20%);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .full-screen-navigation {
+    animation: bar-arrives 0.22s ease-in-out;
+  }
+
+  .island.hovering.left {
+    animation: island-from-left 0.16s ease-out;
+  }
+
+  .island.hovering.right {
+    animation: island-from-right 0.16s ease-out;
+  }
+}
+
+@keyframes bar-arrives {
+  from {
+    opacity: 0;
+    transform: translateY(-8px);
+  }
+}
+
+@keyframes island-from-left {
+  from {
+    opacity: 0;
+    transform: translateX(-100%);
+  }
+}
+
+@keyframes island-from-right {
+  from {
+    opacity: 0;
+    transform: translateX(100%);
+  }
+}

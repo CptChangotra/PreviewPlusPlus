@@ -138,6 +138,15 @@ mod tests {
     }
 
     #[test]
+    fn the_graph_knows_notes_that_are_still_missing() {
+        let (_temp, _folder, index) =
+            workspace(&[("a.md", "[[b]] [[Later#Idea]] ![[gone.png]] [site](https://example.com)"), ("b.md", "[[a]]")]);
+        let graph = index.graph();
+        assert_eq!(graph.edges, [(0, 1)]);
+        assert_eq!(graph.missing, [(0, "Later".to_owned())]);
+    }
+
+    #[test]
     fn tags_ignore_case_and_include_nested_ones() {
         let (_temp, _folder, index) = workspace(&[("a.md", "#Exam and #exam\n#exam/ss26\n#example")]);
         assert_eq!(index.tagged("exam").iter().map(|m| m.line).collect::<Vec<_>>(), [0, 1]);

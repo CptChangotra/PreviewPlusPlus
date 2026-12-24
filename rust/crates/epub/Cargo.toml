@@ -8,8 +8,10 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+base64.workspace = true
+find.workspace = true
 model.workspace = true
-percent-encoding = "2"
+percent-encoding.workspace = true
 quick-xml.workspace = true
 thiserror.workspace = true
 zip.workspace = true

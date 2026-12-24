@@ -4,15 +4,25 @@
 //! the API is a compile error on whichever side has not caught up.
 
 pub mod app;
+pub mod ask;
+pub mod book;
+pub mod citation;
 pub mod document;
-pub mod epub;
 pub mod event;
 pub mod file;
+pub mod floating;
+pub mod font;
 pub mod link;
 pub mod markdown;
+pub mod name;
 pub mod pdf;
+pub mod print;
+pub mod quick_open;
+pub mod recent;
 pub mod search;
 pub mod session;
 pub mod settings;
+pub mod terminal;
 pub mod update;
+pub mod window;
 pub mod workspace;

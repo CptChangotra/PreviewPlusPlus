@@ -1,9 +1,9 @@
 //! PDF dictionaries to [`Annotation`]s.
 
-use super::{PICTURE_KEY, all_numbers, entries, id_of, numbers};
+use super::{all_numbers, entries, id_of, numbers, picture, text_style};
 use crate::{Result, space::PageSpace};
 use lopdf::{Dictionary, Document, Object, decode_text_string};
-use model::pdf::{Annotation, AnnotationShape, Figure, InkColor, MarkupStyle, Point, Rect};
+use model::pdf::{Annotation, AnnotationShape, Figure, InkColor, MarkupStyle, Point, Rect, TextBoxStyle};
 
 pub fn read_all(document: &Document, spaces: &[PageSpace]) -> Result<Vec<Annotation>> {
     let mut found = Vec::new();
@@ -36,24 +36,28 @@ impl Reader<'_> {
             b"Underline" | b"Squiggly" => self.markup(MarkupStyle::Underline),
             b"StrikeOut" => self.markup(MarkupStyle::Strikethrough),
             b"Text" => Some(AnnotationShape::Note { at: Point { x: bounds.x, y: bounds.y }, text: self.contents() }),
-            b"FreeText" => Some(AnnotationShape::TextBox {
-                rect: bounds,
-                text: self.contents(),
-                font_size: self.default_appearance().0,
-            }),
+            b"FreeText" => {
+                let style = text_style::read(self.document, self.dict);
+                Some(AnnotationShape::TextBox { rect: bounds, text: self.contents(), style })
+            }
             b"Ink" => self.ink(),
             b"Square" => self.boxed_figure(Figure::Rectangle, bounds),
             b"Circle" => self.boxed_figure(Figure::Ellipse, bounds),
             b"Line" => self.line(),
-            b"Stamp" if self.dict.has(PICTURE_KEY) => Some(AnnotationShape::Picture { rect: bounds, png: None }),
+            b"Stamp" if picture::is_ours(self.dict) => {
+                let place = picture::placement(self.document, self.dict, self.space, bounds);
+                Some(AnnotationShape::Picture { place, png: None })
+            }
             _ => None,
         };
         let shape = shape.unwrap_or_else(|| AnnotationShape::Other {
             name: String::from_utf8_lossy(kind).into_owned(),
             text: self.contents(),
         });
-        let color = match kind {
-            b"FreeText" => self.default_appearance().1,
+        let color = match &shape {
+            AnnotationShape::TextBox { style: TextBoxStyle { color, .. }, .. } => {
+                InkColor::nearest([color.r, color.g, color.b].map(|part| part as f32))
+            }
             _ => self.color(),
         };
         Some((bounds, color, shape))
@@ -74,24 +78,6 @@ impl Reader<'_> {
             Some(&[r, g, b]) => InkColor::nearest([r as f32, g as f32, b as f32]),
             _ => InkColor::default(),
         }
-    }
-
-    /// Font size and colour of a text box, from its `/F 12 Tf 0 0 0 rg` string.
-    fn default_appearance(&self) -> (f64, InkColor) {
-        let raw = self.dict.get_deref(b"DA", self.document).ok().and_then(|da| da.as_str().ok()).unwrap_or_default();
-        let raw = String::from_utf8_lossy(raw);
-        let parts: Vec<&str> = raw.split_whitespace().collect();
-        let before = |operator: &str, back: usize| -> Option<f32> {
-            let at = parts.iter().position(|part| *part == operator)?;
-            parts.get(at.checked_sub(back)?)?.parse().ok()
-        };
-        let size = before("Tf", 1).filter(|size| *size > 0.0).unwrap_or(12.0);
-        let rgb = (before("rg", 3), before("rg", 2), before("rg", 1));
-        let color = match rgb {
-            (Some(r), Some(g), Some(b)) => InkColor::nearest([r, g, b]),
-            _ => InkColor::Black,
-        };
-        (size.into(), color)
     }
 
     fn markup(&self, style: MarkupStyle) -> Option<AnnotationShape> {

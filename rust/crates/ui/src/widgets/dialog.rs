@@ -1,3 +1,4 @@
+use crate::browser;
 use leptos::{ev, html, prelude::*};
 
 /// A panel above everything else. Escape and a click beside it close it.
@@ -13,9 +14,10 @@ pub fn Dialog(
     let before = StoredValue::new_local(document().active_element());
     Effect::new(move || {
         if let Some(panel) = panel.get() {
-            let first = panel.query_selector("[autofocus], input, textarea, button").ok().flatten();
+            let find = |selector| panel.query_selector(selector).ok().flatten();
+            let first = find("[autofocus]").or_else(|| find("input, textarea, button:not(:disabled)"));
             let target = first.map_or((*panel).clone(), wasm_bindgen::JsCast::unchecked_into::<web_sys::HtmlElement>);
-            request_animation_frame(move || drop(target.focus()));
+            browser::take_keyboard(target, |_| {});
         }
     });
     on_cleanup(move || {

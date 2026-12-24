@@ -22,7 +22,8 @@ pub fn run(file: &Path) -> anyhow::Result<()> {
         Some(DocumentKind::Image) => {
             // Tesseract does not read every format the app does, but it always reads PNG.
             let mut png = Vec::new();
-            let picture = image::load_from_memory(&bytes).context("The picture cannot be read")?;
+            let picture =
+                image::load_from_memory(&pictures::readable(&name, bytes)?).context("The picture cannot be read")?;
             picture.write_to(&mut Cursor::new(&mut png), image::ImageFormat::Png)?;
             vec![text(&ocr::recognize(&png, f64::from(SCALE))?)]
         }

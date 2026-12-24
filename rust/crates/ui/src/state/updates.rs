@@ -5,7 +5,7 @@ use crate::api::{self, UpdateAction};
 use leptos::{prelude::*, task::spawn_local};
 use model::{
     app::APP_NAME,
-    update::{AppUpdate, OpenAgain, Restart, UpdateStep},
+    update::{AppUpdate, UpdateStep},
 };
 
 impl App {
@@ -14,9 +14,7 @@ impl App {
         let asking = self.show("Looking for a newer version…".into(), false);
         spawn_local(async move {
             let answer = api::check_for_updates().await;
-            if let Some(asking) = asking {
-                self.dismiss(asking);
-            }
+            self.dismiss(asking);
             match answer {
                 // The strip shows it.
                 Ok(Some(_)) => {}
@@ -54,13 +52,8 @@ impl App {
 
     /// Starts the version that has been installed.
     pub fn restart(self) {
-        // The tabs of a folder come back by themselves, a file that was opened on its own does not.
-        let alone = self.workspace.get_untracked().filter(|_| untrack(|| self.is_solo()));
-        let path = self.session.with_untracked(|session| session.focused().map(|pane| pane.path.clone()));
-        let path = path.filter(|path| !path.is_empty());
-        let open = alone.zip(path).map(|(workspace, path)| OpenAgain { workspace, path });
         spawn_local(async move {
-            if let Err(error) = api::restart(&Restart { open }).await {
+            if let Err(error) = api::restart().await {
                 self.report(error);
             }
         });

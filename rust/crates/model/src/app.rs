@@ -13,6 +13,9 @@ pub const APP_ID: &str = "previewplusplus";
 pub struct Capabilities {
     /// Native file and folder dialogs exist (desktop only).
     pub native_dialogs: bool,
+    /// Shells can run here (desktop only).
+    #[serde(default)]
+    pub terminal: bool,
     /// Tesseract is installed, so scanned pages can be read.
     pub ocr: bool,
     /// The user signs in with a password, so "Sign out" makes sense.

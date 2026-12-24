@@ -1,5 +1,6 @@
 use epub::EpubFile;
-use model::search::Place;
+use find::Pattern;
+use model::{book::BookMatch, search::FindOptions};
 use std::{fs::File, io::Write};
 use zip::{ZipWriter, write::SimpleFileOptions};
 
@@ -42,7 +43,8 @@ fn reads_epub_3() {
     let titles: Vec<_> = file.book.chapters.iter().map(|c| c.title.as_str()).collect();
     assert_eq!(titles, ["First chapter", "Section 2"]);
     assert_eq!(file.chapter_text(0).unwrap(), "One\nHello big world & co");
-    assert_eq!(file.search("BIG WORLD"), [(Place::Chapter(0), "Hello big world & co".to_owned())]);
+    let pattern = Pattern::new("BIG WORLD", FindOptions::default()).unwrap().unwrap();
+    assert_eq!(file.find(&pattern, 10), [BookMatch { chapter: 0, words: "big world".into(), nth: 0 }]);
     assert!(file.file("OEBPS/none.png").is_err());
 }
 

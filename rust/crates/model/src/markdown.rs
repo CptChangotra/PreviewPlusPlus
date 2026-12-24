@@ -14,8 +14,21 @@ pub struct RenderRequest {
 pub struct RenderedNote {
     pub html: String,
     pub headings: Vec<Heading>,
+    pub links: Vec<RenderedLink>,
     pub has_math: bool,
     pub has_diagrams: bool,
+}
+
+/// A link in a note, for the list of the left island.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RenderedLink {
+    pub label: String,
+    /// As it is written in the note.
+    pub target: String,
+    /// The document it leads to. `None` for the internet and for documents that do not exist.
+    pub path: Option<String>,
+    pub anchor: Option<String>,
+    pub is_external: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

@@ -1,9 +1,8 @@
 //! Looks for newer versions once a day, and tells the windows about them.
 
-use crate::{App, error::Result};
-use library::{Folder, LibraryError};
-use model::{event::ServerEvent, update::OpenAgain};
-use std::{path::PathBuf, sync::Arc, thread, time::Duration};
+use crate::App;
+use model::event::ServerEvent;
+use std::{sync::Arc, thread, time::Duration};
 use tokio::sync::oneshot;
 
 /// The app may run for weeks, so starting it is not the only chance to look.
@@ -34,11 +33,5 @@ impl App {
     /// Lets the first window say whether the update worked. `from` is the version before it.
     pub fn say_updated(&self, from: &str) {
         self.deliver(ServerEvent::Updated { from: from.into(), to: env!("CARGO_PKG_VERSION").into() });
-    }
-
-    /// Where a document is on the disk, for the app that starts next.
-    pub(crate) fn locate_again(&self, OpenAgain { workspace, path }: &OpenAgain) -> Result<PathBuf> {
-        let workspace = self.store.workspace(*workspace)?.ok_or(LibraryError::NotFound)?;
-        Ok(Folder::open(&workspace.root)?.existing(path)?)
     }
 }

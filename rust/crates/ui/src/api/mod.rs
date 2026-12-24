@@ -3,13 +3,19 @@
 mod app;
 mod documents;
 mod files;
+mod floating;
 mod pdfs;
 mod request;
+mod signatures;
 mod updates;
+mod windows;
 
 pub use app::*;
+pub use floating::*;
 pub use request::{Result, encode};
+pub use signatures::*;
 pub use updates::*;
+pub use windows::*;
 
 use uuid::Uuid;
 

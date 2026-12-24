@@ -28,7 +28,7 @@ pub async fn run(options: Serve) -> anyhow::Result<()> {
         updater: Arc::new(Updater::new(&options.data, Install::Server)),
         data: options.data,
         access,
-        host: Arc::new(NoHost),
+        host: Arc::new(NoHost::default()),
     })?;
     let listener = TcpListener::bind((options.address, options.port))
         .await

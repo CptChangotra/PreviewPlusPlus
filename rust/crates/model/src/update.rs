@@ -1,7 +1,6 @@
 //! A newer version of the app, and how far installing it has come.
 
 use serde::{Deserialize, Serialize};
-use uuid::Uuid;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AppUpdate {
@@ -36,17 +35,4 @@ pub enum UpdateStep {
     Failed {
         problem: String,
     },
-}
-
-/// Asks the desktop app to start again.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Restart {
-    /// A document that is to be open again. Those in folders come back by themselves.
-    pub open: Option<OpenAgain>,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct OpenAgain {
-    pub workspace: Uuid,
-    pub path: String,
 }

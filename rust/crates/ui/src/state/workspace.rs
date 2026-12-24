@@ -1,13 +1,27 @@
 //! Switching between workspaces, and remembering what is open in each.
 
-use super::App;
+use super::{App, Overlay, Question, chosen::Chosen};
 use crate::{api, api::Project};
 use leptos::{prelude::*, task::spawn_local};
 use model::{
     session::{Pane, Session, ViewState},
-    workspace::{NewWorkspace, Workspace, WorkspaceColor, WorkspaceKind},
+    workspace::{NewWorkspace, Workspace, WorkspaceColor, WorkspaceKind, WorkspaceUpdate},
 };
 use uuid::Uuid;
+
+/// "Delete Workspace…"
+pub fn delete_workspace_question(app: App, workspace: &Workspace) -> Question {
+    let id = workspace.id;
+    let groups = match untrack(|| app.groups_in(id)).len() {
+        0 => String::new(),
+        1 => " This will also remove its 1 workspace group.".to_owned(),
+        count => format!(" This will also remove its {count} workspace groups."),
+    };
+    Question::new(format!("Delete workspace “{}”?", workspace.name), "Delete Workspace", move || {
+        app.remove_workspace(id)
+    })
+    .text(format!("Your files and folders on disk will not be deleted.{groups}"))
+}
 
 impl App {
     pub fn current_workspace(self) -> Option<Workspace> {
@@ -20,14 +34,11 @@ impl App {
     }
 
     pub(super) async fn enter(self, id: Uuid) {
-        if self.workspace.get_untracked() == Some(id) {
+        self.stop_countdown();
+        if self.workspace.get_untracked() == Some(id) || !self.may_move_on() {
             return;
         }
-        self.save_session_now();
-        self.saved_session.set_value(None);
-        self.session.set(Session::default());
-        self.tree.set(Vec::new());
-        self.tag.set(None);
+        self.leave_place();
         self.workspace.set(Some(id));
 
         let project = Project(id);
@@ -49,24 +60,73 @@ impl App {
         }
     }
 
-    /// Whether a file was opened without its folder.
+    /// Forgets what was open, once it is saved.
+    pub(super) fn leave_place(self) {
+        self.save_session_now();
+        self.saved_session.set_value(None);
+        self.session.set(Session::default());
+        self.tree.set(Vec::new());
+        self.draft.set(None);
+        self.chosen.set(Chosen::default());
+        self.workspace.set(None);
+    }
+
+    /// "Close Workspace": the window stays, as a Solo window.
+    pub fn close_workspace(self) {
+        if self.may_move_on() {
+            self.become_solo();
+        }
+    }
+
+    /// Whether this is a Solo window, with or without documents.
     pub fn is_solo(self) -> bool {
-        self.current_workspace().is_some_and(|workspace| workspace.kind == WorkspaceKind::Solo)
+        self.current_workspace().is_none_or(|place| place.kind == WorkspaceKind::Solo)
     }
 
     pub fn create_workspace(self, new: NewWorkspace) {
         spawn_local(self.add_workspace(new));
     }
 
-    /// Goes from a file that was opened on its own to the folder it lies in, and stays at the file.
-    pub fn open_whole_folder(self) {
-        let Some(solo) = untrack(|| self.current_workspace()) else { return };
-        let path = self.session.with_untracked(|session| session.focused().map(|pane| pane.path.clone()));
-        let folder = NewWorkspace { name: String::new(), root: solo.root, color: WorkspaceColor::default() };
+    /// "Open Workspace Folder…"
+    pub fn pick_workspace(self) {
+        if !self.capabilities.with_untracked(|capabilities| capabilities.native_dialogs) {
+            return self.show_overlay(Overlay::NewWorkspace);
+        }
         spawn_local(async move {
-            self.add_workspace(folder).await;
-            if let Some(path) = path.filter(|_| !untrack(|| self.is_solo())) {
-                self.open(&path);
+            match api::pick_folder(untrack(|| self.dialog_folder()).as_deref()).await {
+                Ok(Some(root)) => {
+                    let color = self.next_color();
+                    self.add_workspace(NewWorkspace { name: String::new(), root, color }).await;
+                }
+                Ok(None) => {}
+                Err(error) => self.report(error),
+            }
+        });
+    }
+
+    /// Neighbouring workspaces should not look alike.
+    pub fn next_color(self) -> WorkspaceColor {
+        WorkspaceColor::ALL[untrack(|| self.folder_workspaces()).len() % WorkspaceColor::ALL.len()]
+    }
+
+    /// The workspaces with a folder, in the order of their numbers.
+    pub fn folder_workspaces(self) -> Vec<Workspace> {
+        self.workspaces
+            .with(|all| all.iter().filter(|workspace| workspace.kind == WorkspaceKind::Folder).cloned().collect())
+    }
+
+    /// Changes the name, the colour or the folder. A group can also change its workspace.
+    pub fn change_workspace(self, id: Uuid, change: WorkspaceUpdate) {
+        spawn_local(async move {
+            if let Err(error) = api::update_workspace(id, &change).await {
+                return self.report(error);
+            }
+            self.refresh_workspaces().await;
+            if change.root.is_some() && self.workspace.get_untracked() == Some(id) {
+                // The tabs stay, the files are others.
+                self.save_session_now();
+                self.workspace.set(None);
+                self.enter(id).await;
             }
         });
     }
@@ -86,22 +146,22 @@ impl App {
         }
     }
 
-    /// Takes a workspace off the list. Its files stay where they are.
+    /// Takes a workspace or group off the list. Its files stay where they are.
     pub fn remove_workspace(self, id: Uuid) {
         spawn_local(async move {
             if let Err(error) = api::remove_workspace(id).await {
                 return self.report(error);
             }
-            self.workspaces.update(|all| all.retain(|workspace| workspace.id != id));
-            if self.workspace.get_untracked() == Some(id) {
+            let place = untrack(|| self.current_workspace());
+            if let Some(place) = place.filter(|place| place.id == id || place.parent == Some(id)) {
+                // There is nothing left to save the tabs for.
                 self.saved_session.set_value(None);
-                self.session.set(Session::default());
-                self.tree.set(Vec::new());
-                self.workspace.set(None);
-                if let Some(next) = self.workspaces.with_untracked(|all| all.first().map(|workspace| workspace.id)) {
-                    self.enter(next).await;
+                match place.parent.filter(|parent| *parent != id) {
+                    Some(parent) => self.enter(parent).await,
+                    None => self.become_solo(),
                 }
             }
+            self.refresh_workspaces().await;
         });
     }
 

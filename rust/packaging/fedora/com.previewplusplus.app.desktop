@@ -4,11 +4,17 @@ Name=Preview++
 GenericName=Document Reader and Notes
 Comment=Read and annotate PDFs, and write linked notes next to them
 Comment[de]=PDFs lesen und markieren, und daneben verknüpfte Notizen schreiben
-Exec=previewplusplus %F
+Exec=previewplusplus %U
 Icon=previewplusplus
 Terminal=false
 StartupNotify=true
 StartupWMClass=previewplusplus
 Categories=Office;Viewer;Education;
 Keywords=pdf;markdown;latex;epub;notes;annotate;study;
-MimeType=application/pdf;application/epub+zip;text/markdown;inode/directory;
+MimeType=application/pdf;application/epub+zip;text/markdown;text/plain;application/rtf;text/rtf;application/json;image/png;image/jpeg;image/gif;image/webp;image/svg+xml;image/bmp;image/tiff;image/heif;inode/directory;x-scheme-handler/previewplusplus;
+Actions=new-window;
+
+[Desktop Action new-window]
+Name=New Window
+Name[de]=Neues Fenster
+Exec=previewplusplus

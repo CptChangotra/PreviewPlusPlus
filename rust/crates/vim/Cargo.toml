@@ -1,0 +1,11 @@
+[package]
+name = "vim"
+description = "Vim's modes and commands on any text that can be edited"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+unicode-segmentation = "1.13"

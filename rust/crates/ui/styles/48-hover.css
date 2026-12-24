@@ -1,0 +1,134 @@
+/* The card beside a file or link below the pointer. Swift: FileHoverPreview.swift. */
+.hover-card {
+  position: fixed;
+  z-index: 60;
+  top: 0;
+  left: 0;
+  max-width: max(260px, calc(100vw - 340px));
+  border-radius: 12px;
+  background: var(--panel);
+  box-shadow: var(--shadow);
+  visibility: hidden;
+}
+
+.hover-card.placed {
+  visibility: visible;
+}
+
+.hover-card p {
+  display: grid;
+  align-content: center;
+  min-height: 46px;
+  margin: 0;
+  padding: 8px 14px;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+/* Points at the file. */
+.hover-card::before {
+  content: "";
+  position: absolute;
+  top: clamp(14px, var(--arrow, 50%), calc(100% - 14px));
+  left: -5px;
+  width: 12px;
+  height: 12px;
+  background: inherit;
+  box-shadow: -0.5px 0.5px 0 rgb(0 0 0 / 14%);
+  transform: translateY(-50%) rotate(45deg);
+}
+
+.hover-card.at-the-left::before {
+  right: -5px;
+  left: auto;
+  box-shadow: 0.5px -0.5px 0 rgb(0 0 0 / 14%);
+}
+
+.hover-card.preview {
+  width: 420px;
+  height: 330px;
+}
+
+.hover-card.preview.placed {
+  animation: hover-card 160ms cubic-bezier(0.2, 0.9, 0.25, 1);
+}
+
+@keyframes hover-card {
+  from {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hover-card.preview.placed {
+    animation: none;
+  }
+}
+
+/* Whatever is in the card scrolls, in front of the arrow. */
+.hover-card.preview > * {
+  position: relative;
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  overflow: auto;
+  border-radius: inherit;
+  background: var(--panel);
+}
+
+.hover-pages {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px;
+}
+
+.hover-pages img {
+  flex: none;
+  width: 100%;
+  box-shadow: var(--leaf-shadow);
+}
+
+.hover-picture {
+  object-fit: scale-down;
+}
+
+.hover-card .hover-note {
+  max-width: none;
+  margin: 0;
+  padding: 14px 16px;
+  font-size: 13px;
+}
+
+.hover-text {
+  margin: 0;
+  padding: 12px;
+  font-family: inherit;
+  font-size: 13px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.hover-book {
+  border: 0;
+}
+
+.hover-unknown,
+.hover-waiting {
+  display: grid;
+  gap: 6px;
+  place-content: center;
+  justify-items: center;
+  padding: 20px;
+  text-align: center;
+}
+
+.hover-unknown .icon {
+  width: 64px;
+  height: 64px;
+  color: var(--faint);
+}
+
+.hover-unknown small {
+  color: var(--muted);
+}

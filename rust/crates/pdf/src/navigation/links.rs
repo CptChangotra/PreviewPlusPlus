@@ -5,9 +5,10 @@ use crate::{annotations, space::PageSpace};
 use lopdf::{Dictionary, Document, Object, ObjectId};
 use model::pdf::{PageLink, PageLinkTarget};
 
-pub fn read(document: &Document, page: ObjectId, space: &PageSpace) -> Vec<PageLink> {
+/// The links on the page `id`, which has the number `page`.
+pub fn read(document: &Document, (page, id): (usize, ObjectId), space: &PageSpace) -> Vec<PageLink> {
     let destinations = Destinations::new(document);
-    annotations::entries(document, page)
+    annotations::entries(document, id)
         .iter()
         .filter_map(|entry| document.dereference(entry).ok()?.1.as_dict().ok())
         .filter(|link| link.get(b"Subtype").and_then(Object::as_name).is_ok_and(|kind| kind == b"Link"))
@@ -16,7 +17,7 @@ pub fn read(document: &Document, page: ObjectId, space: &PageSpace) -> Vec<PageL
             let target = web_address(document, link)
                 .map(PageLinkTarget::Url)
                 .or_else(|| destinations.page_for(link).map(PageLinkTarget::Page))?;
-            Some(PageLink { bounds, target })
+            Some(PageLink { page, bounds, target })
         })
         .collect()
 }

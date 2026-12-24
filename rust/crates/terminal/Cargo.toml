@@ -1,0 +1,12 @@
+[package]
+name = "terminal"
+description = "The screen of an xterm-compatible terminal, without a process or a way to draw it"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+bitflags = "2"
+unicode-width = "0.2"

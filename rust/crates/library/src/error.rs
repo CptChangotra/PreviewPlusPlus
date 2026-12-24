@@ -18,6 +18,8 @@ pub enum LibraryError {
     IntoItself,
     #[error("The file is not text.")]
     NotText,
+    #[error("The file is damaged, or it is not rich text.")]
+    NotRichText,
     #[error("It could not be moved to the trash: {0}")]
     Trash(#[from] trash::Error),
     #[error("Permission denied. Check who owns the folder.")]

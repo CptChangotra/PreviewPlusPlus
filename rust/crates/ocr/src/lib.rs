@@ -36,9 +36,18 @@ pub fn is_available() -> bool {
 /// Recognises text in an encoded image. `scale` is its pixels per point, so that
 /// results come back in the page's own coordinates.
 pub fn recognize(image: &[u8], scale: f64) -> Result<Vec<TextLine>, OcrError> {
+    read(image, scale, 72.0 * scale)
+}
+
+/// Recognises text in a picture of any size. The places are counted in its pixels.
+pub fn recognize_picture(image: &[u8]) -> Result<Vec<TextLine>, OcrError> {
+    read(image, 1.0, 300.0)
+}
+
+fn read(image: &[u8], scale: f64, dpi: f64) -> Result<Vec<TextLine>, OcrError> {
     let languages = LANGUAGES.as_deref().ok_or(OcrError::NotInstalled)?;
     let mut child = Command::new("tesseract")
-        .args(["stdin", "stdout", "-l", languages, "--dpi", &format!("{:.0}", 72.0 * scale), "tsv"])
+        .args(["stdin", "stdout", "-l", languages, "--dpi", &format!("{dpi:.0}"), "tsv"])
         // Pages are already processed in parallel.
         .env("OMP_THREAD_LIMIT", "1")
         .stdin(Stdio::piped())

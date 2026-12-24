@@ -1,0 +1,163 @@
+/* What the window itself draws on a page: marks, new annotations, frames and handles.
+   Swift: PDFPageOverlayView.swift, InteractivePDFView+PointerPreview.swift. */
+
+/* Darkens light pages and lightens dark ones, so that the words stay readable. */
+.page-overlay.marker {
+  mix-blend-mode: multiply;
+}
+
+.page.dark .page-overlay.marker {
+  mix-blend-mode: screen;
+}
+
+.selected-words {
+  fill: color-mix(in srgb, var(--tint) 42%, transparent);
+}
+
+.match {
+  fill: rgb(255 204 0 / 35%);
+}
+
+.match.current {
+  fill: rgb(255 149 0 / 35%);
+}
+
+.drawn-line {
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.drawn-line.sharp {
+  stroke-linejoin: miter;
+}
+
+.drawn-line.doomed {
+  stroke: rgb(255 59 48 / 55%);
+}
+
+.redaction {
+  fill: rgb(255 59 48 / 20%);
+  stroke: rgb(255 59 48);
+  stroke-width: 2px;
+  vector-effect: non-scaling-stroke;
+}
+
+/* Frames have the same width at every zoom. */
+.selected-frame,
+.moving-frame,
+.box-frame,
+.note-frame,
+.placed-frame,
+.picture-halo,
+.crop-frame,
+.guide {
+  fill: none;
+  stroke: var(--system-accent);
+  stroke-width: 1px;
+  vector-effect: non-scaling-stroke;
+}
+
+.selected-frame,
+.guide {
+  stroke-dasharray: 4 3;
+}
+
+.moving-frame {
+  stroke-width: 1.5px;
+  stroke-dasharray: 4 3;
+}
+
+.note-frame,
+.placed-frame {
+  stroke-width: 1.5px;
+}
+
+.picture-halo {
+  stroke: #ffffff;
+  stroke-width: 3px;
+}
+
+.crop-frame {
+  stroke: rgb(255 204 0);
+  stroke-width: 1.5px;
+}
+
+.crop-shade {
+  fill: rgb(0 0 0 / 45%);
+}
+
+.grip {
+  fill: var(--system-accent);
+  stroke: #ffffff;
+  stroke-width: 1px;
+  vector-effect: non-scaling-stroke;
+}
+
+.handle {
+  fill: #ffffff;
+  stroke: var(--system-accent);
+  stroke-width: 1.5px;
+  vector-effect: non-scaling-stroke;
+}
+
+.handle.crop {
+  stroke: rgb(255 204 0);
+}
+
+.angle rect {
+  fill: rgb(0 0 0 / 78%);
+}
+
+.angle text {
+  fill: #ffffff;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+
+@media (prefers-contrast: more) {
+  .placed-frame,
+  .crop-frame,
+  .handle {
+    stroke-width: 2px;
+  }
+}
+
+/* Follows the pointer. */
+.followers {
+  position: absolute;
+  z-index: 5;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.followers > * {
+  position: absolute;
+  top: 0;
+  left: 0;
+}
+
+.pointer-dot {
+  width: 12px;
+  height: 12px;
+  border: 1.6px solid rgb(255 255 255 / 95%);
+  border-radius: 50%;
+  box-shadow: 0 1px 3px rgb(0 0 0 / 40%);
+}
+
+.eraser-ring {
+  border: 1.25px solid color-mix(in srgb, var(--ink-full) 85%, transparent);
+  border-radius: 50%;
+}
+
+.pointer-picture {
+  border: 1.5px solid var(--system-accent);
+  border-radius: 4px;
+  opacity: 0.72;
+}
+
+.pointer-picture.signature.dark {
+  background: rgb(255 255 255 / 85%);
+}

@@ -2,12 +2,14 @@
 
 mod archive;
 mod contents;
+mod finding;
 mod package;
 mod text;
+mod whole;
 mod xml;
 
 use archive::Archive;
-use model::{epub::Book, search::Place};
+use model::book::Book;
 use std::path::Path;
 
 pub type Result<T> = std::result::Result<T, EpubError>;
@@ -25,13 +27,15 @@ pub enum EpubError {
 pub struct EpubFile {
     archive: Archive,
     pub book: Book,
+    /// The name of the cover picture inside the book.
+    pub cover: Option<String>,
 }
 
 impl EpubFile {
     pub fn open(path: &Path) -> Result<Self> {
         let mut archive = Archive::open(path)?;
-        let book = package::read(&mut archive)?;
-        Ok(Self { archive, book })
+        let (book, cover) = package::read(&mut archive)?;
+        Ok(Self { archive, book, cover })
     }
 
     /// Any file inside the book, such as a chapter or a picture.
@@ -39,21 +43,14 @@ impl EpubFile {
         self.archive.read(href)
     }
 
+    /// A chapter with everything it needs in one file. `style` is added to its own.
+    pub fn whole_chapter(&mut self, href: &str, style: &str) -> Result<Vec<u8>> {
+        whole::chapter(&mut self.archive, href, style)
+    }
+
     /// The words of one chapter.
     pub fn chapter_text(&mut self, chapter: usize) -> Result<String> {
         let href = self.book.chapters.get(chapter).ok_or(EpubError::Unreadable)?.href.clone();
         Ok(text::extract(&self.file(&href)?))
-    }
-
-    /// Paragraphs that contain `query`, ignoring case.
-    pub fn search(&mut self, query: &str) -> Vec<(Place, String)> {
-        let query = query.to_lowercase();
-        let mut found = Vec::new();
-        for chapter in 0..self.book.chapters.len() {
-            let text = self.chapter_text(chapter).unwrap_or_default();
-            let matching = text.lines().filter(|line| line.to_lowercase().contains(&query));
-            found.extend(matching.map(|line| (Place::Chapter(chapter), line.to_owned())));
-        }
-        found
     }
 }

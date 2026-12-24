@@ -1,16 +1,22 @@
 //! Changing the files of the workspace.
 
-use super::{App, Prompt, Question};
+use super::{App, holds::Stake};
+use crate::api;
 use leptos::{prelude::*, task::spawn_local};
 use model::{
     document::StatusTag,
-    file::{FileOperation, file_name, file_stem},
+    file::{FileEntry, FileNode, FileOperation, below},
 };
-use std::sync::Arc;
 
 impl App {
+    /// Where new files of this window go: "" is the folder of the open workspace. A group uses
+    /// that of its workspace.
+    pub fn top_folder(self) -> String {
+        self.current_group().and_then(|_| self.home()).map(|home| home.root).unwrap_or_default()
+    }
+
     pub async fn refresh_tree(self) {
-        let Some(project) = self.project() else { return };
+        let Some(project) = self.project().filter(|_| !self.is_floating()) else { return };
         match project.tree().await {
             Ok(tree) if self.project() == Some(project) => {
                 if self.tree.with_untracked(|known| *known != tree) {
@@ -28,13 +34,8 @@ impl App {
         spawn_local(async move {
             match project.operate(&operation).await {
                 Ok(result) => {
-                    match &operation {
-                        FileOperation::Rename { path, .. } | FileOperation::Move { path, .. } => {
-                            let to = result.path.as_deref().unwrap_or(path);
-                            self.session.update(|session| session.renamed(path, to));
-                        }
-                        FileOperation::Trash { path } => self.session.update(|session| session.removed(path)),
-                        _ => {}
+                    if let FileOperation::Rename { path, .. } | FileOperation::Move { path, .. } = &operation {
+                        self.follow_file(path, result.path.as_deref().unwrap_or(path));
                     }
                     self.refresh_tree().await;
                     done(result.path);
@@ -44,58 +45,68 @@ impl App {
         });
     }
 
-    pub fn ask_new_note(self, parent: String) {
-        self.ask_name("New note", "Untitled", "Create", move |name| {
-            let operation = FileOperation::CreateNote { parent: parent.clone(), name };
-            self.operate(operation, move |path| self.open(&path.unwrap_or_default()));
+    /// Tabs and the chosen files stay with a file that has another name now.
+    fn follow_file(self, from: &str, to: &str) {
+        self.session.update(|session| session.renamed(from, to));
+        self.chosen_renamed(from, to);
+    }
+
+    /// Shows files in the system's file manager.
+    pub fn reveal(self, paths: Vec<String>) {
+        self.with_project(async move |project| project.reveal(&paths).await);
+    }
+
+    pub fn show_info(self, paths: Vec<String>) {
+        self.with_project(async move |project| project.show_info(&paths).await);
+    }
+
+    pub fn open_with_app(self, path: String, app: String) {
+        self.with_project(async move |project| project.open_with(&path, &app).await);
+    }
+
+    /// Opens a folder in the user's terminal.
+    pub fn open_system_terminal(self, folder: String) {
+        self.with_project(async move |project| project.open_terminal(&folder).await);
+    }
+
+    /// Asks the server for something without a result.
+    pub(super) fn with_project(self, ask: impl AsyncFnOnce(api::Project) -> api::Result<()> + 'static) {
+        let Some(project) = self.project() else { return };
+        spawn_local(async move {
+            if let Err(error) = ask(project).await {
+                self.report(error);
+            }
         });
     }
 
-    pub fn ask_new_pdf(self, parent: String) {
-        self.ask_name("New PDF", "Untitled", "Create", move |name| {
-            let operation = FileOperation::CreatePdf { parent: parent.clone(), name };
-            self.operate(operation, move |path| self.open(&path.unwrap_or_default()));
+    /// Shows a file in the file manager, wherever it is.
+    pub fn reveal_anywhere(self, path: String) {
+        spawn_local(async move {
+            if let Err(error) = api::reveal(&path).await {
+                self.report(error);
+            }
         });
     }
 
-    pub fn ask_new_folder(self, parent: String) {
-        self.ask_name("New folder", "New folder", "Create", move |name| {
-            self.operate(FileOperation::CreateFolder { parent: parent.clone(), name }, |_| {});
-        });
-    }
-
-    pub fn ask_rename(self, path: String) {
-        let known = file_stem(&path).to_owned();
-        self.ask_name("Rename", &known, "Rename", move |name| {
-            self.operate(FileOperation::Rename { path: path.clone(), name }, |_| {});
-        });
-    }
-
-    pub fn ask_trash(self, path: String) {
-        let has_desktop = self.capabilities.with_untracked(|capabilities| capabilities.native_dialogs);
-        let trash = if has_desktop { "the system's trash" } else { "the hidden folder “.trash” in your documents" };
-        self.ask(Question {
-            title: format!("Move “{}” to the trash?", file_name(&path)),
-            text: format!("You can get it back from {trash}."),
-            action: "Move to trash".into(),
-            confirmed: Arc::new(move |()| self.operate(FileOperation::Trash { path: path.clone() }, |_| {})),
-        });
-    }
-
-    fn ask_name(self, title: &str, value: &str, action: &str, submit: impl Fn(String) + Send + Sync + 'static) {
-        self.prompt(Prompt {
-            title: title.into(),
-            value: value.into(),
-            action: action.into(),
-            submit: Arc::new(submit),
-        });
+    /// The tag of a file, as the tree knows it.
+    pub fn tag_of(self, path: &str) -> Option<StatusTag> {
+        fn find(nodes: &[FileNode], path: &str) -> Option<StatusTag> {
+            nodes.iter().find_map(|node| match &node.entry {
+                FileEntry::Folder { children } => below(path, &node.path).and_then(|_| find(children, path)),
+                _ => (node.path == path).then(|| node.tag())?,
+            })
+        }
+        self.tree.with(|tree| find(tree, path))
     }
 
     pub fn set_tag(self, path: String, tag: Option<StatusTag>) {
         let Some(project) = self.project() else { return };
         spawn_local(async move {
             match project.set_tag(&path, tag).await {
-                Ok(()) => self.refresh_tree().await,
+                Ok(to) => {
+                    self.follow_file(&path, &to);
+                    self.refresh_tree().await;
+                }
                 Err(error) => self.report(error),
             }
         });
@@ -104,7 +115,7 @@ impl App {
     /// Copies files from the user's computer into the workspace, then runs `done` with their paths.
     pub fn upload(self, folder: String, files: Vec<web_sys::File>, done: impl FnOnce(Vec<String>) + 'static) {
         let Some(project) = self.project() else { return };
-        let hold = self.hold("Files are still being copied.");
+        let hold = self.hold(Stake::Work, "Files are still being copied.");
         spawn_local(async move {
             let _hold = hold;
             let mut paths = Vec::new();

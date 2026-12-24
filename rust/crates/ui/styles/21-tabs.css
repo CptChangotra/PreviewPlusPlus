@@ -1,0 +1,384 @@
+/* The tab bar. The focused tab is part of the document below it, like in Chrome.
+   Swift: TopTabBarView.swift. */
+
+.tab-bar {
+  position: relative;
+  display: flex;
+  flex: none;
+  align-items: end;
+  height: var(--header);
+  background: var(--tab-track);
+}
+
+/* The line under the strip. It stops where the focused tab meets its document. */
+.tab-bar::after {
+  position: absolute;
+  inset: auto 0 0;
+  height: 1px;
+  background: var(--tab-outline);
+  content: "";
+}
+
+.tab-bar-start {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  height: 100%;
+  padding: 0 4px 0 8px;
+}
+
+/* It scrolls when there are more tabs than fit, without showing a bar for that. */
+.tabs {
+  position: relative;
+  display: flex;
+  flex: 0 1 auto;
+  align-items: end;
+  gap: 1px;
+  min-width: 0;
+  height: 100%;
+  overflow: auto hidden;
+  padding: 0 4px 0 8px;
+  scrollbar-width: none;
+}
+
+.tab-line {
+  display: flex;
+  flex: 0 1 auto;
+  align-items: end;
+  gap: 1px;
+}
+
+/* The buttons behind the last tab. */
+.tab-adders {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 5px;
+  height: 29px;
+  padding-bottom: 1px;
+}
+
+.tab-adders.alone {
+  height: 100%;
+  padding: 0 0 0 4px;
+}
+
+.tab {
+  position: relative;
+  display: flex;
+  flex: 0 1 200px;
+  align-items: center;
+  gap: 6px;
+  min-width: 104px;
+  height: 29px;
+  padding: 0 10px 0 13px;
+  border-radius: 8px 8px 0 0;
+  color: var(--ink);
+  font-size: 12px;
+  opacity: 0.45;
+}
+
+/* Wider with every pane, so that the names stay readable. */
+.tab.split {
+  flex-basis: calc(200px * max(1, 0.65 * var(--panes)));
+  gap: 3px;
+  min-width: calc(75px * var(--panes) + 13px);
+  padding: 0 8px;
+}
+
+/* While a tab is dragged, the others make room. Nothing slides once each is drawn in its new place. */
+.tabs.lifting :is(.tab, .tab-part):not(.lifted-tab),
+.tabs.settling :is(.tab, .tab-part) {
+  transition: translate 0.2s cubic-bezier(0.2, 0.9, 0.3, 1);
+}
+
+.tab.lifted-tab {
+  z-index: 100;
+  border-radius: 8px;
+  filter: drop-shadow(0 3px 8px rgb(0 0 0 / 28%));
+  scale: 1.02;
+}
+
+.tab-part.lifted-tab {
+  z-index: 50;
+  filter: drop-shadow(0 2px 5px rgb(0 0 0 / 24%));
+  scale: 1.03;
+}
+
+.tab:not(.active).lifted-tab::before {
+  position: absolute;
+  inset: 2px 4px 4px;
+  z-index: -1;
+  border-radius: 6px;
+  background: var(--fill-hover);
+  content: "";
+}
+
+.tabs.lifting .tab::after {
+  transition: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tabs :is(.tab, .tab-part) {
+    transition: none !important;
+  }
+}
+
+/* Where a dragged tab would open. */
+.tab-drop {
+  position: fixed;
+  z-index: 60;
+  pointer-events: none;
+}
+
+.tab-drop::before {
+  position: absolute;
+  inset: 6px;
+  border: 1.5px solid color-mix(in srgb, var(--tint) 75%, transparent);
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--tint) 18%, transparent);
+  animation: tab-drop 0.16s ease-out;
+  content: "";
+}
+
+@keyframes tab-drop {
+  from {
+    opacity: 0;
+  }
+}
+
+/* Its name beside the pointer. Solid, like the tab it stands for. */
+.tab-chip {
+  position: fixed;
+  z-index: 70;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 11px;
+  border: 1px solid var(--tab-outline);
+  border-radius: 14px;
+  background: var(--sheet);
+  box-shadow: 0 3px 8px rgb(0 0 0 / 22%);
+  color: var(--ink);
+  font-size: 11.5px;
+  font-weight: 500;
+  pointer-events: none;
+  translate: -50% -50%;
+  white-space: nowrap;
+}
+
+.tab-chip .icon {
+  width: 13px;
+  height: 13px;
+}
+
+.tab:hover {
+  opacity: 0.8;
+}
+
+.tab:not(.active):hover::before {
+  position: absolute;
+  inset: 4px 2px 4px 4px;
+  z-index: -1;
+  border-radius: 6px;
+  background: var(--fill-hover);
+  content: "";
+}
+
+.tab.active {
+  z-index: 2;
+  border: 1px solid var(--tab-outline);
+  border-bottom: 0;
+  background: var(--sheet);
+  font-weight: 500;
+  opacity: 1;
+}
+
+/* The feet of the focused tab: a quarter circle outside of each lower corner. */
+.tab.active::before,
+.tab.active::after {
+  position: absolute;
+  bottom: 0;
+  width: 6px;
+  height: 6px;
+  background: radial-gradient(circle at 0 0, transparent 5px, var(--tab-outline) 5.300px 5.900px, var(--sheet) 6.200px);
+  content: "";
+}
+
+.tab.active::before {
+  left: -6px;
+}
+
+.tab.active::after {
+  right: -6px;
+  transform: scaleX(-1);
+}
+
+/* Between two tabs in the background. */
+.tab:not(.active) + .tab:not(.active)::after {
+  position: absolute;
+  top: 8px;
+  left: -1px;
+  width: 1px;
+  height: 13px;
+  background: color-mix(in srgb, var(--ink) 36%, transparent);
+  content: "";
+}
+
+.tab .icon {
+  width: 12.5px;
+  height: 12.5px;
+}
+
+.tab-pin .icon {
+  width: 9.5px;
+  height: 9.5px;
+}
+
+.tab-title {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  background: none !important;
+  font-weight: inherit;
+  text-align: start;
+}
+
+.tab-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tag-dot {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+}
+
+.tag-dot.todo {
+  background: var(--todo);
+}
+
+.tag-dot.doing {
+  background: var(--doing);
+}
+
+.tag-dot.done {
+  background: var(--done);
+}
+
+.dirty-dot {
+  flex: none;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--muted);
+}
+
+.tab-close {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--label);
+  opacity: 0;
+}
+
+.tab-close .icon {
+  width: 10px;
+  height: 10px;
+}
+
+:is(.tab:hover, .tab.active, .tab-part:hover) > .tab-close,
+.tab-close:focus-visible {
+  opacity: 0.85;
+}
+
+.tab-close:hover {
+  background: var(--fill-hover);
+}
+
+.tab-whole {
+  display: flex;
+  flex: 1;
+  align-self: stretch;
+  min-width: 0;
+}
+
+/* The colours of a book, whose page can be dark in a light window. */
+.tab :is(.tab-whole, .tab-part)[data-theme] {
+  color: var(--ink);
+}
+
+/* The panes of a split view, side by side inside one tab. */
+.tab-part {
+  display: flex;
+  flex: 1 1 0;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  height: 22px;
+  padding: 0 4px 0 8px;
+  border-radius: 6px;
+  color: var(--label);
+  font-size: 11.5px;
+  font-weight: 400;
+}
+
+.tab.active .tab-part.focused {
+  background: var(--fill);
+  box-shadow: inset 0 0 0 1px var(--hairline);
+  color: var(--ink);
+  font-weight: 500;
+}
+
+.tab-part:not(.focused) .tab-close {
+  opacity: 0;
+}
+
+.tab-bar-end {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 6px;
+  height: 100%;
+  padding: 0 8px 0 4px;
+}
+
+.round-button {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--fill);
+  color: var(--label);
+}
+
+.round-button .icon {
+  width: 11px;
+  height: 11px;
+}
+
+.round-button:hover {
+  background: var(--fill-hover);
+  color: var(--label-hover);
+}

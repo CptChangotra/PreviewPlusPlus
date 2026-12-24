@@ -31,6 +31,22 @@ impl Rect {
         Some(Self::spanning(low, high))
     }
 
+    pub fn center(&self) -> Point {
+        Point { x: self.x + self.width / 2.0, y: self.y + self.height / 2.0 }
+    }
+
+    /// The same size around another point.
+    pub fn centered_at(&self, center: Point) -> Self {
+        Self { x: center.x - self.width / 2.0, y: center.y - self.height / 2.0, ..*self }
+    }
+
+    /// No larger than a page of this size, and nowhere outside of it.
+    pub fn within(&self, page_width: f64, page_height: f64) -> Self {
+        let (width, height) = (self.width.clamp(1.0, page_width), self.height.clamp(1.0, page_height));
+        let (x, y) = (self.x.clamp(0.0, page_width - width), self.y.clamp(0.0, page_height - height));
+        Self { x, y, width, height }
+    }
+
     pub fn right(&self) -> f64 {
         self.x + self.width
     }

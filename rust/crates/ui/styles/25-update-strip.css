@@ -7,8 +7,7 @@
   align-items: center;
   gap: 6px 14px;
   padding: 6px 8px 6px 16px;
-  border-top: 1px solid var(--line);
-  background: color-mix(in oklab, var(--accent) 12%, var(--panel));
+  background: color-mix(in srgb, var(--tint) 12%, var(--canvas));
 }
 
 .update-strip p {

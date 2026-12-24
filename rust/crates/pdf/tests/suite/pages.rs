@@ -54,15 +54,29 @@ fn inserted_pages_match_their_neighbour() {
 fn imports_every_page_of_another_file() {
     let file = plain(&["one", "two"]);
     let source = plain(&["alpha", "beta"]);
-    let edit = PdfEdit::ImportPages { source: "other.pdf".into(), at: 1 };
+    let edit = PdfEdit::ImportPages { source: "other.pdf".into(), at: 1, pages: Vec::new() };
     let merged = open(pdf::edit::apply(&file, &edit, Some(source.bytes())).unwrap());
     assert_eq!(page_texts(&merged), ["one", "alpha", "beta", "two"]);
 }
 
 #[test]
+fn imports_only_the_chosen_pages() {
+    let (file, source) = (plain(&["one"]), plain(&["alpha", "beta", "gamma"]));
+    let import = |pages| {
+        let edit = PdfEdit::ImportPages { source: "other.pdf".into(), at: 1, pages };
+        pdf::edit::apply(&file, &edit, Some(source.bytes()))
+    };
+    assert_eq!(page_texts(&open(import(vec![2, 0]).unwrap())), ["one", "alpha", "gamma"]);
+    assert!(import(vec![3]).is_err());
+}
+
+#[test]
 fn notes_on_a_duplicate_are_independent() {
     let note = AnnotationShape::Note { at: Point { x: 10.0, y: 10.0 }, text: "original".into() };
-    let file = edited(&plain(&["page"]), PdfEdit::AddAnnotation { page: 0, color: InkColor::Yellow, shape: note });
+    let file = edited(
+        &plain(&["page"]),
+        PdfEdit::AddAnnotation { id: "note".into(), page: 0, color: InkColor::Yellow, shape: note },
+    );
     let file = edited(&file, PdfEdit::DuplicatePages { pages: vec![0] });
     let notes = file.annotations().unwrap();
     assert_eq!(notes.len(), 2);
@@ -75,4 +89,13 @@ fn notes_on_a_duplicate_are_independent() {
 fn new_documents_have_one_page() {
     let file = open(pdf::create::blank(PageStyle::Blank).unwrap());
     assert_eq!(file.page_count(), 1);
+}
+
+#[test]
+fn extracted_pages_are_a_file_of_their_own() {
+    let file = plain(&["one", "two", "three"]);
+    let extracted = |pages: &[usize]| pdf::edit::extract(&file, pages).map(|bytes| page_texts(&open(bytes)));
+    assert_eq!(extracted(&[2, 0]).unwrap(), ["one", "three"]);
+    assert_eq!(extracted(&[0, 1, 2]).unwrap(), ["one", "two", "three"]);
+    assert!(extracted(&[]).is_err() && extracted(&[3]).is_err());
 }

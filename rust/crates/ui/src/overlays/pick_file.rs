@@ -1,13 +1,18 @@
 //! Chooses a file of a certain kind from the workspace.
 
-use super::palette::{Choice, Palette};
-use crate::state::{Answer, use_app};
+use super::palette::{Choice, Hint, Palette, Scope};
+use crate::{
+    state::{Answer, use_app},
+    widgets::Glyph,
+};
 use leptos::prelude::*;
 use model::{
     document::DocumentKind,
     file::{FileNode, parent_of},
 };
 use std::sync::Arc;
+
+const HINTS: &[Hint] = &[("↑↓", "Select"), ("↩", "Choose")];
 
 #[component]
 pub fn PickFile(kind: DocumentKind, chosen: Answer<String>) -> impl IntoView {
@@ -22,14 +27,26 @@ pub fn PickFile(kind: DocumentKind, chosen: Answer<String>) -> impl IntoView {
                 .map(|file| {
                     let (path, chosen) = (file.path.clone(), chosen.clone());
                     Choice {
+                        glyph: Glyph::for_kind(kind),
                         title: file.name.clone(),
                         detail: parent_of(&file.path).to_owned(),
                         hint: String::new(),
-                        choose: Arc::new(move || chosen(path.clone())),
+                        tag: None,
+                        choose: Arc::new(move |_| chosen(path.clone())),
                     }
                 })
                 .collect::<Vec<_>>()
         })
     });
-    view! { <Palette label=format!("Choose a {}", kind.label()) query choices empty="There is no such file in this workspace." /> }
+    let name = untrack(|| app.current_workspace()).map(|workspace| workspace.name).unwrap_or_default();
+    view! {
+        <Palette
+            scope=Signal::stored(Scope { name, ..Default::default() })
+            placeholder=format!("Choose a {}…", kind.label())
+            query
+            choices
+            empty="There is no such file in this workspace."
+            hints=HINTS
+        />
+    }
 }

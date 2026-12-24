@@ -10,7 +10,6 @@ use model::{
     settings::Settings,
     workspace::{FolderListing, NewWorkspace, Workspace, WorkspaceUpdate},
 };
-use serde::Deserialize;
 use uuid::Uuid;
 
 pub async fn login(password: &str) -> Result<()> {
@@ -29,8 +28,9 @@ pub async fn settings() -> Result<Settings> {
     get("/api/settings").await
 }
 
-pub async fn save_settings(settings: &Settings) -> Result<()> {
-    put("/api/settings", settings).await
+/// `window` is the one that has changed them. The others will hear of it.
+pub async fn save_settings(window: Uuid, settings: &Settings) -> Result<()> {
+    put(&format!("/api/settings?window={window}"), settings).await
 }
 
 pub async fn workspaces() -> Result<Vec<Workspace>> {
@@ -45,6 +45,11 @@ pub async fn update_workspace(id: Uuid, change: &WorkspaceUpdate) -> Result<Work
     send(Method::PATCH, &format!("/api/workspaces/{id}"), change).await
 }
 
+/// The workspace the tour takes place in.
+pub async fn practice() -> Result<Workspace> {
+    post("/api/practice", &()).await
+}
+
 pub async fn remove_workspace(id: Uuid) -> Result<()> {
     send(Method::DELETE, &format!("/api/workspaces/{id}"), &()).await
 }
@@ -52,18 +57,4 @@ pub async fn remove_workspace(id: Uuid) -> Result<()> {
 /// Subfolders of `path`, or of the topmost folder the server shows.
 pub async fn folders(path: Option<&str>) -> Result<FolderListing> {
     get(&path.map_or("/api/folders".to_owned(), |path| format!("/api/folders?path={}", encode(path)))).await
-}
-
-pub async fn pick_folder() -> Result<Option<String>> {
-    post("/api/dialogs/folder", &()).await
-}
-
-#[derive(Deserialize)]
-pub struct Opened {
-    pub workspace: Uuid,
-    pub path: String,
-}
-
-pub async fn pick_document() -> Result<Option<Opened>> {
-    post("/api/dialogs/document", &()).await
 }

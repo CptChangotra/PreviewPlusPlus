@@ -1,37 +1,22 @@
 //! Finding text on a page.
 
+use find::Pattern;
 use model::pdf::{PageMatch, Rect, TextLine, Word};
 
-/// Every occurrence of `query` in `lines`, ignoring case and repeated spaces.
-pub fn find(lines: &[TextLine], page: usize, query: &str) -> Vec<PageMatch> {
-    let needle: Vec<char> = query.split_whitespace().collect::<Vec<_>>().join(" ").chars().map(fold).collect();
-    if needle.is_empty() {
-        return Vec::new();
-    }
-    lines.iter().flat_map(|line| find_in_line(line, page, &needle)).collect()
+/// Every occurrence in `lines`.
+pub fn find(lines: &[TextLine], page: usize, pattern: &Pattern) -> Vec<PageMatch> {
+    lines.iter().flat_map(|line| find_in_line(line, page, pattern)).collect()
 }
 
-/// One character in, one out, so positions in the folded text are positions in the original.
-fn fold(char: char) -> char {
-    char.to_lowercase().next().unwrap_or(char)
-}
-
-fn find_in_line(line: &TextLine, page: usize, needle: &[char]) -> Vec<PageMatch> {
+fn find_in_line(line: &TextLine, page: usize, pattern: &Pattern) -> Vec<PageMatch> {
     let text = line.text();
-    let folded: Vec<char> = text.chars().map(fold).collect();
-    let mut matches = Vec::new();
-    let mut start = 0;
-    while start + needle.len() <= folded.len() {
-        if folded[start..start + needle.len()] == *needle {
-            if let Some(bounds) = bounds_of(&line.words, start, start + needle.len()) {
-                matches.push(PageMatch { page, bounds, snippet: text.clone() });
-            }
-            start += needle.len();
-        } else {
-            start += 1;
-        }
-    }
-    matches
+    let ranges = pattern.ranges(&text, usize::MAX);
+    let characters = |byte: usize| text[..byte].chars().count();
+    let found = ranges.into_iter().filter_map(|range| {
+        let bounds = bounds_of(&line.words, characters(range.start), characters(range.end))?;
+        Some(PageMatch { page, bounds, snippet: text.clone() })
+    });
+    found.collect()
 }
 
 /// The area of characters `from..to`. Characters share a word's width evenly,
@@ -59,6 +44,7 @@ fn bounds_of(words: &[Word], from: usize, to: usize) -> Option<Rect> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use model::search::FindOptions;
 
     fn line(words: &[&str]) -> TextLine {
         let word = |(index, text): (usize, &&str)| Word {
@@ -68,16 +54,15 @@ mod tests {
         TextLine { words: words.iter().enumerate().map(word).collect() }
     }
 
-    #[test]
-    fn matches_across_words_in_any_case() {
-        let found = find(&[line(&["Linear", "Algebra"])], 3, "ar  ALG");
-        assert_eq!(found.len(), 1);
-        assert_eq!(found[0].page, 3);
-        assert!(found[0].bounds.x > 50.0 && found[0].bounds.right() < 140.0);
+    fn pattern(query: &str) -> Pattern {
+        Pattern::new(query, FindOptions::default()).unwrap().unwrap()
     }
 
     #[test]
-    fn an_empty_query_finds_nothing() {
-        assert!(find(&[line(&["text"])], 0, "  ").is_empty());
+    fn matches_across_words_in_any_case() {
+        let found = find(&[line(&["Linear", "Algebra"])], 3, &pattern("ar ALG"));
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].page, 3);
+        assert!(found[0].bounds.x > 50.0 && found[0].bounds.right() < 140.0);
     }
 }

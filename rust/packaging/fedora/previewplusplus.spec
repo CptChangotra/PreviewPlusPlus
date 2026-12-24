@@ -16,6 +16,8 @@ BuildRequires:  rust-std-static-wasm32-unknown-unknown
 # Reads scanned pages. The app works without it.
 Recommends:     tesseract
 Recommends:     tesseract-langpack-eng
+# Reads HEIC pictures. Those of phones also need libheif-freeworld from RPM Fusion.
+Recommends:     libheif-tools
 # Asks for the password when the app updates itself.
 Recommends:     polkit
 
@@ -43,6 +45,12 @@ install -Dpm 0755 "$built/previewplusplus" %{buildroot}%{_bindir}/previewplusplu
 install -Dpm 0644 packaging/fedora/com.previewplusplus.app.desktop %{buildroot}%{_datadir}/applications/com.previewplusplus.app.desktop
 install -Dpm 0644 crates/ui/public/icon.png %{buildroot}%{_datadir}/icons/hicolor/512x512/apps/previewplusplus.png
 
+# The space bar in GNOME Files shows notes and books. Sushi looks here on every architecture.
+install -Dpm 0644 packaging/sushi/previewplusplus.js %{buildroot}%{_prefix}/lib/sushi/plugins-1/previewplusplus.js
+
+install -d %{buildroot}%{_datadir}/zsh/site-functions
+"$built/ppp" --zsh-completion > %{buildroot}%{_datadir}/zsh/site-functions/_ppp
+
 %check
 desktop-file-validate %{buildroot}%{_datadir}/applications/com.previewplusplus.app.desktop
 
@@ -52,6 +60,10 @@ desktop-file-validate %{buildroot}%{_datadir}/applications/com.previewplusplus.a
 %{_bindir}/previewplusplus
 %{_datadir}/applications/com.previewplusplus.app.desktop
 %{_datadir}/icons/hicolor/512x512/apps/previewplusplus.png
+%{_datadir}/zsh/site-functions/_ppp
+%dir %{_prefix}/lib/sushi
+%dir %{_prefix}/lib/sushi/plugins-1
+%{_prefix}/lib/sushi/plugins-1/previewplusplus.js
 
 %changelog
 * Tue Dec 22 2026 Preview++ contributors - 0.3.0-1

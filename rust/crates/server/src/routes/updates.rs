@@ -6,10 +6,7 @@ use crate::{
     updates::detached,
 };
 use axum::{Json, extract::State};
-use model::{
-    app::ErrorCode,
-    update::{AppUpdate, Restart},
-};
+use model::{app::ErrorCode, update::AppUpdate};
 
 /// Asks GitHub. Without a newer version, the answer is empty.
 pub async fn check(State(app): Shared) -> Result<Json<Option<AppUpdate>>> {
@@ -39,14 +36,12 @@ pub async fn retry(State(app): Shared) {
 }
 
 /// Closes the app and starts the version that has been installed.
-pub async fn restart(State(app): Shared, Json(restart): Json<Restart>) -> Result<()> {
+pub async fn restart(State(app): Shared) -> Result<()> {
     blocking(move || {
         if !app.config.updater.is_installed() {
             return Err(AppError::new(ErrorCode::Invalid, "There is no update to start."));
         }
-        // A document that has gone in the meantime is no reason to stay with the old version.
-        let open = restart.open.and_then(|open| app.locate_again(&open).ok());
-        app.config.host.restart(open);
+        app.config.host.restart();
         Ok(())
     })
     .await

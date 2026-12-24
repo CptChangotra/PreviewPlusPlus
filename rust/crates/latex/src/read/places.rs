@@ -38,14 +38,27 @@ pub fn previous_place(note: &str, cursor: usize) -> Option<Range<usize>> {
 
 /// Whether typing `sign` should only move behind the one that is there already.
 pub fn is_at_closing(note: &str, cursor: usize, sign: char) -> bool {
+    if sign == '$' {
+        return is_at_closing_dollar(note, cursor);
+    }
     let Some(formula) = formula_at(note, cursor).filter(|formula| formula.is_closed) else { return false };
     let source = &note[formula.content.clone()];
     note[cursor..].starts_with(sign)
         && match sign {
             // One more is needed if a brace is still open.
             '}' => source.matches('{').count() <= source.matches('}').count(),
-            '$' => cursor == formula.content.end && !formula.is_display,
             _ => false,
+        }
+}
+
+/// Between the two of an empty `$|$`, a second one starts `$$|$$` instead.
+fn is_at_closing_dollar(note: &str, cursor: usize) -> bool {
+    let closes = |at: usize| formula_at(note, at).filter(|formula| formula.is_closed && formula.content.end == at);
+    note[cursor..].starts_with('$')
+        && match closes(cursor) {
+            Some(formula) => formula.is_display || !formula.content.is_empty(),
+            // Between the two that end `$$x$$`.
+            None => note[..cursor].ends_with('$') && closes(cursor - 1).is_some_and(|formula| formula.is_display),
         }
 }
 
@@ -115,6 +128,8 @@ mod tests {
         assert!(is_at_closing(r"$\frac{a}{}$", 8, '}') && is_at_closing("$a$", 2, '$'));
         assert!(!is_at_closing(r"$\frac{\sqrt{a}$", 14, '}'), "this one is missing");
         assert!(!is_at_closing("a $5", 2, '$'));
+        assert!(is_at_closing("$$a$$", 3, '$') && is_at_closing("$$a$$", 4, '$') && is_at_closing("$$$$", 2, '$'));
+        assert!(!is_at_closing("$$", 1, '$') && !is_at_closing("$$a$$", 0, '$') && !is_at_closing("$$a$$", 5, '$'));
     }
 
     #[test]

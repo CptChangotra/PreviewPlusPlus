@@ -6,7 +6,6 @@
 mod item;
 mod search;
 
-pub(crate) use item::BOX;
 pub use item::{Item, SLOT, Template};
 pub use search::{Found, search};
 

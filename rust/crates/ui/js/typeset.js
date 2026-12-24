@@ -5,6 +5,8 @@
 const scripts = new Map();
 
 function load(path) {
+  // A preview for file managers has them in the page.
+  if (document.querySelector(`script[data-path="${path}"]`)) return Promise.resolve();
   if (!scripts.has(path)) {
     scripts.set(path, new Promise((resolve, reject) => {
       const script = document.createElement("script");
@@ -55,14 +57,16 @@ const GIVES_LABEL = /\\label\b/;
 const MENTIONS_LABEL = /\\(?:eq)?ref\b/;
 let labelled = Promise.resolve();
 
+const isLabelled = (source) => GIVES_LABEL.test(source) || MENTIONS_LABEL.test(source);
+
+/** `places` are elements with the source of their formula and whether it has lines of its own. */
 function drawLabelled(places) {
-  const isGiver = (place) => GIVES_LABEL.test(place.textContent);
+  const isGiver = ([, source]) => GIVES_LABEL.test(source);
   const ordered = [...places.filter(isGiver), ...places.filter((place) => !isGiver(place))];
   const draw = async () => {
     window.MathJax.texReset();
-    for (const place of ordered) {
-      const display = place.classList.contains("math-display");
-      place.replaceChildren(await window.MathJax.tex2svgPromise(place.textContent, { display }));
+    for (const [place, source, display] of ordered) {
+      place.replaceChildren(await window.MathJax.tex2svgPromise(source, { display }));
     }
   };
   // One note after the other, so that they do not mix up their labels.
@@ -71,14 +75,16 @@ function drawLabelled(places) {
 }
 
 async function typesetMath(root) {
-  const all = [...root.querySelectorAll(".math-inline, .math-display")];
+  // Those with a picture are done.
+  const all = [...root.querySelectorAll(".math-inline, .math-display")]
+    .filter((place) => !place.firstElementChild)
+    .map((place) => [place, place.textContent, place.classList.contains("math-display")]);
   if (all.length === 0) return;
   await loadMathJax();
-  const hasLabel = (place) => GIVES_LABEL.test(place.textContent) || MENTIONS_LABEL.test(place.textContent);
-  const withLabels = all.filter(hasLabel);
+  const withLabels = all.filter(([, source]) => isLabelled(source));
   if (withLabels.length > 0) await drawLabelled(withLabels);
-  for (const place of all.filter((place) => !withLabels.includes(place))) {
-    const picture = await pictureOf(place.textContent, place.classList.contains("math-display"));
+  for (const [place, source, display] of all.filter((place) => !withLabels.includes(place))) {
+    const picture = await pictureOf(source, display);
     if (picture) place.replaceChildren(picture);
   }
 }
@@ -98,27 +104,41 @@ const breathe = () => new Promise((resolve) => {
 /** Draws the LaTeX in the `data-latex` of all elements below `root`, a few at a time. */
 export async function drawPictures(root) {
   const waiting = [];
+  const withLabels = [];
+  let hasNewLabels = false;
   for (const place of root.querySelectorAll("[data-latex]")) {
     const source = place.dataset.latex;
-    if (shown.get(place) === source) continue;
-    shown.set(place, source);
-    const known = formulas.get(`true${source}`);
+    const display = place.dataset.inline === undefined;
+    const key = `${display}${source}`;
+    if (isLabelled(source)) withLabels.push([place, source, display]);
+    if (shown.get(place) === key) continue;
+    shown.set(place, key);
+    const known = formulas.get(key);
     place.replaceChildren(...(known ? [known.cloneNode(true)] : []));
-    if (!known) waiting.push([place, source]);
+    if (isLabelled(source)) hasNewLabels = true;
+    else if (!known) waiting.push([place, source, display, key]);
   }
-  if (waiting.length === 0) return;
+  if (waiting.length === 0 && !hasNewLabels) return;
   await breathe();
   await loadMathJax();
+  if (hasNewLabels) await drawLabelled(withLabels.filter(([place]) => place.isConnected));
   let start = performance.now();
-  for (const [place, source] of waiting) {
+  for (const [place, source, display, key] of waiting) {
     if (performance.now() - start > MAX_BUSY) {
       await breathe();
       start = performance.now();
     }
     // It may be gone or have become something else in the meantime.
-    const isWanted = () => place.isConnected && shown.get(place) === source;
-    const picture = isWanted() && await pictureOf(source, true);
+    const isWanted = () => place.isConnected && shown.get(place) === key;
+    const picture = isWanted() && await pictureOf(source, display);
     if (picture && isWanted()) place.replaceChildren(picture);
+  }
+}
+
+/** Draws everything in the note editor that is not text. What was drawn before is there at once. */
+export function dress(editor, dark) {
+  for (const drawing of [drawPictures(editor), typesetMath(editor), drawDiagrams(editor, dark)]) {
+    drawing.catch(console.error);
   }
 }
 
@@ -163,6 +183,24 @@ function update(container, content) {
   for (const node of after.slice(start, after.length - end)) container.insertBefore(node, next);
 }
 
+/** Every block of code says its language and can be copied. */
+function addCodeTools(root) {
+  for (const code of root.querySelectorAll("pre.code")) {
+    const block = document.createElement("div");
+    block.className = "code-block";
+    code.before(block);
+    const language = document.createElement("span");
+    language.className = "code-language";
+    language.textContent = code.dataset.language ?? "";
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "copy-code";
+    button.title = "Copy code";
+    button.setAttribute("aria-label", "Copy code");
+    block.append(code, language, button);
+  }
+}
+
 const turns = new WeakMap();
 
 /** Shows `html`, which the server has sanitised. A newer call overtakes an older one. */
@@ -173,5 +211,6 @@ export async function show(container, html, dark) {
   draft.innerHTML = html;
   const results = await Promise.allSettled([typesetMath(draft.content), drawDiagrams(draft.content, dark)]);
   for (const result of results) if (result.status === "rejected") console.error(result.reason);
+  addCodeTools(draft.content);
   if (turns.get(container) === turn) update(container, draft.content);
 }

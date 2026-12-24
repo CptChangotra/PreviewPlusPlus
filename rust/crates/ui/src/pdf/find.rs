@@ -1,122 +1,127 @@
-//! Finding words in one PDF.
+//! Finding words in one PDF, scanned pages included.
 
-use super::{document::PdfDocument, viewer::Viewer};
-use crate::{
-    browser::Debounce,
-    widgets::{Glyph, IconButton},
-};
-use leptos::{ev, html, prelude::*, task::spawn_local};
-use model::pdf::PageMatch;
+use super::viewer::Viewer;
+use leptos::{prelude::*, task::spawn_local};
+use model::{app::ErrorCode, pdf::PageMatch, search::FindOptions};
 
-#[derive(Clone, Copy)]
-pub struct Find {
-    document: PdfDocument,
-    pub is_open: RwSignal<bool>,
-    pub query: RwSignal<String>,
-    pub matches: RwSignal<Vec<PageMatch>>,
-    /// Position in `matches`.
-    pub current: RwSignal<usize>,
-}
-
-impl Find {
-    pub fn new(document: PdfDocument) -> Self {
-        Self {
-            document,
-            is_open: RwSignal::new(false),
-            query: RwSignal::new(String::new()),
-            matches: RwSignal::new(Vec::new()),
-            current: RwSignal::new(0),
-        }
-    }
-
-    pub fn close(self) {
-        self.is_open.set(false);
-        self.matches.set(Vec::new());
-    }
-}
+type Wanted = Memo<Option<(String, FindOptions)>>;
 
 impl Viewer {
-    fn search(self, query: String) {
+    /// Looks again whenever the bar asks for something else.
+    pub(super) fn keep_finding(self) {
         let find = self.find;
-        if query.trim().is_empty() {
-            return find.matches.set(Vec::new());
-        }
-        let path = find.document.path.get_untracked();
-        spawn_local(async move {
-            let result = find.document.project.pdf_search(&path, &query).await;
-            if find.query.try_get_untracked().as_ref() != Some(&query) {
-                return;
+        let wanted = Memo::new(move |_| find.wanted());
+        let version = Memo::new(move |_| self.document.info.with(|info| Some(info.as_ref()?.version.clone())));
+        Effect::new(move || {
+            // Matches in an older version of the file may be somewhere else now. A memo has to be read: it is
+            // only worked out for whoever does.
+            version.with(|_| ());
+            find.problem.set(None);
+            self.matches.set(Vec::new());
+            if wanted.with(Option::is_none) {
+                return find.total.set(Some(0));
             }
-            match result {
-                Ok(matches) => {
-                    // Starts at the page in view, not at the beginning of the book.
-                    let page = self.view.with_untracked(|view| view.page);
-                    let first = matches.iter().position(|found| found.page >= page).unwrap_or(0);
-                    find.matches.set(matches);
-                    self.show_match(first);
-                }
-                Err(error) => self.app.report(error),
-            }
+            find.total.set(None);
+            spawn_local(self.look(wanted, wanted.get_untracked()));
         });
     }
 
-    fn show_match(self, index: usize) {
+    async fn look(self, wanted: Wanted, now: Option<(String, FindOptions)>) {
+        let is_current = move |now: &Option<(String, FindOptions)>| {
+            wanted.try_with_untracked(|wanted| wanted == now).unwrap_or_default()
+        };
+        let Some((query, options)) = now.clone() else { return };
+        let (project, path) = (self.document.project, self.document.path.get_untracked());
+        let found = match project.pdf_search(&path, &query, options, None).await {
+            _ if !is_current(&now) => return,
+            Ok(found) => found,
+            Err(error) if error.code == ErrorCode::Invalid => {
+                self.find.problem.set(Some(error.message));
+                return self.find.total.set(Some(0));
+            }
+            Err(error) => return self.app.report(error),
+        };
+        self.show_first(found.matches, found.scans.is_empty());
+        // Recognising a page takes a while, so its matches come in between the others later.
+        let last = found.scans.last().copied();
+        for page in found.scans {
+            let found = project.pdf_search(&path, &query, options, Some(page)).await;
+            if !is_current(&now) {
+                return;
+            }
+            match found {
+                Ok(found) => self.add_matches(page, found.matches, last == Some(page)),
+                Err(error) => {
+                    self.find.total.set(Some(self.matches.with_untracked(Vec::len)));
+                    return self.app.report(error);
+                }
+            }
+        }
+    }
+
+    fn show_first(self, matches: Vec<PageMatch>, is_all: bool) {
+        // Starts at the page in view, not at the beginning of the book.
+        let page = self.view.with_untracked(|view| view.page);
+        let first = matches.iter().position(|found| found.page >= page).unwrap_or(0);
+        if is_all || !matches.is_empty() {
+            self.find.total.set(Some(matches.len()));
+        }
+        self.find.current.set(first);
+        self.matches.set(matches);
+        if !self.show_goal() {
+            self.show_match(first);
+        }
+    }
+
+    fn add_matches(self, page: usize, matches: Vec<PageMatch>, is_last: bool) {
+        let (count, had_any) = (matches.len(), self.matches.with_untracked(|matches| !matches.is_empty()));
+        if count > 0 {
+            let at = self.matches.with_untracked(|matches| matches.partition_point(|found| found.page < page));
+            self.matches.update(|known| drop(known.splice(at..at, matches)));
+            if !had_any {
+                self.show_match(0);
+            } else if at <= self.find.current.get_untracked() {
+                self.find.current.update(|current| *current += count);
+            }
+        }
+        if count > 0 || is_last {
+            self.find.total.set(Some(self.matches.with_untracked(Vec::len)));
+        }
+    }
+
+    /// Goes to a match that a search in all files has found: the `nth` one on a page.
+    pub(super) fn go_to_match(self, query: String, page: usize, nth: usize) {
+        let is_known = self.find.is_open.get_untracked() && self.find.query.with_untracked(|known| *known == query);
+        self.goal.set_value(Some((page, nth)));
+        self.find.query.set(query);
+        self.find.show();
+        if is_known {
+            self.show_goal();
+        }
+    }
+
+    fn show_goal(self) -> bool {
+        let Some((page, nth)) = self.goal.get_value() else { return false };
+        let index = self.matches.with_untracked(|matches| {
+            let first = matches.partition_point(|found| found.page < page);
+            (first + nth < matches.len()).then_some(first + nth)
+        });
+        let Some(index) = index else { return false };
+        self.goal.set_value(None);
         self.find.current.set(index);
-        if let Some(found) = self.find.matches.with_untracked(|matches| matches.get(index).cloned()) {
+        self.show_match(index);
+        true
+    }
+
+    fn show_match(self, index: usize) {
+        if let Some(found) = self.matches.with_untracked(|matches| matches.get(index).cloned()) {
             self.reveal(found.page, found.bounds.y);
         }
     }
 
-    fn step_match(self, by: isize) {
-        let count = self.find.matches.with_untracked(Vec::len) as isize;
-        if count > 0 {
-            self.show_match((self.find.current.get_untracked() as isize + by).rem_euclid(count) as usize);
+    pub fn step_match(self, by: isize) {
+        if let Some(index) = self.find.step(by) {
+            self.show_match(index);
         }
-    }
-}
-
-#[component]
-pub fn FindBar(viewer: Viewer) -> impl IntoView {
-    let find = viewer.find;
-    let field = NodeRef::<html::Input>::new();
-    let debounce = Debounce::new(180);
-    Effect::new(move || {
-        if let Some(field) = field.get() {
-            request_animation_frame(move || {
-                let _ = field.focus();
-                field.select();
-            });
-        }
-    });
-    let count = move || {
-        let total = find.matches.with(Vec::len);
-        match (find.query.with(|query| query.trim().is_empty()), total) {
-            (true, _) => String::new(),
-            (_, 0) => "Not found".to_owned(),
-            _ => format!("{} of {total}", find.current.get() + 1),
-        }
-    };
-    let on_key = move |event: ev::KeyboardEvent| match event.key().as_str() {
-        "Enter" => viewer.step_match(if event.shift_key() { -1 } else { 1 }),
-        "Escape" => find.close(),
-        _ => {}
-    };
-    let on_input = move |event| {
-        let query = event_target_value(&event);
-        find.query.set(query.clone());
-        debounce.run(move || viewer.search(query));
-    };
-    // Opening the bar again repeats the last search.
-    if find.query.with_untracked(|query| !query.is_empty()) {
-        viewer.search(find.query.get_untracked());
-    }
-    view! {
-        <div class="find-bar" role="search">
-            <input type="search" aria-label="Find in this PDF" placeholder="Find" node_ref=field prop:value=find.query on:input=on_input on:keydown=on_key />
-            <span class="find-count" aria-live="polite">{count}</span>
-            <IconButton glyph=Glyph::Back label="Previous (Shift+Enter)" press=move |_| viewer.step_match(-1) />
-            <IconButton glyph=Glyph::Forward label="Next (Enter)" press=move |_| viewer.step_match(1) />
-            <IconButton glyph=Glyph::Close label="Close (Esc)" press=move |_| find.close() />
-        </div>
     }
 }

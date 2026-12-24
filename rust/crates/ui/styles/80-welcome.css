@@ -1,53 +1,221 @@
-/* What is shown while nothing is open. */
+/* What is shown while nothing is open, and the sign-in page of the browser version.
+   Swift: WorkspaceWindowView+Startup.swift. */
 
 .welcome,
 .sign-in {
   display: grid;
   flex: 1;
-  align-content: center;
+  align-content: safe center;
   justify-items: center;
   gap: 18px;
-  padding: 24px;
+  overflow: auto;
+  padding: calc(var(--pills-height) + 12px) 24px 24px;
   text-align: center;
 }
 
-.welcome img,
-.sign-in img {
-  width: 76px;
-  height: 76px;
+.welcome > .icon {
+  width: 46px;
+  height: 46px;
+  color: var(--tint);
+  stroke-width: 0.8;
 }
 
 .welcome h1,
 .sign-in h1 {
-  font-size: 21px;
-  font-weight: 650;
+  font-size: 17px;
+  font-weight: 600;
 }
 
-.welcome > p {
-  max-width: 34em;
+.welcome hgroup {
+  display: grid;
+  gap: 5px;
+}
+
+.welcome hgroup p {
   color: var(--muted);
 }
 
-.welcome-commands {
-  display: grid;
-  gap: 2px;
-  width: min(320px, 100%);
-}
-
-.welcome-commands button {
+.welcome-buttons {
   display: flex;
-  justify-content: space-between;
-  width: 100%;
-  border-color: transparent;
-  background: transparent;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
 }
 
-.welcome-commands button:hover {
-  background: var(--shade);
+.welcome-buttons button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 14px;
+  font-size: 13px;
+}
+
+.welcome-buttons .icon {
+  width: 14px;
+  height: 14px;
+}
+
+.welcome-hints {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px 14px;
+}
+
+.welcome-hints button {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0;
+  background: none !important;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.welcome-hints button:hover {
+  color: var(--label-hover);
+}
+
+.welcome-hints + .welcome-hints {
+  margin-top: -8px;
+}
+
+/* Recent files and books, beside each other. */
+
+.recents {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr));
+  gap: 16px;
+  width: min(740px, 100%);
+  text-align: start;
+}
+
+.recents-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid var(--hairline);
+  border-radius: 12px;
+  background: var(--fill);
+}
+
+.recents-card header {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+}
+
+.recents-card header .icon {
+  width: 13px;
+  height: 13px;
+}
+
+.recents-card h2 {
+  flex: 1;
+  color: var(--ink);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.recents-card header span {
+  font-size: 11px;
+}
+
+.recents-card > p {
+  display: grid;
+  place-items: center;
+  min-height: 140px;
+  padding: 0 18px;
+  color: var(--muted);
+  font-size: 11.5px;
+  text-align: center;
+}
+
+.recents-list {
+  overflow-y: auto;
+  height: 190px;
+}
+
+.recents-row {
+  display: flex;
+  align-items: center;
+  border-radius: 7px;
+}
+
+.recents-row:is(:hover, :focus-within) {
+  background: var(--fill-hover);
+}
+
+.recents-open {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+  padding: 5px 7px;
+  border: 0;
+  background: none !important;
+  text-align: start;
+}
+
+.recents-open > .icon {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  color: var(--muted);
+}
+
+.recents-open > span {
+  flex: 1;
+  min-width: 0;
+}
+
+.recents-open :is(strong, small) {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.recents-open strong {
+  font-size: 12.5px;
+  font-weight: 500;
+}
+
+.recents-open :is(small, time) {
+  color: var(--muted);
+  font-size: 10px;
+}
+
+.recents-forget {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  margin-inline-end: 4px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--muted);
+}
+
+.recents-forget .icon {
+  width: 9px;
+  height: 9px;
 }
 
 .sign-in {
   height: 100%;
+  gap: 18px;
+}
+
+.sign-in img {
+  width: 76px;
+  height: 76px;
 }
 
 .sign-in > :is(label, button) {

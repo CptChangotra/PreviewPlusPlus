@@ -7,7 +7,7 @@ use latex::{
     is_at_closing, next_place, previous_place,
 };
 use leptos::{ev, prelude::*};
-use std::{ops::Range, time::Duration};
+use std::ops::Range;
 
 impl From<Insertion> for Change {
     fn from(insertion: Insertion) -> Self {
@@ -44,8 +44,7 @@ impl Editor {
         // A phone may send a whole word at once.
         if selection.is_empty() && fresh == Some(cursor) && typed.starts_with(|c: char| c.is_ascii_alphabetic()) {
             let change = Change::insert(selection, &format!(" {typed}"));
-            // The browser reports a change only after the event it is made in.
-            set_timeout(move || self.apply(change), Duration::ZERO);
+            self.apply(change);
             return true;
         }
         let mut chars = typed.chars();

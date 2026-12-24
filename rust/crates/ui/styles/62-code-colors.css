@@ -1,65 +1,105 @@
 /* Coloured text, in the editor and in code blocks. */
 
 :root {
-  --hl-red: #a8453c;
-  --hl-green: #35744f;
-  --hl-blue: #33689a;
-  --hl-violet: #79509c;
-  --hl-amber: #8a6114;
+  /* Swift: MarkdownPalette.swift */
+  --code-text: light-dark(#3a3f48, #cbccc6);
+  --hl-red: light-dark(#9c4b53, #c99a9c);
+  --hl-green: light-dark(#526e35, #9db585);
+  --hl-blue: light-dark(#3a6a94, #8fb3cc);
+  --hl-violet: light-dark(#72589a, #b7a8d0);
+  --hl-amber: light-dark(#9a5526, #d0a07c);
+  --hl-gray: light-dark(#646d76, #959da8);
 }
 
-:root[data-theme="dark"] {
-  --hl-red: #ea9187;
-  --hl-green: #8fc9a4;
-  --hl-blue: #8fbce6;
-  --hl-violet: #c4a3e2;
-  --hl-amber: #dbb56a;
-}
-
-.hl-keyword {
-  color: var(--hl-violet);
+.hl-comment {
+  color: var(--hl-gray);
+  font-style: italic;
 }
 
 .hl-text {
   color: var(--hl-green);
 }
 
-.hl-number,
-.hl-math {
+.hl-keyword {
   color: var(--hl-amber);
+  font-weight: 600;
 }
 
-.hl-comment {
-  color: var(--muted);
+.hl-function {
+  color: light-dark(#7d5f1c, #d1b98c);
 }
 
-.hl-link {
+.hl-type {
   color: var(--hl-blue);
 }
 
-.hl-tag {
-  color: var(--accent);
+.hl-number {
+  color: var(--hl-violet);
 }
 
-.hl-code {
+.hl-property {
   color: var(--hl-red);
 }
 
-.hl-marker {
-  color: color-mix(in oklab, var(--muted) 80%, transparent);
+.hl-operator {
+  color: light-dark(#8f5a3e, #c2a08e);
 }
 
-/* A different width would move the letters away from the cursor. The font is monospaced,
-   so bold is safe, but slanted letters may lean out of their place. */
-.hl-heading,
-.hl-strong {
-  font-weight: 700;
+.hl-punctuation {
+  color: light-dark(#5f6670, #949aa3);
 }
 
-.hl-heading {
-  color: var(--accent);
+/* The language and the button to copy, in the corner of a block of code. */
+
+.code-language {
+  position: absolute;
+  top: 11px;
+  right: 42px;
+  display: flex;
+  align-items: center;
+  height: 28px;
+  color: var(--quiet);
+  font: 500 11.5px/1 var(--sans);
+  letter-spacing: 0.03em;
+  pointer-events: none;
+  user-select: none;
 }
 
-.hl-emphasis {
-  font-style: italic;
+.copy-code {
+  --shape: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 18' fill='none' stroke='black' stroke-width='1.1' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5.1 4.7V3Q5.1 1.55 6.55 1.55H9Q9.85 1.55 10.4 2.1L13.4 5.1Q14 5.7 14 6.55V11.9Q14 13.35 12.55 13.35H10.9M9.85 1.8V5.25Q9.85 5.95 10.55 5.95H13.9M3.45 4.7H5.9Q6.75 4.7 7.3 5.25L10.3 8.25Q10.9 8.85 10.9 9.7V15.05Q10.9 16.5 9.45 16.5H3.45Q2 16.5 2 15.05V6.15Q2 4.7 3.45 4.7ZM6.1 4.75V8.9Q6.1 9.6 6.8 9.6H10.85'/%3E%3C/svg%3E");
+  position: absolute;
+  top: 11px;
+  right: 8px;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border-radius: 6px;
+  color: var(--quiet);
+  cursor: pointer;
+}
+
+.copy-code::before {
+  width: 16px;
+  height: 18px;
+  background: currentcolor;
+  mask: var(--shape) center / contain no-repeat;
+  content: "";
+}
+
+.copy-code:hover {
+  background: var(--surface);
+  color: var(--text);
+}
+
+.copy-code.copied {
+  --shape: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 18' fill='none' stroke='black' stroke-width='1.1' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2.5 9.5L6.5 13.5L14 4.5'/%3E%3C/svg%3E");
+}
+
+@media print {
+  .code-language,
+  .copy-code {
+    display: none;
+  }
 }

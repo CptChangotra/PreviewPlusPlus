@@ -26,6 +26,7 @@ impl Documents {
         Ok(PdfInfo {
             version: open.version.clone(),
             pages: open.file.page_sizes(),
+            labels: open.file.labels(),
             outline: open.file.outline(),
             read_only: open.file.is_encrypted(),
             can_undo,

@@ -41,6 +41,13 @@ pub fn offered_token<'a>(access: &Access, uri: &'a Uri) -> Option<&'a str> {
     uri.query()?.split('&').find_map(|pair| pair.strip_prefix("token="))
 }
 
+/// The same page. What else its address says, such as what to show, stays in it.
+pub fn without_token(uri: &Uri) -> String {
+    let rest: Vec<&str> =
+        uri.query().unwrap_or_default().split('&').filter(|pair| !pair.starts_with("token=")).collect();
+    if rest.is_empty() { "/".to_owned() } else { format!("/?{}", rest.join("&")) }
+}
+
 /// Compares digests, so the time taken says nothing about how much of a guess was right.
 pub fn is_equal(a: &str, b: &str) -> bool {
     Sha256::digest(a) == Sha256::digest(b)

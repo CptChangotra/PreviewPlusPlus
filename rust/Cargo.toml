@@ -6,17 +6,27 @@ members = ["crates/*", "xtask"]
 default-members = [
     "crates/cli",
     "crates/epub",
+    "crates/find",
+    "crates/fonts",
+    "crates/glance",
+    "crates/graph",
     "crates/highlight",
     "crates/latex",
     "crates/library",
+    "crates/live",
     "crates/links",
     "crates/markdown",
     "crates/model",
     "crates/ocr",
     "crates/pdf",
+    "crates/pictures",
+    "crates/rtf",
     "crates/server",
+    "crates/shell",
     "crates/storage",
+    "crates/terminal",
     "crates/update",
+    "crates/vim",
 ]
 
 [workspace.package]
@@ -29,16 +39,26 @@ publish = false
 [workspace.dependencies]
 # Our own crates
 model = { path = "crates/model" }
+glance = { path = "crates/glance" }
 highlight = { path = "crates/highlight" }
 latex = { path = "crates/latex" }
+live = { path = "crates/live" }
+find = { path = "crates/find" }
+fonts = { path = "crates/fonts" }
+shell = { path = "crates/shell" }
 storage = { path = "crates/storage" }
+terminal = { path = "crates/terminal" }
 library = { path = "crates/library" }
+graph = { path = "crates/graph" }
 links = { path = "crates/links" }
 pdf = { path = "crates/pdf" }
+pictures = { path = "crates/pictures" }
+rtf = { path = "crates/rtf" }
 markdown = { path = "crates/markdown" }
 epub = { path = "crates/epub" }
 ocr = { path = "crates/ocr" }
 update = { path = "crates/update" }
+vim = { path = "crates/vim" }
 server = { path = "crates/server" }
 
 # Shared foundations
@@ -57,11 +77,14 @@ hayro = "0.10"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp", "bmp", "tiff"] }
 lopdf = "0.48"
 pulldown-cmark = "0.13"
+base64 = "0.22"
 quick-xml = "0.43"
 regex = "1"
 zip = { version = "9", default-features = false, features = ["deflate"] }
 
 # Files and storage
+dirs = "7"
+percent-encoding = "2"
 notify = "9"
 rusqlite = { version = "0.44", features = ["bundled"] }
 sha2 = "0.11"

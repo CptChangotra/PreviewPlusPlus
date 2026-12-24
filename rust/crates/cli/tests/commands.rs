@@ -1,10 +1,21 @@
 //! Runs the real program.
 
+use model::{
+    pdf::PageStyle,
+    workspace::{Workspace, WorkspaceColor},
+};
 use std::process::{Command, Output};
+use storage::Store;
 
 fn run(folder: &std::path::Path, arguments: &[&str]) -> Output {
     let mut command = Command::new(env!("CARGO_BIN_EXE_ppp"));
-    command.current_dir(folder).args(arguments).env_remove("PREVIEWPLUSPLUS_PASSWORD").output().unwrap()
+    command
+        .current_dir(folder)
+        .args(arguments)
+        .env("PREVIEWPLUSPLUS_DATA", folder.join("data"))
+        .env_remove("PREVIEWPLUSPLUS_PASSWORD")
+        .output()
+        .unwrap()
 }
 
 fn json(output: &Output) -> serde_json::Value {
@@ -16,8 +27,7 @@ fn json(output: &Output) -> serde_json::Value {
 fn creates_lists_and_reads_documents() {
     let folder = tempfile::tempdir().unwrap();
     let at = folder.path();
-    assert!(run(at, &["new", "md", "Idea"]).status.success());
-    assert!(run(at, &["new", "pdf"]).status.success());
+    std::fs::write(at.join("Untitled.pdf"), pdf::create::blank(PageStyle::Blank).unwrap()).unwrap();
     std::fs::write(at.join("Idea.md"), "# Größe").unwrap();
 
     let kinds: Vec<_> = json(&run(at, &["list"])).as_array().unwrap().iter().map(|file| file["kind"].clone()).collect();
@@ -47,4 +57,33 @@ fn refuses_to_expose_documents_without_a_password() {
         run(folder.path(), &["serve", "--documents", ".", "--data", data, "--address", "0.0.0.0", "--port", "0"]);
     assert!(!output.status.success());
     assert!(String::from_utf8_lossy(&output.stderr).contains("PREVIEWPLUSPLUS_PASSWORD"));
+}
+
+/// None of this gets as far as starting the desktop app.
+#[test]
+fn says_why_something_cannot_be_opened() {
+    let folder = tempfile::tempdir().unwrap();
+    let at = folder.path();
+    std::fs::write(at.join("a.md"), "").unwrap();
+    let complaint = |arguments: &[&str]| {
+        let output = run(at, arguments);
+        assert_eq!(output.status.code(), Some(1), "{arguments:?}");
+        String::from_utf8(output.stderr).unwrap()
+    };
+    assert_eq!(complaint(&["b.md"]), "Error: File not found: b.md\n");
+    assert!(complaint(&["."]).contains("Use -w to open a directory as a workspace."));
+    assert!(complaint(&["b", "-w"]).contains("Directory not found: b"));
+    assert!(complaint(&["a.md", "--fast"]).contains("Unknown option '--fast'"));
+    assert!(complaint(&["a.md", "-g", "-Nowhere"]).contains("No workspaces exist yet."));
+
+    let workspace = Workspace::folder("My Notes", at.to_str().unwrap(), WorkspaceColor::Rose);
+    let store = Store::open(&storage::database(&at.join("data"))).unwrap();
+    store.save_workspace(&workspace).unwrap();
+    assert!(complaint(&["a.md", "-g", "-Nowhere"]).contains("  - My Notes [Pink]  /"));
+    let output = |arguments: &[&str]| String::from_utf8(run(at, arguments).stdout).unwrap();
+    assert_eq!(output(&["--completion-candidates", "workspace-ids"]), format!("{}\tMy Notes\n", workspace.id));
+    assert_eq!(output(&["--completion-candidates", "workspace-names"]), "-My Notes\n");
+    assert_eq!(output(&["--completion-candidates", "group-ids"]), "");
+    assert!(output(&["--zsh-completion"]).starts_with("#compdef ppp"));
+    assert!(output(&["--help"]).contains("ppp <file>... -g -<workspace>"));
 }

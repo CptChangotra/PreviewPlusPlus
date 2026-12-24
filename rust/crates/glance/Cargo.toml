@@ -1,0 +1,22 @@
+[package]
+name = "glance"
+description = "A page that shows a note or a book at a glance, for file managers"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+base64.workspace = true
+encoding_rs = "0.8"
+epub.workspace = true
+highlight.workspace = true
+markdown.workspace = true
+model.workspace = true
+regex.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+zip.workspace = true

@@ -1,23 +1,12 @@
 //! The dialect, shared by the outline and the renderer so they always agree.
 
-use pulldown_cmark::Options;
+pub use live::options;
 use regex::Regex;
 use std::{collections::HashMap, sync::LazyLock};
 
 /// A tag starts a word. What comes before the first letter of a text run is checked by the caller.
 pub static TAG: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?:^|\s)(#(\p{L}[\p{L}\p{N}_/-]*))").expect("valid pattern"));
-
-pub fn options() -> Options {
-    Options::ENABLE_TABLES
-        | Options::ENABLE_FOOTNOTES
-        | Options::ENABLE_STRIKETHROUGH
-        | Options::ENABLE_TASKLISTS
-        | Options::ENABLE_MATH
-        | Options::ENABLE_GFM
-        | Options::ENABLE_WIKILINKS
-        | Options::ENABLE_YAML_STYLE_METADATA_BLOCKS
-}
 
 /// Gives every heading an id that is unique within its note.
 #[derive(Default)]

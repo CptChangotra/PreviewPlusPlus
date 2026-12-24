@@ -46,22 +46,14 @@ impl Store {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use model::workspace::{Workspace, WorkspaceColor, WorkspaceKind};
+    use model::workspace::{Workspace, WorkspaceColor};
 
     #[test]
     fn tags_follow_a_renamed_folder_but_not_its_namesakes() {
         let store = Store::in_memory().unwrap();
-        let id = Uuid::new_v4();
-        store
-            .save_workspace(&Workspace {
-                id,
-                name: "W".into(),
-                root: "/w".into(),
-                color: WorkspaceColor::Sage,
-                kind: WorkspaceKind::Folder,
-                position: 0,
-            })
-            .unwrap();
+        let workspace = Workspace::folder("W", "/w", WorkspaceColor::Sage);
+        let id = workspace.id;
+        store.save_workspace(&workspace).unwrap();
         for path in ["week1/a.pdf", "week10/b.pdf"] {
             store.set_status_tag(id, path, Some(StatusTag::Done)).unwrap();
         }

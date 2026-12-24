@@ -1,226 +1,320 @@
-/* A rendered note. */
+/* A rendered note, with the measures of the macOS app.
+   Swift: MarkdownHTMLRenderer+Document.swift. The colours are in `63-callouts.css`. */
 
 .reading {
-  background: var(--paper);
+  background: var(--sheet);
+}
+
+.note {
+  --text: color-mix(in srgb, var(--ink-full) 87%, var(--sheet));
+  --quiet: color-mix(in srgb, var(--ink-full) 60%, var(--sheet));
+  --border: color-mix(in srgb, var(--ink-full) 12%, transparent);
+  --surface: color-mix(in srgb, var(--ink-full) 6%, transparent);
+  --quote-bar: color-mix(in srgb, var(--ink-full) 26%, transparent);
 }
 
 .note-page {
-  max-width: 46em;
+  max-width: calc(var(--readable-width) + 4em);
   margin: 0 auto;
-  padding: 1.6em 2em 30vh;
-  font-family: var(--serif);
-  line-height: 1.65;
+  padding: calc(var(--pills-height) + 1.6em) 2em 30vh;
+  color: var(--text);
+  font-family: var(--note-font);
+  font-size: var(--text-size);
+  line-height: 1.6;
   overflow-wrap: break-word;
 }
 
-.note-page > * + * {
-  margin-top: 0.9em;
-}
-
-.note-page :is(h1, h2, h3, h4, h5, h6) {
-  font-weight: 650;
+/* The name of the file. It scrolls with the text but is not part of it. */
+.note-title {
+  max-width: calc(var(--readable-width) + 4 * var(--text-size));
+  margin: 0 auto;
+  padding: calc(var(--pills-height) + 0.75em) 1em 0;
+  font-family: var(--sans);
+  font-size: calc(var(--text-size) * 2);
+  font-weight: 700;
   line-height: 1.25;
-  text-wrap: balance;
 }
 
-.note-page * + :is(h1, h2, h3, h4, h5, h6) {
-  margin-top: 1.6em;
+:is(.editor, .note-page).titled {
+  min-height: calc(100% - var(--text-size) * 4);
 }
 
-.note-page h1 {
-  font-size: 1.85em;
+:is(.editor, .note-page).titled {
+  padding-top: 0.9em;
 }
 
-.note-page h2 {
-  font-size: 1.42em;
+.note-title input {
+  width: 100%;
+  padding: 0 !important;
+  border: 0 !important;
+  outline: none;
+  background: none !important;
+  font: inherit;
+  text-overflow: ellipsis;
 }
 
-.note-page h3 {
-  font-size: 1.18em;
+.note-title small {
+  display: block;
+  color: var(--danger);
+  font-size: 11px;
+  font-weight: 400;
 }
 
-.note-page :is(h4, h5, h6) {
-  font-size: 1em;
+.rendered :is(h1, h2, h3, h4, h5, h6) {
+  margin: 1.4em 0 0.5em;
+  font-weight: 700;
+  line-height: 1.25;
 }
 
-.note-page a {
-  color: var(--accent);
-  text-decoration-thickness: 1px;
-  text-underline-offset: 3px;
+.rendered h1 {
+  font-size: 2em;
+}
+
+.rendered h2 {
+  font-size: 1.6em;
+}
+
+.rendered h3 {
+  font-size: 1.37em;
+}
+
+.rendered h4 {
+  font-size: 1.25em;
+}
+
+.rendered :is(h5, h6) {
+  font-size: 1.12em;
+}
+
+.rendered h6 {
+  color: var(--quiet);
+}
+
+.rendered p {
+  margin: 1em 0;
+}
+
+.rendered > :first-child {
+  margin-top: 0;
+}
+
+.rendered a {
+  color: var(--link);
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, currentcolor 40%, transparent);
+  text-underline-offset: 2px;
   cursor: pointer;
 }
 
-.note-page a.missing {
-  color: var(--muted);
-  text-decoration-style: dashed;
+.rendered a:hover {
+  text-decoration-color: currentcolor;
 }
 
-.note-page a.tag {
-  padding: 0 7px 1px;
-  border-radius: 99px;
-  background: var(--accent-soft);
-  font-family: var(--sans);
-  font-size: 0.85em;
+.rendered a.missing {
+  border-bottom: 1px dashed var(--quiet);
+  opacity: 0.68;
   text-decoration: none;
 }
 
-.note-page :is(ul, ol) {
-  padding-inline-start: 1.6em;
-  list-style: revert;
+.rendered a.tag {
+  padding: 0.08em 0.45em;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--link) 10%, transparent);
+  font-size: 0.85em;
+  font-weight: 500;
+  text-decoration: none;
 }
 
-.note-page li + li {
-  margin-top: 0.25em;
-}
-
-.note-page li:has(> input[type="checkbox"], > p > input[type="checkbox"]) {
-  margin-inline-start: -1.4em;
-  list-style: none;
-}
-
-.note-page li input[type="checkbox"] {
-  margin: 0 0.5em 0 0;
-  cursor: pointer;
-}
-
-.note-page blockquote {
-  margin-inline: 0;
-  padding-inline-start: 1em;
-  border-inline-start: 3px solid var(--line);
-  color: var(--muted);
-}
-
-.note-page [class*="markdown-alert"] {
-  --mark: #4b83b5;
-  padding: 0.7em 1em;
-  border: 0;
-  border-inline-start: 3px solid var(--mark);
-  border-radius: 0 var(--radius) var(--radius) 0;
-  background: color-mix(in oklab, var(--mark) 10%, transparent);
+.rendered mark {
+  padding: 0.05em 0.22em;
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--link) 20%, transparent);
   color: inherit;
 }
 
-.note-page .markdown-alert-tip {
-  --mark: #4b9b77 !important;
+.rendered :is(ul, ol) {
+  margin: 0.65em 0;
+  padding-inline-start: 1.5em;
+  list-style: revert;
 }
 
-.note-page .markdown-alert-important {
-  --mark: #8f6fc0 !important;
+.rendered li {
+  margin: 0.25em 0;
 }
 
-.note-page .markdown-alert-warning {
-  --mark: #cf9130 !important;
+.rendered li > :is(ul, ol) {
+  margin: 0;
 }
 
-.note-page .markdown-alert-caution {
-  --mark: #c9544b !important;
+.rendered li:has(> input[type="checkbox"], > p > input[type="checkbox"]) {
+  margin-inline-start: -1.35em;
+  list-style: none;
 }
 
-/* The kind of box, which would otherwise only be told by its colour. */
-.note-page [class*="markdown-alert"]::before {
-  display: block;
-  color: var(--mark);
-  font-family: var(--sans);
-  font-size: 0.85em;
-  font-weight: 650;
-  content: "Note";
+.rendered li input[type="checkbox"] {
+  margin: 0 0.5em 0 0;
+  accent-color: var(--link);
+  cursor: pointer;
 }
 
-.note-page .markdown-alert-tip::before {
-  content: "Tip";
+.rendered blockquote {
+  margin: 1em 0;
+  padding: 0 0 0 17px;
+  border-inline-start: 3px solid var(--quote-bar);
 }
 
-.note-page .markdown-alert-important::before {
-  content: "Important";
+.rendered :is(blockquote, .callout-body) > :first-child {
+  margin-top: 0;
 }
 
-.note-page .markdown-alert-warning::before {
-  content: "Warning";
+.rendered :is(blockquote, .callout-body) > :last-child {
+  margin-bottom: 0;
 }
 
-.note-page .markdown-alert-caution::before {
-  content: "Caution";
-}
-
-.note-page code {
-  padding: 0.1em 0.35em;
+.rendered code {
+  padding: 1px 4px;
   border-radius: 4px;
-  background: var(--shade);
+  background: color-mix(in srgb, var(--ink-full) 8%, transparent);
   font-family: var(--mono);
-  font-size: 0.87em;
+  font-size: 0.875em;
+  box-decoration-break: clone;
 }
 
-.note-page pre {
+.rendered .code-block {
+  position: relative;
+  margin: 1.25em 0;
+}
+
+.rendered .code-block > pre {
+  margin: 0;
+}
+
+.rendered pre {
   overflow: auto;
-  padding: 0.85em 1.1em;
-  border-radius: var(--radius);
-  background: var(--panel);
-  box-shadow: inset 0 0 0 1px var(--line);
+  margin: 1.25em 0;
+  padding: 16px 18px;
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--code-text);
+  font-size: 0.875em;
+}
+
+.rendered pre code {
+  padding: 0;
+  background: none;
+  font-size: 1em;
   line-height: 1.5;
 }
 
-.note-page pre code {
-  padding: 0;
-  background: none;
-}
-
-.note-page table {
+.rendered table {
   display: block;
   width: max-content;
   max-width: 100%;
   overflow: auto;
-  border-collapse: collapse;
+  margin: 1.1em 0;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  border-spacing: 0;
+  font-size: 0.94em;
 }
 
-.note-page :is(th, td) {
-  padding: 0.35em 0.8em;
-  border: 1px solid var(--line);
+.rendered :is(th, td) {
+  padding: 6px 12px;
+  border-inline-end: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
 }
 
-.note-page th {
-  background: var(--panel);
-  font-weight: 650;
+.rendered :is(th, td):last-child {
+  border-inline-end: 0;
 }
 
-.note-page hr {
+.rendered tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.rendered th {
+  background: var(--surface);
+  font-weight: 600;
+}
+
+.rendered hr {
+  margin: 1.8em 0;
   border: 0;
-  border-top: 1px solid var(--line);
+  border-top: 1px solid var(--border);
 }
 
-.note-page img {
+.rendered img {
   max-width: 100%;
-  border-radius: 4px;
+  margin: 0.45em 0;
+  border-radius: 8px;
 }
 
-.note-page a.embed {
+.rendered a.embed {
   display: block;
 }
 
-.note-page a.embed img {
+.rendered a.embed img {
   box-shadow: var(--leaf-shadow);
 }
 
-.note-page .math-display {
+.rendered .math-display {
   display: block;
   overflow: auto;
-  padding: 0.3em 0;
+  margin: 1.1em 0;
+  padding: 10px 14px;
+  font-size: 1.14em;
   text-align: center;
 }
 
-.note-page .diagram {
-  margin-inline: 0;
+.rendered .math-inline {
+  padding: 0 2px;
+  font-size: 1.04em;
+}
+
+.rendered .diagram {
+  margin: 1em 0;
   text-align: center;
 }
 
-.note-page .diagram.problem,
-.note-page .blocked {
+.rendered .diagram.problem,
+.rendered .blocked {
   color: var(--danger);
-  font-family: var(--sans);
   font-size: 0.9em;
 }
 
-.note-page .footnote-definition,
-.note-page .footnotes {
-  color: var(--muted);
+.rendered details:not(.callout, .properties) {
+  margin: 1em 0;
+  padding: 10px 14px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+}
+
+.rendered summary {
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.rendered kbd {
+  padding: 0.14em 0.42em;
+  border: 1px solid var(--border);
+  border-bottom-width: 2px;
+  border-radius: 5px;
+  background: var(--surface);
+  font-family: var(--mono);
+  font-size: 0.84em;
+}
+
+.rendered [align="center"] {
+  text-align: center;
+}
+
+.rendered [align="right"] {
+  text-align: right;
+}
+
+.rendered .footnote-definition,
+.rendered .footnotes {
+  color: var(--quiet);
   font-size: 0.9em;
 }

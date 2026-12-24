@@ -1,5 +1,6 @@
 use crate::support::{document, plain};
 use lopdf::dictionary;
+use model::search::FindOptions;
 
 #[test]
 fn reads_words_where_they_are() {
@@ -23,7 +24,9 @@ fn rotated_pages_are_described_as_seen() {
 
 #[test]
 fn finds_text_on_the_right_page() {
-    let found = plain(&["First page", "Second PAGE"]).search("second page", 10);
+    let pattern = find::Pattern::new("second page", FindOptions::default()).unwrap().unwrap();
+    let file = plain(&["First page", "Second PAGE"]);
+    let found: Vec<_> = (0..2).flat_map(|page| pdf::find(&file.text(page).unwrap(), page, &pattern)).collect();
     assert_eq!(found.len(), 1);
     assert_eq!(found[0].page, 1);
 }

@@ -15,16 +15,22 @@ path = "src/main.rs"
 anyhow.workspace = true
 clap = { version = "4", features = ["derive", "env"] }
 epub.workspace = true
+glance.workspace = true
 image.workspace = true
 library.workspace = true
 model.workspace = true
 ocr.workspace = true
 pdf.workspace = true
+pictures.workspace = true
+rtf.workspace = true
 serde_json.workspace = true
 server.workspace = true
+storage.workspace = true
+thiserror.workspace = true
 tokio.workspace = true
 tracing-subscriber.workspace = true
 update.workspace = true
+uuid.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true

@@ -1,20 +1,18 @@
-//! Workspaces, their open tabs, and choosing folders for them.
+//! Workspaces, groups and Solo windows, their open tabs, and choosing folders for them.
 
 use super::{Shared, blocking};
-use crate::{
-    error::{AppError, Result},
-    opening::Opened,
-};
+use crate::{error::Result, opening::free_name};
 use axum::{
     Json,
     extract::{Path, Query, State},
 };
 use library::LibraryError;
 use model::{
-    app::ErrorCode,
     event::ServerEvent,
     session::Session,
-    workspace::{FolderListing, NewWorkspace, Workspace, WorkspaceUpdate},
+    workspace::{
+        FolderListing, ListedFiles, NewGroup, NewSolo, NewWorkspace, Workspace, WorkspaceKind, WorkspaceUpdate,
+    },
 };
 use serde::Deserialize;
 use std::path::{Path as FilePath, PathBuf};
@@ -28,49 +26,104 @@ pub async fn create(State(app): Shared, Json(new): Json<NewWorkspace>) -> Result
     blocking(move || Ok(Json(app.folder_workspace(FilePath::new(&new.root), &new.name, new.color)?))).await
 }
 
+pub async fn create_group(State(app): Shared, Json(new): Json<NewGroup>) -> Result<Json<Workspace>> {
+    blocking(move || Ok(Json(app.group(new)?))).await
+}
+
+pub async fn create_solo(State(app): Shared, Json(new): Json<NewSolo>) -> Result<Json<Workspace>> {
+    blocking(move || Ok(Json(app.solo(new)?))).await
+}
+
 pub async fn update(
     State(app): Shared,
     Path(id): Path<Uuid>,
     Json(change): Json<WorkspaceUpdate>,
 ) -> Result<Json<Workspace>> {
     blocking(move || {
-        let mut workspace = app
-            .store
-            .workspace(id)?
-            .ok_or_else(|| AppError::new(ErrorCode::NotFound, "That workspace no longer exists."))?;
-        if let Some(name) = change.name.map(|name| name.trim().to_owned()).filter(|name| !name.is_empty()) {
-            workspace.name = name;
+        let mut workspace = app.known(id)?;
+        if let Some(name) = change.name.map(|name| name.trim().to_owned()).filter(|name| !name.is_empty())
+            && name != workspace.name
+        {
+            workspace.name = free_name(&name, &app.store.workspaces()?, Some(id));
         }
         workspace.color = change.color.unwrap_or(workspace.color);
+        if let Some(root) = change.root {
+            workspace.root = app.new_root(id, FilePath::new(&root))?;
+        }
+        if let Some(parent) = change.parent.filter(|_| workspace.kind == WorkspaceKind::Group) {
+            workspace.parent = Some(app.known(parent)?.id);
+        }
         app.store.save_workspace(&workspace)?;
+        // Its folder may be another one now, which its groups look into as well.
+        app.projects.close_all();
+        if change.move_by != 0 {
+            app.store.move_workspace(id, change.move_by)?;
+        }
         app.announce(ServerEvent::WorkspacesChanged);
         Ok(Json(workspace))
     })
     .await
 }
 
-/// Forgets a workspace. Its folder is not touched.
+/// Forgets a workspace with its groups. Its folder is not touched.
 pub async fn remove(State(app): Shared, Path(id): Path<Uuid>) -> Result<()> {
+    blocking(move || app.forget(id)).await
+}
+
+/// Adds files from anywhere.
+pub async fn list_files(
+    State(app): Shared,
+    Path(id): Path<Uuid>,
+    Json(listed): Json<ListedFiles>,
+) -> Result<Json<Workspace>> {
     blocking(move || {
-        app.store.delete_workspace(id)?;
-        app.projects.close(id);
-        app.announce(ServerEvent::WorkspacesChanged);
-        Ok(())
+        app.store.list_files(id, &app.documents(&listed.files)?)?;
+        lists_changed(&app, id)
     })
     .await
+}
+
+/// Takes files off the list. They stay where they are.
+pub async fn unlist_files(
+    State(app): Shared,
+    Path(id): Path<Uuid>,
+    Json(listed): Json<ListedFiles>,
+) -> Result<Json<Workspace>> {
+    blocking(move || {
+        app.store.unlist_files(id, &listed.files)?;
+        lists_changed(&app, id)
+    })
+    .await
+}
+
+fn lists_changed(app: &crate::App, id: Uuid) -> Result<Json<Workspace>> {
+    app.projects.close(id);
+    app.announce(ServerEvent::WorkspacesChanged);
+    Ok(Json(app.known(id)?))
 }
 
 pub async fn session(State(app): Shared, Path(id): Path<Uuid>) -> Result<Json<Session>> {
     blocking(move || {
         // Whoever asks for the tabs is about to look at them.
         app.store.mark_used(id)?;
-        Ok(Json(app.store.session(id)?))
+        if let Some(session) = app.store.session(id)? {
+            return Ok(Json(session));
+        }
+        let kind = app.store.workspace(id)?.map_or(WorkspaceKind::Folder, |workspace| workspace.kind);
+        Ok(Json(Session::starting(&app.store.settings()?.views, kind)))
     })
     .await
 }
 
 pub async fn save_session(State(app): Shared, Path(id): Path<Uuid>, Json(session): Json<Session>) -> Result<()> {
-    blocking(move || Ok(app.store.save_session(id, &session)?)).await
+    blocking(move || {
+        // A window may still be saving while another one deletes the workspace.
+        if app.store.workspace(id)?.is_some() {
+            app.store.save_session(id, &session)?;
+        }
+        Ok(())
+    })
+    .await
 }
 
 #[derive(Deserialize)]
@@ -97,30 +150,6 @@ pub async fn folders(State(app): Shared, Query(at): Query<InFolder>) -> Result<J
             parent: parent.map(|parent| parent.to_string_lossy().into_owned()),
             folders,
         }))
-    })
-    .await
-}
-
-pub async fn pick_folder(State(app): Shared) -> Result<Json<Option<String>>> {
-    blocking(move || Ok(Json(app.config.host.pick_folder().map(|path| path.to_string_lossy().into_owned())))).await
-}
-
-/// Asks for a document and says where it is.
-pub async fn pick_document(State(app): Shared) -> Result<Json<Option<Opened>>> {
-    blocking(move || Ok(Json(app.config.host.pick_document().map(|path| app.locate(&path)).transpose()?))).await
-}
-
-#[derive(Deserialize)]
-pub struct Open {
-    /// Absolute paths of documents and folders. Without any, the window just comes to the front.
-    paths: Vec<PathBuf>,
-}
-
-/// Shows documents in the running app. Used when the app is started a second time.
-pub async fn open(State(app): Shared, Json(open): Json<Open>) -> Result<()> {
-    blocking(move || {
-        app.config.host.come_to_front();
-        open.paths.iter().try_for_each(|path| Ok(app.open(path)?))
     })
     .await
 }

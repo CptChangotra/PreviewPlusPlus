@@ -1,4 +1,5 @@
 use crate::schema;
+use model::settings::Settings;
 use rusqlite::Connection;
 use std::{
     path::Path,
@@ -30,7 +31,13 @@ impl Store {
         if let Some(folder) = path.parent() {
             std::fs::create_dir_all(folder)?;
         }
-        Self::prepare(Connection::open(path)?)
+        let is_new = !path.exists();
+        let store = Self::prepare(Connection::open(path)?)?;
+        if is_new {
+            // Only new users are offered the tour. Whoever updates is not interrupted.
+            store.save_settings(&Settings { tour_pending: true, ..Settings::default() })?;
+        }
+        Ok(store)
     }
 
     /// Forgets everything when dropped. For tests.

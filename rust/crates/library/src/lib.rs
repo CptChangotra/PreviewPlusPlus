@@ -5,6 +5,7 @@
 
 mod content;
 mod error;
+mod everywhere;
 mod folder;
 mod names;
 mod operations;
@@ -13,12 +14,13 @@ mod tree;
 mod version;
 mod watcher;
 
-pub use content::{read_bytes, read_text, replace, write_new};
+pub use content::{overwrite, read_bytes, read_text, read_words, replace, write_new};
 pub use error::{LibraryError, Result};
+pub use everywhere::{places_in, search_places};
 pub use folder::Folder;
 pub use names::check_name;
-pub use operations::{create_file, create_folder, duplicate, move_to, rename};
-pub use trash_can::TrashCan;
-pub use tree::{file_paths, read_tree};
+pub use operations::{create_file, create_folder, duplicate, move_to, paste, rename, with_extension};
+pub use trash_can::{Discarded, TrashCan};
+pub use tree::{file_paths, listed_files, read_tree, sort};
 pub use version::version_of;
 pub use watcher::Watcher;

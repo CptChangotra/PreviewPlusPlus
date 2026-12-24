@@ -13,8 +13,10 @@ static CLEANER: LazyLock<Builder<'static>> = LazyLock::new(|| {
         .add_generic_attributes(["class", "id", "align"])
         .add_tag_attributes("a", ["data-path", "data-anchor", "data-target", "data-tag", "target"])
         .add_tag_attributes("input", ["type", "checked", "disabled", "data-line"])
+        .add_tag_attributes("details", ["open"])
         .add_tag_attributes("pre", ["data-language"])
         .add_tag_attributes("img", ["loading"])
+        .add_tag_attributes("span", ["data-source", "data-page", "data-height"])
         .url_schemes(HashSet::from(["http", "https", "mailto", "data"]))
         .attribute_filter(|element, attribute, value| match (element, attribute) {
             // Inline pictures are fine. Any other `data:` address could be a whole page.

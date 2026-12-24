@@ -1,27 +1,8 @@
-/* Books, pictures and the graph. */
+/* Pictures and the graph. */
 
-.book,
 .picture {
   display: flex;
   flex-direction: column;
-}
-
-.book-chapter {
-  overflow: hidden;
-  padding-inline-start: 8px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.book-progress {
-  color: var(--muted);
-  font-size: 12.5px;
-}
-
-.book-page {
-  flex: 1;
-  width: 100%;
-  border: 0;
 }
 
 .picture-area {
@@ -29,21 +10,87 @@
   flex: 1;
   place-items: safe center;
   min-height: 0;
+  margin-top: var(--pills-height);
   overflow: auto;
-  padding: 20px;
-  background: var(--desk);
 }
 
-.picture-area img {
-  min-width: 0;
-  min-height: 0;
-  object-fit: contain;
+.picture-frame {
+  display: grid;
+  place-items: center;
 }
 
+.picture-sheet {
+  position: relative;
+  flex: none;
+}
+
+.picture-sheet img {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+/* Swift: SelectableImageView. */
+.picture-text {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.picture-text text {
+  cursor: text;
+  fill: transparent;
+  font-family: sans-serif;
+  user-select: text;
+  white-space: pre;
+}
+
+.picture-text text::selection {
+  background: color-mix(in srgb, var(--system-accent) 40%, transparent);
+}
+
+.picture-text .match {
+  fill: rgb(255 204 0 / 0.35);
+}
+
+.picture-text .match.current {
+  fill: rgb(255 149 0 / 0.35);
+}
+
+.pill.picture-info {
+  position: absolute;
+  right: 14px;
+  bottom: 14px;
+  height: auto;
+  margin: 0;
+  padding: 5px 10px;
+  color: var(--muted);
+  font-size: 10px;
+}
+
+.picture-broken {
+  display: grid;
+  gap: 6px;
+  justify-items: center;
+  color: var(--muted);
+}
+
+.picture-broken .icon {
+  width: 42px;
+  height: 42px;
+}
+
+.picture-broken strong {
+  color: var(--ink);
+  font-size: 17px;
+}
+
+/* The colours of the dots and lines are in ui/src/graph/drawing/colors.rs. */
 .graph {
   position: relative;
   overflow: hidden;
-  background: var(--desk);
+  background: var(--sheet);
 }
 
 .graph canvas {
@@ -51,7 +98,7 @@
   inset: 0;
   width: 100%;
   height: 100%;
-  cursor: grab;
+  background: var(--sheet);
   touch-action: none;
 }
 
@@ -59,11 +106,214 @@
   cursor: pointer;
 }
 
-.graph-hint {
+.graph canvas.holding {
+  cursor: grabbing;
+}
+
+.graph-pill {
   position: absolute;
-  bottom: 24px;
-  width: 100%;
-  color: var(--muted);
+  z-index: 5;
+  left: 12px;
+  display: flex;
+  align-items: center;
+  border: 0.75px solid var(--hairline);
+  border-radius: 999px;
+  background: var(--pill);
+  box-shadow: var(--pill-shadow);
+  backdrop-filter: blur(18px) saturate(1.5);
+}
+
+/* Below the pills that every document has. */
+.graph-controls {
+  top: 48px;
+  gap: 8px;
+  max-width: calc(100% - 24px);
+  padding: 5px 10px;
+  font-size: 11px;
+}
+
+.graph-hover {
+  bottom: 12px;
+  gap: 6px;
+  max-width: calc(100% - 24px);
+  padding: 6px 10px;
+  font-size: 11px;
   pointer-events: none;
-  text-align: center;
+}
+
+.graph-hover strong {
+  overflow: hidden;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.graph-hover small {
+  flex: none;
+}
+
+.graph-hover :is(small, .icon),
+.graph-depth {
+  color: var(--muted);
+}
+
+.graph-hover .icon,
+.graph-controls .icon {
+  width: 13px;
+  height: 13px;
+}
+
+.graph-depth {
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.graph-controls button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: 10px;
+  background: none;
+  color: var(--label-icon);
+  font-size: 11px;
+}
+
+.graph-controls button:hover:not(:disabled) {
+  background: var(--fill-hover);
+}
+
+.graph-scope,
+.graph-steps {
+  display: flex;
+  flex: none;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--ink) 6%, transparent);
+}
+
+.graph-scope {
+  gap: 2px;
+  padding: 2px;
+}
+
+.graph-scope button {
+  padding: 0 8px;
+  font-weight: 500;
+}
+
+.graph-scope button.active {
+  background: color-mix(in srgb, var(--tint) 24%, transparent);
+  color: var(--ink);
+}
+
+.graph-search {
+  display: flex;
+  flex: 0 1 auto;
+  align-items: center;
+  gap: 4px;
+  min-width: 60px;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--ink) 6%, transparent);
+  color: var(--muted);
+}
+
+.graph-search input {
+  width: 120px;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font-size: 11px;
+  outline: none;
+}
+
+.graph-search button {
+  min-width: 14px;
+  height: 14px;
+}
+
+.popup.graph-filters {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 210px;
+  max-height: 60vh;
+  padding: 12px;
+  overflow: auto;
+  font-size: 13px;
+}
+
+.graph-filters h3 {
+  margin: 0;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.graph-filters hr {
+  width: 100%;
+  margin: 0;
+}
+
+.graph-filters label {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 6px;
+}
+
+.graph-list {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  padding: 92px 10px 10px;
+  overflow: auto;
+  list-style: none;
+}
+
+.graph-list button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  text-align: start;
+}
+
+.graph-list button:hover {
+  background: var(--fill-hover);
+}
+
+.graph-list button.active {
+  background: color-mix(in srgb, var(--tint) 24%, transparent);
+}
+
+.graph-list span {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.graph-list strong {
+  font-weight: 400;
+}
+
+.graph-list :is(small, .icon) {
+  color: var(--muted);
+}
+
+.graph-list .number {
+  font-variant-numeric: tabular-nums;
 }

@@ -6,7 +6,7 @@ fn nothing_is_left_under_a_redaction() {
     let note = AnnotationShape::Note { at: Point { x: 300.0, y: 300.0 }, text: "hidden note".into() };
     let file = edited(
         &plain(&["Secret name", "Public"]),
-        PdfEdit::AddAnnotation { page: 0, color: InkColor::Yellow, shape: note },
+        PdfEdit::AddAnnotation { id: "note".into(), page: 0, color: InkColor::Yellow, shape: note },
     );
     let word = file.text(0).unwrap()[0].words[0].bounds;
 

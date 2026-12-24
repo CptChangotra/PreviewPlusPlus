@@ -1,114 +1,218 @@
-//! Everything that has a keyboard shortcut.
+//! Everything the app's menus offer.
 //!
-//! One table drives the shortcuts, the command list and the guide, so they cannot disagree.
+//! One table drives the menus, the shortcuts, the Tools panel, the command list and the guide,
+//! so they cannot disagree. Names and shortcuts are those of the macOS app
+//! (Swift: PreviewCommands.swift, ShortcutGuideView.swift).
+//!
+//! * `titles` names the commands, `shortcuts` gives them keys.
+//! * `availability` tells when they make sense, `run` does what they say.
+//! * `menus` arranges them.
 
+mod availability;
 mod keys;
+mod menus;
+mod run;
+mod shortcuts;
+mod tag_menu;
+mod titles;
+mod view;
 
 pub use keys::Keys;
+pub use menus::{MENUS, MenuEntry};
+pub use tag_menu::TagMenu;
+pub use view::{CommandButton, CommandItem, FloatItem};
 
 use crate::{
-    browser::on_window_key,
+    browser::{is_editable, on_window_key},
+    pdf::Tool,
     state::{App, Overlay, Screen},
 };
 use leptos::prelude::*;
+use model::{
+    ask::AskSite,
+    document::StatusTag,
+    pdf::PageStyle,
+    session::{PdfLayout, SidebarPanel},
+    terminal::TerminalPlacement,
+};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Command {
-    QuickOpen,
-    Search,
+    // File
+    NewWindow,
+    NewSoloWindow,
+    NewDocument,
     NewNote,
-    OpenGraph,
+    OpenFile,
+    OpenWorkspace,
+    QuickOpen,
+    /// The last tab, or the last window if that was closed later.
+    ReopenClosed,
+    NewGroup,
+    ExitGroup,
+    Save,
+    /// Closes the window once there are no tabs left.
     CloseTab,
-    ReopenTab,
+    SaveAs,
+    ExportPdf,
+    ConvertToMarkdown,
+    Print,
+    Settings,
+    CheckForUpdates,
+    SignOut,
+    // Edit
+    Undo,
+    Redo,
+    Find,
+    FindInWorkspace,
+    FindNext,
+    FindPrevious,
+    // Panes
+    ToggleLeftIsland,
+    ToggleRightIsland,
+    /// Shows the tools in the right island, or closes it when they are there.
+    ToggleTools,
+    ToggleTerminal(TerminalPlacement),
+    DockTerminal(TerminalPlacement),
+    NewTerminalTab,
+    /// Lifts the document into a small window that floats, or closes that.
+    PictureInPicture,
+    Thumbnails,
+    Space(SidebarPanel),
+    GraphView,
+    SplitPane,
+    CloseSplitPane,
+    // View
+    ToggleFullScreen,
+    DarkPages,
+    ZoomIn,
+    ZoomOut,
+    FitWidth,
+    FitWidthAlias,
+    FitHeight,
+    FitHeightAlias,
+    ActualSize,
+    ContentWidth,
+    PreviousViewMode,
+    NextViewMode,
+    ViewMode(PdfLayout),
+    Back,
+    Forward,
+    Tab(u8),
     NextTab,
     PreviousTab,
-    ToggleSidebar,
-    ToggleDetails,
-    Settings,
+    MoveTabLeft,
+    MoveTabRight,
+    PreviousPage,
+    NextPage,
+    RotateLeft,
+    RotateRight,
+    Tag(StatusTag),
+    DisarmTool,
+    /// Asks a chat site about the document.
+    Ask(AskSite),
+    // PDF Tools
+    CopyWithSource,
+    Arm(Tool),
+    ImportSignature,
+    RotatePictureLeft,
+    RotatePictureRight,
+    ExportFlattened,
+    ExportRedacted,
+    RecognizeText,
+    AddPage(PageStyle),
+    SlideInPages,
+    MergePdf,
+    DeletePage,
+    // Markdown
+    ToggleReadOnly,
+    AutoFormat,
+    Bold,
+    Italic,
+    InlineCode,
+    CodeBlock,
+    Checklist,
+    InsertTable,
+    InsertLink,
+    FormulaLibrary,
+    // Rich text
+    Underline,
+    ShowFonts,
+    TextColor,
+    // Help
     Shortcuts,
+    Tour,
 }
 
 impl Command {
-    pub const ALL: [Self; 12] = [
-        Self::QuickOpen,
-        Self::Search,
-        Self::NewNote,
-        Self::OpenGraph,
-        Self::CloseTab,
-        Self::ReopenTab,
-        Self::NextTab,
-        Self::PreviousTab,
-        Self::ToggleSidebar,
-        Self::ToggleDetails,
-        Self::Settings,
-        Self::Shortcuts,
-    ];
-
-    pub const fn label(self) -> &'static str {
-        match self {
-            Self::QuickOpen => "Open a file by name",
-            Self::Search => "Search inside all files",
-            Self::NewNote => "New note",
-            Self::OpenGraph => "Show the graph",
-            Self::CloseTab => "Close tab",
-            Self::ReopenTab => "Reopen closed tab",
-            Self::NextTab => "Next tab",
-            Self::PreviousTab => "Previous tab",
-            Self::ToggleSidebar => "Show or hide files",
-            Self::ToggleDetails => "Show or hide backlinks and tags",
-            Self::Settings => "Settings",
-            Self::Shortcuts => "Keyboard shortcuts",
-        }
+    /// Every command with keys of its own, the ones without come after them.
+    pub fn all() -> impl Iterator<Item = Self> {
+        let entries = MENUS.iter().flat_map(|menu| menu.entries).filter_map(MenuEntry::command);
+        entries.chain((1..=9).map(Self::Tab))
     }
 
-    /// Browsers keep Ctrl+W, Ctrl+T and Ctrl+N for themselves, hence the Alt keys.
-    pub const fn keys(self) -> Keys {
-        match self {
-            Self::QuickOpen => Keys::ctrl("p"),
-            Self::Search => Keys::ctrl("f").with_shift(),
-            Self::NewNote => Keys::alt("n"),
-            Self::OpenGraph => Keys::alt("g"),
-            Self::CloseTab => Keys::alt("w"),
-            Self::ReopenTab => Keys::alt("t").with_shift(),
-            Self::NextTab => Keys::alt("."),
-            Self::PreviousTab => Keys::alt(","),
-            Self::ToggleSidebar => Keys::ctrl("\\"),
-            Self::ToggleDetails => Keys::alt("\\"),
-            Self::Settings => Keys::ctrl(","),
-            Self::Shortcuts => Keys::plain("F1"),
-        }
+    /// Whether a text field with the cursor in it knows better what to do with the keys.
+    const fn yields_to_text(self) -> bool {
+        matches!(
+            self,
+            Self::Undo | Self::Redo | Self::Back | Self::Forward | Self::PreviousPage | Self::NextPage | Self::Save
+        )
     }
 
-    pub fn run(self, app: App) {
-        match self {
-            Self::QuickOpen => app.show_overlay(Overlay::QuickOpen),
-            Self::Search => app.show_overlay(Overlay::Search),
-            Self::NewNote => app.ask_new_note(String::new()),
-            Self::OpenGraph => app.open_graph(),
-            Self::CloseTab => app.session.update(|session| {
-                if let Some(pane) = session.focused().map(|pane| pane.id) {
-                    session.close_pane(pane);
-                }
-            }),
-            Self::ReopenTab => app.session.update(|session| session.reopen()),
-            Self::NextTab => app.session.update(|session| session.step(1)),
-            Self::PreviousTab => app.session.update(|session| session.step(-1)),
-            Self::ToggleSidebar => app.session.update(|session| session.sidebar.left_open ^= true),
-            Self::ToggleDetails => app.session.update(|session| session.sidebar.right_open ^= true),
-            Self::Settings => app.show_overlay(Overlay::Settings),
-            Self::Shortcuts => app.show_overlay(Overlay::Shortcuts),
-        }
+    /// Whether it makes sense while a palette or dialog is open.
+    const fn works_above(self) -> bool {
+        matches!(self, Self::QuickOpen | Self::FindInWorkspace | Self::Settings | Self::Shortcuts)
     }
+}
+
+/// The few keys of a window that floats.
+fn floating_key(app: App, event: &web_sys::KeyboardEvent) {
+    const ZOOM: [Command; 3] = [Command::ZoomIn, Command::ZoomOut, Command::FitWidth];
+    if Keys::plain("Escape").matches(event) || Command::CloseTab.is_pressed(event) {
+        app.close_floating();
+    } else if Command::PictureInPicture.is_pressed(event) {
+        app.return_to_tab();
+    } else if let Some(zoom) = ZOOM.into_iter().find(|command| command.is_pressed(event)) {
+        zoom.run(app);
+    } else {
+        return;
+    }
+    event.prevent_default();
 }
 
 pub fn listen(app: App) {
     on_window_key(move |event| {
-        if app.screen.get_untracked() != Screen::Ready {
+        if app.screen.get_untracked() != Screen::Ready || event.default_prevented() {
             return;
         }
-        if let Some(command) = Command::ALL.into_iter().find(|command| command.keys().matches(&event)) {
-            event.prevent_default();
-            command.run(app);
+        if app.is_floating() {
+            return floating_key(app, &event);
+        }
+        if app.switcher_key(&event) || app.steer(&event) {
+            return event.prevent_default();
+        }
+        let Some(command) = Command::all().find(|command| command.is_pressed(&event)) else { return };
+        let overlay = app.overlay.get_untracked();
+        // Browsers do this by themselves, and better.
+        if command == Command::ToggleFullScreen && !untrack(|| app.is_desktop()) {
+            return;
+        }
+        let is_blocked = overlay.is_some() && !command.works_above();
+        let is_text = is_editable(event.target()) && command.yields_to_text() && command != Command::Save;
+        if is_blocked || is_text || !untrack(|| command.is_available(app)) {
+            return;
+        }
+        event.prevent_default();
+        // From the menu, these go to the tab at once.
+        if matches!(command, Command::NextTab | Command::PreviousTab) {
+            return app.step_switcher(command == Command::PreviousTab, &event);
+        }
+        // Pressing the shortcut of an open palette closes it again.
+        match (command, overlay) {
+            (Command::QuickOpen, Some(Overlay::QuickOpen { .. })) | (Command::Shortcuts, Some(Overlay::Shortcuts)) => {
+                app.close_overlay();
+            }
+            _ => command.run(app),
         }
     });
 }

@@ -10,19 +10,11 @@ pub use list::CompletionList;
 use super::{
     editor::Editor,
     math::Sizing,
-    offsets::{line_start, to_units},
     typing::{Typing, typing},
 };
 use leptos::{ev, prelude::*};
 use model::document::DocumentKind;
 use suggest::{Action, Suggestion, blocks, formulas, links, words};
-use wasm_bindgen::prelude::*;
-
-#[wasm_bindgen(module = "/js/caret.js")]
-extern "C" {
-    #[wasm_bindgen(js_name = caretPosition)]
-    fn caret_position(layer: &web_sys::HtmlElement, line: u32, column: u32) -> Vec<f64>;
-}
 
 #[derive(Clone, Copy)]
 pub struct Completion {
@@ -40,6 +32,22 @@ impl Completion {
             selected: RwSignal::new(None),
             position: RwSignal::new((0.0, 0.0)),
         }
+    }
+
+    /// Stays below the cursor when the text is scrolled.
+    pub fn follow(self, editor: Editor) {
+        if untrack(|| self.is_open()) {
+            self.place(editor);
+        }
+    }
+
+    fn place(self, editor: Editor) {
+        let caret = editor.caret_at(editor.selection().start);
+        self.position.set((caret.left, caret.bottom));
+    }
+
+    pub fn is_open(self) -> bool {
+        self.suggestions.with(|suggestions| !suggestions.is_empty())
     }
 
     pub fn close(self) {
@@ -60,7 +68,7 @@ impl Completion {
     pub fn look(self, editor: Editor) {
         let selection = editor.selection();
         let is_note = editor.document.kind == DocumentKind::Markdown;
-        if !is_note || !selection.is_empty() {
+        if !is_note || !selection.is_empty() || editor.takes_commands() {
             return self.close();
         }
         let cursor = selection.start;
@@ -88,7 +96,7 @@ impl Completion {
         if suggestions.is_empty() {
             return self.close();
         }
-        self.position.set(position_of(editor, cursor));
+        self.place(editor);
         self.selected.set(selected);
         self.suggestions.set(suggestions);
     }
@@ -130,17 +138,5 @@ impl Completion {
         }
         // Applying it was a keystroke like any other and may have opened the list again.
         self.close();
-    }
-}
-
-fn position_of(editor: Editor, cursor: usize) -> (f64, f64) {
-    let Some(layer) = editor.layer.get_untracked() else { return (0.0, 0.0) };
-    let (line, column) = editor.document.text.with_untracked(|text| {
-        let start = line_start(text, cursor);
-        (text[..start].matches('\n').count() as u32, to_units(&text[start..], cursor - start))
-    });
-    match caret_position(&layer, line, column)[..] {
-        [x, y] => (x, y),
-        _ => (0.0, 0.0),
     }
 }

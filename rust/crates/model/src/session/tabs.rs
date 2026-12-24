@@ -1,13 +1,11 @@
-//! What happens to tabs and panes when documents are opened, closed and moved.
+//! What happens to tabs when documents are opened, closed and moved.
 
-use super::{MAX_PANES, Pane, Session, Tab};
-use crate::document::DocumentKind;
+use super::{Pane, Session, Tab};
+use crate::{document::DocumentKind, file::below};
 use uuid::Uuid;
 
 /// How many closed tabs can be reopened.
 const MAX_CLOSED: usize = 20;
-/// No pane gets narrower than this share of its tab.
-const MIN_SHARE: f64 = 0.15;
 
 impl Session {
     pub fn active(&self) -> Option<&Tab> {
@@ -20,8 +18,12 @@ impl Session {
         self.active()?.focused()
     }
 
+    pub fn panes(&self) -> impl Iterator<Item = &Pane> {
+        self.tabs.iter().flat_map(|tab| &tab.panes)
+    }
+
     pub fn pane(&self, id: Uuid) -> Option<&Pane> {
-        self.tabs.iter().flat_map(|tab| &tab.panes).find(|pane| pane.id == id)
+        self.panes().find(|pane| pane.id == id)
     }
 
     pub fn pane_mut(&mut self, id: Uuid) -> Option<&mut Pane> {
@@ -44,27 +46,62 @@ impl Session {
         id
     }
 
-    /// Adds a document to the active tab. Falls back to a new tab when there is no room.
-    pub fn open_beside(&mut self, path: &str, kind: DocumentKind) -> Uuid {
-        let active = self.active_tab;
-        match self.tabs.iter_mut().find(|tab| Some(tab.id) == active) {
-            Some(tab) if tab.panes.len() < MAX_PANES => {
-                let mut pane = Pane::new(path, kind);
-                let id = pane.id;
-                pane.weight = tab.panes.iter().map(|pane| pane.weight).sum::<f64>() / tab.panes.len() as f64;
-                let after =
-                    tab.panes.iter().position(|pane| pane.id == tab.focused_pane).map_or(tab.panes.len(), |i| i + 1);
-                tab.panes.insert(after, pane);
-                tab.focused_pane = id;
-                id
-            }
-            _ => {
-                let pane = Pane::new(path, kind);
-                let id = pane.id;
-                self.insert(Tab::new(pane));
-                id
-            }
+    /// Adds a tab without leaving the one in front. Returns its pane, if the document was not open yet.
+    pub fn open_behind(&mut self, path: &str, kind: DocumentKind) -> Option<Uuid> {
+        if self.tabs.iter().flat_map(|tab| &tab.panes).any(|pane| pane.path == path && pane.kind == kind) {
+            return None;
         }
+        let active = self.active_tab;
+        let id = self.open(path, kind);
+        self.active_tab = active.or(self.active_tab);
+        Some(id)
+    }
+
+    /// Shows a document in the place of the one in front. What is visible already gets the focus.
+    pub fn open_here(&mut self, path: &str, kind: DocumentKind) -> Uuid {
+        let Some((front, is_split)) = self.active().map(|tab| (tab.focused_pane, tab.is_split())) else {
+            return self.open(path, kind);
+        };
+        // In a split view, the other tabs do not count.
+        let mut panes = self.tabs.iter().filter(|tab| !is_split || Some(tab.id) == self.active_tab);
+        let known = panes.find_map(|tab| tab.panes.iter().find(|pane| pane.path == path && pane.kind == kind));
+        match known.map(|pane| pane.id) {
+            Some(pane) => {
+                self.show(pane);
+                pane
+            }
+            None => self.replace(front, path, kind),
+        }
+    }
+
+    /// Puts another document into a pane, which gets a new id.
+    pub fn replace(&mut self, pane: Uuid, path: &str, kind: DocumentKind) -> Uuid {
+        let new = Pane::new(path, kind);
+        let id = new.id;
+        if let Some(tab) = self.tabs.iter_mut().find(|tab| tab.panes.iter().any(|known| known.id == pane)) {
+            if tab.focused_pane == pane {
+                tab.focused_pane = id;
+            }
+            tab.panes.iter_mut().filter(|known| known.id == pane).for_each(|known| {
+                *known = Pane { weight: known.weight, ..new.clone() };
+            });
+        }
+        id
+    }
+
+    /// Every pane with its tab. The ones in `recent` come first, in that order.
+    pub fn panes_by_use(&self, recent: &[Uuid]) -> Vec<(Uuid, Pane)> {
+        let mut panes: Vec<_> =
+            self.tabs.iter().flat_map(|tab| tab.panes.iter().map(|pane| (tab.id, pane.clone()))).collect();
+        panes.sort_by_key(|(_, pane)| recent.iter().position(|id| *id == pane.id).unwrap_or(usize::MAX));
+        panes
+    }
+
+    /// Goes to a pane, whichever tab it is in.
+    pub fn show(&mut self, pane: Uuid) {
+        self.focus(pane);
+        let tab = self.tabs.iter().find(|tab| tab.panes.iter().any(|known| known.id == pane));
+        self.active_tab = tab.map(|tab| tab.id).or(self.active_tab);
     }
 
     pub fn focus(&mut self, pane: Uuid) {
@@ -85,6 +122,26 @@ impl Session {
         }
     }
 
+    /// Closes all tabs but one. Pinned tabs stay.
+    pub fn close_others(&mut self, id: Uuid) {
+        self.close_where(|_, tab| tab.id != id);
+    }
+
+    pub fn close_to_the_right(&mut self, id: Uuid) {
+        let Some(index) = self.tabs.iter().position(|tab| tab.id == id) else { return };
+        self.close_where(|position, _| position > index);
+    }
+
+    pub fn close_all(&mut self) {
+        self.close_where(|_, _| true);
+    }
+
+    fn close_where(&mut self, matches: impl Fn(usize, &Tab) -> bool) {
+        let wanted = self.tabs.iter().enumerate().filter(|(index, tab)| !tab.pinned && matches(*index, tab));
+        let ids: Vec<Uuid> = wanted.map(|(_, tab)| tab.id).collect();
+        ids.into_iter().for_each(|id| self.close_tab(id));
+    }
+
     pub fn close_pane(&mut self, id: Uuid) {
         let Some(tab) = self.tabs.iter_mut().find(|tab| tab.panes.iter().any(|pane| pane.id == id)) else { return };
         if tab.panes.len() == 1 {
@@ -96,18 +153,6 @@ impl Session {
         if tab.focused_pane == id {
             tab.focused_pane = tab.panes[index.min(tab.panes.len() - 1)].id;
         }
-    }
-
-    /// Turns a pane of a split view into a tab.
-    pub fn separate(&mut self, id: Uuid) {
-        let Some(tab) = self.tabs.iter_mut().find(|tab| tab.panes.iter().any(|pane| pane.id == id)) else { return };
-        if tab.panes.len() < 2 {
-            return;
-        }
-        let index = tab.panes.iter().position(|pane| pane.id == id).unwrap_or_default();
-        let pane = Pane { weight: 1.0, ..tab.panes.remove(index) };
-        tab.focused_pane = tab.panes[0].id;
-        self.insert(Tab::new(pane));
     }
 
     pub fn reopen(&mut self) {
@@ -129,25 +174,26 @@ impl Session {
         if let (Some(from), Some(to)) = (position(id), position(target)) {
             let tab = self.tabs.remove(from);
             self.tabs.insert(to, tab);
+            self.pinned_first();
         }
     }
 
-    /// Moves the divider to the right of `pane` by a share of the tab's width.
-    pub fn resize(&mut self, pane: Uuid, by: f64) {
-        let Some(tab) = self.tabs.iter_mut().find(|tab| tab.panes.iter().any(|p| p.id == pane)) else { return };
-        let total: f64 = tab.panes.iter().map(|pane| pane.weight).sum();
-        let Some(index) = tab.panes.iter().position(|p| p.id == pane).filter(|index| index + 1 < tab.panes.len())
-        else {
-            return;
-        };
-        let (left, right) = (tab.panes[index].weight, tab.panes[index + 1].weight);
-        let least = MIN_SHARE * total;
-        if left + right < 2.0 * least {
-            return;
+    pub fn toggle_pin(&mut self, id: Uuid) {
+        if let Some(tab) = self.tabs.iter_mut().find(|tab| tab.id == id) {
+            tab.pinned ^= true;
+            self.pinned_first();
         }
-        let moved = (left + by * total).clamp(least, left + right - least);
-        tab.panes[index].weight = moved;
-        tab.panes[index + 1].weight = left + right - moved;
+    }
+
+    pub(super) fn pinned_first(&mut self) {
+        self.tabs.sort_by_key(|tab| !tab.pinned);
+    }
+
+    /// Activates the tab at a position, counted from zero.
+    pub fn activate_position(&mut self, index: usize) {
+        if let Some(tab) = self.tabs.get(index) {
+            self.active_tab = Some(tab.id);
+        }
     }
 
     /// Follows a renamed or moved file, or all files in a renamed folder.
@@ -164,38 +210,47 @@ impl Session {
         }
     }
 
-    /// Closes everything that showed a deleted file or folder.
-    pub fn removed(&mut self, path: &str) {
-        let gone: Vec<Uuid> = self
-            .tabs
-            .iter()
-            .flat_map(|tab| &tab.panes)
-            .filter(|pane| below(&pane.path, path).is_some())
-            .map(|pane| pane.id)
-            .collect();
-        gone.into_iter().for_each(|pane| self.close_pane(pane));
-        self.closed_tabs.retain(|tab| tab.panes.iter().all(|pane| below(&pane.path, path).is_none()));
-    }
-
-    fn insert(&mut self, tab: Tab) {
+    pub(super) fn insert(&mut self, tab: Tab) {
         let after = self.tabs.iter().position(|tab| Some(tab.id) == self.active_tab).map_or(self.tabs.len(), |i| i + 1);
         self.active_tab = Some(tab.id);
         self.tabs.insert(after, tab);
     }
 }
 
-/// What follows `folder` in `path`: empty for the thing itself, `/…` for what is inside.
-fn below<'a>(path: &'a str, folder: &str) -> Option<&'a str> {
-    path.strip_prefix(folder).filter(|rest| rest.is_empty() || rest.starts_with('/'))
-}
-
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_tab_can_open_behind_the_one_in_front() {
+        let mut session = Session::default();
+        let front = session.open("a.md", DocumentKind::Markdown);
+        assert!(session.open_behind("b.md", DocumentKind::Markdown).is_some());
+        assert_eq!(session.focused().map(|pane| pane.id), Some(front));
+        assert_eq!(session.tabs.len(), 2);
+        assert_eq!(session.open_behind("a.md", DocumentKind::Markdown), None);
+    }
+
     use super::*;
     use DocumentKind::{Markdown, Pdf};
 
     fn paths(session: &Session) -> Vec<Vec<&str>> {
         session.tabs.iter().map(|tab| tab.panes.iter().map(|pane| pane.path.as_str()).collect()).collect()
+    }
+
+    #[test]
+    fn opening_here_replaces_the_document_in_front() {
+        let mut session = Session::default();
+        session.open("a.pdf", Pdf);
+        session.open("b.pdf", Pdf);
+        session.open_here("a.pdf", Pdf);
+        assert_eq!(session.tabs.len(), 2, "it was open already");
+        let new = session.open_here("c.md", Markdown);
+        assert_eq!((session.tabs.len(), session.focused().unwrap().id), (2, new));
+
+        // In a split view it stays in there, even if another tab has the document.
+        session.open_beside("d.md", Markdown);
+        session.open_here("b.pdf", Pdf);
+        let paths: Vec<_> = session.active().unwrap().panes.iter().map(|pane| pane.path.as_str()).collect();
+        assert_eq!(paths, ["c.md", "b.pdf"]);
     }
 
     #[test]
@@ -209,12 +264,18 @@ mod tests {
     }
 
     #[test]
-    fn splits_hold_four_panes_at_most() {
+    fn panes_are_listed_by_their_last_use() {
         let mut session = Session::default();
-        for name in ["a", "b", "c", "d", "e"] {
-            session.open_beside(name, Pdf);
-        }
-        assert_eq!(paths(&session), [vec!["a", "b", "c", "d"], vec!["e"]]);
+        let [a, b, c] = ["a", "b", "c"].map(|name| session.open(name, Pdf));
+        let d = session.open_beside("d", Pdf);
+        let order =
+            |recent: &[Uuid]| session.panes_by_use(recent).into_iter().map(|(_, pane)| pane.id).collect::<Vec<_>>();
+        assert_eq!(order(&[c, a]), [c, a, b, d]);
+        assert_eq!(order(&[]), [a, b, c, d]);
+        session.show(a);
+        assert_eq!(session.focused().unwrap().id, a);
+        session.show(c);
+        assert_eq!(session.focused().unwrap().id, c);
     }
 
     #[test]
@@ -246,17 +307,21 @@ mod tests {
     }
 
     #[test]
-    fn dividers_stop_before_a_pane_vanishes() {
+    fn pinned_tabs_stay_in_front_and_open() {
         let mut session = Session::default();
-        let left = session.open("a", Pdf);
-        session.open_beside("b", Pdf);
-        session.resize(left, 0.1);
-        let weights = |session: &Session| {
-            session.tabs[0].panes.iter().map(|pane| (pane.weight * 100.0).round()).collect::<Vec<_>>()
-        };
-        assert_eq!(weights(&session), [120.0, 80.0]);
-        session.resize(left, 5.0);
-        assert_eq!(weights(&session), [170.0, 30.0]);
+        for name in ["a", "b", "c"] {
+            session.open(name, Pdf);
+        }
+        session.toggle_pin(session.tabs[2].id);
+        assert_eq!(paths(&session), [["c"], ["a"], ["b"]]);
+        session.shift(session.tabs[1].focused_pane, -1);
+        assert_eq!(paths(&session), [["c"], ["a"], ["b"]], "nothing goes in front of a pinned tab");
+        session.shift(session.tabs[1].focused_pane, 1);
+        assert_eq!(paths(&session), [["c"], ["b"], ["a"]]);
+        session.close_to_the_right(session.tabs[1].id);
+        assert_eq!(paths(&session), [["c"], ["b"]]);
+        session.close_all();
+        assert_eq!(paths(&session), [["c"]]);
     }
 
     #[test]

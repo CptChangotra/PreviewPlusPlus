@@ -8,8 +8,8 @@
   align-items: start;
   justify-items: center;
   overflow: auto;
-  padding: 11vh 16px 16px;
-  background: rgb(15 20 17 / 34%);
+  padding: 76px 16px 16px;
+  background: rgb(0 0 0 / 22%);
 }
 
 .dialog {
@@ -18,10 +18,11 @@
   gap: 14px;
   width: min(480px, 100%);
   padding: 20px;
-  border: 1px solid var(--line);
+  border: 1px solid var(--hairline);
   border-radius: 14px;
   outline: none;
-  background: var(--panel);
+  background: color-mix(in srgb, var(--island) 93%, transparent);
+  backdrop-filter: blur(30px) saturate(1.5);
   box-shadow: var(--shadow);
 }
 
@@ -50,7 +51,7 @@
   gap: 14px;
 }
 
-.dialog label:not(.setting) {
+.dialog label:not(.form-row) {
   display: grid;
   gap: 5px;
 }
@@ -61,101 +62,343 @@
   gap: 8px;
 }
 
+/* Quick Open, the search and the shortcut guide. Swift: SearchPaletteSurface. */
 .dialog.palette {
   gap: 0;
-  width: min(600px, 100%);
-  padding: 6px;
+  width: min(560px, 100%);
+  padding: 0;
+  overflow: hidden;
 }
 
-.palette input {
-  padding: 9px 11px;
-  border-color: transparent;
-  background: transparent;
+.palette-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 14px;
+}
+
+.palette-scope {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 5px;
+  max-width: 170px;
+  padding: 3px 9px;
+  border: 1.25px solid color-mix(in srgb, var(--tint) 85%, transparent);
+  border-radius: 999px;
+  background: var(--selected);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.palette-scope:disabled {
+  color: inherit;
+  opacity: 1;
+}
+
+.palette-scope.everything {
+  border-color: color-mix(in srgb, var(--system-accent) 75%, transparent);
+  background: color-mix(in srgb, var(--system-accent) 18%, transparent);
+}
+
+.palette-scope .icon {
+  width: 13px;
+  height: 13px;
+}
+
+.palette-scope .icon.small {
+  width: 9px;
+  height: 9px;
+  opacity: 0.75;
+}
+
+.palette-scope span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.palette-bar input {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  border: 0;
   outline: none;
-  font-size: 16px;
+  background: none;
+  font-size: 14.5px;
 }
 
-.palette ul {
-  max-height: 52vh;
+.palette-list {
+  max-height: min(320px, 60vh);
   overflow: auto;
+  padding: 6px;
+  border-top: 1px solid var(--separator);
 }
 
-.palette ul:not(:empty) {
-  margin-top: 5px;
-  padding-top: 5px;
-  border-top: 1px solid var(--line);
+.palette-heading {
+  padding: 9px 10px 4px;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.palette-heading:first-child {
+  padding-top: 3px;
 }
 
 .palette-empty {
-  padding: 10px 12px;
+  display: grid;
+  gap: 8px;
+  justify-items: center;
+  padding: 28px 20px;
+  border-top: 1px solid var(--separator);
   color: var(--muted);
+  text-align: center;
 }
 
-.setting {
+.palette-empty .icon {
+  color: var(--faint);
+}
+
+.palette-foot {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 16px;
+  /* Names of keys take more room than the signs on a Mac. */
+  gap: 7px;
+  padding: 7px 10px;
+  border-top: 1px solid var(--separator);
+  white-space: nowrap;
 }
 
-/* A tick goes in front of what it is about. */
-.setting:has(> input[type="checkbox"]) {
-  justify-content: start;
-  gap: 11px;
+.palette-hint {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0;
+  background: none !important;
+  color: var(--muted);
+  font-size: 11px;
 }
 
-.setting input[type="range"] {
-  flex: 1;
-  max-width: 200px;
+.palette-hint.close {
   margin-inline-start: auto;
 }
 
-.setting output {
-  min-width: 1.5em;
-  text-align: end;
+/* The name of a dialog, and where its result will be. */
+.dialog-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
 }
 
-.setting small {
-  display: block;
+.dialog-head span {
+  display: flex;
+  align-items: center;
+  gap: 5px;
   color: var(--muted);
+  font-size: 11.5px;
 }
 
-.setting input[type="number"] {
-  width: 74px;
+.dialog-head .icon {
+  width: 13px;
+  height: 13px;
 }
 
-.shortcut-columns {
-  columns: 2 250px;
-  column-gap: 30px;
+/* "New Document" */
+.dialog.new-document {
+  width: min(370px, 100%);
+  padding: 18px;
 }
 
-.shortcut-columns dl {
+.new-document .name {
+  padding: 8px 10px;
+  border-color: transparent;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--ink) 6%, transparent);
+  font-size: 14.5px;
+}
+
+.type-cards {
   display: grid;
-  grid-template-columns: 1fr auto;
-  gap: 5px 12px;
-  margin: 0;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
 }
 
-.shortcut-columns dd {
-  margin: 0;
+.type-card {
+  display: grid;
+  gap: 6px;
+  justify-items: center;
+  padding: 12px;
+  border: 1px solid color-mix(in srgb, var(--ink) 8%, transparent);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--ink) 4%, transparent);
 }
 
-.shortcut-columns section {
-  break-inside: avoid;
-  margin-bottom: 16px;
+.type-card .icon {
+  width: 23px;
+  height: 23px;
+  color: var(--muted);
+  stroke-width: 1.1;
 }
 
-kbd {
-  padding: 1px 6px;
-  border: 1px solid var(--line);
-  border-radius: 5px;
-  background: var(--paper);
-  font: 12px var(--sans);
+.type-card strong {
+  font: 600 13px var(--mono);
+}
+
+.type-card small {
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.type-card.active {
+  border-color: color-mix(in srgb, var(--tint) 70%, transparent);
+  outline: 0.5px solid color-mix(in srgb, var(--tint) 70%, transparent);
+  background: color-mix(in srgb, var(--tint) 14%, transparent);
+}
+
+.type-card.active .icon {
+  color: var(--tint);
+}
+
+.page-preview {
+  height: 86px;
+  border: 1px solid var(--hairline);
+  border-radius: 8px;
+  background-color: #ffffff;
+}
+
+.page-preview.ruled {
+  background-image: linear-gradient(rgb(60 110 190 / 32%) 1px, transparent 1px);
+  background-position: 0 12px;
+  background-size: 100% 14px;
+}
+
+.page-preview.grid {
+  background-image:
+    linear-gradient(rgb(60 110 190 / 24%) 1px, transparent 1px),
+    linear-gradient(90deg, rgb(60 110 190 / 24%) 1px, transparent 1px);
+  background-size: 14px 14px;
+}
+
+/* One of several, next to each other. */
+.segmented {
+  display: flex;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 7px;
+  background: var(--fill-hover);
+}
+
+.segmented button {
+  flex: 1;
+  padding: 3px 10px;
+  background: none;
+  font-size: 12px;
+}
+
+.segmented button.active {
+  background: var(--segment);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 16%);
+}
+
+/* "Slide In Pages from Another PDF" */
+.dialog.slide-in {
+  width: min(520px, 100%);
+}
+
+.slide-in-source,
+.slide-in-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.slide-in-source select,
+.slide-in-bar span {
+  flex: 1;
+  min-width: 0;
+}
+
+.slide-in-bar {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.slide-in .space-empty {
+  height: 180px;
+}
+
+.page-tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(100px, 1fr));
+  gap: 10px;
+  height: 260px;
+  overflow: auto;
+  padding: 2px;
+}
+
+.page-tile {
+  position: relative;
+  display: grid;
+  gap: 5px;
+  align-content: start;
+  justify-items: center;
+  padding: 7px;
+  border: 1px solid transparent;
+  background: var(--fill);
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.page-tile img {
+  max-width: 100%;
+  height: 115px;
+  object-fit: contain;
+}
+
+.page-tile.active {
+  border-color: var(--tint);
+  background: var(--selected);
+}
+
+.page-tile .icon {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  color: var(--tint-label);
 }
 
 .color-choice {
   display: flex;
   gap: 8px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.color-choice legend,
+.folder-choice > span {
+  padding: 0 0 6px;
+}
+
+.color-choice .color-dot {
+  width: 22px;
+  height: 22px;
+}
+
+.folder-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.folder-line span {
+  flex: 1;
+  overflow: hidden;
+  color: var(--muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .folder-choice {
@@ -187,11 +430,266 @@ kbd {
   text-align: start;
 }
 
-.signature {
-  width: 100%;
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  background: #fff;
-  cursor: crosshair;
-  touch-action: none;
+/* The tab switcher. Swift: TabSwitcherOverlayView.swift. */
+.switcher-backdrop {
+  z-index: 60;
+  align-items: center;
+  padding: 16px;
+}
+
+.dialog.palette.switcher {
+  width: min(680px, 100%);
+}
+
+.switcher-columns {
+  display: grid;
+  grid-template-columns: 250px minmax(0, 1fr);
+  height: min(330px, 70vh);
+}
+
+.switcher-list {
+  overflow: auto;
+  padding: 8px;
+  border-inline-end: 1px solid var(--separator);
+}
+
+.switcher-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  border-radius: 8px;
+  cursor: default;
+}
+
+.switcher-row + .switcher-row {
+  margin-top: 3px;
+}
+
+.switcher-row .icon {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  color: var(--muted);
+}
+
+.switcher-row.selected {
+  background: color-mix(in srgb, var(--tint) 16%, transparent);
+}
+
+.switcher-row.selected > .icon {
+  color: var(--tint-label);
+}
+
+.switcher-row strong,
+.switcher-row small {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.switcher-row strong {
+  font-size: 12.5px;
+  font-weight: 500;
+}
+
+.switcher-row:is(.selected, .active) strong {
+  font-weight: 600;
+}
+
+.switcher-row small {
+  color: var(--muted);
+  font-size: 10px;
+}
+
+.switcher-row .dirty-dot {
+  display: inline-block;
+  margin-inline-start: 4px;
+  vertical-align: middle;
+}
+
+.switcher-preview {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+.switcher-preview header {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--separator);
+}
+
+.switcher-preview header .icon {
+  width: 12px;
+  height: 12px;
+  color: var(--muted);
+}
+
+.switcher-preview header strong {
+  flex: 1;
+  overflow: hidden;
+  font-size: 12.5px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.switcher-preview small {
+  color: var(--muted);
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+}
+
+.switcher-page {
+  display: grid;
+  flex: 1;
+  min-height: 0;
+}
+
+.switcher-page img {
+  place-self: center;
+  max-width: calc(100% - 28px);
+  max-height: 262px;
+  border-radius: 6px;
+  box-shadow: 0 3px 8px rgb(0 0 0 / 20%);
+}
+
+.switcher-page pre {
+  overflow: auto;
+  margin: 0;
+  padding: 14px;
+  font: 12px/1.35 var(--mono);
+  white-space: pre-wrap;
+}
+
+.switcher-card {
+  display: grid;
+  gap: 8px;
+  place-self: center;
+  justify-items: center;
+  padding: 20px;
+  text-align: center;
+}
+
+.switcher-card .icon {
+  width: 36px;
+  height: 36px;
+  color: var(--tint-label);
+}
+
+/* "New Group" */
+
+.dialog.new-group {
+  width: min(400px, 100%);
+}
+
+.dialog h2.with-icon {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.dialog h2.with-icon .icon {
+  color: var(--tint);
+}
+
+.form-field {
+  display: grid;
+  gap: 6px;
+}
+
+.form-field .form-caption {
+  padding: 0;
+}
+
+.dialog label.check-line {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+/* A question with a paragraph for each thought, and three answers below each other. */
+
+.dialog.question p {
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+}
+
+.dialog.choices .dialog-buttons {
+  flex-direction: column-reverse;
+  align-items: stretch;
+}
+
+/* What the search in all files has found. Swift: WorkspaceContentSearchView. */
+.palette-bar .spinner,
+.palette-bar .find-options {
+  flex: none;
+}
+
+.palette-list.matches {
+  display: grid;
+  gap: 2px;
+}
+
+.choice.match-row {
+  align-items: baseline;
+}
+
+.match-row > .icon {
+  align-self: start;
+  margin-top: 1px;
+}
+
+.match-row .choice-text {
+  gap: 4px;
+}
+
+.match-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+
+.match-head strong {
+  flex: 1;
+}
+
+.match-snippet {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.match-row mark {
+  background: none;
+  color: var(--system-accent);
+  font-weight: 700;
+}
+
+.palette-total {
+  margin-inline-start: auto;
+  color: var(--muted);
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+}
+
+.palette-total ~ .palette-hint {
+  margin-inline-start: 0;
+}
+
+.save-as-text {
+  margin: 0;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.4;
 }

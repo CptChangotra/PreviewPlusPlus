@@ -4,7 +4,6 @@ use model::{
     event::ServerEvent,
     update::{AppUpdate, UpdateStep},
 };
-use serde_json::json;
 
 #[tokio::test]
 async fn windows_hear_about_a_new_version_whenever_they_open() {
@@ -29,6 +28,6 @@ async fn a_server_is_updated_by_hand_and_never_restarts() {
     for step in ["download", "install", "retry", "stop"] {
         assert_eq!(app.post(&format!("/api/update/{step}"), &()).await.status, StatusCode::OK, "{step}");
     }
-    let restart = app.post("/api/update/restart", &json!({ "open": null })).await;
+    let restart = app.post("/api/update/restart", &()).await;
     assert_eq!(restart.status, StatusCode::BAD_REQUEST);
 }

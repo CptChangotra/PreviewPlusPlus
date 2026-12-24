@@ -1,0 +1,334 @@
+/* The settings window. Swift: SettingsView.swift, with the look of a grouped form on a Mac. */
+
+.dialog.settings {
+  gap: 0;
+  width: min(780px, 100%);
+  height: min(600px, calc(100vh - 92px));
+  padding: 0;
+  overflow: hidden;
+}
+
+.settings-tabs {
+  position: relative;
+  display: flex;
+  flex: none;
+  justify-content: center;
+  gap: 2px;
+  padding: 8px 40px;
+  border-bottom: 1px solid var(--separator);
+}
+
+.settings-tabs [role="tab"] {
+  display: grid;
+  gap: 3px;
+  justify-items: center;
+  min-width: 68px;
+  padding: 5px 9px;
+  background: none;
+  color: var(--label);
+  font-size: 11px;
+}
+
+.settings-tabs [role="tab"] .icon {
+  width: 20px;
+  height: 20px;
+}
+
+.settings-tabs [role="tab"]:hover {
+  background: var(--fill);
+}
+
+.settings-tabs [role="tab"].active {
+  background: var(--fill-hover);
+  color: var(--tint-label);
+}
+
+.settings-tabs .icon-button {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+}
+
+.settings-page {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 18px 20px;
+}
+
+/* A title with rows on a common ground. */
+.form-section {
+  max-width: 640px;
+  margin: 0 auto 18px;
+}
+
+.dialog .form-section h3 {
+  padding: 0 10px 7px;
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 650;
+}
+
+.form-rows {
+  border: 1px solid var(--separator);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--ink-full) 2.5%, transparent);
+}
+
+.form-rows > * + * {
+  border-top: 1px solid var(--separator);
+}
+
+.form-row {
+  display: flex !important;
+  align-items: center;
+  gap: 10px !important;
+  min-height: 37px;
+  padding: 5px 10px;
+  font-size: 13px;
+}
+
+.form-row > :first-child:not(.icon, input, button) {
+  flex: 1;
+  min-width: 0;
+}
+
+.form-row small {
+  color: var(--muted);
+  font-size: 10.5px;
+}
+
+.form-row.kind > span {
+  display: grid;
+  flex: 1;
+}
+
+.form-row.kind .icon {
+  color: var(--muted);
+}
+
+.form-row input[type="range"] {
+  width: 230px;
+}
+
+.form-row input[type="text"] {
+  width: 230px;
+}
+
+.form-row select {
+  max-width: 270px;
+  padding: 3px 6px;
+  background: var(--field);
+}
+
+.form-row .form-path {
+  overflow: hidden;
+  font-size: 11.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.form-row .color-choice legend {
+  display: none;
+}
+
+.form-row .color-choice .color-dot {
+  width: 16px;
+  height: 16px;
+}
+
+.form-block {
+  display: grid;
+  gap: 8px;
+  padding: 10px;
+}
+
+.form-caption {
+  padding: 8px 10px;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.form-caption.warning {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: color-mix(in srgb, var(--todo) 80%, var(--ink));
+}
+
+.form-caption.warning .icon {
+  width: 14px;
+  height: 14px;
+}
+
+.form-caption.problem,
+button.dangerous {
+  color: var(--danger);
+}
+
+.form-buttons {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: 640px;
+  margin: 0 auto 18px;
+}
+
+.form-buttons small {
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.switch {
+  position: relative;
+  flex: none;
+  width: 32px;
+  height: 18px;
+  margin: 0;
+  appearance: none;
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--ink-full) 15%, transparent);
+  transition: background-color 0.15s;
+}
+
+.switch::before {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: #ffffff;
+  box-shadow: 0 1px 2px rgb(0 0 0 / 28%);
+  content: "";
+  transition: translate 0.15s;
+}
+
+.switch:checked {
+  background: var(--accent);
+}
+
+.switch:checked::before {
+  translate: 14px 0;
+}
+
+/* "Workspaces" */
+.workspace-settings {
+  display: grid;
+  grid-template-columns: 200px 1fr;
+  gap: 14px;
+  height: 100%;
+}
+
+.workspace-list {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  padding: 6px;
+  border: 1px solid var(--hairline);
+  border-radius: var(--island-radius);
+}
+
+.workspace-rows {
+  flex: 1;
+  overflow: auto;
+}
+
+.workspace-list footer {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 4px 0;
+  border-top: 1px solid var(--separator);
+}
+
+.workspace-list .delete .icon {
+  color: var(--danger);
+}
+
+.workspace-editor {
+  min-width: 0;
+  overflow: auto;
+}
+
+/* "About" */
+.about {
+  display: grid;
+  gap: 6px;
+  align-content: center;
+  justify-items: center;
+  height: 100%;
+  font-size: 13px;
+}
+
+.about img {
+  margin-bottom: 8px;
+  filter: drop-shadow(0 6px 14px rgb(0 0 0 / 32%));
+}
+
+.about strong {
+  font-size: 22px;
+  font-weight: 700;
+}
+
+.about p {
+  margin-top: 8px;
+  font-weight: 600;
+}
+
+.about-version {
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: var(--fill-hover);
+  color: var(--muted);
+  font-size: 10.5px;
+}
+
+/* "Where do you want to ask?" Swift: AskButton.swift */
+.ask-chooser {
+  display: grid;
+  gap: 10px;
+  width: 320px;
+  padding: 14px;
+}
+
+.ask-chooser h3 {
+  font-size: 13px;
+  font-weight: 650;
+}
+
+.ask-sites {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+
+.ask-chooser p {
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.spinner {
+  width: 11px;
+  height: 11px;
+  border: 1.5px solid var(--faint);
+  border-top-color: var(--label-icon);
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+}
+
+@keyframes spin {
+  to {
+    rotate: 1turn;
+  }
+}
+
+/* Actions at the end of a row that look like words. */
+.form-row button.plain {
+  background: none;
+  color: var(--system-accent);
+}
+
+.form-row button.plain.danger {
+  color: var(--danger);
+}

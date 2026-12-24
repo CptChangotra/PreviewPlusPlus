@@ -4,8 +4,13 @@ mod dark;
 mod photos;
 
 use hayro::{
-    PixmapSettings, RenderCache, RenderSettings, hayro_interpret::InterpreterSettings, hayro_syntax::page::Page,
-    vello_cpu::color::palette::css::WHITE,
+    PixmapSettings, RenderCache, RenderSettings,
+    hayro_interpret::InterpreterSettings,
+    hayro_syntax::page::Page,
+    vello_cpu::{
+        color::palette::css::{TRANSPARENT, WHITE},
+        peniko::ImageAlphaType,
+    },
 };
 use image::{ExtendedColorType, ImageEncoder, codecs::png};
 
@@ -47,6 +52,21 @@ pub fn page(page: &Page<'_>, options: RenderOptions) -> PageImage {
         dark::apply(&mut image, &photos);
     }
     image
+}
+
+/// A page without paper, one pixel per point.
+pub fn transparent(page: &Page<'_>) -> PageImage {
+    let (width, height) = page.render_dimensions();
+    let scale = (MAX_SIDE / width.max(height)).min(1.0);
+    let pixmap = hayro::render(
+        page,
+        &RenderCache::new(),
+        &InterpreterSettings::default(),
+        &RenderSettings::default(),
+        &PixmapSettings { x_scale: scale, y_scale: scale, bg_color: TRANSPARENT },
+    );
+    let (width, height) = (pixmap.width().into(), pixmap.height().into());
+    PageImage { width, height, pixels: pixmap.take_rgba8(ImageAlphaType::Alpha) }
 }
 
 impl PageImage {

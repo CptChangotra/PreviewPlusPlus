@@ -20,12 +20,19 @@ pub struct Raw {
 }
 
 pub async fn serve(State(app): Shared, Path(id): Path<Uuid>, Query(raw): Query<Raw>) -> Result<impl IntoResponse> {
-    in_project(app, id, move |_, project| {
-        let bytes = library::read_bytes(&project.folder, &raw.path)?;
+    in_project(app, id, move |app, project| {
+        // Who wants to have the file gets the file itself.
+        let foreign = pictures::Foreign::detect(&raw.path).filter(|_| !raw.download);
+        let bytes = if foreign.is_some() {
+            app.documents.picture(project, &raw.path)?.to_vec()
+        } else {
+            library::read_bytes(&project.folder, &raw.path)?
+        };
+        let kind = if foreign.is_some() { pictures::content_type(&bytes) } else { content_type(&raw.path) };
         let name = utf8_percent_encode(file_name(&raw.path), NON_ALPHANUMERIC).to_string();
         let disposition = if raw.download { "attachment" } else { "inline" };
         let headers = [
-            (header::CONTENT_TYPE, content_type(&raw.path).to_owned()),
+            (header::CONTENT_TYPE, kind.to_owned()),
             (header::CONTENT_DISPOSITION, format!("{disposition}; filename*=UTF-8''{name}")),
             (header::CACHE_CONTROL, "no-cache".to_owned()),
             document_policy(),
@@ -52,6 +59,9 @@ pub fn content_type(path: &str) -> &'static str {
         "webp" => "image/webp",
         "bmp" => "image/bmp",
         "svg" => "image/svg+xml",
+        "tif" | "tiff" => "image/tiff",
+        "heic" | "heif" => "image/heic",
+        "rtf" => "application/rtf",
         "epub" => "application/epub+zip",
         "json" => "application/json",
         "md" | "txt" | "text" | "markdown" => "text/plain; charset=utf-8",

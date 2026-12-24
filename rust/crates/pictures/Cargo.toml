@@ -1,0 +1,13 @@
+[package]
+name = "pictures"
+description = "Turns pictures that browsers cannot show into ones that they can"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+image.workspace = true
+tempfile.workspace = true
+thiserror.workspace = true

@@ -1,4 +1,4 @@
-use model::link::LinkTarget;
+use model::{link::LinkTarget, search::Place};
 use percent_encoding::percent_decode_str;
 
 /// Knows the workspace, so the renderer does not have to.
@@ -9,8 +9,6 @@ pub trait Resolver {
     fn file_url(&self, path: &str) -> String;
     /// Address of a picture of one PDF page, counted from zero.
     fn pdf_page_url(&self, path: &str, page: usize) -> String;
-    /// Whether pictures may be loaded from the internet.
-    fn allows_remote_images(&self) -> bool;
 }
 
 /// Splits `Note.md#Heading`. Markdown links are percent-encoded, wikilinks are not.
@@ -29,14 +27,12 @@ pub fn split_anchor(target: &str, wiki: bool) -> (String, Option<String>) {
 /// Resolves a whole link, anchor included. A bare `#Heading` stays in the same note.
 pub(crate) fn link_target(resolver: &dyn Resolver, target: &str, wiki: bool, note: &str) -> LinkTarget {
     let (path, anchor) = split_anchor(target, wiki);
-    let anchor = anchor.map(|anchor| if anchor.starts_with("page=") { anchor } else { crate::syntax::slug(&anchor) });
+    let keep = |anchor: String| {
+        if Place::from_anchor(&anchor).is_some() { anchor } else { crate::syntax::slug(&anchor) }
+    };
+    let anchor = anchor.map(keep);
     let path = if path.is_empty() { Some(note.to_owned()) } else { resolver.resolve(&path, wiki) };
     LinkTarget { path, anchor }
-}
-
-/// Zero-based page from an anchor such as `page=3`.
-pub(crate) fn page_of(anchor: Option<&str>) -> usize {
-    anchor.and_then(|anchor| anchor.strip_prefix("page=")?.parse::<usize>().ok()).unwrap_or(1).saturating_sub(1)
 }
 
 /// Links that leave the workspace.

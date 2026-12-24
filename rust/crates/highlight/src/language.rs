@@ -1,89 +1,151 @@
 //! What sets programming languages apart, as far as colouring is concerned.
+//!
+//! Swift: LanguageProfile in CodeSyntaxHighlighter.swift
 
 pub struct Language {
     pub names: &'static [&'static str],
+    pub kind: Kind,
+    pub comments: Comments,
+    /// Separated by spaces, like the following.
     pub keywords: &'static str,
-    pub line_comments: &'static [&'static str],
-    pub block_comment: Option<(&'static str, &'static str)>,
-    pub quotes: &'static [char],
+    pub types: &'static str,
+    pub literals: &'static str,
 }
 
-const C_BLOCK: Option<(&str, &str)> = Some(("/*", "*/"));
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    Code,
+    /// Its names are strings.
+    Json,
+    /// `name: value` and `name = value`
+    Settings,
+    Markup,
+}
+
+/// How a comment begins.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Comments {
+    Slashes,
+    Hash,
+    SlashesAndHash,
+    Dashes,
+    Tags,
+}
 
 const LANGUAGES: &[Language] = &[
     Language {
-        names: &["rust", "rs"],
-        keywords: "as async await break const continue crate dyn else enum extern false fn for if impl in let loop match mod move mut pub ref return self Self static struct super trait true type unsafe use where while",
-        line_comments: &["//"],
-        block_comment: C_BLOCK,
-        quotes: &['"'],
+        names: &["swift"],
+        kind: Kind::Code,
+        comments: Comments::Slashes,
+        keywords: "actor as async await break case catch class continue default defer deinit do else enum extension fallthrough fileprivate final for func guard if import in init inout internal is lazy let mutating nonisolated open override private protocol public repeat required rethrows return self Self sending some any static struct subscript super switch throw throws try typealias unowned var weak where while yield",
+        types: "Int Double Float Bool String Character Array Dictionary Set URL Data Date UUID Void Never Error Task Result Optional",
+        literals: "true false nil",
     },
     Language {
         names: &["python", "py"],
-        keywords: "False None True and as assert async await break class continue def del elif else except finally for from global if import in is lambda match nonlocal not or pass raise return try while with yield",
-        line_comments: &["#"],
-        block_comment: None,
-        quotes: &['"', '\''],
+        kind: Kind::Code,
+        comments: Comments::Hash,
+        keywords: "and as assert async await break class continue def del elif else except finally for from global if import in is lambda match case nonlocal not or pass raise return self try while with yield",
+        types: "int float str bool list dict set tuple bytes object Exception",
+        literals: "True False None",
     },
     Language {
-        names: &["javascript", "js", "typescript", "ts", "jsx", "tsx"],
-        keywords: "as async await break case catch class const continue default delete do else enum export extends false finally for from function if implements import in instanceof interface let new null of private public readonly return static super switch this throw true try type typeof undefined var void while yield",
-        line_comments: &["//"],
-        block_comment: C_BLOCK,
-        quotes: &['"', '\'', '`'],
+        names: &["javascript", "js", "jsx", "mjs", "cjs", "typescript", "ts", "tsx"],
+        kind: Kind::Code,
+        comments: Comments::Slashes,
+        keywords: "as async await break case catch class const continue debugger default delete do else enum export extends finally for from function if implements import in instanceof interface keyof let new of package private protected public readonly return static super switch this throw try type typeof var void while with yield",
+        types: "string number boolean object unknown never any Promise Array Record Map Set Date Error",
+        literals: "true false null undefined NaN Infinity",
     },
     Language {
-        names: &["c", "h", "cpp", "c++", "cc", "hpp", "cuda", "arduino"],
-        keywords: "alignas auto bool break case catch char class const constexpr continue default delete do double else enum explicit extern false float for friend goto if inline int long namespace new noexcept nullptr operator private protected public return short signed sizeof static struct switch template this throw true try typedef typename union unsigned using virtual void volatile while",
-        line_comments: &["//"],
-        block_comment: C_BLOCK,
-        quotes: &['"', '\''],
+        names: &["rust", "rs"],
+        kind: Kind::Code,
+        comments: Comments::Slashes,
+        keywords: "as async await break const continue crate dyn else enum extern fn for if impl in let loop match mod move mut pub ref return self Self static struct super trait type unsafe use where while",
+        types: "bool char str String Vec Option Result Box Rc Arc i8 i16 i32 i64 isize u8 u16 u32 u64 usize f32 f64",
+        literals: "true false Some None Ok Err",
     },
     Language {
-        names: &["java", "kotlin", "kt", "scala", "csharp", "cs", "swift", "go", "dart"],
-        keywords: "abstract as async await boolean break case catch chan char class const continue data def default defer do double else enum extends extension false final finally float for foreach fun func go goto guard if implements import in inline instanceof int interface internal is let long map namespace new nil null object open operator override package private protected protocol public range return sealed select self short static struct super switch this throw throws true try type using val var virtual void when where while yield",
-        line_comments: &["//"],
-        block_comment: C_BLOCK,
-        quotes: &['"', '\''],
+        names: &["go", "golang"],
+        kind: Kind::Code,
+        comments: Comments::Slashes,
+        keywords: "break case chan const continue default defer else fallthrough for func go goto if import interface map package range return select struct switch type var",
+        types: "bool byte rune string int int8 int16 int32 int64 uint uint8 uint16 uint32 uint64 uintptr float32 float64 error any",
+        literals: "true false nil iota",
     },
     Language {
-        names: &["haskell", "hs", "ocaml", "ml", "fsharp"],
-        keywords: "and as begin case class data deriving do else end exception external False fun function if import in infixl infixr instance let match module mutable newtype of open rec then True try type val when where with",
-        line_comments: &["--"],
-        block_comment: None,
-        quotes: &['"'],
+        names: &["c", "h", "cpp", "cc", "cxx", "hpp", "m", "mm", "objc", "java", "kotlin", "kt", "kts"],
+        kind: Kind::Code,
+        comments: Comments::Slashes,
+        keywords: "abstract as auto break case catch class companion const continue data default do else enum explicit extends extern final finally for fun goto if implements import in inline interface is namespace new noexcept object operator override package private protected public return sealed sizeof static struct super suspend switch template this throw throws try typedef typename using val var virtual void volatile when while",
+        types: "bool boolean byte char double float int long short unsigned size_t String List Map Set Int Boolean",
+        literals: "true false null nullptr NULL",
     },
     Language {
-        names: &["sql", "postgres", "mysql", "sqlite"],
-        keywords: "ADD ALTER AND AS ASC BETWEEN BY CASE CREATE CROSS DELETE DESC DISTINCT DROP ELSE END EXISTS FOREIGN FROM FULL GROUP HAVING IN INDEX INNER INSERT INTO IS JOIN KEY LEFT LIKE LIMIT NOT NULL ON OR ORDER OUTER PRIMARY REFERENCES RIGHT SELECT SET TABLE THEN UNION UNIQUE UPDATE VALUES VIEW WHEN WHERE WITH add alter and as asc between by case create cross delete desc distinct drop else end exists foreign from full group having in index inner insert into is join key left like limit not null on or order outer primary references right select set table then union unique update values view when where with",
-        line_comments: &["--"],
-        block_comment: C_BLOCK,
-        quotes: &['"', '\''],
+        names: &["shell", "sh", "bash", "zsh", "fish"],
+        kind: Kind::Code,
+        comments: Comments::Hash,
+        keywords: "alias case declare do done elif else esac export fi for function if in local readonly return select set source then time unset until while",
+        types: "echo printf cd pwd ls grep rg sed awk find curl git swift xcodebuild",
+        literals: "true false",
     },
     Language {
-        names: &["bash", "sh", "zsh", "shell", "fish", "console", "dockerfile", "docker", "make", "makefile"],
-        keywords: "ADD ARG CMD COPY ENTRYPOINT ENV EXPOSE FROM RUN USER VOLUME WORKDIR case do done elif else esac exit export fi for function if in local return set source then until while",
-        line_comments: &["#"],
-        block_comment: None,
-        quotes: &['"', '\''],
+        names: &["sql", "sqlite", "postgres", "postgresql"],
+        kind: Kind::Code,
+        comments: Comments::Dashes,
+        keywords: "SELECT FROM WHERE INSERT INTO VALUES UPDATE SET DELETE CREATE TABLE INDEX DROP ALTER JOIN INNER LEFT RIGHT ON AS AND OR NOT IN IS ORDER BY GROUP HAVING LIMIT OFFSET DISTINCT COUNT PRIMARY KEY FOREIGN REFERENCES select from where insert into values update set delete create table index drop alter join inner left right on as and or not in is order by group having limit offset distinct count primary key",
+        types: "INT INTEGER TEXT REAL BLOB VARCHAR BOOLEAN TIMESTAMP",
+        literals: "TRUE FALSE NULL true false null",
     },
     Language {
-        names: &["json", "yaml", "yml", "toml", "ini"],
-        keywords: "true false null yes no",
-        line_comments: &["#"],
-        block_comment: None,
-        quotes: &['"', '\''],
+        names: &["json", "jsonc"],
+        kind: Kind::Json,
+        comments: Comments::Slashes,
+        keywords: "",
+        types: "",
+        literals: "true false null",
     },
     Language {
-        names: &["css", "scss", "php", "r", "matlab", "octave", "julia", "jl", "lua", "ruby", "rb", "perl"],
-        keywords: "and begin break case catch class def do echo else elseif elsif end false for foreach function if import in let local module next nil not null or repeat return self struct switch then true try unless until use using var when while",
-        line_comments: &["#", "%", "--", "//"],
-        block_comment: C_BLOCK,
-        quotes: &['"', '\''],
+        names: &["yaml", "yml", "toml"],
+        kind: Kind::Settings,
+        comments: Comments::Hash,
+        keywords: "",
+        types: "",
+        literals: "true false null yes no",
+    },
+    Language {
+        names: &["html", "htm", "xml", "svg"],
+        kind: Kind::Markup,
+        comments: Comments::Tags,
+        keywords: "",
+        types: "",
+        literals: "",
     },
 ];
 
-pub fn find(name: &str) -> Option<&'static Language> {
-    let name = name.to_ascii_lowercase();
-    LANGUAGES.iter().find(|language| language.names.contains(&name.as_str()))
+/// Most languages have much in common.
+const OTHER: Language = Language {
+    names: &[],
+    kind: Kind::Code,
+    comments: Comments::SlashesAndHash,
+    keywords: "as async await break case catch class const continue def default do else enum export extends finally fn for from func function if impl import in interface let match new not or private public return self static struct super switch this throw try type use var void where while with yield",
+    types: "String Int Float Double Bool Array Map Set Object",
+    literals: "true false True False nil null None undefined",
+};
+
+pub fn find(name: &str) -> &'static Language {
+    let name = name.trim().to_ascii_lowercase();
+    LANGUAGES.iter().find(|language| language.names.contains(&name.as_str())).unwrap_or(&OTHER)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn languages_have_several_names() {
+        assert!(std::ptr::eq(find("PY"), find(" python ")));
+        assert!(find("rs").keywords.contains("fn"));
+        assert!(find("klingon").names.is_empty() && !find("").keywords.is_empty());
+    }
 }

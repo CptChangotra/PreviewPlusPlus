@@ -1,30 +1,27 @@
-//! The page inside the window, drawn by the system's own browser engine.
+//! The page inside a window, drawn by the system's own browser engine.
 
-use crate::backend::Backend;
-use std::path::Path;
+use serde::Serialize;
+use std::path::PathBuf;
 use tao::window::Window;
 use wry::{NewWindowResponse, WebContext, WebView, WebViewBuilder};
 
-/// `cache` is where the engine may keep its files. `on_title` hears which document is in view.
-pub fn show(
-    window: &Window,
-    backend: &Backend,
-    cache: &Path,
-    on_title: impl Fn(String) + 'static,
-) -> anyhow::Result<WebView> {
-    let mut context = WebContext::new(Some(cache.to_owned()));
-    let origin = backend.origin();
-    let builder = WebViewBuilder::new_with_web_context(&mut context)
-        .with_url(backend.entrance())
+/// A page that stays within `origin`.
+pub fn builder<'a>(context: &'a mut WebContext, origin: &str, address: &str) -> WebViewBuilder<'a> {
+    let origin = format!("{origin}/");
+    WebViewBuilder::new_with_web_context(context)
+        .with_url(address)
         .with_clipboard(true)
         .with_devtools(cfg!(debug_assertions))
-        .with_document_title_changed_handler(on_title)
         // The window shows the app and nothing else, whatever a document links to.
-        .with_navigation_handler(move |address| address.starts_with(&format!("{origin}/")) || address == "about:blank")
+        .with_navigation_handler(move |address| address.starts_with(&origin) || address == "about:blank")
         .with_new_window_req_handler(|address, _| {
             open_in_browser(&address);
             NewWindowResponse::Deny
-        });
+        })
+}
+
+/// Fills the window with the page.
+pub fn put(builder: WebViewBuilder<'_>, window: &Window) -> anyhow::Result<WebView> {
     #[cfg(target_os = "linux")]
     {
         use tao::platform::unix::WindowExtUnix;
@@ -36,10 +33,37 @@ pub fn show(
     Ok(builder.build(window)?)
 }
 
-/// Lets the page save what it has not sent yet, as if a browser tab was being closed.
-pub fn say_goodbye(page: &WebView) {
-    let _ = page.evaluate_script("window.dispatchEvent(new Event('beforeunload', { cancelable: true }))");
+/// Asks as a browser does when a tab is being closed. Only a clear no keeps the window.
+pub fn ask_to_leave(page: &WebView, answer: impl Fn(bool) + Send + 'static) {
+    let question = "window.dispatchEvent(new Event('beforeunload', { cancelable: true }))";
+    let _ = page.evaluate_script_with_callback(question, move |said| answer(said.trim() != "false"));
 }
+
+/// Tells the page some news, in an event with this name.
+pub fn tell(page: &WebView, name: &str, news: &impl Serialize) {
+    let news = serde_json::to_string(news).unwrap_or_default();
+    // The page reads the text once more, hence the text of a text.
+    let detail = serde_json::to_string(&news).unwrap_or_default();
+    let _ = page.evaluate_script(&format!("window.dispatchEvent(new CustomEvent('{name}', {{ detail: {detail} }}))"));
+}
+
+/// Hears which files are dragged over the page. The page itself only learns their names.
+#[cfg(target_os = "linux")]
+pub fn watch_drags(page: &WebView, carried: impl Fn(Vec<PathBuf>) + 'static) {
+    use gtk::prelude::*;
+    use wry::WebViewExtUnix;
+    page.webview().connect_drag_data_received(move |_, _, _, _, data, _, _| {
+        let uris = data.uris();
+        let paths: Vec<PathBuf> =
+            uris.iter().filter_map(|uri| Some(gtk::glib::filename_from_uri(uri).ok()?.0)).collect();
+        if !paths.is_empty() {
+            carried(paths);
+        }
+    });
+}
+
+#[cfg(not(target_os = "linux"))]
+pub fn watch_drags(_: &WebView, _: impl Fn(Vec<PathBuf>) + 'static) {}
 
 /// Only websites and mail. A document must not be able to start programs through other schemes.
 fn open_in_browser(address: &str) {

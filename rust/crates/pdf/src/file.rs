@@ -2,13 +2,13 @@
 
 use crate::{
     PageImage, PdfError, RenderOptions, Result, annotations,
-    navigation::{links, outline},
+    navigation::{labels, links, outline},
     render,
     space::PageSpace,
     text,
 };
 use hayro::hayro_syntax::{LoadPdfError, Pdf, page::Page};
-use model::pdf::{Annotation, OutlineItem, PageLink, PageMatch, PageSize, TextLine};
+use model::pdf::{Annotation, OutlineItem, PageLink, PageSize, TextLine};
 use std::sync::Arc;
 
 /// Cheap to share between threads: the bytes are never modified.
@@ -49,29 +49,41 @@ impl PdfFile {
         Ok(text::lines(self.page(page)?))
     }
 
-    /// Every occurrence of `query`, ignoring case, up to `limit`.
-    pub fn search(&self, query: &str, limit: usize) -> Vec<PageMatch> {
-        let pages = self.parsed.pages().iter().enumerate();
-        pages.flat_map(|(index, page)| text::find(&text::lines(page), index, query)).take(limit).collect()
-    }
-
     pub fn annotations(&self) -> Result<Vec<Annotation>> {
         annotations::read_all(&self.document()?, &self.spaces())
+    }
+
+    /// The whole picture of a picture annotation.
+    pub fn annotation_picture(&self, id: &str) -> Result<PageImage> {
+        annotations::whole_picture(self.document()?, id)
     }
 
     pub fn outline(&self) -> Vec<OutlineItem> {
         self.document().map(|document| outline::read(&document)).unwrap_or_default()
     }
 
-    pub fn links(&self, page: usize) -> Result<Vec<PageLink>> {
+    /// One name per page, or nothing when the pages are simply counted.
+    pub fn labels(&self) -> Vec<String> {
+        self.document().map(|document| labels::read(&document, self.page_count())).unwrap_or_default()
+    }
+
+    /// The links on all pages, in reading order.
+    pub fn links(&self) -> Result<Vec<PageLink>> {
         let document = self.document()?;
-        let id = document.page_iter().nth(page).ok_or(PdfError::NoSuchPage(page))?;
-        Ok(links::read(&document, id, &PageSpace::of(self.page(page)?)))
+        let pages = document.page_iter().enumerate().zip(self.spaces());
+        Ok(pages.flat_map(|(page, space)| links::read(&document, page, &space)).collect())
     }
 
     /// Whether saving would silently drop the file's encryption.
     pub fn is_encrypted(&self) -> bool {
         self.document().map_or(true, |document| document.was_encrypted() || document.is_encrypted())
+    }
+
+    /// Whether the owner of the file lets people copy its text.
+    pub fn allows_copying(&self) -> bool {
+        let Ok(document) = self.document() else { return false };
+        let state = document.encryption_state.as_ref();
+        state.is_none_or(|state| state.permissions().contains(lopdf::Permissions::COPYABLE))
     }
 
     pub(crate) fn page(&self, index: usize) -> Result<&Page<'_>> {

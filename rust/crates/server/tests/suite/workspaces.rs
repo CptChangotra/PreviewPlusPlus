@@ -3,9 +3,9 @@ use axum::http::StatusCode;
 use model::{
     app::Capabilities,
     document::DocumentKind,
-    event::ServerEvent,
-    session::{Pane, Session, Tab},
-    workspace::{FolderListing, Workspace, WorkspaceKind},
+    session::{Pane, Session, SidebarPanel, Tab},
+    settings::Settings,
+    workspace::{FolderListing, Workspace, WorkspaceColor},
 };
 use serde_json::json;
 
@@ -43,26 +43,13 @@ async fn open_tabs_come_back() {
 }
 
 #[tokio::test]
-async fn documents_opened_before_the_window_wait_for_it() {
-    let app = TestApp::start().await;
-    app.write("a/b.md", "");
-    let paths = [app.documents.join("a/b.md"), app.documents.join("a")];
-    assert_eq!(app.post("/api/open", &json!({ "paths": paths })).await.status, StatusCode::OK);
-    let folder = app.get("/api/workspaces").await.json::<Vec<Workspace>>().pop().unwrap();
-    assert_eq!((folder.name.as_str(), folder.kind), ("a", WorkspaceKind::Folder), "opening a folder adds it");
-
-    let mut events = app.events("/api/events").await;
-    assert_eq!(events.next().await, ServerEvent::OpenDocument { workspace: app.workspace.id, path: "a/b.md".into() });
-    assert_eq!(events.next().await, ServerEvent::OpenDocument { workspace: folder.id, path: String::new() });
-}
-
-#[tokio::test]
 async fn only_documents_can_be_opened() {
     let app = TestApp::start().await;
     app.write("a.exe", "");
-    let open = async |path: std::path::PathBuf| app.post("/api/open", &json!({ "paths": [path] })).await.status;
-    assert_eq!(open(app.documents.join("a.exe")).await, StatusCode::UNPROCESSABLE_ENTITY);
-    assert_eq!(open("/etc".into()).await, StatusCode::FORBIDDEN);
+    let open = async |file: &str| app.post("/api/solo", &json!({ "files": [file] })).await.status;
+    assert_eq!(open(&app.absolute("a.exe")).await, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(open("/etc/passwd").await, StatusCode::FORBIDDEN);
+    assert_eq!(app.post("/api/solo", &json!({ "root": "/etc" })).await.status, StatusCode::FORBIDDEN);
 }
 
 #[tokio::test]
@@ -76,4 +63,52 @@ async fn the_last_workspace_is_remembered() {
     assert_eq!(last().await, Some(math.id));
     app.get(&app.at("session")).await;
     assert_eq!(last().await, Some(app.workspace.id));
+}
+
+#[tokio::test]
+async fn new_workspaces_start_as_the_settings_say() {
+    let app = TestApp::start().await;
+    let mut settings = Settings::default();
+    settings.views.show_right = true;
+    settings.views.space = SidebarPanel::Tabs;
+    app.put("/api/settings", &settings).await;
+    let session: Session = app.get(&app.at("session")).await.json();
+    assert_eq!((session.sidebar.right_open, session.sidebar.panel), (true, SidebarPanel::Tabs));
+}
+
+#[tokio::test]
+async fn a_workspace_can_get_another_folder_and_place() {
+    let app = TestApp::start().await;
+    for name in ["Math", "Physics"] {
+        std::fs::create_dir(app.documents.join(name)).unwrap();
+    }
+    app.write("Physics/ice.md", "");
+    let math: Workspace = app.post("/api/workspaces", &json!({ "root": app.documents.join("Math") })).await.json();
+    let address = format!("/api/workspaces/{}", math.id);
+    app.get(&format!("{address}/tree")).await;
+
+    let moved = app.patch(&address, &json!({ "root": app.documents.join("Physics"), "move_by": -1 })).await;
+    assert!(moved.json::<Workspace>().root.ends_with("Physics"));
+    assert!(app.get(&format!("{address}/tree")).await.text().contains("ice.md"), "the new folder is shown");
+    assert_eq!(app.get("/api/workspaces").await.json::<Vec<Workspace>>()[0].id, math.id);
+
+    assert_eq!(app.patch(&address, &json!({ "root": "/etc" })).await.status, StatusCode::FORBIDDEN);
+    let taken = app.patch(&address, &json!({ "root": app.documents })).await;
+    assert_ne!(taken.status, StatusCode::OK, "one folder belongs to one workspace");
+}
+
+#[tokio::test]
+async fn the_practice_workspace_keeps_what_was_written_in_it() {
+    let app = TestApp::start().await;
+    assert!(app.get("/api/settings").await.json::<Settings>().tour_pending, "new users are offered the tour");
+    let practice: Workspace = app.post("/api/practice", &()).await.json();
+    assert_eq!((practice.name.as_str(), practice.color), ("Practice", WorkspaceColor::Ocean));
+    let tree = app.get(&format!("/api/workspaces/{}/tree", practice.id)).await.text();
+    for name in ["Lecture - How Memory Works.pdf", "My Notes.md", "Study Tips.md"] {
+        assert!(tree.contains(name), "{name}: {tree}");
+    }
+    app.write("Practice/My Notes.md", "mine");
+    let again: Workspace = app.post("/api/practice", &()).await.json();
+    assert_eq!(again.id, practice.id);
+    assert_eq!(app.read("Practice/My Notes.md"), "mine");
 }

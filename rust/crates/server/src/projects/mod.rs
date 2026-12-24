@@ -33,9 +33,15 @@ impl Projects {
         let workspace: Workspace = store
             .workspace(id)?
             .ok_or_else(|| AppError::new(ErrorCode::NotFound, "That workspace no longer exists."))?;
-        let project = Arc::new(Project::open(&workspace, self.events.clone())?);
+        let parent = workspace.parent.map(|parent| store.workspace(parent)).transpose()?.flatten();
+        let project = Arc::new(Project::open(&workspace, parent.as_ref(), self.events.clone())?);
         open.insert(id, project.clone());
         Ok(project)
+    }
+
+    /// They open again as soon as someone needs them, and see what has changed.
+    pub fn close_all(&self) {
+        self.open.lock().unwrap_or_else(PoisonError::into_inner).clear();
     }
 
     pub fn close(&self, id: Uuid) {

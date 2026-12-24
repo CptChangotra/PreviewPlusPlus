@@ -8,6 +8,9 @@ use serde::{Deserialize, Serialize};
 pub struct PdfInfo {
     pub version: FileVersion,
     pub pages: Vec<PageSize>,
+    /// One name per page, like "iv". Empty when the document only counts its pages.
+    #[serde(default)]
+    pub labels: Vec<String>,
     pub outline: Vec<OutlineItem>,
     /// Encrypted files open read-only, because saving would drop the encryption.
     pub read_only: bool,
@@ -31,6 +34,7 @@ pub struct OutlineItem {
 /// A clickable area, from the file itself.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct PageLink {
+    pub page: usize,
     pub bounds: Rect,
     pub target: PageLinkTarget,
 }

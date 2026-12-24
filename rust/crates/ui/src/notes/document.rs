@@ -1,20 +1,24 @@
 //! The text of a note, and its way to the disk and back.
 
+use super::{json::Json, rich::Rich};
 use crate::{
     api::Project,
     browser::{Debounce, on_leave},
-    state::App,
+    state::{App, Stake},
 };
-use latex::generate::with_boxes;
 use leptos::{prelude::*, task::spawn_local};
 use model::{
-    app::{ApiError, ErrorCode},
+    app::ErrorCode,
     document::{DocumentKind, FileVersion},
     file::{SaveText, file_name},
     markdown::{RenderRequest, RenderedNote},
+    session::MarkdownMode,
 };
+use rtf::Runs;
 use std::sync::{Arc, Mutex, PoisonError};
 use uuid::Uuid;
+
+const NOT_RICH: &str = "The file is damaged, or it is not rich text.";
 
 #[derive(Clone, Copy)]
 pub struct NoteDocument {
@@ -23,11 +27,18 @@ pub struct NoteDocument {
     pub kind: DocumentKind,
     pub project: Project,
     pub path: Memo<String>,
+    /// What the editor shows. Not all files are that and nothing else, see [`Self::source`].
     pub text: RwSignal<String>,
+    /// How rich text looks.
+    pub rich: Rich,
+    /// The file behind indented JSON.
+    pub json: Json,
     /// Where the user is writing. `None` while they are not.
     pub cursor: RwSignal<Option<usize>>,
     /// Counts how often the text was replaced from outside the editor.
     pub replaced: RwSignal<u32>,
+    /// What was there before that, if it can be undone.
+    before: StoredValue<Option<(String, Runs)>>,
     pub status: RwSignal<Status>,
     pub rendered: RwSignal<RenderedNote>,
     save_pause: Debounce,
@@ -41,9 +52,26 @@ pub enum Status {
     Loading,
     Saved,
     Unsaved,
-    /// The file on disk is neither what was loaded nor what is being written.
-    Conflict,
+    /// The text cannot go where it belongs.
+    Stuck(Trouble),
     Unreadable(String),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Trouble {
+    /// A sentence for the user.
+    pub text: String,
+    /// The file on disk is gone, or neither what was loaded nor what is being written.
+    pub needs_choice: bool,
+    /// Whether the user wrote something that is in no file.
+    pub is_written: bool,
+}
+
+impl Status {
+    /// Whether the user wrote something that is in no file.
+    pub fn is_unsaved(&self) -> bool {
+        matches!(self, Self::Unsaved | Self::Stuck(Trouble { is_written: true, .. }))
+    }
 }
 
 #[derive(Default)]
@@ -64,8 +92,11 @@ impl NoteDocument {
             project,
             path,
             text: RwSignal::new(String::new()),
+            rich: Rich::new(),
+            json: Json::new(kind),
             cursor: RwSignal::new(None),
             replaced: RwSignal::new(0),
+            before: StoredValue::new(None),
             status: RwSignal::new(Status::Loading),
             rendered: RwSignal::new(RenderedNote::default()),
             save_pause: Debounce::new(500),
@@ -87,22 +118,52 @@ impl NoteDocument {
         };
         on_leave(move || {
             save_the_rest();
-            matches!(document.status.get_untracked(), Status::Unsaved | Status::Conflict)
+            document.status.with_untracked(Status::is_unsaved)
         });
         on_cleanup(save_the_rest);
         app.hold_while(move || {
             let name = path.with(|path| file_name(path).to_owned());
             match document.status.get() {
-                Status::Conflict => Some(format!("There are two versions of “{name}”. Choose one first.")),
-                Status::Unsaved => Some(format!("“{name}” is not saved yet.")),
+                Status::Stuck(Trouble { text, is_written: true, .. }) => Some((Stake::Decision, text)),
+                Status::Unsaved => Some((Stake::Words, format!("“{name}” is not saved yet."))),
                 _ => None,
             }
         });
         document
     }
 
+    pub fn mode(self) -> MarkdownMode {
+        self.app
+            .pane(self.pane)
+            .filter(|_| self.kind == DocumentKind::Markdown)
+            .map(|pane| pane.view.markdown_mode)
+            .unwrap_or_default()
+    }
+
+    /// Whether the disk does not have the latest words yet.
+    pub fn is_unsaved(self) -> bool {
+        self.status.with(Status::is_unsaved)
+    }
+
+    /// Whether the text can be changed right now.
+    pub fn is_writable(self) -> bool {
+        self.mode() == MarkdownMode::Edit
+            && !self.app.is_floating()
+            && self.rich.lock.with(Option::is_none)
+            && !self.json.is_spread()
+    }
+
     /// Takes the text from the disk, unless it is what the editor already has.
     pub fn load(self) {
+        self.read(false);
+    }
+
+    /// Takes the text from the disk, whatever the editor has.
+    pub(super) fn load_anew(self) {
+        self.read(true);
+    }
+
+    fn read(self, is_forced: bool) {
         let path = self.path.get_untracked();
         spawn_local(async move {
             let result = self.project.text(&path).await;
@@ -110,49 +171,107 @@ impl NoteDocument {
             match result {
                 Ok(file) => {
                     let mut outbox = outbox.lock().unwrap_or_else(PoisonError::into_inner);
-                    if outbox.base.replace(file.version.clone()) != Some(file.version) {
+                    if outbox.base.replace(file.version.clone()) != Some(file.version) || is_forced {
+                        let before = (self.written(), self.rich.runs.get_untracked());
+                        let Some(text) = self.take_in(file.text) else {
+                            outbox.base = None;
+                            return self.status.set(Status::Unreadable(NOT_RICH.to_owned()));
+                        };
                         outbox.waiting = None;
-                        self.text.set(file.text);
+                        self.before.set_value(Some(before));
+                        self.text.set(text);
                         self.replaced.update(|count| *count += 1);
                     }
                     self.status.set(Status::Saved);
                 }
                 Err(error) if error.code == ErrorCode::NotSignedIn => self.app.report(error),
+                // What was read before is still there.
+                Err(error) if error.code == ErrorCode::NotFound && self.is_loaded() => {
+                    let text = "The original file was moved or deleted.".to_owned();
+                    let is_written = self.status.with_untracked(Status::is_unsaved);
+                    self.status.set(Status::Stuck(Trouble { text, needs_choice: true, is_written }));
+                }
                 Err(error) => self.status.set(Status::Unreadable(error.message)),
             }
         });
     }
 
-    /// Called with every keystroke.
-    pub fn typed(self, text: String) {
-        self.text.set(text);
-        if self.status.get_untracked() != Status::Conflict {
-            self.status.set(Status::Unsaved);
-            self.save_pause.run(move || self.save());
+    /// What there is to see of a file.
+    fn take_in(self, file: String) -> Option<String> {
+        match self.kind {
+            DocumentKind::Rtf => self.rich.read(&file).ok(),
+            DocumentKind::Json => Some(self.json.read(file)),
+            _ => Some(file),
         }
     }
 
-    /// Overwrites the other program's version, which the user has decided against.
-    pub fn keep_mine(self) {
-        let path = self.path.get_untracked();
-        spawn_local(async move {
-            match self.project.text(&path).await {
-                Ok(theirs) => {
-                    let Some(outbox) = self.outbox.try_get_value() else { return };
-                    outbox.lock().unwrap_or_else(PoisonError::into_inner).base = Some(theirs.version);
-                    self.status.set(Status::Unsaved);
-                    self.save();
-                }
-                Err(error) => self.app.report(error),
+    /// What belongs into the file. `None` if the view is gone.
+    fn try_source(self) -> Option<String> {
+        match self.kind {
+            DocumentKind::Rtf => self.text.try_with_untracked(|text| self.rich.source(text)),
+            DocumentKind::Json => self.json.raw.try_get_untracked(),
+            _ => self.text.try_get_untracked(),
+        }
+    }
+
+    pub(super) fn source(self) -> String {
+        self.try_source().unwrap_or_default()
+    }
+
+    /// What can be edited. Of JSON that is the file, however it is shown.
+    pub fn written(self) -> String {
+        if self.kind == DocumentKind::Json { self.json.raw.get_untracked() } else { self.text.get_untracked() }
+    }
+
+    /// The same before the file was read again.
+    pub fn take_before(self) -> Option<(String, Runs)> {
+        self.before.try_update_value(Option::take).flatten()
+    }
+
+    /// Called with every keystroke.
+    pub fn typed(self, text: String) {
+        if self.kind == DocumentKind::Json {
+            self.json.raw.set(text.clone());
+        }
+        self.text.set(text);
+        self.changed();
+    }
+
+    /// There is something to save.
+    pub(super) fn changed(self) {
+        match self.status.get_untracked() {
+            Status::Stuck(trouble) if trouble.needs_choice => {
+                self.status.set(Status::Stuck(Trouble { is_written: true, ..trouble }));
             }
-        });
+            _ => {
+                self.status.set(Status::Unsaved);
+                self.save_pause.run(move || self.save());
+            }
+        }
+    }
+
+    fn is_loaded(self) -> bool {
+        let outbox = self.outbox.try_get_value();
+        outbox.is_some_and(|outbox| outbox.lock().unwrap_or_else(PoisonError::into_inner).base.is_some())
+    }
+
+    /// The disk has this text now. More may have been typed in the meantime.
+    pub(super) fn now_saved(self, version: FileVersion, text: &str) {
+        let Some(outbox) = self.outbox.try_get_value() else { return };
+        outbox.lock().unwrap_or_else(PoisonError::into_inner).base = Some(version);
+        if self.source() == text {
+            self.status.set(Status::Saved);
+        } else {
+            self.status.set(Status::Unsaved);
+            self.save();
+        }
     }
 
     /// Hands the current text to the task that saves, starting it if needed.
-    fn save(self) {
+    pub fn save(self) {
         let outbox = self.outbox.get_value();
         let mut waiting = outbox.lock().unwrap_or_else(PoisonError::into_inner);
-        waiting.waiting = Some(self.text.get_untracked());
+        waiting.waiting = Some(self.source());
         if !waiting.is_working {
             waiting.is_working = true;
             drop(waiting);
@@ -161,7 +280,7 @@ impl NoteDocument {
     }
 
     async fn work(self, outbox: Arc<Mutex<Outbox>>, path: String) {
-        let _hold = self.app.hold(format!("“{}” is still being saved.", file_name(&path)));
+        let _hold = self.app.hold(Stake::Words, format!("“{}” is still being saved.", file_name(&path)));
         let next = || {
             let mut outbox = outbox.lock().unwrap_or_else(PoisonError::into_inner);
             let job = outbox.base.clone().zip(outbox.waiting.take());
@@ -169,28 +288,25 @@ impl NoteDocument {
             job
         };
         while let Some((base, text)) = next() {
-            match self.project.save_text(&path, &SaveText { text: text.clone(), base }).await {
+            match self.project.save_text(&path, &SaveText { text: text.clone(), base: Some(base) }).await {
                 Ok(version) => {
                     outbox.lock().unwrap_or_else(PoisonError::into_inner).base = Some(version);
                     // More may have been typed while this was on its way.
-                    if self.text.try_with_untracked(|now| *now == text) == Some(true) {
+                    if self.try_source() == Some(text) {
                         self.status.set(Status::Saved);
                     }
                 }
                 Err(error) => {
                     outbox.lock().unwrap_or_else(PoisonError::into_inner).is_working = false;
-                    return self.saving_failed(error);
+                    // The view may be gone by now.
+                    if self.status.try_get_untracked().is_some() {
+                        self.not_saved(error);
+                    } else {
+                        self.app.report(error);
+                    }
+                    return;
                 }
             }
-        }
-    }
-
-    fn saving_failed(self, error: ApiError) {
-        if error.code == ErrorCode::Conflict {
-            self.status.set(Status::Conflict);
-        } else {
-            // The text stays marked as unsaved and is sent again with the next keystroke.
-            self.app.report(error);
         }
     }
 
@@ -198,20 +314,16 @@ impl NoteDocument {
         if self.kind != DocumentKind::Markdown {
             return;
         }
-        // The formula that is being written shows what is still empty.
-        let shown = Memo::new(move |_| {
-            let cursor = self.cursor.get();
-            self.text
-                .with(|text| cursor.and_then(|at| with_boxes(text, at.min(text.len()))).unwrap_or_else(|| text.clone()))
-        });
         Effect::new(move || {
-            let request = RenderRequest { path: self.path.get(), text: shown.get() };
+            let request = RenderRequest { path: self.path.get(), text: self.text.get() };
             // Links may lead somewhere now, or no longer.
             self.app.tree.track();
+            // So may line breaks and HTML mean something else.
+            self.app.settings_saved.track();
             self.render_pause.run(move || {
                 spawn_local(async move {
                     let result = self.project.render(&request).await;
-                    if shown.try_with_untracked(|text| *text == request.text) != Some(true) {
+                    if self.text.try_with_untracked(|text| *text == request.text) != Some(true) {
                         return;
                     }
                     match result {

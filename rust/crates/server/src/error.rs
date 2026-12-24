@@ -10,6 +10,7 @@ use library::LibraryError;
 use model::app::{ApiError, ErrorCode};
 use ocr::OcrError;
 use pdf::PdfError;
+use pictures::PictureError;
 use storage::StorageError;
 
 pub type Result<T> = std::result::Result<T, AppError>;
@@ -72,20 +73,23 @@ codes!(LibraryError, error => match error {
     LibraryError::Conflict => ErrorCode::Conflict,
     LibraryError::AlreadyExists => ErrorCode::AlreadyExists,
     LibraryError::BadName(_) | LibraryError::IntoItself => ErrorCode::Invalid,
-    LibraryError::NotText => ErrorCode::Unsupported,
+    LibraryError::NotText | LibraryError::NotRichText => ErrorCode::Unsupported,
     LibraryError::Trash(_) | LibraryError::Watch(_) | LibraryError::Io(_) => ErrorCode::Internal,
 });
 codes!(PdfError, error => match error {
     PdfError::Unreadable | PdfError::Locked | PdfError::Encrypted => ErrorCode::Unsupported,
     PdfError::NoSuchPage(_) | PdfError::NoSuchAnnotation => ErrorCode::NotFound,
     PdfError::LastPage | PdfError::BadPicture | PdfError::BadRedaction => ErrorCode::Invalid,
-    PdfError::Structure(_) => ErrorCode::Unsupported,
+    PdfError::Structure(_) | PdfError::UnknownPicture | PdfError::NoSignature => ErrorCode::Unsupported,
     PdfError::Write(_) => ErrorCode::Internal,
 });
 codes!(EpubError, error => match error {
     EpubError::Unreadable => ErrorCode::Unsupported,
     EpubError::NoSuchFile(_) => ErrorCode::NotFound,
     EpubError::Io(_) => ErrorCode::Internal,
+});
+codes!(PictureError, error => match error {
+    PictureError::NoDecoder | PictureError::Unreadable(_) => ErrorCode::Unsupported,
 });
 codes!(OcrError, error => match error {
     OcrError::NotInstalled => ErrorCode::Unsupported,

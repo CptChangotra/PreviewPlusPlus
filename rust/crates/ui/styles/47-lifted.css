@@ -1,0 +1,136 @@
+/* A document that was lifted out of its window: Picture in Picture. Swift: PictureInPictureView.swift */
+
+/* The window has no frame of its own, and its corners are round. */
+:root:has(.lifted:not(.framed)),
+:root:has(.lifted:not(.framed)) body {
+  background: transparent;
+}
+
+.lifted {
+  --pills-height: 38px;
+  position: fixed;
+  inset: 0;
+  display: flex;
+  overflow: hidden;
+  border-radius: 12px;
+  background: var(--sheet);
+}
+
+/* A browser draws a frame around it. */
+.lifted.framed {
+  border-radius: 0;
+}
+
+.lifted.whole {
+  --pills-height: 0px;
+}
+
+.lifted > .pane {
+  flex: 1;
+  border: 0;
+}
+
+.lifted:not(.framed)::after {
+  position: absolute;
+  z-index: 30;
+  inset: 0;
+  border: 1px solid var(--tab-outline);
+  border-radius: inherit;
+  content: "";
+  pointer-events: none;
+}
+
+.lifted-bar {
+  position: absolute;
+  z-index: 20;
+  inset: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 38px;
+  padding: 0 6px;
+  user-select: none;
+}
+
+.lifted-bar > * {
+  opacity: 0;
+  transition: opacity 0.15s ease-out;
+}
+
+.lifted:hover .lifted-bar > *,
+.lifted-bar:focus-within > * {
+  opacity: 1;
+}
+
+.lifted-bar .icon-only .icon {
+  width: 13px;
+  height: 13px;
+  stroke-width: 2.4;
+}
+
+.lifted-title {
+  display: flex;
+  flex: 1;
+  justify-content: center;
+  min-width: 0;
+  pointer-events: none;
+}
+
+.lifted-title .pill {
+  display: block;
+  flex: 0 1 auto;
+  overflow: hidden;
+  padding: 0 11px;
+  font-weight: 500;
+  line-height: 24px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.lifted-edge {
+  position: absolute;
+  z-index: 25;
+}
+
+.lifted-edge:is(.n, .s) {
+  right: 10px;
+  left: 10px;
+  height: 5px;
+  cursor: ns-resize;
+}
+
+.lifted-edge:is(.e, .w) {
+  top: 10px;
+  bottom: 10px;
+  width: 5px;
+  cursor: ew-resize;
+}
+
+.lifted-edge:is(.ne, .se, .sw, .nw) {
+  width: 12px;
+  height: 12px;
+}
+
+.lifted-edge:is(.n, .ne, .nw) {
+  top: 0;
+}
+
+.lifted-edge:is(.s, .se, .sw) {
+  bottom: 0;
+}
+
+.lifted-edge:is(.e, .ne, .se) {
+  right: 0;
+}
+
+.lifted-edge:is(.w, .nw, .sw) {
+  left: 0;
+}
+
+.lifted-edge:is(.ne, .sw) {
+  cursor: nesw-resize;
+}
+
+.lifted-edge:is(.nw, .se) {
+  cursor: nwse-resize;
+}

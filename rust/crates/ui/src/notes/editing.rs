@@ -20,7 +20,7 @@ impl Change {
     }
 
     #[cfg(test)]
-    fn apply(&self, text: &str) -> String {
+    pub fn apply(&self, text: &str) -> String {
         format!("{}{}{}", &text[..self.range.start], self.text, &text[self.range.end..])
     }
 }
@@ -39,20 +39,45 @@ pub fn continue_list(text: &str, cursor: usize) -> Option<Change> {
 
 /// The length of the marker a line starts with, and the marker for the line after it.
 fn list_marker(line: &str) -> Option<(usize, String)> {
-    for checkbox in ["- [ ] ", "- [x] ", "- [X] "] {
-        if line.starts_with(checkbox) {
-            return Some((checkbox.len(), "- [ ] ".to_owned()));
-        }
+    for bullet in ["- ", "* ", "+ "] {
+        let Some(rest) = line.strip_prefix(bullet) else { continue };
+        let is_task = ["[ ] ", "[x] ", "[X] "].iter().any(|checkbox| rest.starts_with(checkbox));
+        let next = if is_task { format!("{bullet}[ ] ") } else { bullet.to_owned() };
+        return Some((next.len(), next));
     }
-    for bullet in ["- ", "* ", "+ ", "> "] {
-        if line.starts_with(bullet) {
-            return Some((bullet.len(), bullet.to_owned()));
-        }
+    if line.starts_with("> ") {
+        return Some((2, "> ".to_owned()));
     }
     let digits = line.len() - line.trim_start_matches(|c: char| c.is_ascii_digit()).len();
     let end = [". ", ") "].into_iter().find(|end| digits > 0 && line[digits..].starts_with(end))?;
     let number: u64 = line[..digits].parse().ok()?;
     Some((digits + end.len(), format!("{}{end}", number + 1)))
+}
+
+/// Tab and Shift+Tab in a list, and Backspace right behind the sign of an item: the item moves in or out,
+/// or becomes an ordinary line. `None` where these keys do what they always do.
+///
+/// Swift: handleListCommand in MarkdownList.swift
+pub fn shift_item(text: &str, cursor: usize, key: ItemKey) -> Option<Change> {
+    let start = line_start(text, cursor);
+    let line = &text[start..line_end(text, cursor)];
+    let indent = line.len() - line.trim_start_matches([' ', '\t']).len();
+    let (marker, _) = list_marker(&line[indent..]).filter(|_| !line[indent..].starts_with('>'))?;
+    let (removed, added) = match key {
+        ItemKey::Tab => (0, "  "),
+        ItemKey::Backspace if cursor != start + indent + marker => return None,
+        ItemKey::Backspace if indent == 0 => (marker, ""),
+        ItemKey::Backspace | ItemKey::BackTab => (if line.starts_with("  ") { 2 } else { indent.min(1) }, ""),
+    };
+    let cursor = (cursor + added.len()).saturating_sub(removed).max(start);
+    Some(Change { range: start..start + removed, text: added.to_owned(), selection: cursor..cursor })
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ItemKey {
+    Tab,
+    BackTab,
+    Backspace,
 }
 
 /// Moves whole lines right or left. Without a selection, moving right just inserts spaces.
@@ -101,6 +126,22 @@ pub fn link(text: &str, selection: Range<usize>) -> Change {
     Change { text: format!("[{label}]()"), selection: cursor..cursor, range: selection }
 }
 
+/// Puts the selection into a block of code (Swift: MarkdownEditorController.insertCodeBlock).
+pub fn fence(text: &str, selection: Range<usize>) -> Change {
+    let body = &text[selection.clone()];
+    // The selection may itself contain a block of code.
+    let longest = body.split(|char| char != '`').map(str::len).max().unwrap_or(0);
+    let fence = "`".repeat(longest.max(2) + 1);
+    let starts_line = selection.start == 0 || text[..selection.start].ends_with('\n');
+    let ends_line = selection.end == text.len() || text[selection.end..].starts_with('\n');
+    let has_break = body.ends_with('\n');
+    let prefix = format!("{}{fence}\n", if starts_line { "" } else { "\n" });
+    let suffix =
+        format!("{}{fence}{}", if has_break { "" } else { "\n" }, if has_break || !ends_line { "\n" } else { "" });
+    let start = selection.start + prefix.len();
+    Change { text: format!("{prefix}{body}{suffix}"), selection: start..start + body.len(), range: selection }
+}
+
 /// Puts `prefix` in front of the current line, or takes it away again.
 pub fn toggle_prefix(text: &str, cursor: usize, prefix: &str) -> Change {
     let range = line_start(text, cursor)..line_end(text, cursor);
@@ -131,10 +172,25 @@ mod tests {
     fn enter_continues_lists() {
         let after = |text: &str| continue_list(text, text.len()).map(|change| change.apply(text));
         assert_eq!(after("  - a").as_deref(), Some("  - a\n  - "));
+        assert_eq!(after("* [ ] a").as_deref(), Some("* [ ] a\n* [ ] "));
         assert_eq!(after("9. a").as_deref(), Some("9. a\n10. "));
         assert_eq!(after("- [x] a").as_deref(), Some("- [x] a\n- [ ] "));
         assert_eq!(after("- a\n- ").as_deref(), Some("- a\n"), "an empty item ends the list");
         assert_eq!(after("plain"), None);
+    }
+
+    #[test]
+    fn items_move_in_and_out() {
+        let shift = |text: &str, cursor, key| {
+            shift_item(text, cursor, key).map(|change| (change.apply(text), change.selection.start))
+        };
+        assert_eq!(shift("- a", 3, ItemKey::Tab), Some(("  - a".into(), 5)));
+        assert_eq!(shift("x\n    - a", 9, ItemKey::BackTab), Some(("x\n  - a".into(), 7)));
+        assert_eq!(shift("- a", 2, ItemKey::BackTab), Some(("- a".into(), 2)), "nothing is left to take away");
+        assert_eq!(shift("  1. a", 5, ItemKey::Backspace), Some(("1. a".into(), 3)));
+        assert_eq!(shift("* [x] a", 6, ItemKey::Backspace), Some(("a".into(), 0)));
+        assert_eq!(shift("- a", 3, ItemKey::Backspace), None, "only a letter goes away");
+        assert_eq!(shift("> a", 3, ItemKey::Tab), None);
     }
 
     #[test]
@@ -157,6 +213,14 @@ mod tests {
         assert_eq!(toggle_around("a **word**", 4..8, "**").apply("a **word**"), "a word");
         assert_eq!(toggle_prefix("## x", 4, "# ").apply("## x"), "# x");
         assert_eq!(toggle_prefix("# x", 3, "# ").apply("# x"), "x");
+    }
+
+    #[test]
+    fn code_blocks_wrap_the_selection() {
+        let empty = fence("ab", 1..1);
+        assert_eq!((empty.apply("ab").as_str(), empty.selection), ("a\n```\n\n```\nb", 6..6));
+        let nested = fence("```\nx\n```", 0..9);
+        assert_eq!(nested.apply("```\nx\n```"), "````\n```\nx\n```\n````");
     }
 
     #[test]

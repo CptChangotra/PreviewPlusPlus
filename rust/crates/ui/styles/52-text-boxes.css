@@ -1,0 +1,90 @@
+/* Words written on a page: text boxes and sticky notes.
+   Swift: TextBoxEditorView.swift, PDFStickyNoteEditor.swift. */
+
+.text-box {
+  position: absolute;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.text-box > svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.text-box > span,
+.text-box > textarea,
+.text-box-copy {
+  box-sizing: border-box;
+  display: block;
+  width: 100%;
+  margin: 0;
+  overflow-wrap: break-word;
+  letter-spacing: normal;
+  white-space: pre-wrap;
+}
+
+.text-box > span {
+  position: relative;
+}
+
+.text-box > textarea {
+  height: 100%;
+  border: 0;
+  border-radius: 0;
+  outline: none;
+  background: none;
+  overflow: hidden;
+  resize: none;
+}
+
+.text-box.edited {
+  outline: 1px solid var(--system-accent);
+  pointer-events: auto;
+}
+
+/* Only there to be measured. */
+.text-box-copy {
+  position: absolute;
+  top: 0;
+  left: 0;
+}
+
+.note-editor {
+  display: grid;
+  gap: 10px;
+  width: 290px;
+  padding: 14px;
+  border: 0.5px solid var(--hairline);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--island) 94%, transparent);
+  box-shadow: var(--shadow);
+  cursor: default;
+  backdrop-filter: blur(30px) saturate(1.5);
+}
+
+.note-editor h3 {
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.note-editor textarea {
+  min-height: 95px;
+  padding: 8px;
+  border: 0;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--note) 25%, transparent);
+  font-size: 13px;
+  resize: none;
+}
+
+.note-editor footer {
+  display: flex;
+  gap: 8px;
+}
+
+.note-editor footer span {
+  flex: 1;
+}

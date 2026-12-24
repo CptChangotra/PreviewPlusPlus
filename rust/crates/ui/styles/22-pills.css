@@ -1,0 +1,325 @@
+/* Glass pills that float above the documents.
+   Swift: WorkspaceWindowComponents.swift, WorkspaceDocumentControls, NavigationPillView. */
+
+.pills {
+  position: absolute;
+  z-index: 8;
+  inset: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px 0;
+  pointer-events: none;
+}
+
+.pills > *,
+.status-pill {
+  pointer-events: auto;
+}
+
+.pill {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+  height: 26px;
+  padding: 0 3px;
+  border: 0.75px solid var(--hairline);
+  border-radius: 13px;
+  background: var(--pill);
+  box-shadow: var(--pill-shadow);
+  color: var(--ink);
+  font-size: 11.5px;
+  backdrop-filter: blur(18px) saturate(1.5);
+}
+
+.pill button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 20px;
+  padding: 0 7px;
+  border: 0;
+  border-radius: 10px;
+  background: none;
+  color: var(--label-icon);
+  font-size: 11.5px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.pill button.icon-only {
+  width: 28px;
+  padding: 0;
+}
+
+.pill button.narrow {
+  width: 24px;
+}
+
+.pill button:hover:not(:disabled) {
+  background: var(--fill-hover);
+  color: var(--label-hover);
+}
+
+.pill button:disabled {
+  opacity: 0.3;
+}
+
+/* What the open document cannot do. */
+.pill button.icon-only:disabled {
+  opacity: 0.4;
+}
+
+.pill button.active {
+  color: var(--tint-label);
+}
+
+.pill button.chosen {
+  background: var(--selected);
+  color: var(--tint-label);
+}
+
+.pill .icon {
+  width: 14px;
+  height: 14px;
+}
+
+.pill .icon.small {
+  width: 9px;
+  height: 9px;
+}
+
+.pill-line {
+  width: 1px;
+  height: 12px;
+  margin: 0 2px;
+  background: var(--hairline);
+}
+
+.pill-gap {
+  flex: 1;
+}
+
+.breadcrumb {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  gap: 5px;
+  padding: 0 11px;
+  color: var(--label);
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.pill.breadcrumb button {
+  display: block;
+  overflow: hidden;
+  padding: 0;
+  background: none;
+  color: var(--label);
+  text-overflow: ellipsis;
+}
+
+.pill.breadcrumb button:last-child {
+  color: var(--ink);
+}
+
+.pill.breadcrumb .icon {
+  opacity: 0.5;
+}
+
+/* Only the pictures, where there is little room. */
+:is(.pills, .full-controls).compact .pill-label {
+  display: none;
+}
+
+/* Quiet facts in the lower corners of a document. */
+.status-pill {
+  position: absolute;
+  z-index: 6;
+  bottom: 14px;
+  gap: 12px;
+  max-width: calc(100% - 28px);
+  padding: 0 11px;
+  color: var(--muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* One line, even in a narrow pane. What to press goes first, then the name of the tool. */
+.status-pill > * {
+  flex: none;
+}
+
+.status-pill > :is(.tool-name, .tool-keys) {
+  overflow: hidden;
+  flex: 0 1 auto;
+  text-overflow: ellipsis;
+}
+
+.status-pill > .tool-keys {
+  flex-shrink: 100;
+}
+
+.status-pill.start {
+  left: 14px;
+  gap: 8px;
+}
+
+.status-pill.end {
+  right: 28px;
+}
+
+.status-pill button {
+  width: 18px;
+  padding: 0;
+}
+
+.status-pill .icon {
+  width: 11px;
+  height: 11px;
+}
+
+.status-pill .page {
+  all: unset;
+  color: var(--label);
+}
+
+.status-pill .tool-name {
+  color: var(--tint-label);
+}
+
+.tool-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+
+.floating-bar {
+  position: absolute;
+  z-index: 7;
+  top: calc(var(--pills-height) + 2px);
+  left: 50%;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  width: max-content;
+  max-width: calc(100% - 20px);
+  padding: 6px 14px;
+  border: 0.75px solid var(--hairline);
+  border-radius: 16px;
+  background: var(--pill);
+  box-shadow: var(--pill-shadow);
+  font-size: 12px;
+  backdrop-filter: blur(18px) saturate(1.5);
+  translate: -50%;
+}
+
+.find-bar {
+  gap: 6px;
+  padding: 4px 6px 4px 12px;
+}
+
+.find-bar .icon {
+  width: 13px;
+  height: 13px;
+}
+
+.find-bar input {
+  width: 180px;
+  padding: 2px 0;
+  border: 0;
+  outline: none;
+  background: none;
+}
+
+.find-count {
+  min-width: 56px;
+  color: var(--muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
+/* Swift: FindOptionsControls. */
+.find-options {
+  display: flex;
+  gap: 3px;
+}
+
+.find-option {
+  min-width: 22px;
+  min-height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  font-family: var(--mono);
+  font-size: 10px;
+}
+
+.find-option.active {
+  background: var(--selected);
+  color: var(--tint-label);
+}
+
+.status-pill.armed-pill {
+  height: auto;
+  padding: 5px 10px;
+  color: var(--label);
+  font-weight: 500;
+}
+
+.status-pill.armed-pill button {
+  width: auto;
+  height: auto;
+  background: none;
+  color: var(--tint-label);
+  font-weight: 600;
+}
+
+/* Why a file can only be read. */
+.lock-pill {
+  max-width: calc(100% - 180px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* How JSON is shown, and what is wrong with it. */
+.json-buttons {
+  position: absolute;
+  z-index: 6;
+  bottom: 12px;
+  left: 12px;
+  display: flex;
+  gap: 8px;
+  max-width: calc(100% - 160px);
+}
+
+.json-buttons .pill {
+  gap: 5px;
+  padding: 0 10px;
+  color: var(--label);
+  font-size: 11px;
+}
+
+.json-buttons .pill:disabled {
+  opacity: 0.45;
+}
+
+.json-buttons .json-problem {
+  flex: 0 1 auto;
+  min-width: 0;
+  color: rgb(230 126 0);
+}
+
+.json-problem > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

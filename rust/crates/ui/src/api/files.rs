@@ -2,12 +2,12 @@
 
 use super::{
     Project, Result, encode,
-    request::{get, post, put, upload},
+    request::{get, head, post, put, upload},
 };
 use model::{
     document::StatusTag,
-    file::{FileNode, FileOperation, FileOperationResult},
-    search::SearchResults,
+    file::{FileNode, FileOperation, FileOperationResult, OtherApp, Pasted},
+    search::{SearchRequest, SearchResults},
     session::Session,
 };
 
@@ -33,20 +33,55 @@ impl Project {
         upload(&self.at(&format!("upload?folder={}&name={}", encode(folder), encode(name))), file).await
     }
 
-    pub async fn set_tag(self, path: &str, tag: Option<StatusTag>) -> Result<()> {
+    /// Returns the path the file has now, since its name ends with the tag.
+    pub async fn set_tag(self, path: &str, tag: Option<StatusTag>) -> Result<String> {
         put(&self.about("tag", path), &tag).await
     }
 
-    pub async fn reveal(self, path: &str) -> Result<()> {
-        post(&self.about("reveal", path), &()).await
+    /// Shows files in the file manager.
+    pub async fn reveal(self, paths: &[String]) -> Result<()> {
+        post(&self.at("reveal"), &paths).await
     }
 
-    pub async fn search(self, query: &str) -> Result<SearchResults> {
-        get(&self.at(&format!("search?query={}", encode(query)))).await
+    /// Shows the properties of files in the file manager.
+    pub async fn show_info(self, paths: &[String]) -> Result<()> {
+        post(&self.at("info"), &paths).await
+    }
+
+    /// Puts files on the clipboard.
+    pub async fn copy_files(self, paths: &[String]) -> Result<()> {
+        post(&self.at("copied"), &paths).await
+    }
+
+    pub async fn paste_files(self, folder: &str) -> Result<Pasted> {
+        post(&self.about("paste", folder), &()).await
+    }
+
+    /// The programs that can open a file.
+    pub async fn apps(self, path: &str) -> Result<Vec<OtherApp>> {
+        get(&self.about("apps", path)).await
+    }
+
+    pub async fn open_with(self, path: &str, app: &str) -> Result<()> {
+        post(&format!("{}&app={}", self.about("open-with", path), encode(app)), &()).await
+    }
+
+    /// Opens a folder in the user's terminal.
+    pub async fn open_terminal(self, folder: &str) -> Result<()> {
+        post(&self.about("open-terminal", folder), &()).await
+    }
+
+    pub async fn search(self, request: &SearchRequest) -> Result<SearchResults> {
+        post(&self.at("search"), request).await
     }
 
     pub fn file_url(self, path: &str) -> String {
         self.about("raw", path)
+    }
+
+    /// In bytes.
+    pub async fn file_size(self, path: &str) -> Option<u64> {
+        head(&self.file_url(path), "content-length").await?.parse().ok()
     }
 
     pub fn download_url(self, path: &str) -> String {

@@ -2,6 +2,7 @@
 
 use anyhow::Context;
 use library::TrashCan;
+use model::window::Start;
 use server::{Access, App, Config, Host, instance::Instance};
 use std::{
     net::{Ipv4Addr, SocketAddr},
@@ -14,6 +15,7 @@ use update::Updater;
 use uuid::Uuid;
 
 pub struct Backend {
+    pub app: Arc<App>,
     data: PathBuf,
     port: u16,
     token: String,
@@ -22,7 +24,7 @@ pub struct Backend {
 }
 
 impl Backend {
-    /// Returns once requests are answered. `prepare` is what the first window should hear about.
+    /// Returns once requests are answered. `prepare` decides what the first windows show.
     pub fn start(
         data: PathBuf,
         host: Arc<dyn Host>,
@@ -39,6 +41,7 @@ impl Backend {
             updater: Arc::new(updater),
         })?);
         prepare(&app);
+        let serving = app.clone();
         let runtime = tokio::runtime::Runtime::new()?;
         // Port 0 lets the system pick a free one.
         let listener = runtime
@@ -49,20 +52,20 @@ impl Backend {
         let (stop, stopped) = oneshot::channel();
         let thread = std::thread::spawn(move || {
             let stopped = async { drop(stopped.await) };
-            if let Err(error) = runtime.block_on(server::serve(app, listener, stopped)) {
+            if let Err(error) = runtime.block_on(server::serve(serving, listener, stopped)) {
                 tracing::error!("The server stopped: {error}");
             }
         });
-        Ok(Self { data, port, token, stop, thread })
+        Ok(Self { app, data, port, token, stop, thread })
     }
 
     pub fn origin(&self) -> String {
         format!("http://127.0.0.1:{}", self.port)
     }
 
-    /// Where the window starts. The server replaces the token with a cookie right away.
-    pub fn entrance(&self) -> String {
-        format!("{}/?token={}", self.origin(), self.token)
+    /// Where a window starts. The server replaces the token with a cookie right away.
+    pub fn entrance(&self, window: Uuid, start: Start) -> String {
+        format!("{}/?token={}&window={window}&{}", self.origin(), self.token, start.query())
     }
 
     /// Lets running requests finish, so that no file is left half written.
@@ -95,9 +98,11 @@ mod tests {
     fn serves_the_owner_of_the_token_and_cleans_up() {
         let data = tempfile::tempdir().unwrap();
         let updater = Updater::with_source(data.path(), Install::Source, Offline);
-        let backend = Backend::start(data.path().into(), Arc::new(NoHost), updater, |_| {}).unwrap();
+        let backend = Backend::start(data.path().into(), Arc::new(NoHost::default()), updater, |_| {}).unwrap();
         let instance = Instance::find(data.path()).unwrap();
-        assert_eq!(backend.entrance(), format!("http://127.0.0.1:{}/?token={}", instance.port, instance.token));
+        let (window, place) = (Uuid::new_v4(), Uuid::new_v4());
+        let expected = format!("/?token={}&window={window}&place={place}", instance.token);
+        assert!(backend.entrance(window, Start::Place(place)).ends_with(&expected));
 
         let status = |token: &str| {
             let request = ureq::get(format!("{}/api/workspaces", backend.origin()));

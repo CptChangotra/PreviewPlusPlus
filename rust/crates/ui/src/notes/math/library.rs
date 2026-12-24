@@ -68,7 +68,7 @@ pub fn Library(editor: Editor) -> impl IntoView {
                     on:keydown=insert_first
                 />
                 <IconButton glyph=Glyph::Close label="Close" press=move |_| {
-                    editor.document.app.change_settings(|settings| settings.formula_library = false);
+                    editor.document.app.change_settings(|settings| settings.notes.formula_library = false);
                     editor.focus();
                 } />
             </div>

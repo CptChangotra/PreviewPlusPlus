@@ -15,14 +15,11 @@ impl Resolver for NoFiles {
     fn pdf_page_url(&self, _: &str, _: usize) -> String {
         String::new()
     }
-    fn allows_remote_images(&self) -> bool {
-        false
-    }
 }
 
 /// What the preview shows as formulas.
 fn shown(note: &str) -> Vec<String> {
-    let html = markdown::render(note, "here.md", &NoFiles).html;
+    let html = markdown::render(note, "here.md", &NoFiles, Default::default()).html;
     let math = Regex::new(r#"(?s)<span class="math-[a-z]+">(.*?)</span>"#).unwrap();
     let source = |html: &str| html.replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&");
     math.captures_iter(&html).map(|found| source(&found[1])).collect()

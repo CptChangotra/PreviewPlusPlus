@@ -8,8 +8,8 @@ use std::{path::Path, sync::Arc};
 pub fn run(file: &Path) -> anyhow::Result<()> {
     let (folder, name) = super::locate(file)?;
     let text = match DocumentKind::detect(&name) {
-        Some(DocumentKind::Markdown | DocumentKind::Text | DocumentKind::Json) => {
-            library::read_text(&folder, &name)?.text
+        Some(DocumentKind::Markdown | DocumentKind::Text | DocumentKind::Rtf | DocumentKind::Json) => {
+            library::read_words(&folder, &name)?
         }
         Some(DocumentKind::Pdf) => pdf_text(&PdfFile::open(Arc::new(library::read_bytes(&folder, &name)?))?)?,
         Some(DocumentKind::Epub) => {

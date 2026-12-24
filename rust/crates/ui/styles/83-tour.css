@@ -1,0 +1,158 @@
+/* The card of the tour. Swift: TutorialCardView.swift. */
+
+.tour {
+  position: fixed;
+  z-index: 42;
+  bottom: 20px;
+  left: 50%;
+  display: grid;
+  gap: 12px;
+  width: min(440px, calc(100% - 24px));
+  padding: 18px;
+  overflow: hidden;
+  border: 1px solid var(--hairline);
+  border-radius: 22px;
+  background: color-mix(in srgb, var(--island) 82%, transparent);
+  backdrop-filter: blur(30px) saturate(1.6);
+  box-shadow: var(--shadow);
+  transform: translateX(-50%);
+}
+
+.tour progress {
+  width: 100%;
+  height: 4px;
+  overflow: hidden;
+  border: 0;
+  border-radius: 2px;
+  appearance: none;
+  background: var(--fill-hover);
+}
+
+.tour progress::-webkit-progress-bar {
+  background: var(--fill-hover);
+}
+
+.tour progress::-webkit-progress-value {
+  border-radius: 2px;
+  background: var(--tint);
+}
+
+.tour progress::-moz-progress-bar {
+  border-radius: 2px;
+  background: var(--tint);
+}
+
+/* As high as the step in it, and moving there when the step changes. */
+.tour-steps {
+  margin: 0 -18px;
+  padding: 0 18px;
+}
+
+.tour-size {
+  position: relative;
+}
+
+.tour-step {
+  display: grid;
+  gap: 10px;
+}
+
+.tour-step.leaving {
+  position: absolute;
+  inset: 0 0 auto;
+}
+
+.tour-step header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.tour-step h2 {
+  flex: 1;
+  margin: 0;
+  color: var(--label-hover);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.tour-step p {
+  margin: 0;
+  color: var(--label-hover);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.tour-step footer {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.tour-done {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--done);
+  font-size: 12px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .tour {
+    animation: tour-arrives 0.45s cubic-bezier(0.3, 1.3, 0.5, 1);
+  }
+
+  .tour progress::-webkit-progress-value {
+    transition: width 0.45s;
+  }
+
+  .tour-steps {
+    transition: height 0.45s cubic-bezier(0.3, 1.2, 0.5, 1);
+  }
+
+  .tour-step {
+    animation: step-arrives 0.35s ease-out;
+  }
+
+  .tour-step.leaving {
+    animation: step-leaves 0.35s ease-out forwards;
+  }
+
+  .tour-done {
+    animation: tour-done 0.4s cubic-bezier(0.3, 1.7, 0.5, 1);
+  }
+}
+
+@keyframes tour-arrives {
+  from {
+    opacity: 0;
+    transform: translate(-50%, 100%);
+  }
+}
+
+@keyframes step-arrives {
+  from {
+    opacity: 0;
+    transform: translateX(100%);
+  }
+}
+
+@keyframes step-leaves {
+  to {
+    opacity: 0;
+    transform: translateX(-100%);
+  }
+}
+
+@keyframes tour-done {
+  from {
+    opacity: 0;
+    transform: scale(0.4);
+  }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .tour {
+    background: var(--island);
+  }
+}

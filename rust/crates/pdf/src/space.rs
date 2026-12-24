@@ -47,6 +47,12 @@ impl PageSpace {
         [ax.min(bx), ay.min(by), ax.max(bx), ay.max(by)]
     }
 
+    /// How far viewers turn the page, clockwise in degrees.
+    pub fn turn(&self) -> f64 {
+        let [a, b, ..] = self.to_page.as_coeffs();
+        b.atan2(a).to_degrees().round().rem_euclid(360.0)
+    }
+
     /// The operator that lets a content stream draw in page space, upright on rotated pages.
     pub fn drawing_matrix(&self) -> [f64; 6] {
         self.to_user.as_coeffs()

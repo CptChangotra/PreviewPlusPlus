@@ -1,11 +1,10 @@
-//! Finds the parts of source text worth colouring.
+//! Finds the parts of code worth colouring.
 //!
 //! No dependencies and no I/O: the server uses it for rendered notes, and the UI runs
 //! it as WebAssembly on every keystroke.
 
 pub mod code;
 mod language;
-pub mod note;
 
 use std::ops::Range;
 
@@ -14,37 +13,30 @@ pub type Span = (Range<usize>, Token);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Token {
-    Keyword,
-    Text,
-    Number,
     Comment,
-    Heading,
-    Strong,
-    Emphasis,
-    Link,
-    Tag,
-    Math,
-    Code,
-    /// Characters that shape the text but are not part of it, such as `**`.
-    Marker,
+    Text,
+    Keyword,
+    Function,
+    Type,
+    Number,
+    Property,
+    Operator,
+    Punctuation,
 }
 
 impl Token {
     /// The CSS class that carries the colour.
     pub const fn class(self) -> &'static str {
         match self {
-            Self::Keyword => "hl-keyword",
-            Self::Text => "hl-text",
-            Self::Number => "hl-number",
             Self::Comment => "hl-comment",
-            Self::Heading => "hl-heading",
-            Self::Strong => "hl-strong",
-            Self::Emphasis => "hl-emphasis",
-            Self::Link => "hl-link",
-            Self::Tag => "hl-tag",
-            Self::Math => "hl-math",
-            Self::Code => "hl-code",
-            Self::Marker => "hl-marker",
+            Self::Text => "hl-text",
+            Self::Keyword => "hl-keyword",
+            Self::Function => "hl-function",
+            Self::Type => "hl-type",
+            Self::Number => "hl-number",
+            Self::Property => "hl-property",
+            Self::Operator => "hl-operator",
+            Self::Punctuation => "hl-punctuation",
         }
     }
 }
@@ -115,7 +107,14 @@ fn to_marked_html(text: &str, spans: &[Span], marks: &[Mark]) -> String {
     html
 }
 
-fn escape(text: &str, html: &mut String) {
+/// `text` as it has to be written in HTML.
+pub fn escaped(text: &str) -> String {
+    let mut html = String::with_capacity(text.len());
+    escape(text, &mut html);
+    html
+}
+
+pub fn escape(text: &str, html: &mut String) {
     for char in text.chars() {
         match char {
             '&' => html.push_str("&amp;"),
@@ -133,7 +132,7 @@ mod tests {
 
     #[test]
     fn html_is_escaped_inside_and_outside_spans() {
-        assert_eq!(to_html("<a> & b", &[(0..3, Token::Link)]), "<span class=\"hl-link\">&lt;a&gt;</span> &amp; b");
+        assert_eq!(to_html("<a> & b", &[(0..3, Token::Text)]), "<span class=\"hl-text\">&lt;a&gt;</span> &amp; b");
     }
 
     #[test]
@@ -144,13 +143,13 @@ mod tests {
 
     #[test]
     fn marks_lie_on_top_of_colours() {
-        let lines = to_html_lines("ab\ncd", &[(1..4, Token::Math)], &[(4..5, "wrong")]);
+        let lines = to_html_lines("ab\ncd", &[(1..4, Token::Number)], &[(4..5, "wrong")]);
         assert_eq!(
             lines,
-            ["a<span class=\"hl-math\">b</span>", "<span class=\"hl-math\">c</span><span class=\"wrong\">d</span>"]
+            ["a<span class=\"hl-number\">b</span>", "<span class=\"hl-number\">c</span><span class=\"wrong\">d</span>"]
         );
-        let both = to_html_lines("abc", &[(0..3, Token::Math)], &[(1..2, "wrong")]);
-        assert_eq!(both[0].matches("hl-math").count(), 3);
-        assert!(both[0].contains("<span class=\"hl-math wrong\">b</span>"));
+        let both = to_html_lines("abc", &[(0..3, Token::Number)], &[(1..2, "wrong")]);
+        assert_eq!(both[0].matches("hl-number").count(), 3);
+        assert!(both[0].contains("<span class=\"hl-number wrong\">b</span>"));
     }
 }

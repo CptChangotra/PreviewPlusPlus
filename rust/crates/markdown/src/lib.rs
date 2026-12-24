@@ -9,5 +9,5 @@ mod resolver;
 mod syntax;
 
 pub use outline::{NoteLink, NoteTag, Outline, outline};
-pub use render::render;
+pub use render::{RenderStyle, render};
 pub use resolver::{Resolver, split_anchor};

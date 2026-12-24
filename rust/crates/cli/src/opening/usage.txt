@@ -1,0 +1,24 @@
+Preview++ CLI (ppp)
+
+Usage:
+  ppp                                     Open Preview++
+  ppp <file> [<file2> ...]                Open one or more files
+  ppp list [folder]                       List supported files as JSON
+  ppp read <file>                         Read document text as JSON
+  ppp ocr <file>                          Recognize text in a PDF or image as JSON
+  ppp annotations <file>                  List PDF annotations as JSON
+  ppp <file>... -g                        Open files as a Solo group
+  ppp <file>... -g -t                     Open files as a temporary Solo group
+  ppp <file>... -g -<workspace>           Open files as a group in an existing workspace
+  ppp <file>... -g -t -<workspace>        Open files as a temporary group in an existing workspace
+  ppp -w                                  Open current directory as a persistent workspace
+  ppp -w -t                               Open current directory as a temporary workspace
+  ppp <dir> -w [-t]                       Open directory as a persistent or temporary workspace
+  ppp --workspace-id <uuid> [--new-window] Open an existing saved workspace by ID
+  ppp --group-id <uuid> [--new-window]    Open an existing saved group by ID
+  ppp -n pdf [name]                       Create a new PDF here (opens background picker)
+  ppp -n md [name]                        Create a new Markdown file here
+  ppp -n rtf [name]                       Create a new rich text file here
+  ppp serve --help                        Run Preview++ for browsers
+  ppp --zsh-completion                    Print the Zsh completion function
+  ppp -h | --help                         Show this help message

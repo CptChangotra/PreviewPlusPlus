@@ -49,7 +49,9 @@ pub async fn guard(State(app): State<Arc<App>>, request: Request, next: Next) ->
                        Set PREVIEWPLUSPLUS_PASSWORD to use it from other computers.";
         return AppError::new(ErrorCode::Forbidden, message).into_response();
     }
-    let is_change = !matches!(*request.method(), Method::GET | Method::HEAD);
+    // Browsers let any page open a WebSocket to anywhere, and through ours a shell can be used.
+    let is_socket = request.headers().contains_key(header::UPGRADE);
+    let is_change = is_socket || !matches!(*request.method(), Method::GET | Method::HEAD);
     if is_change && !origin::is_same_site(request.headers()) {
         return AppError::new(ErrorCode::Forbidden, "The request came from another website.").into_response();
     }
@@ -59,7 +61,8 @@ pub async fn guard(State(app): State<Arc<App>>, request: Request, next: Next) ->
                 return AppError::new(ErrorCode::NotSignedIn, "The token is not valid.").into_response();
             }
             // Leaves the token out of the address from here on.
-            return ([(header::SET_COOKIE, session::cookie(secret))], Redirect::to("/")).into_response();
+            let address = session::without_token(request.uri());
+            return ([(header::SET_COOKIE, session::cookie(secret))], Redirect::to(&address)).into_response();
         }
         // The login form is part of the UI, so the UI itself is public. It contains no documents.
         let needs_session = path.starts_with("/api/") && path != "/api/login";

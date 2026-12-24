@@ -1,0 +1,16 @@
+[package]
+name = "fonts"
+description = "Finds the installed fonts, sets text with them and cuts out the letters a PDF needs"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+model.workspace = true
+# These two share one version of the library that reads fonts.
+harfrust = "0.12"
+skrifa = "0.44"
+kurbo = "0.13"
+unicode-bidi = "0.3"

@@ -1,0 +1,268 @@
+/* The pill with the workspace's name, and the switcher that hangs below it.
+   Swift: WorkspaceMenuPillView.swift, WorkspaceSwitcherPopoverView.swift. */
+
+.workspace-pill {
+  display: flex;
+  flex: 0 1 auto;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  height: 20px;
+  padding: 0 8px;
+  border: 1px solid color-mix(in srgb, var(--tint) 85%, transparent);
+  border-radius: 10px;
+  background: var(--selected);
+  color: var(--ink);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.workspace-pill:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--tint) 28%, transparent);
+}
+
+.workspace-pill .icon {
+  width: 9px;
+  height: 9px;
+}
+
+.workspace-number {
+  flex: none;
+  padding: 0 4.5px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--tint) 28%, transparent);
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 14px;
+}
+
+.workspace-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.switcher {
+  width: 300px;
+  padding: 10px;
+  border-radius: 14px;
+}
+
+.switcher h2 {
+  padding: 2px 6px 5px;
+  color: var(--muted);
+  font-size: 9.5px;
+  font-weight: 600;
+  letter-spacing: 0.5px;
+  text-transform: uppercase;
+}
+
+.switcher-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 5px 6px;
+  border: 0;
+  background: none;
+  text-align: start;
+}
+
+.switcher-row:is(:hover, :focus-visible) {
+  outline: none;
+  background: var(--fill-hover);
+}
+
+.switcher-row.current {
+  background: var(--selected);
+}
+
+.switcher-row .number {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  border-radius: 4px;
+  background: var(--fill);
+  color: var(--label);
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.workspace-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+
+.switcher-row strong {
+  display: block;
+  overflow: hidden;
+  font-size: 12.5px;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.switcher-row small {
+  display: block;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 10px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.switcher-name {
+  flex: 1;
+  min-width: 0;
+}
+
+.switcher-row .icon {
+  width: 12px;
+  height: 12px;
+}
+
+.switcher-colors {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 6px;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.color-dot {
+  width: 11px;
+  height: 11px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+}
+
+.color-dot.active {
+  outline: 1.5px solid var(--ink);
+  outline-offset: 1.5px;
+}
+
+.switcher-buttons {
+  display: flex;
+  justify-content: end;
+  gap: 6px;
+  margin-top: 4px;
+}
+
+.switcher-buttons button {
+  padding: 3px 8px;
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+
+.switcher-empty {
+  padding: 4px 6px 8px;
+  color: var(--muted);
+  font-size: 11.5px;
+}
+
+/* A group beside the name of its workspace. */
+
+.workspace-pill > .icon:not(.small) {
+  flex: none;
+  width: 11px;
+  height: 11px;
+}
+
+.workspace-name.of-home {
+  flex: 0 1 auto;
+  color: var(--label);
+  font-weight: 500;
+}
+
+.workspace-between {
+  flex: none;
+  color: var(--muted);
+  font-size: 10px;
+}
+
+.workspace-pill.compact :is(.of-home, .workspace-between) {
+  display: none;
+}
+
+/* The rows of the switcher. */
+
+.switcher-list {
+  overflow-y: auto;
+  max-height: min(420px, 60vh);
+}
+
+.switcher-list h2:not(:first-child) {
+  margin-top: 8px;
+}
+
+.switcher-row.back {
+  margin-bottom: 6px;
+  color: var(--tint);
+}
+
+.switcher-row.drop-target {
+  outline: 1.5px solid var(--tint);
+  background: var(--selected);
+}
+
+.switcher-row:has(.switcher-main) {
+  gap: 0;
+  padding: 0;
+  border-radius: var(--radius);
+}
+
+.switcher-main {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 5px 6px;
+  border: 0;
+  background: none !important;
+  text-align: start;
+}
+
+.switcher-arrow {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--muted);
+}
+
+.switcher-arrow .icon {
+  transition: rotate 120ms;
+}
+
+.switcher-arrow.open .icon {
+  rotate: 90deg;
+}
+
+.switcher-groups {
+  padding-inline-start: 22px;
+}
+
+.switcher-row.group {
+  padding-block: 4px;
+}
+
+.group-sign {
+  display: grid;
+  flex: none;
+}
+
+.switcher-count {
+  color: var(--muted);
+  font-size: 10px;
+}

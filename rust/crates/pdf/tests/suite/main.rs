@@ -2,6 +2,7 @@
 
 mod annotating;
 mod pages;
+mod pictures;
 mod reading;
 mod redacting;
 mod support;

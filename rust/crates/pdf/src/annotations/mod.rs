@@ -1,18 +1,28 @@
 //! Annotations, stored as standard PDF annotations so every other program shows them too.
 
 mod appearance;
+mod describe;
+pub mod flatten;
 mod picture;
 mod read;
-mod typeset;
+mod text_style;
 mod write;
 
+pub use picture::decode as decode_picture;
 pub use read::read_all;
-pub use write::{add, remove, update};
+pub use write::{Entry, add, remove, update};
 
+use crate::{PageImage, PdfError, Result};
 use lopdf::{Dictionary, Document, Object, ObjectId};
 
-/// Marks a stamp as one of our pictures, whose appearance can simply be stretched.
-const PICTURE_KEY: &[u8] = b"PPPPicture";
+/// The whole picture of a picture annotation, as it was before it was turned and cropped.
+pub fn whole_picture(document: Document, id: &str) -> Result<PageImage> {
+    let (_, page, position) = write::find(&document, id).ok_or(PdfError::NoSuchAnnotation)?;
+    let list = entries(&document, page);
+    let dict = document.dereference(&list[position])?.1.as_dict()?;
+    let image = picture::image_of(&document, dict).ok_or(PdfError::BadPicture)?;
+    picture::render(document, image)
+}
 
 /// A page's annotation list: references, or dictionaries stored in place.
 pub fn entries(document: &Document, page: ObjectId) -> Vec<Object> {

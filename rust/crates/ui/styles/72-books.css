@@ -1,0 +1,282 @@
+/* Books. Swift: EPUBReaderView.swift, EPUBAppearancePanelView.swift.
+   What a chapter looks like is in `book/style.rs`, as it lies in a frame of its own. */
+
+.book {
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+/* The chapter scrolls below the pills. Until it has its colours, only those of the book are there. */
+.book-page {
+  flex: 1;
+  width: 100%;
+  border: 0;
+  opacity: 0;
+}
+
+.book-page.shown {
+  opacity: 1;
+}
+
+.book-bar {
+  position: absolute;
+  bottom: 14px;
+  left: 14px;
+  display: flex;
+  gap: 8px;
+  max-width: calc(100% - 28px);
+}
+
+.book-bar .pill {
+  padding: 0 4px;
+}
+
+.book-bar .pill:first-child:not(:last-child) {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
+.pill button.icon-only.book-button {
+  width: 24px;
+  height: 22px;
+}
+
+.pill button.chapter {
+  display: block;
+  flex: 0 1 auto;
+  overflow: hidden;
+  min-width: 0;
+  max-width: 220px;
+  padding: 0 4px;
+  color: var(--ink);
+  text-overflow: ellipsis;
+}
+
+/* The card of a mark. */
+.mark-card {
+  position: absolute;
+  right: 16px;
+  bottom: 16px;
+  display: grid;
+  gap: 10px;
+  width: min(300px, calc(100% - 32px));
+  padding: 12px;
+  border: 1px solid color-mix(in srgb, var(--ink) 12%, transparent);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--island) 88%, transparent);
+  box-shadow: 0 4px 14px rgb(0 0 0 / 18%);
+  color: var(--ink);
+  font-size: 11px;
+  backdrop-filter: blur(24px) saturate(1.5);
+}
+
+.mark-card header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.mark-card header > .icon {
+  width: 13px;
+  height: 13px;
+}
+
+.mark-card b {
+  flex: 1;
+  font-weight: 600;
+}
+
+.mark-card .color-dots {
+  display: flex;
+  gap: 5px;
+}
+
+.mark-card .color-dot {
+  width: 12px;
+  height: 12px;
+}
+
+.mark-card .color-dot.active {
+  outline: 0;
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--ink) 90%, transparent);
+}
+
+.mark-card .icon-button {
+  width: 20px;
+  height: 20px;
+  color: var(--danger);
+}
+
+.mark-card p {
+  display: -webkit-box;
+  overflow: hidden;
+  color: var(--muted);
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.mark-card textarea {
+  max-height: 88px;
+  padding: 4px 6px;
+  border-radius: 5px;
+  font-size: 13px;
+  field-sizing: content;
+  resize: none;
+}
+
+.mark-card footer {
+  display: flex;
+  justify-content: end;
+}
+
+.mark-card footer button {
+  padding: 2px 9px;
+  font-size: 11px;
+}
+
+/* The panel behind "Aa". */
+.popup.book-looks {
+  display: grid;
+  gap: 8px;
+  align-content: start;
+  width: 296px;
+  height: 520px;
+  max-height: calc(100vh - 80px);
+  padding: 14px;
+}
+
+.book-looks header,
+.book-looks h3 {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.book-looks h2 {
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.book-looks h3 {
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 600;
+}
+
+.book-looks h3 output {
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+
+.book-looks hr {
+  width: 100%;
+  margin: 6px 0;
+  border: 0;
+  border-top: 1px solid var(--separator);
+}
+
+.book-looks fieldset {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.book-looks fieldset:disabled {
+  opacity: 0.5;
+}
+
+.book-looks fieldset h3:not(:first-child) {
+  margin-top: 8px;
+}
+
+.book-looks button.small {
+  padding: 2px 8px;
+  font-size: 11px;
+}
+
+.book-looks .form-caption {
+  padding: 0;
+}
+
+.book-themes {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+
+.book-theme {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+  padding: 5px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ink) 16%, transparent);
+  font-size: 10.5px;
+  font-weight: 400;
+  text-align: center;
+}
+
+.book-theme.active {
+  background: color-mix(in srgb, var(--ink) 8%, transparent);
+  box-shadow: inset 0 0 0 2px var(--accent);
+  font-weight: 600;
+}
+
+.book-swatch {
+  height: 22px;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 22px;
+}
+
+.book-swatch.bold {
+  font-weight: 700;
+}
+
+.book-size,
+.book-spacings {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.book-spacings {
+  gap: 6px;
+}
+
+.book-looks input[type="range"] {
+  flex: 1;
+  width: 100%;
+  min-width: 0;
+}
+
+.book-size button {
+  width: 28px;
+  height: 24px;
+  padding: 0;
+}
+
+.book-size button.large {
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.book-spacings button.active {
+  background: color-mix(in srgb, var(--accent) 24%, transparent);
+  color: var(--accent);
+}
+
+.book-toggle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}

@@ -16,6 +16,10 @@ pub enum PdfError {
     NoSuchAnnotation,
     #[error("The picture could not be read.")]
     BadPicture,
+    #[error("That file is not an image Preview++ can read.")]
+    UnknownPicture,
+    #[error("No signature was found in that image.")]
+    NoSignature,
     #[error("A marked area is not on a visible part of the page.")]
     BadRedaction,
     #[error("The PDF could not be changed: {0}")]

@@ -1,0 +1,148 @@
+/* The card that offers the workspaces when a window opens.
+   Swift: `workspaceAutoOpenOverlay` in WorkspaceWindowView+Startup.swift. */
+
+.countdown {
+  position: fixed;
+  z-index: 40;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  background: rgb(0 0 0 / 10%);
+}
+
+.countdown-card {
+  display: grid;
+  gap: 12px;
+  width: min(460px, 100%);
+  padding: 18px;
+  border: 1px solid var(--hairline);
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--island) 93%, transparent);
+  backdrop-filter: blur(30px) saturate(1.5);
+  box-shadow: var(--shadow);
+}
+
+.countdown-card header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.countdown-card header > div {
+  flex: 1;
+  min-width: 0;
+}
+
+.countdown-card h2 {
+  overflow: hidden;
+  font-size: 13.5px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.countdown-card header p {
+  margin-top: 4px;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.countdown-keys {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 5px;
+}
+
+.countdown-keys kbd:not(:first-child) {
+  margin-inline-start: 5px;
+}
+
+.countdown-ring {
+  position: relative;
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.countdown-ring svg {
+  position: absolute;
+  inset: 0;
+  rotate: -90deg;
+}
+
+.countdown-ring circle {
+  fill: none;
+  stroke: var(--hairline);
+  stroke-width: 3;
+}
+
+.countdown-ring .left {
+  stroke: var(--tint);
+  stroke-dasharray: 94.3;
+  stroke-linecap: round;
+  animation: ring-runs-out var(--seconds) linear forwards;
+}
+
+@keyframes ring-runs-out {
+  to {
+    stroke-dashoffset: 94.3;
+  }
+}
+
+.countdown-bar {
+  overflow: hidden;
+  height: 3.5px;
+  border-radius: 2px;
+  background: var(--hairline);
+}
+
+.countdown-bar span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--tint);
+  transform-origin: left;
+  animation: bar-runs-out var(--seconds) linear forwards;
+}
+
+@keyframes bar-runs-out {
+  to {
+    transform: scaleX(0);
+  }
+}
+
+.countdown-list {
+  overflow-y: auto;
+  max-height: 385px;
+}
+
+.countdown-list .switcher-row {
+  padding: 7px 8px;
+}
+
+.countdown-list h3 {
+  padding: 10px 8px 4px;
+  color: var(--muted);
+  font-size: 9.5px;
+  font-weight: 600;
+  letter-spacing: 0.5px;
+  text-transform: uppercase;
+}
+
+.countdown-note {
+  color: var(--muted);
+  font-size: 10px;
+}
+
+.countdown-empty {
+  padding: 22px 8px;
+  color: var(--muted);
+  font-size: 12px;
+  text-align: center;
+}

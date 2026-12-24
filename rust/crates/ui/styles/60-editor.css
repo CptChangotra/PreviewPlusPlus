@@ -1,111 +1,551 @@
-/* Writing: coloured letters below an invisible text field. */
+/* Writing notes and other text. Every child of the editor is one line, or something in place of several.
+   The measures are those of the macOS app: MarkdownSyntaxHighlighter.swift and MarkdownNSTextView.swift. */
 
 .note {
+  --note-font: var(--sans);
+  position: relative;
   display: flex;
   flex-direction: column;
 }
 
-.note-halves {
-  display: flex;
-  flex: 1;
-  min-height: 0;
+.note.serif {
+  --note-font: var(--serif);
+}
+
+.note.monospace {
+  --note-font: var(--mono);
 }
 
 .writing,
 .reading {
-  flex: 1 1 0;
-  min-width: 0;
+  flex: 1;
+  min-height: 0;
   overflow: auto;
   scrollbar-gutter: stable;
 }
 
-.note-halves.both .reading {
-  border-inline-start: 1px solid var(--line);
+.writing {
+  /* The editor itself keeps the cursor in its place. */
+  overflow-anchor: none;
 }
 
-.letter-button {
-  width: 30px;
-  height: 30px;
-  padding: 0;
-  border-color: transparent;
-  background: transparent;
-  color: var(--muted);
+.editor-mouse {
+  min-height: 100%;
 }
 
-.letter-button:hover {
-  color: var(--ink);
-}
-
-.letter-button.active {
-  background: var(--accent-soft);
-  color: var(--accent);
-}
-
-.save-status {
-  padding: 0 6px;
-  color: var(--muted);
-  font-size: 12.5px;
-}
-
-.editor-sheet {
-  display: grid;
-  max-width: 52em;
+.editor {
+  --sign: color-mix(in srgb, var(--ink-full) 50%, transparent);
+  max-width: calc(var(--readable-width) + 4em);
   min-height: 100%;
   margin: 0 auto;
+  padding: calc(var(--pills-height) + 1.6em) 2em 40vh;
+  outline: none !important;
+  caret-color: var(--accent);
+  color: var(--text);
   font-family: var(--mono);
-  line-height: 1.62;
-}
-
-/* Both layers must break lines at exactly the same places. */
-.editor-colors,
-.editor-field {
-  grid-area: 1 / 1;
-  min-width: 0;
-  margin: 0;
-  padding: 1.7em 1.7em 40vh;
-  border: 0;
-  font: inherit;
-  font-variant-ligatures: none;
-  letter-spacing: 0;
+  font-size: var(--text-size);
   overflow-wrap: anywhere;
   tab-size: 4;
   white-space: pre-wrap;
-  word-break: normal;
 }
 
-.numbered .editor-colors,
-.numbered .editor-field {
+/* A line that is brought to the top stays clear of the pills. */
+.editor > * {
+  scroll-margin-top: calc(var(--pills-height) + 0.5em);
+}
+
+.editor.styled {
+  font-family: var(--note-font);
+}
+
+.editor.numbered {
   padding-inline-start: 4em;
 }
 
-.editor-field {
-  overflow: hidden;
-  outline: none !important;
-  background: transparent;
-  caret-color: var(--accent);
-  color: transparent;
-  resize: none;
+.note.full-width :is(.editor, .note-page, .note-title) {
+  max-width: none;
 }
 
-.editor-colors {
-  counter-reset: line;
-  pointer-events: none;
-}
+/* Lines */
 
 .line {
+  --size: var(--text-size);
+  --leading: 1.5;
   position: relative;
   min-height: 1lh;
+  font-size: var(--size);
+  line-height: var(--leading);
 }
 
-.numbered .line::before {
+.numbered :is(.line, .block)::before {
   position: absolute;
+  top: 0;
   right: 100%;
-  width: 3em;
-  padding-inline-end: 1.2em;
-  color: color-mix(in oklab, var(--muted) 60%, transparent);
-  content: counter(line);
-  counter-increment: line;
-  font-size: 0.85em;
-  line-height: calc(1lh / 0.85);
+  width: 3.4em;
+  padding-inline-end: 1.4em;
+  color: color-mix(in srgb, var(--ink-full) 30%, transparent);
+  content: attr(data-number);
+  font: 400 calc(var(--text-size) * 0.8) / calc(var(--size) * var(--leading)) var(--mono);
   text-align: end;
+  text-indent: 0;
+}
+
+.hidden-sign {
+  display: none;
+}
+
+.sign {
+  color: var(--sign);
+  font-weight: 400;
+}
+
+.quiet {
+  color: var(--quiet);
+}
+
+/* Headings */
+
+.line:is(.h1, .h2, .h3, .h4, .h5, .h6) {
+  --leading: 1.25;
+  margin-top: 1.4em;
+  margin-bottom: 0.5em;
+  font-family: var(--sans);
+  font-weight: 700;
+}
+
+.line.after-blank {
+  margin-top: calc(1.4em - 1.5 * var(--text-size));
+}
+
+.line.before-blank {
+  margin-bottom: 0;
+}
+
+.editor > .line:first-child {
+  margin-top: 0;
+}
+
+.line.h1 {
+  --size: calc(var(--text-size) * 2);
+}
+
+.line.h2 {
+  --size: calc(var(--text-size) * 1.6);
+}
+
+.line.h3 {
+  --size: calc(var(--text-size) * 1.37);
+}
+
+.line.h4 {
+  --size: calc(var(--text-size) * 1.25);
+}
+
+.line:is(.h5, .h6) {
+  --size: calc(var(--text-size) * 1.12);
+}
+
+.line.h6 {
+  color: var(--quiet);
+}
+
+/* Words */
+
+.editor .strong {
+  font-weight: 700;
+}
+
+.editor .em {
+  font-style: italic;
+}
+
+.editor .strike {
+  text-decoration: line-through;
+}
+
+.editor .code {
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--ink-full) 8%, transparent);
+  font-family: var(--mono);
+  font-size: 0.875em;
+  box-decoration-break: clone;
+}
+
+.editor .marked {
+  padding: 0.05em 0.22em;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--link) 22%, transparent);
+  box-decoration-break: clone;
+}
+
+.editor .link {
+  color: var(--link);
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, currentcolor 40%, transparent);
+  text-underline-offset: 2px;
+}
+
+/* Until the cursor is in it, a click follows it. */
+.editor :is(.link:has(> .hidden-sign), .tag) {
+  cursor: pointer;
+}
+
+.editor .link:has(> .hidden-sign):hover {
+  text-decoration-color: currentcolor;
+}
+
+.editor .footnote {
+  color: var(--link);
+  font-size: 0.75em;
+  vertical-align: super;
+}
+
+.editor .tag {
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--link) 12%, transparent);
+  color: var(--link);
+  box-decoration-break: clone;
+}
+
+.editor .html {
+  color: var(--hl-red);
+}
+
+.editor .comment {
+  color: var(--hl-gray);
+  font-style: italic;
+}
+
+.editor :is(.html, .comment).quiet {
+  opacity: 0.6;
+}
+
+.editor .source {
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: var(--surface);
+  font-family: var(--mono);
+  font-size: 0.9em;
+  box-decoration-break: clone;
+}
+
+/* Lists */
+
+.line.item {
+  --indent: calc((var(--depth) + 1) * 1.5 * var(--text-size));
+  margin-bottom: 0.25em;
+  padding-inline-start: var(--indent);
+}
+
+.line.ordered {
+  --number: calc((var(--digits) * 0.6 + 0.5) * var(--text-size));
+  --indent: calc(var(--depth) * 1.5 * var(--text-size) + var(--number));
+  text-indent: calc(-1 * var(--number));
+}
+
+.line:is(.dot, .ring, .square)::after {
+  position: absolute;
+  top: calc(0.75em - 0.16em);
+  left: calc(var(--indent) - 0.95em);
+  width: 0.32em;
+  height: 0.32em;
+  background: var(--sign);
+  content: "";
+}
+
+.line:is(.dot, .ring)::after {
+  border-radius: 50%;
+}
+
+.line.ring::after {
+  border: 1px solid var(--sign);
+  background: none;
+}
+
+.task {
+  position: absolute;
+  top: calc(0.75em - 0.45em);
+  left: calc(var(--indent) - 0.9em - 7px);
+  width: 0.9em;
+  height: 0.9em;
+  border: 1.3px solid var(--sign);
+  border-radius: 3px;
+  cursor: pointer;
+}
+
+.task[aria-checked="true"] {
+  border-color: var(--link);
+  background: var(--link);
+}
+
+.task[aria-checked="true"]::after {
+  position: absolute;
+  inset: 0;
+  background: var(--sheet);
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3.6 8.4L6.7 11.6L12.4 4.6'/%3E%3C/svg%3E") center / contain no-repeat;
+  content: "";
+}
+
+/* Quotes and rules */
+
+.line.quote {
+  padding-inline-start: 20px;
+}
+
+.line.quote:not(.of-callout)::after {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 3px;
+  background: var(--quote-bar);
+  content: "";
+}
+
+.sign.hanging {
+  display: inline-block;
+  min-width: 20px;
+  margin-inline-start: -20px;
+}
+
+.line.quote:not(.of-callout) .sign.hanging {
+  padding-inline-start: 7px;
+}
+
+.line.rule::after {
+  position: absolute;
+  inset: 50% 0 auto;
+  height: 1px;
+  background: var(--separator);
+  content: "";
+}
+
+/* Code, and the source of whatever else takes several lines */
+
+.line.filled {
+  padding-inline: 18px;
+  background: var(--surface);
+}
+
+.line.filled-top {
+  margin-top: 8px;
+  padding-top: 14px;
+  border-start-start-radius: 8px;
+  border-start-end-radius: 8px;
+}
+
+.numbered .line.filled-top::before {
+  top: 14px;
+}
+
+.line.filled-bottom {
+  margin-bottom: 8px;
+  padding-bottom: 14px;
+  border-end-start-radius: 8px;
+  border-end-end-radius: 8px;
+}
+
+.line:is(.code-line, .source-line) {
+  --size: calc(var(--text-size) * 0.875);
+  color: var(--code-text);
+  font-family: var(--mono);
+}
+
+.line.source-line {
+  --size: calc(var(--text-size) * 0.9);
+}
+
+.line.fence {
+  height: 0;
+  min-height: 0;
+  line-height: 0;
+  box-sizing: content-box;
+}
+
+.numbered .line.fence::before {
+  content: none;
+}
+
+.code-tools {
+  user-select: none;
+}
+
+.line .code-tools :is(.code-language, .copy-code) {
+  z-index: 1;
+  opacity: 0;
+}
+
+.line .code-tools .code-language,
+.line.pointed .code-tools .copy-code {
+  opacity: 1;
+}
+
+.line.fence .code-tools :is(.code-language, .copy-code) {
+  top: 6px;
+}
+
+/* What is shown in place of its source */
+
+.instead {
+  display: inline-block;
+  cursor: text;
+  text-indent: 0;
+}
+
+.formula[data-inline] {
+  padding: 0 2px;
+  font-size: 1.04em;
+}
+
+.block {
+  --size: var(--text-size);
+  --leading: 1.5;
+  position: relative;
+  margin: 8px 0;
+  cursor: text;
+  font-size: var(--size);
+  line-height: 1.5;
+  white-space: normal;
+  user-select: none;
+}
+
+.formula-block {
+  overflow-x: auto;
+  padding: 10px 14px;
+  font-size: 1.14em;
+  text-align: center;
+}
+
+.block > .callout {
+  margin: 0;
+}
+
+.picture {
+  margin: 0.45em 0;
+  text-indent: 0;
+  white-space: normal;
+  user-select: none;
+}
+
+.table-block table {
+  width: 100%;
+  border: 1px solid var(--border);
+  border-collapse: separate;
+  border-radius: 8px;
+  border-spacing: 0;
+}
+
+.table-block :is(th, td) {
+  padding: 6px 12px;
+  border-inline-end: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+  text-align: start;
+  vertical-align: top;
+}
+
+.table-block :is(th, td):last-child {
+  border-inline-end: 0;
+}
+
+.table-block tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.table-block th {
+  background: var(--surface);
+  font-weight: 600;
+}
+
+.table-block .center {
+  text-align: center;
+}
+
+.table-block .right {
+  text-align: end;
+}
+
+/* The properties at the top of a note, folded until someone wants to see them */
+
+.properties {
+  margin: 0 0 1em;
+  color: var(--quiet);
+  font-size: 0.875em;
+}
+
+.block .properties {
+  margin: 0;
+}
+
+.properties summary {
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.properties table {
+  display: table !important;
+  margin: 6px 0 0 !important;
+  border: 0 !important;
+}
+
+.properties :is(th, td) {
+  padding: 2px 16px 2px 0 !important;
+  border: 0 !important;
+  background: none !important;
+  color: inherit;
+  font-weight: 400;
+  text-align: start;
+  vertical-align: top;
+}
+
+.properties td {
+  color: var(--text);
+}
+
+/* Vim's cursor lies on a letter and shows it in black, which can be read on the color of every workspace. */
+.editor-mouse {
+  position: relative;
+}
+
+.vim-block {
+  position: absolute;
+  z-index: 1;
+  display: none;
+  background: var(--tint);
+  color: #000;
+  pointer-events: none;
+  white-space: pre;
+  animation: vim-blink 1s steps(1) infinite;
+}
+
+.vim-block.hollow {
+  border: 1px solid var(--tint);
+  background: none;
+  color: transparent;
+  animation: none;
+}
+
+.editor.commanded {
+  caret-color: transparent;
+}
+
+.vim-mode {
+  font-weight: 600;
+}
+
+@keyframes vim-blink {
+  50% {
+    visibility: hidden;
+  }
+}
+
+/* Rich text brings its own fonts, sizes and paragraphs. A point is as large as a pixel. */
+.editor.rich .line {
+  line-height: 1.2;
+  tab-size: 28px;
+}
+
+/* The sign itself does not end a line in browsers. */
+.soft-break::after {
+  content: "\a";
+  white-space: pre;
 }

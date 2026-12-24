@@ -1,101 +1,120 @@
-//! Putting something new on a page.
+//! Lines, figures and areas to redact, while they are being drawn.
 
-use super::shapes::area;
 use crate::pdf::{
     tools::Tool,
     viewer::{Draft, Editing, Viewer},
 };
 use leptos::prelude::*;
-use model::pdf::{AnnotationShape, InkColor, NOTE_SIZE, Point, Rect};
+use model::pdf::{AnnotationShape, Figure, NOTE_SIZE, Point, Rect, RedactionMark};
+use std::f64::consts::FRAC_PI_4;
 
-pub const INK_WIDTH: f64 = 2.0;
-const FIGURE_WIDTH: f64 = 1.8;
-const FONT_SIZE: f64 = 13.0;
-/// Shorter drags are clicks.
-const MIN_DRAG: f64 = 4.0;
-/// How wide a text box is that was placed with a click.
-const TEXT_BOX_WIDTH: f64 = 180.0;
+const FIGURE_WIDTH: f64 = 2.5;
+/// Anything smaller was not meant, in points.
+const LEAST: f64 = 3.0;
 
 impl Viewer {
     pub(super) fn begin_stroke(self, page: usize, point: Point) {
-        self.ink_pause.cancel();
-        if self.ink.with_untracked(|ink| ink.as_ref().is_some_and(|(known, _)| *known != page)) {
-            self.finish_ink();
+        self.ink.set(Some((page, vec![point])));
+    }
+
+    pub(super) fn continue_stroke(self, on: impl Fn(usize) -> Point) {
+        self.ink.update(|ink| {
+            if let Some((page, points)) = ink {
+                points.push(on(*page));
+            }
+        });
+    }
+
+    /// Every line becomes a drawing of its own.
+    pub fn finish_ink(self) {
+        let Some((page, points)) = self.ink.try_update(Option::take).flatten() else { return };
+        if points.len() > 1 {
+            let shape = AnnotationShape::Ink { strokes: vec![points], width: self.brush() };
+            self.add(Draft::new(page, self.color.get_untracked(), shape));
         }
-        self.ink.update(|ink| ink.get_or_insert_with(|| (page, Vec::new())).1.push(vec![point]));
+    }
+
+    /// Width of the pen.
+    pub fn brush(self) -> f64 {
+        self.app.settings.with_untracked(|settings| settings.brush_size)
     }
 
     pub(super) fn place_note(self, page: usize, point: Point) {
         let at = Point { x: point.x - NOTE_SIZE / 2.0, y: point.y - NOTE_SIZE / 2.0 };
-        let draft = self.draft_of(page, AnnotationShape::Note { at, text: String::new() });
-        self.editing.set(Some(Editing { id: None, draft }));
+        let shape = AnnotationShape::Note { at, text: String::new() };
+        self.editing.set(Some(Editing::new(Draft::new(page, self.color.get_untracked(), shape), None)));
     }
 
-    pub(super) fn draft_of(self, page: usize, shape: AnnotationShape) -> Draft {
-        let color = match shape {
-            // Yellow letters on white paper cannot be read.
-            AnnotationShape::TextBox { .. } if self.color.get_untracked() == InkColor::Yellow => InkColor::Black,
-            _ => self.color.get_untracked(),
-        };
-        Draft { page, color, shape }
-    }
-
-    /// What the current tool makes of a drag. Shift keeps the sides equal.
-    pub(super) fn shape_between(self, start: Point, end: Point, is_even: bool) -> Option<AnnotationShape> {
-        let end = if is_even { even(start, end) } else { end };
-        let rect = Rect::spanning(start, end);
-        Some(match self.tool.get_untracked()? {
-            Tool::Figure(figure) => AnnotationShape::Figure { figure, start, end, width: FIGURE_WIDTH },
-            Tool::TextBox => AnnotationShape::TextBox { rect, text: String::new(), font_size: FONT_SIZE },
-            Tool::Picture | Tool::Signature => self.picture.get_untracked()?.placed_in(rect),
-            _ => return None,
-        })
-    }
-
-    pub(super) fn finish_drawing(self, page: usize, start: Point, draft: Option<Draft>) {
-        let bounds = draft.as_ref().and_then(|draft| area(&draft.shape));
-        let is_click = bounds.is_none_or(|bounds| bounds.width.max(bounds.height) < MIN_DRAG);
+    /// Shift keeps the sides equal, or lines at angles of 45 degrees.
+    pub(super) fn draw_to(self, page: usize, start: Point, to: Point, is_even: bool) {
         match self.tool.get_untracked() {
-            Some(Tool::TextBox) => {
-                let rect = match bounds {
-                    Some(bounds) if !is_click => bounds,
-                    _ => {
-                        let page_width = self
-                            .document
-                            .info
-                            .with_untracked(|info| info.as_ref()?.pages.get(page).map(|page| page.width));
-                        let x = start.x.min(page_width.unwrap_or(f64::MAX) - TEXT_BOX_WIDTH).max(0.0);
-                        Rect { x, y: start.y - FONT_SIZE, width: TEXT_BOX_WIDTH, height: 24.0 }
-                    }
-                };
-                let shape = AnnotationShape::TextBox { rect, text: String::new(), font_size: FONT_SIZE };
-                self.editing.set(Some(Editing { id: None, draft: self.draft_of(page, shape) }));
-            }
-            Some(Tool::Picture | Tool::Signature) => {
-                let Some(picture) = self.picture.get_untracked() else { return };
-                let draft = draft.filter(|_| !is_click);
-                self.add(draft.unwrap_or_else(|| self.draft_of(page, picture.placed_at(start))));
-                // A picture is placed once, unlike highlights.
-                self.put_tool_away();
-            }
             Some(Tool::Redact) => {
-                let mark = self.mark_draft.get_untracked();
-                self.mark_draft.set(None);
-                if let Some(mark) = mark.filter(|mark| mark.rect.width.min(mark.rect.height) >= 1.0) {
-                    self.marks.update(|marks| marks.push(mark));
-                }
+                let rect = Rect::spanning(start, to);
+                self.mark_draft.set(self.on_page(page, rect).map(|rect| RedactionMark { page, rect }));
             }
-            _ => {
-                if let Some(draft) = draft.filter(|_| !is_click) {
-                    self.add(draft);
-                }
+            Some(Tool::Figure(figure)) => {
+                let end = if is_even { evened(figure, start, to) } else { to };
+                let shape = AnnotationShape::Figure { figure, start, end, width: FIGURE_WIDTH };
+                self.drafts.set(vec![Draft::new(page, self.color.get_untracked(), shape)]);
             }
+            _ => {}
+        }
+    }
+
+    /// The part of an area that is on the page.
+    fn on_page(self, page: usize, rect: Rect) -> Option<Rect> {
+        let (width, height) = untrack(|| self.document.page_size(page))?;
+        let clamp = |x: f64, y: f64| Point { x: x.clamp(0.0, width), y: y.clamp(0.0, height) };
+        Some(Rect::spanning(clamp(rect.x, rect.y), clamp(rect.right(), rect.bottom())))
+    }
+
+    pub(super) fn finish_drawing(self, page: usize) {
+        if let Some(mark) = self.mark_draft.try_update(Option::take).flatten()
+            && mark.rect.width.min(mark.rect.height) >= LEAST
+        {
+            self.marks.update(|marks| marks.push(mark));
+        }
+        let draft = self.drafts.try_update(std::mem::take).unwrap_or_default().pop();
+        let Some(draft) = draft else { return };
+        let AnnotationShape::Figure { figure, start, end, .. } = draft.shape else { return };
+        let (width, height) = ((end.x - start.x).abs(), (end.y - start.y).abs());
+        let is_line = matches!(figure, Figure::Line | Figure::Arrow);
+        let is_meant = if is_line { width.hypot(height) >= LEAST } else { width.min(height) >= LEAST };
+        let size = untrack(|| self.document.page_size(page)).unwrap_or_default();
+        let is_on_page = (0.0..=size.0).contains(&end.x) && (0.0..=size.1).contains(&end.y);
+        if is_meant && is_on_page {
+            self.add(draft);
         }
     }
 }
 
-fn even(start: Point, end: Point) -> Point {
-    let (dx, dy) = (end.x - start.x, end.y - start.y);
-    let side = dx.abs().max(dy.abs());
-    Point { x: start.x + side * dx.signum(), y: start.y + side * dy.signum() }
+fn evened(figure: Figure, start: Point, to: Point) -> Point {
+    let (dx, dy) = (to.x - start.x, to.y - start.y);
+    let (x, y) = match figure {
+        Figure::Rectangle | Figure::Ellipse => {
+            let side = dx.abs().min(dy.abs());
+            (side.copysign(dx), side.copysign(dy))
+        }
+        Figure::Line | Figure::Arrow => {
+            let angle = (dy.atan2(dx) / FRAC_PI_4).round() * FRAC_PI_4;
+            let length = dx.hypot(dy);
+            (angle.cos() * length, angle.sin() * length)
+        }
+    };
+    Point { x: start.x + x, y: start.y + y }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn shift_evens_figures_out() {
+        let start = Point { x: 100.0, y: 100.0 };
+        let square = evened(Figure::Rectangle, start, Point { x: 60.0, y: 190.0 });
+        assert_eq!((square.x, square.y), (60.0, 140.0));
+
+        let line = evened(Figure::Line, start, Point { x: 200.0, y: 108.0 });
+        assert!((line.y - 100.0).abs() < 1e-9 && line.x > 200.0);
+    }
 }

@@ -1,0 +1,104 @@
+/* Coloured boxes in notes. Swift: MarkdownCallout in MarkdownPalette.swift.
+   Every tone has a colour for each theme and an icon, which is filled with that colour. */
+
+.callout {
+  margin: 1.1em 0;
+  padding: 14px 16px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--callout) 18%, transparent);
+}
+
+.callout-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--callout);
+  font-weight: 600;
+  list-style: none;
+}
+
+.callout-title::before {
+  flex: none;
+  width: 1em;
+  height: 1em;
+  background: currentcolor;
+  mask: var(--callout-icon) center / contain no-repeat;
+  content: "";
+}
+
+/* An arrow behind the title of a box that can be folded. */
+summary.callout-title::after {
+  width: 0.8em;
+  height: 0.8em;
+  background: currentcolor;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 3.5L10.5 8L6 12.5'/%3E%3C/svg%3E") center / contain no-repeat;
+  opacity: 0.7;
+  content: "";
+}
+
+details[open] > summary.callout-title::after {
+  transform: rotate(90deg);
+}
+
+.callout-title::-webkit-details-marker {
+  display: none;
+}
+
+.callout-body {
+  margin-top: 8px;
+}
+
+.callout-body:empty {
+  display: none;
+}
+
+@media (prefers-contrast: more) {
+  .callout {
+    border: 1px solid var(--callout);
+  }
+}
+
+.tone-note {
+  --callout: light-dark(#35648e, #8fb6d6);
+  --callout-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M8 14.5A6.5 6.5 0 1 0 8 1.5A6.5 6.5 0 0 0 8 14.5ZM8 7.4V11.2M8 4.8V4.9'/%3E%3C/svg%3E");
+}
+
+.tone-tip {
+  --callout: light-dark(#4a6a30, #a3bf87);
+  --callout-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5.8 11.2C5.8 9.6 3.6 8.8 3.6 5.9A4.4 4.4 0 0 1 12.4 5.9C12.4 8.8 10.2 9.6 10.2 11.2ZM6.2 13.2H9.8M7 15H9'/%3E%3C/svg%3E");
+}
+
+.tone-success {
+  --callout: light-dark(#4a6a30, #a3bf87);
+  --callout-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M8 14.5A6.5 6.5 0 1 0 8 1.5A6.5 6.5 0 0 0 8 14.5ZM5.2 8.2L7.2 10.2L10.9 6'/%3E%3C/svg%3E");
+}
+
+.tone-question {
+  --callout: light-dark(#755812, #dcc08a);
+  --callout-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M8 14.5A6.5 6.5 0 1 0 8 1.5A6.5 6.5 0 0 0 8 14.5ZM6.2 6.3A1.85 1.85 0 1 1 8 8.3V9.1M8 11.4V11.5'/%3E%3C/svg%3E");
+}
+
+.tone-warning {
+  --callout: light-dark(#95501f, #dda67c);
+  --callout-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M8 2L14.8 13.8H1.2ZM8 6.4V9.6M8 11.7V11.8'/%3E%3C/svg%3E");
+}
+
+.tone-danger {
+  --callout: light-dark(#9c4148, #db9a9d);
+  --callout-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5.3 1.5H10.7L14.5 5.3V10.7L10.7 14.5H5.3L1.5 10.7V5.3ZM8 4.8V8.7M8 11.1V11.2'/%3E%3C/svg%3E");
+}
+
+.tone-important {
+  --callout: light-dark(#6d5199, #bdaedb);
+  --callout-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2 2.5H14V11.2H8.6L5.4 14V11.2H2ZM8 4.6V7.2M8 9.1V9.2'/%3E%3C/svg%3E");
+}
+
+.tone-abstract {
+  --callout: light-dark(#2b6c70, #8cc3be);
+  --callout-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 2H13V14H3ZM5.5 5.2H10.5M5.5 8H10.5M5.5 10.8H8.5'/%3E%3C/svg%3E");
+}
+
+.tone-quote {
+  --callout: light-dark(#575e68, #a7adb5);
+  --callout-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6.4 4.2C4.2 4.8 3 6.4 3 8.8V11.4H6.4V8.2H4.6M13 4.2C10.8 4.8 9.6 6.4 9.6 8.8V11.4H13V8.2H11.2'/%3E%3C/svg%3E");
+}

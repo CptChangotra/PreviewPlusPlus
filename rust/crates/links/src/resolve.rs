@@ -6,7 +6,7 @@
 use crate::Index;
 use markdown::{NoteLink, split_anchor};
 use model::{
-    document::DocumentKind,
+    document::{DocumentKind, untagged},
     file::{file_name, file_stem, parent_of},
 };
 use unicode_normalization::UnicodeNormalization;
@@ -61,7 +61,7 @@ impl Index {
             self.by_folded_path.insert(fold(path), path.clone());
             self.by_name.entry(fold(file_name(path))).or_default().push(path.clone());
             if entry.kind == DocumentKind::Markdown {
-                self.by_name.entry(fold(file_stem(path))).or_default().push(path.clone());
+                self.by_name.entry(fold(untagged(file_stem(path)))).or_default().push(path.clone());
             }
         }
     }
@@ -102,6 +102,12 @@ mod tests {
         let mut index = Index::default();
         index.refresh(&Folder::open(temp.path()).unwrap()).unwrap();
         (temp, index)
+    }
+
+    #[test]
+    fn a_tag_in_the_name_breaks_no_link() {
+        let (_temp, index) = index(&["Essay #todo.md", "Note.md"]);
+        assert_eq!(index.find("Essay", true, "Note.md"), Some("Essay #todo.md".into()));
     }
 
     #[test]

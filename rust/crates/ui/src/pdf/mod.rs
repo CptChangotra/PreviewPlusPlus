@@ -6,28 +6,35 @@
 //!
 //! * `document` is the file: its pages, annotations and the queue of edits.
 //! * `viewer` is one view of it: scroll position, tool, selection.
-//! * `placing` gets pictures and signatures ready to be put on a page.
-//! * `layout`, `selection` and `eraser` are plain geometry, with tests.
+//! * `pointer` is what dragging and clicking does, `actions` what menus and buttons do.
+//! * `page` shows a page, `text_box` and `note` are for writing on it.
+//! * `embedded` is a small viewer for PDFs within notes.
+//! * `geometry` is plain mathematics, with tests.
 
 mod actions;
+mod context_menu;
 mod document;
-mod drawing;
-mod editors;
-mod eraser;
+mod embedded;
 mod find;
+mod follower;
+mod geometry;
 mod keyboard;
-mod layout;
+mod note;
 mod page;
-mod placing;
+mod page_pill;
 mod pointer;
 mod redaction;
-mod selection;
 mod selection_bar;
-mod toolbar;
+mod text_box;
+mod thumbnails;
 mod tools;
 mod view;
 mod viewer;
 
+pub use actions::PictureChange;
+pub use embedded::{EmbedAction, EmbeddedPdf, Remembered};
+pub use text_box::panel::{Change, Format, FormatControls};
+pub use thumbnails::Thumbnail;
 pub use tools::Tool;
 pub use view::PdfView;
 pub use viewer::Viewer;

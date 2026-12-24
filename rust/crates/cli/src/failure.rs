@@ -28,7 +28,7 @@ pub fn exit_code(error: &Error) -> ExitCode {
     } else {
         match error.downcast_ref::<LibraryError>() {
             Some(LibraryError::NotFound) => NO_INPUT,
-            Some(LibraryError::NotText) => BAD_DATA,
+            Some(LibraryError::NotText | LibraryError::NotRichText) => BAD_DATA,
             Some(_) => IO_ERROR,
             None => 1,
         }

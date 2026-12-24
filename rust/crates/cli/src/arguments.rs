@@ -1,4 +1,6 @@
-use clap::{Args, Parser, Subcommand, ValueEnum};
+//! The commands that need no window. `opening` knows everything else.
+
+use clap::{Args, Parser, Subcommand};
 use std::{
     net::{IpAddr, Ipv4Addr},
     path::PathBuf,
@@ -6,12 +8,10 @@ use std::{
 
 /// Read, annotate and link your PDFs, notes and books.
 #[derive(Parser)]
-#[command(name = "ppp", version, args_conflicts_with_subcommands = true)]
+#[command(name = "ppp")]
 pub struct Arguments {
     #[command(subcommand)]
-    pub command: Option<Command>,
-    /// Documents or folders to open in the desktop app
-    pub paths: Vec<PathBuf>,
+    pub command: Command,
 }
 
 #[derive(Subcommand)]
@@ -27,20 +27,16 @@ pub enum Command {
     Read { file: PathBuf },
     /// Recognise the text in a scanned PDF or a picture, as JSON
     Ocr { file: PathBuf },
+    /// Print a page that shows a note or a book at a glance, for file managers
+    #[command(hide = true)]
+    Glance {
+        /// For dark windows
+        #[arg(long)]
+        dark: bool,
+        file: PathBuf,
+    },
     /// List a PDF's annotations as JSON
     Annotations { file: PathBuf },
-    /// Create a document in the current folder
-    New {
-        kind: NewKind,
-        #[arg(default_value = "Untitled")]
-        name: String,
-    },
-}
-
-#[derive(Clone, Copy, ValueEnum)]
-pub enum NewKind {
-    Md,
-    Pdf,
 }
 
 #[derive(Args)]

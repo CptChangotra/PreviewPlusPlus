@@ -1,4 +1,4 @@
-//! Choosing the folder of a new workspace.
+//! "New Workspace": a name, a colour and a folder (Swift: NewWorkspaceSheet in Sheets.swift).
 
 use crate::{
     api,
@@ -6,17 +6,21 @@ use crate::{
     widgets::{Dialog, Glyph, Icon},
 };
 use leptos::{ev, prelude::*, task::spawn_local};
-use model::workspace::{FolderListing, NewWorkspace, WorkspaceColor};
+use model::{
+    file::file_name,
+    workspace::{FolderListing, NewWorkspace, WorkspaceColor},
+};
 
 #[component]
 pub fn NewWorkspaceDialog() -> impl IntoView {
     let app = use_app();
+    let name = RwSignal::new(String::new());
     let folder = RwSignal::new(None::<String>);
-    let color = RwSignal::new(next_color(app.workspaces.with_untracked(Vec::len)));
-    let native = app.capabilities.get_untracked().native_dialogs;
-    let pick = move || {
+    let color = RwSignal::new(app.next_color());
+    let is_native = app.capabilities.with_untracked(|capabilities| capabilities.native_dialogs);
+    let pick = move |_| {
         spawn_local(async move {
-            match api::pick_folder().await {
+            match api::pick_folder(untrack(|| app.dialog_folder()).as_deref()).await {
                 Ok(Some(path)) => folder.set(Some(path)),
                 Ok(None) => {}
                 Err(error) => app.report(error),
@@ -27,42 +31,52 @@ pub fn NewWorkspaceDialog() -> impl IntoView {
         event.prevent_default();
         if let Some(root) = folder.get_untracked() {
             app.close_overlay();
-            app.create_workspace(NewWorkspace { name: String::new(), root, color: color.get_untracked() });
+            let name = name.get_untracked().trim().to_owned();
+            app.create_workspace(NewWorkspace { name, root, color: color.get_untracked() });
         }
     };
+    let folder_name = move || folder.with(|folder| folder.as_deref().map(|path| file_name(path).to_owned()));
     view! {
-        <Dialog label="Add a folder" close=move |()| app.close_overlay()>
+        <Dialog label="New Workspace" class="small" close=move |()| app.close_overlay()>
             <form on:submit=submit>
-                <h2>"Add a folder"</h2>
-                <p>"Its files stay where they are. Nothing is moved or copied."</p>
-                {if native {
-                    view! {
-                        <button type="button" class="folder-choice" on:click=move |_| pick()>
-                            <Icon glyph=Glyph::Folder />
-                            {move || folder.get().unwrap_or_else(|| "Choose…".to_owned())}
-                        </button>
-                    }.into_any()
-                } else {
-                    view! { <FolderBrowser folder /> }.into_any()
-                }}
+                <h2>"📚 New Workspace"</h2>
+                <label>
+                    "Name"
+                    <input
+                        type="text"
+                        autocomplete="off"
+                        placeholder=move || folder_name().unwrap_or_else(|| "e.g., CS201 Algorithms".to_owned())
+                        prop:value=name
+                        on:input=move |event| name.set(event_target_value(&event))
+                    />
+                </label>
                 <ColorChoice color />
+                <div class="folder-choice">
+                    <span>"Folder"</span>
+                    {if is_native {
+                        view! {
+                            <div class="folder-line">
+                                <Icon glyph=Glyph::Folder />
+                                <span title=folder>{move || folder_name().unwrap_or_else(|| "No folder chosen".to_owned())}</span>
+                                <button type="button" on:click=pick>"Choose…"</button>
+                            </div>
+                        }.into_any()
+                    } else {
+                        view! { <FolderBrowser folder /> }.into_any()
+                    }}
+                </div>
                 <div class="dialog-buttons">
                     <button type="button" on:click=move |_| app.close_overlay()>"Cancel"</button>
-                    <button type="submit" class="primary" disabled=move || folder.get().is_none()>"Add folder"</button>
+                    <button type="submit" class="primary" disabled=move || folder.with(Option::is_none)>"Create"</button>
                 </div>
             </form>
         </Dialog>
     }
 }
 
-/// Neighbouring workspaces should not look alike.
-fn next_color(existing: usize) -> WorkspaceColor {
-    WorkspaceColor::ALL[existing % WorkspaceColor::ALL.len()]
-}
-
 /// Walks through the server's folders, for when there is no native dialog.
 #[component]
-fn FolderBrowser(folder: RwSignal<Option<String>>) -> impl IntoView {
+pub fn FolderBrowser(folder: RwSignal<Option<String>>) -> impl IntoView {
     let app = use_app();
     let listing = RwSignal::new(None::<FolderListing>);
     let go = move |path: Option<String>| {
@@ -102,11 +116,11 @@ fn FolderBrowser(folder: RwSignal<Option<String>>) -> impl IntoView {
 pub fn ColorChoice(color: RwSignal<WorkspaceColor>) -> impl IntoView {
     view! {
         <fieldset class="color-choice">
-            <legend>"Colour"</legend>
+            <legend>"Color"</legend>
             {WorkspaceColor::ALL.map(|option| view! {
                 <button
                     type="button"
-                    class="swatch"
+                    class="color-dot"
                     class:active=move || color.get() == option
                     style:background=option.css()
                     title=option.label()

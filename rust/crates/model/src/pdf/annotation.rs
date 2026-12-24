@@ -1,14 +1,12 @@
 //! Everything a reader can add to a page.
 
-use super::{InkColor, Point, Rect};
+use super::{InkColor, Placement, Point, Rect, TextBoxStyle};
 use serde::{Deserialize, Serialize};
 
 /// Side length of a sticky note's icon, in points.
 pub const NOTE_SIZE: f64 = 20.0;
-/// Space between a text box's edge and its words, in points.
-pub const TEXT_BOX_PADDING: f64 = 4.0;
-/// Distance between baselines, in font sizes.
-pub const TEXT_BOX_LEADING: f64 = 1.2;
+/// Room for an arrow's head beside its line.
+const ARROW_MARGIN: f64 = 14.0;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Annotation {
@@ -36,7 +34,7 @@ pub enum AnnotationShape {
     TextBox {
         rect: Rect,
         text: String,
-        font_size: f64,
+        style: TextBoxStyle,
     },
     Ink {
         strokes: Vec<Vec<Point>>,
@@ -48,9 +46,9 @@ pub enum AnnotationShape {
         end: Point,
         width: f64,
     },
-    /// A picture or signature. `png` is base64 and only sent when adding one.
+    /// A picture. `png` is base64 and only sent when adding one.
     Picture {
-        rect: Rect,
+        place: Placement,
         png: Option<String>,
     },
     /// Made by another program. It can be listed and deleted, not edited.
@@ -77,17 +75,25 @@ pub enum Figure {
     Arrow,
 }
 
+impl MarkupStyle {
+    pub const ALL: [Self; 3] = [Self::Highlight, Self::Underline, Self::Strikethrough];
+}
+
+impl Figure {
+    pub const ALL: [Self; 4] = [Self::Rectangle, Self::Ellipse, Self::Line, Self::Arrow];
+}
+
 impl AnnotationShape {
     pub fn label(&self) -> &str {
         match self {
             Self::Markup { style: MarkupStyle::Highlight, .. } => "Highlight",
             Self::Markup { style: MarkupStyle::Underline, .. } => "Underline",
             Self::Markup { style: MarkupStyle::Strikethrough, .. } => "Strikethrough",
-            Self::Note { .. } => "Note",
-            Self::TextBox { .. } => "Text box",
-            Self::Ink { .. } => "Drawing",
+            Self::Note { .. } => "Sticky Note",
+            Self::TextBox { .. } => "Text Box",
+            Self::Ink { .. } => "Ink Stroke",
             Self::Figure { .. } => "Shape",
-            Self::Picture { .. } => "Picture",
+            Self::Picture { .. } => "Image",
             Self::Other { name, .. } => name,
         }
     }
@@ -103,6 +109,15 @@ impl AnnotationShape {
         }
     }
 
+    /// What a list shows below the label.
+    pub fn excerpt(&self) -> &str {
+        match (self, self.text().trim()) {
+            (Self::Ink { .. }, _) => "Freehand drawing",
+            (_, "") => self.label(),
+            (_, text) => text,
+        }
+    }
+
     /// The same annotation, shifted. Markup stays on its words and other programs' work stays put.
     pub fn moved(&self, dx: f64, dy: f64) -> Self {
         let point = |p: &Point| Point { x: p.x + dx, y: p.y + dy };
@@ -110,7 +125,8 @@ impl AnnotationShape {
         let mut moved = self.clone();
         match &mut moved {
             Self::Note { at, .. } => *at = point(at),
-            Self::TextBox { rect, .. } | Self::Picture { rect, .. } => *rect = shift(rect),
+            Self::TextBox { rect, .. } => *rect = shift(rect),
+            Self::Picture { place, .. } => place.rect = shift(&place.rect),
             Self::Ink { strokes, .. } => {
                 strokes.iter_mut().flatten().for_each(|p| *p = point(p));
             }
@@ -121,6 +137,26 @@ impl AnnotationShape {
             Self::Markup { .. } | Self::Other { .. } => {}
         }
         moved
+    }
+
+    /// The area it covers on the page.
+    pub fn bounds(&self) -> Rect {
+        match self {
+            Self::Markup { lines, .. } => {
+                lines.iter().copied().reduce(|area, line| area.union(&line)).unwrap_or_default()
+            }
+            Self::Note { at, .. } => Rect { x: at.x, y: at.y, width: NOTE_SIZE, height: NOTE_SIZE },
+            Self::TextBox { rect, .. } => *rect,
+            Self::Picture { place, .. } => place.bounds(),
+            Self::Ink { strokes, width } => {
+                Rect::around(strokes.iter().flatten().copied()).unwrap_or_default().expanded(*width)
+            }
+            Self::Figure { figure, start, end, width } => {
+                let margin = if *figure == Figure::Arrow { width + ARROW_MARGIN } else { *width };
+                Rect::spanning(*start, *end).expanded(margin)
+            }
+            Self::Other { .. } => Rect::default(),
+        }
     }
 
     pub const fn is_movable(&self) -> bool {

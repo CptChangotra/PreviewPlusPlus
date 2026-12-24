@@ -2,13 +2,20 @@
 
 mod app;
 mod books;
+mod elsewhere;
 mod files;
+mod floating;
+mod fonts;
 mod links;
 mod notes;
 mod pdfs;
+mod practice;
 mod raw;
 mod recognition;
+mod signatures;
+mod terminal;
 mod updates;
+mod windows;
 mod workspaces;
 
 use crate::{
@@ -20,7 +27,7 @@ use axum::{
     Router,
     extract::DefaultBodyLimit,
     middleware,
-    routing::{get, patch, post, put},
+    routing::{delete, get, patch, post, put},
 };
 use serde::Deserialize;
 use std::sync::Arc;
@@ -47,9 +54,33 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/settings", get(app::settings).put(app::save_settings))
         .nest("/update", update_routes())
         .route("/folders", get(workspaces::folders))
-        .route("/open", post(workspaces::open))
-        .route("/dialogs/folder", post(workspaces::pick_folder))
-        .route("/dialogs/document", post(workspaces::pick_document))
+        .route("/open", post(windows::fulfil))
+        .route("/dialogs/folder", post(windows::pick_folder))
+        .route("/dialogs/documents", post(windows::pick_documents))
+        .route("/windows", post(windows::open))
+        .route("/windows/another", post(windows::open_another))
+        .route("/windows/closed", get(windows::last_closed))
+        .route("/windows/{window}", put(windows::shows))
+        .route("/windows/{window}/closing", put(windows::closing))
+        .route("/floating", post(floating::open))
+        .route("/floating/{id}", get(floating::find).delete(floating::close))
+        .route("/floating/{id}/follow", post(floating::follow))
+        .route("/reveal", post(windows::reveal))
+        .route("/copied", get(elsewhere::has_copied))
+        .route("/computer", get(elsewhere::search_computer))
+        .route("/fonts", get(fonts::list))
+        .route("/fonts/{name}", get(fonts::file))
+        .route("/fonts/{name}/stand-in", get(fonts::stand_in))
+        .route("/signatures", get(signatures::list).post(signatures::add))
+        .route("/signatures/import", post(signatures::import))
+        .route("/signatures/{id}", delete(signatures::delete))
+        .route("/terminal", get(terminal::open))
+        .route("/terminal/follow", post(terminal::follow))
+        .route("/recents", get(windows::recents).put(windows::remember_recent).delete(windows::forget_recent))
+        .route("/documents", post(files::create_anywhere))
+        .route("/groups", post(workspaces::create_group))
+        .route("/solo", post(workspaces::create_solo))
+        .route("/practice", post(practice::open))
         .route("/workspaces", get(workspaces::list).post(workspaces::create))
         .route("/workspaces/{id}", patch(workspaces::update).delete(workspaces::remove))
         .nest("/workspaces/{id}", workspace_routes())
@@ -76,33 +107,47 @@ fn update_routes() -> Router<Arc<App>> {
 fn workspace_routes() -> Router<Arc<App>> {
     Router::new()
         .route("/session", get(workspaces::session).put(workspaces::save_session))
+        .route("/listed", put(workspaces::list_files).delete(workspaces::unlist_files))
         .route("/tree", get(files::tree))
         .route("/files", post(files::operate))
         .route("/upload", post(files::upload))
         .route("/tag", put(files::set_tag))
-        .route("/reveal", post(files::reveal))
+        .route("/reveal", post(elsewhere::reveal))
+        .route("/info", post(elsewhere::show_info))
+        .route("/copied", post(elsewhere::copy))
+        .route("/paste", post(elsewhere::paste_into))
+        .route("/apps", get(elsewhere::apps))
+        .route("/open-with", post(elsewhere::open_with))
+        .route("/open-terminal", post(elsewhere::open_terminal))
         .route("/raw", get(raw::serve))
         .route("/text", get(notes::read).put(notes::save))
         .route("/render", post(notes::render))
+        .route("/find", post(notes::find))
         .route("/resolve", get(links::resolve))
         .route("/backlinks", get(links::backlinks))
         .route("/tags", get(links::tags))
         .route("/tagged", get(links::tagged))
         .route("/graph", get(links::graph))
-        .route("/search", get(files::search))
+        .route("/graph/places", get(links::graph_places).put(links::save_graph_places))
+        .route("/search", post(files::search))
+        .route("/excerpt", get(files::excerpt))
         .route("/pdf/info", get(pdfs::info))
         .route("/pdf/page", get(pdfs::page))
         .route("/pdf/text", get(pdfs::text))
         .route("/pdf/links", get(pdfs::links))
         .route("/pdf/search", get(pdfs::search))
         .route("/pdf/annotations", get(pdfs::annotations))
+        .route("/pdf/picture", get(pdfs::picture))
         .route("/pdf/edit", post(pdfs::edit))
         .route("/pdf/undo", post(pdfs::undo))
         .route("/pdf/redo", post(pdfs::redo))
-        .route("/pdf/redact", post(pdfs::redact))
+        .route("/pdf/export", post(pdfs::export))
         .route("/pdf/recognize", post(recognition::recognize))
         .route("/book/info", get(books::info))
         .route("/book/files/{book}/{*href}", get(books::file))
+        .route("/book/search", get(books::search))
+        .route("/book/memory", get(books::memory).put(books::save_state))
+        .route("/book/marks", put(books::save_mark).delete(books::delete_mark))
 }
 
 /// Runs `work` where it may take its time without holding up other requests.

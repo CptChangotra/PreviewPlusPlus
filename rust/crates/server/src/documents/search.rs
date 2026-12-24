@@ -1,47 +1,71 @@
-//! Searching inside every document of a workspace.
+//! Searching inside every document of a workspace (Swift: WorkspaceContentSearch.swift).
 
-use super::{Documents, text_cache::Sections};
+mod matches;
+
+use super::{Documents, recognizing::text_of, sections::Section};
 use crate::{error::Result, projects::Project};
-use epub::EpubFile;
-use library::{file_paths, read_bytes, read_text};
+use find::Pattern;
+use library::read_words;
+use matches::Source;
 use model::{
     document::DocumentKind,
-    search::{Place, SearchHit, SearchResults},
+    file::file_name,
+    name::natural_order,
+    search::{MOST_HITS, Place, Scan, SearchHit, SearchResults, SearchStage},
 };
-use pdf::PdfFile;
 use std::{
     num::NonZero,
     sync::{
-        Arc, Mutex, PoisonError,
+        Mutex, PoisonError,
         atomic::{AtomicUsize, Ordering},
     },
     thread,
 };
 
-const MAX_HITS: usize = 300;
-/// One long document must not push all others out of the list.
-const MAX_HITS_PER_FILE: usize = 40;
-const SNIPPET_LENGTH: usize = 160;
-
-pub fn search(documents: &Documents, project: &Project, query: &str) -> Result<SearchResults> {
-    let needle = query.split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase();
-    if needle.is_empty() {
-        return Ok(SearchResults::default());
+pub fn search(
+    documents: &Documents,
+    project: &Project,
+    pattern: &Pattern,
+    kind: Option<DocumentKind>,
+    stage: &SearchStage,
+) -> Result<SearchResults> {
+    match stage {
+        SearchStage::Scan(scan) => return search_scan(documents, project, pattern, scan),
+        SearchStage::Names => {}
+        SearchStage::Texts(_) => {}
     }
-    let files = file_paths(&project.folder)?;
+    let mut files = project.documents()?;
+    files.retain(|(_, known)| match stage {
+        SearchStage::Texts(wanted) => known == wanted,
+        _ => kind.is_none_or(|kind| *known == kind),
+    });
+    files.sort_by(|(a, _), (b, _)| natural_order(file_name(a), file_name(b)).then_with(|| natural_order(a, b)));
+    let mut results = in_parallel(&files, |(path, kind)| {
+        if *stage == SearchStage::Names {
+            SearchResults { hits: matches::in_name(pattern, path, *kind).into_iter().collect(), scans: Vec::new() }
+        } else {
+            search_file(documents, project, pattern, path, *kind)
+        }
+    });
+    results.hits.truncate(MOST_HITS);
+    Ok(results)
+}
+
+/// Looks at many files at once and puts what was found into their order.
+fn in_parallel<T: Sync>(files: &[T], look: impl Fn(&T) -> SearchResults + Sync) -> SearchResults {
     let next = AtomicUsize::new(0);
-    let found: Mutex<Vec<(usize, Vec<SearchHit>)>> = Mutex::default();
+    let found: Mutex<Vec<(usize, SearchResults)>> = Mutex::default();
     let workers = thread::available_parallelism().map_or(2, NonZero::get).min(files.len().max(1));
     thread::scope(|scope| {
         for _ in 0..workers {
             scope.spawn(|| {
-                while let Some((index, (path, kind))) = {
+                while let Some((index, file)) = {
                     let index = next.fetch_add(1, Ordering::Relaxed);
                     files.get(index).map(|file| (index, file))
                 } {
-                    let hits = search_file(documents, project, path, *kind, &needle);
-                    if !hits.is_empty() {
-                        found.lock().unwrap_or_else(PoisonError::into_inner).push((index, hits));
+                    let results = look(file);
+                    if results != SearchResults::default() {
+                        found.lock().unwrap_or_else(PoisonError::into_inner).push((index, results));
                     }
                 }
             });
@@ -49,91 +73,54 @@ pub fn search(documents: &Documents, project: &Project, query: &str) -> Result<S
     });
     let mut found = found.into_inner().unwrap_or_else(PoisonError::into_inner);
     found.sort_by_key(|(index, _)| *index);
-    let mut hits: Vec<SearchHit> = found.into_iter().flat_map(|(_, hits)| hits).collect();
-    let truncated = hits.len() > MAX_HITS;
-    hits.truncate(MAX_HITS);
-    Ok(SearchResults { hits, truncated })
+    let mut all = SearchResults::default();
+    for (_, results) in found {
+        all.hits.extend(results.hits);
+        all.scans.extend(results.scans);
+    }
+    all
 }
 
 /// Files that cannot be read simply have no hits.
 fn search_file(
     documents: &Documents,
     project: &Project,
+    pattern: &Pattern,
     path: &str,
     kind: DocumentKind,
-    needle: &str,
-) -> Vec<SearchHit> {
-    let place: fn(usize) -> Place = match kind {
-        DocumentKind::Pdf => Place::Page,
-        DocumentKind::Epub => Place::Chapter,
-        _ => Place::Line,
-    };
-    let sections = match kind {
-        DocumentKind::Markdown | DocumentKind::Text | DocumentKind::Json => {
-            let text = read_text(&project.folder, path).map(|file| file.text).unwrap_or_default();
-            Arc::new(text.lines().map(str::to_owned).collect())
-        }
-        DocumentKind::Pdf | DocumentKind::Epub => sections(documents, project, path, kind),
-        DocumentKind::Image | DocumentKind::Graph => return Vec::new(),
-    };
-    let lines = sections.iter().enumerate().flat_map(|(index, text)| text.lines().map(move |line| (index, line)));
-    lines
-        .filter_map(|(index, line)| Some((index, snippet(line, needle)?)))
-        .take(MAX_HITS_PER_FILE)
-        .map(|(index, snippet)| SearchHit { path: path.to_owned(), kind, place: place(index), snippet })
-        .collect()
-}
-
-fn sections(documents: &Documents, project: &Project, path: &str, kind: DocumentKind) -> Sections {
-    let Ok(real) = project.folder.existing(path) else { return Sections::default() };
-    documents.texts.get(&real, || match kind {
-        DocumentKind::Pdf => {
-            let bytes = read_bytes(&project.folder, path).unwrap_or_default();
-            let version = library::version_of(&bytes);
-            let Ok(file) = PdfFile::open(Arc::new(bytes)) else { return Vec::new() };
-            let page = |page| {
-                let lines = file.text(page).unwrap_or_default();
-                // Scans have no text of their own, but may have been recognised before.
-                let lines = if lines.is_empty() {
-                    documents.recognized.load(&version, page).unwrap_or_default()
-                } else {
-                    lines
+) -> SearchResults {
+    let mut results = SearchResults::default();
+    let source = |place, can_copy| Source { path, kind, place, can_copy };
+    if kind.is_editable_text() {
+        let text = read_words(&project.folder, path).unwrap_or_default();
+        results.hits = matches::in_text(pattern, &text, &source(None, true));
+        return results;
+    }
+    let read = documents.sections(project, path, kind);
+    for (index, section) in read.sections.iter().enumerate() {
+        match section {
+            Section::Text(text) => {
+                let place = match kind {
+                    DocumentKind::Pdf => Some(Place::Page(index)),
+                    DocumentKind::Epub => Some(Place::Chapter(index)),
+                    _ => None,
                 };
-                lines.iter().map(|line| line.text()).collect::<Vec<_>>().join("\n")
-            };
-            (0..file.page_count()).map(page).collect()
+                results.hits.extend(matches::in_text(pattern, text, &source(place, read.can_copy)));
+            }
+            Section::Scan => results.scans.push(Scan { path: path.to_owned(), page: index }),
         }
-        _ => {
-            let Ok(mut book) = EpubFile::open(&real) else { return Vec::new() };
-            (0..book.book.chapters.len()).map(|chapter| book.chapter_text(chapter).unwrap_or_default()).collect()
+        if results.hits.len() >= MOST_HITS {
+            break;
         }
-    })
+    }
+    results
 }
 
-/// The part of `line` around the match, or `None` without one.
-fn snippet(line: &str, needle: &str) -> Option<String> {
-    let lower = line.to_lowercase();
-    let position = lower.find(needle)?;
-    let line = line.trim();
-    if line.chars().count() <= SNIPPET_LENGTH {
-        return Some(line.to_owned());
-    }
-    // Lower case can have a different length, so the position is only a good estimate. That is enough here.
-    let start = lower[..position].chars().count().saturating_sub(SNIPPET_LENGTH / 3);
-    let part: String = line.chars().skip(start).take(SNIPPET_LENGTH).collect();
-    Some(format!("{}{}…", if start > 0 { "…" } else { "" }, part.trim()))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn snippets_show_the_match() {
-        assert_eq!(snippet("  A Short Line ", "short").as_deref(), Some("A Short Line"));
-        let long = format!("{} needle {}", "x ".repeat(200), "y ".repeat(200));
-        let found = snippet(&long, "needle").unwrap();
-        assert!(found.contains("needle") && found.starts_with('…') && found.chars().count() < 170);
-        assert_eq!(snippet("nothing", "else"), None);
-    }
+fn search_scan(documents: &Documents, project: &Project, pattern: &Pattern, scan: &Scan) -> Result<SearchResults> {
+    let Some(kind) = DocumentKind::detect(&scan.path) else { return Ok(SearchResults::default()) };
+    let text = text_of(&documents.recognize(project, &scan.path, scan.page)?);
+    let place = (kind == DocumentKind::Pdf).then_some(Place::Page(scan.page));
+    let can_copy = kind != DocumentKind::Pdf || documents.pdf(project, &scan.path)?.file.allows_copying();
+    let hits: Vec<SearchHit> = matches::in_text(pattern, &text, &Source { path: &scan.path, kind, place, can_copy });
+    Ok(SearchResults { hits, scans: Vec::new() })
 }

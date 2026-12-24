@@ -8,10 +8,14 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+graph.workspace = true
 highlight.workspace = true
 latex.workspace = true
+live.workspace = true
 model.workspace = true
 serde.workspace = true
+terminal.workspace = true
+vim.workspace = true
 serde_json.workspace = true
 uuid = { workspace = true, features = ["js"] }
 console_error_panic_hook = "0.1"
@@ -19,6 +23,7 @@ gloo-net = { version = "0.8", default-features = false, features = ["eventsource
 futures-util = { version = "0.3", default-features = false }
 js-sys = "0.3"
 leptos = { version = "0.8", features = ["csr"] }
+rtf.workspace = true
 send_wrapper = "0.6"
 wasm-bindgen = "=0.2.130"
 wasm-bindgen-futures = "0.4"
@@ -26,11 +31,12 @@ wasm-bindgen-futures = "0.4"
 [dependencies.web-sys]
 version = "0.3"
 features = [
-    "Blob", "BlobPropertyBag", "CanvasRenderingContext2d", "Clipboard", "ClipboardEvent", "CssStyleDeclaration",
-    "DataTransfer", "DataTransferItem", "DataTransferItemList", "Document", "DomRect", "DragEvent", "Element",
-    "File", "FileList", "FileReader", "HtmlAnchorElement", "HtmlCanvasElement", "HtmlDocument", "HtmlElement", "HtmlIFrameElement",
-    "HtmlImageElement", "HtmlInputElement", "InputEvent", "HtmlTextAreaElement", "IntersectionObserver", "IntersectionObserverEntry",
-    "IntersectionObserverInit", "KeyboardEvent", "Location", "MediaQueryList", "MouseEvent", "Navigator", "Node", "NodeList",
-    "PointerEvent", "ResizeObserver", "ResizeObserverEntry", "ScrollBehavior", "ScrollIntoViewOptions", "ScrollLogicalPosition",
-    "ScrollToOptions", "Selection", "Storage", "TextMetrics", "Url", "WheelEvent", "Window",
+    "AudioContext", "AudioDestinationNode", "AudioNode", "AudioParam", "BinaryType", "Blob", "BlobPropertyBag", "CanvasGradient", "CanvasRenderingContext2d", "Clipboard", "ClipboardEvent",
+    "CompositionEvent", "CssStyleDeclaration", "CustomEvent",
+    "DataTransfer", "DataTransferItem", "DataTransferItemList", "Document", "DomRect", "DomRectList", "DragEvent", "Element",
+    "File", "FileList", "FileReader", "FocusOptions", "FontFaceSet", "GainNode", "HtmlAnchorElement", "HtmlCanvasElement", "HtmlDocument", "HtmlElement", "HtmlIFrameElement",
+    "HtmlImageElement", "HtmlInputElement", "InputEvent", "IntersectionObserver", "IntersectionObserverEntry",
+    "IntersectionObserverInit", "KeyboardEvent", "KeyboardEventInit", "Location", "MediaQueryList", "MessageEvent", "MouseEvent", "Navigator", "Node", "NodeList", "OscillatorNode",
+    "PointerEvent", "Range", "ResizeObserver", "ResizeObserverEntry", "ScrollBehavior", "ScrollIntoViewOptions", "ScrollLogicalPosition",
+    "Performance", "ScrollToOptions", "Selection", "Storage", "TextMetrics", "Url", "WebSocket", "WheelEvent", "Window",
 ]

@@ -1,0 +1,221 @@
+/* The right island: everything that can be done with the open document.
+   Swift: RightInspectorView.swift, KeycapShortcutView, ChromeButton. */
+
+.tools {
+  display: grid;
+  flex: 1;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  gap: 14px;
+  overflow: auto;
+  padding: 12px;
+}
+
+.tool-section {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 4px;
+  min-width: 0;
+}
+
+.tool-section > header {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 4px;
+}
+
+.tool-section h2 {
+  flex: 1;
+  color: var(--label);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.5px;
+  text-transform: uppercase;
+}
+
+.tool-section > header .icon-button {
+  width: 18px;
+  height: 18px;
+}
+
+.tool-section .color-dot {
+  border: 0.5px solid var(--hairline);
+}
+
+.tool-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 5.5px 8px;
+  background: none;
+  color: var(--label);
+  text-align: start;
+}
+
+.tool-row:hover:not(:disabled) {
+  color: var(--label-hover);
+}
+
+.tool-row .icon {
+  width: 14px;
+  height: 14px;
+  margin: 0 2px;
+}
+
+.tool-row > span:nth-child(2) {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tool-row.active,
+.tool-row.active:hover:not(:disabled) {
+  background: var(--selected);
+  color: var(--tint-label);
+}
+
+.tool-row.active .key {
+  border-color: color-mix(in srgb, var(--tint) 35%, transparent);
+  background: color-mix(in srgb, var(--tint) 16%, transparent);
+  color: var(--tint-label);
+}
+
+.tool-buttons {
+  display: grid;
+  grid-auto-columns: 1fr;
+  grid-auto-flow: column;
+  gap: 4px;
+}
+
+.chrome-button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-width: 0;
+  padding: 5px 4px;
+  color: var(--label);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.chrome-button .icon {
+  width: 12px;
+  height: 12px;
+}
+
+.chrome-button.active {
+  background: color-mix(in srgb, var(--chip, var(--tint)) 20%, transparent);
+  color: color-mix(in srgb, var(--chip, var(--tint)) 65%, var(--ink));
+}
+
+.tool-slider {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 2px 8px;
+  padding: 4px 8px 6px 34px;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.tool-slider input {
+  grid-column: 1 / -1;
+  width: 100%;
+  margin: 0;
+  accent-color: var(--tint);
+}
+
+/* Blank, Ruled, Grid. */
+.page-style {
+  display: grid;
+  gap: 5px;
+  padding: 5px;
+  color: var(--label);
+  font-size: 10.5px;
+  font-weight: 500;
+}
+
+.page-style i {
+  display: block;
+  height: 36px;
+  border: 1px solid var(--hairline);
+  border-radius: 4px;
+  background-color: var(--fill-hover);
+}
+
+.page-style.ruled i {
+  background-image: linear-gradient(var(--hairline) 1px, transparent 1px);
+  background-position: 0 6px;
+  background-size: 100% 7px;
+}
+
+.page-style.grid i {
+  background-image:
+    linear-gradient(var(--hairline) 1px, transparent 1px),
+    linear-gradient(90deg, var(--hairline) 1px, transparent 1px);
+  background-position: 0 6px, 6px 0;
+  background-size: 100% 7px, 7px 100%;
+}
+
+.tool-hint {
+  padding: 2px 8px;
+  color: var(--muted);
+  font-size: 11.5px;
+}
+
+/* Who links here. */
+.mentions-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  padding: 2px 4px;
+  background: none !important;
+  color: var(--label);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.5px;
+}
+
+.mentions-head .icon {
+  width: 10px;
+  height: 10px;
+  stroke-width: 2.4;
+}
+
+.mentions-head span {
+  margin-inline-start: auto;
+  padding: 0 6px;
+  border-radius: 8px;
+  background: var(--fill);
+  color: var(--muted);
+}
+
+.mentions {
+  display: grid;
+  gap: 4px;
+}
+
+.mentions button {
+  width: 100%;
+  padding: 6px 8px;
+  text-align: start;
+}
+
+.mentions strong {
+  display: block;
+  color: var(--label);
+  font-weight: 500;
+}
+
+.mentions span {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  color: var(--muted);
+  font-size: 11px;
+}

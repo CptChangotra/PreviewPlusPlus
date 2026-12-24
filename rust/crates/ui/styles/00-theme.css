@@ -1,44 +1,114 @@
-/* Colours, type and measures. Everything else refers to these.
-   `--workspace` is the colour the user gave the workspace; the app sets it on <html>. */
+/* Colours, type and measures of the macOS app. Everything else refers to these.
+   Swift: ThemeHelpers.swift (AppSurfaceColors, AppGlassLayout).
+   `--workspace` is the colour the user gave the workspace; the app sets it on <html>.
 
-:root {
-  --desk: #e9ebe6;
-  --panel: #f6f7f4;
-  --paper: #ffffff;
-  --ink: #1d2420;
-  --muted: #5f6b64;
-  --line: #d5dad2;
-  --shade: rgb(29 36 32 / 6%);
-  --shadow: 0 1px 2px rgb(29 36 32 / 10%), 0 10px 30px rgb(29 36 32 / 16%);
-  --leaf-shadow: 0 1px 2px rgb(29 36 32 / 14%), 0 3px 12px rgb(29 36 32 / 8%);
-  --danger: #b3362e;
+   Glass does not exist outside of Apple's systems. Islands have the colour the glass has there,
+   and bars that float above documents blur what is behind them. */
 
-  /* Workspace colours are chosen for dots, not for text. This makes them readable. */
-  --accent: color-mix(in oklab, var(--workspace, #61a67a) 62%, #10201a);
-  --accent-soft: color-mix(in oklab, var(--workspace, #61a67a) 18%, transparent);
-  --on-accent: #ffffff;
+:root,
+[data-theme="light"] {
+  /* Surfaces, from the back to the front. */
+  --canvas: rgb(238 238 236);
+  --tab-track: rgb(239 239 238);
+  --island: rgb(246 246 244);
+  --sheet: rgb(247 246 242);
+  --pill: rgb(236 236 234 / 78%);
 
-  --sans: system-ui, "Adwaita Sans", Cantarell, "Segoe UI", sans-serif;
+  /* Text. */
+  --ink: #262626;
+  --label: rgb(0 0 0 / 68%);
+  --label-hover: rgb(0 0 0 / 92%);
+  --label-icon: rgb(0 0 0 / 80%);
+  --muted: rgb(0 0 0 / 50%);
+  --faint: rgb(0 0 0 / 28%);
+
+  /* Fills and lines. */
+  --fill: rgb(0 0 0 / 5%);
+  --fill-hover: rgb(0 0 0 / 8.5%);
+  --hairline: rgb(0 0 0 / 10%);
+  --separator: rgb(0 0 0 / 7%);
+  --tab-outline: rgb(189 189 189);
+  --key: rgb(0 0 0 / 5.5%);
+  --key-line: rgb(0 0 0 / 8%);
+  --field: #ffffff;
+  --segment: #ffffff;
+
+  /* The system's accent colour at half its strength, as links have it. */
+  --link: rgb(74 103 138);
+  --system-accent: rgb(0 122 255);
+  --ink-full: #000000;
+  --danger: #d0342c;
+  --shadow: 0 12px 28px rgb(0 0 0 / 22%), 0 0 0 0.5px rgb(0 0 0 / 14%);
+  --pill-shadow: 0 1px 5px rgb(0 0 0 / 7%);
+  --leaf-shadow: 0 1px 4px rgb(0 0 0 / 12%);
+
+  /* What is selected has the workspace's colour, 20 % strong. Text on it is mixed towards the ink. */
+  --tint: var(--workspace, rgb(97 166 122));
+  --selected: color-mix(in srgb, var(--tint) 20%, transparent);
+  --selected-strong: color-mix(in srgb, var(--tint) 34%, transparent);
+  --tint-label: color-mix(in srgb, var(--tint) 65%, #000000);
+
+  --todo: rgb(214 148 64);
+  --doing: rgb(77 148 209);
+  --done: rgb(87 166 117);
+
+  --sans: "Adwaita Sans", Inter, system-ui, Cantarell, "Segoe UI", sans-serif;
   --serif: "Source Serif 4", "Noto Serif", Charter, Cambria, Georgia, serif;
-  --mono: "Adwaita Mono", "Source Code Pro", "Cascadia Code", Consolas, "DejaVu Sans Mono", monospace;
+  --mono: "Adwaita Mono", "SF Mono", "Source Code Pro", "Cascadia Code", Consolas, "DejaVu Sans Mono", monospace;
 
-  --radius: 7px;
-  --header: 42px;
+  --gap: 6px;
+  --header: 34px;
+  --island-radius: 10px;
+  --radius: 6px;
+  /* Documents fill their pane and begin below the pills. `layout.rs` knows the same number. */
+  --pills-height: 40px;
+
+  /* Older names, for styles that are about documents rather than the window. */
+  --desk: var(--sheet);
+  --panel: var(--sheet);
+  --paper: var(--field);
+  --line: var(--hairline);
+  --shade: var(--fill);
+  --accent: var(--tint-label);
+  --accent-soft: var(--selected);
+  --on-accent: #ffffff;
   color-scheme: light;
 }
 
-:root[data-theme="dark"] {
-  --desk: #141816;
-  --panel: #1b201d;
-  --paper: #222825;
-  --ink: #e3e9e4;
-  --muted: #93a099;
-  --line: #303833;
-  --shade: rgb(227 233 228 / 8%);
-  --shadow: 0 1px 2px rgb(0 0 0 / 40%), 0 12px 34px rgb(0 0 0 / 50%);
-  --leaf-shadow: 0 1px 3px rgb(0 0 0 / 50%);
-  --danger: #ee8279;
-  --accent: color-mix(in oklab, var(--workspace, #61a67a) 72%, #ffffff);
-  --on-accent: #10201a;
+:root[data-theme="dark"],
+[data-theme="dark"] {
+  --canvas: rgb(22 22 24);
+  --tab-track: rgb(18 18 19);
+  --island: rgb(18 18 20);
+  --sheet: #1e1e1e;
+  --pill: rgb(38 38 40 / 72%);
+
+  --ink: #dedede;
+  --label: rgb(255 255 255 / 68%);
+  --label-hover: rgb(255 255 255 / 92%);
+  --label-icon: rgb(255 255 255 / 80%);
+  --muted: rgb(255 255 255 / 50%);
+  --faint: rgb(255 255 255 / 26%);
+
+  --fill: rgb(255 255 255 / 5.5%);
+  --fill-hover: rgb(255 255 255 / 9.5%);
+  --hairline: rgb(255 255 255 / 12%);
+  --separator: rgb(255 255 255 / 6%);
+  --tab-outline: rgb(77 77 77);
+  --key: rgb(255 255 255 / 5.5%);
+  --key-line: rgb(255 255 255 / 8%);
+  --field: rgb(38 38 40);
+  --segment: rgb(92 92 96);
+
+  --link: rgb(134 166 205);
+  --system-accent: rgb(10 132 255);
+  --ink-full: #ffffff;
+  --danger: #ff6961;
+  --shadow: 0 12px 28px rgb(0 0 0 / 45%), 0 0 0 0.5px rgb(255 255 255 / 14%);
+  --pill-shadow: 0 1px 6px rgb(0 0 0 / 28%);
+  --leaf-shadow: 0 1px 4px rgb(0 0 0 / 45%);
+
+  --tint-label: color-mix(in srgb, var(--tint) 65%, #ffffff);
+  --on-accent: #1b1b1b;
   color-scheme: dark;
 }

@@ -17,9 +17,10 @@ body {
 body {
   display: flex;
   flex-direction: column;
-  background: var(--desk);
+  background: var(--canvas);
   color: var(--ink);
-  font: 13.5px/1.45 var(--sans);
+  font: 13px/1.4 var(--sans);
+  -webkit-font-smoothing: antialiased;
 }
 
 h1,
@@ -57,43 +58,41 @@ textarea {
   font: inherit;
 }
 
+/* The original's ChromeButton. */
 button {
-  padding: 5px 12px;
-  border: 1px solid var(--line);
+  padding: 5px 10px;
+  border: 0;
   border-radius: var(--radius);
-  background: var(--paper);
-  cursor: pointer;
+  background: var(--fill);
+  font-size: 12px;
 }
 
 button:hover:not(:disabled) {
-  background: color-mix(in oklab, var(--paper), var(--ink) 6%);
+  background: var(--fill-hover);
 }
 
 button:disabled {
-  cursor: default;
-  opacity: 0.4;
+  opacity: 0.45;
 }
 
 button.primary {
-  border-color: transparent;
-  background: var(--accent);
-  color: var(--on-accent);
+  background: color-mix(in srgb, var(--tint) 82%, #000000);
+  color: #ffffff;
 }
 
 button.primary:hover:not(:disabled) {
-  background: color-mix(in oklab, var(--accent), var(--ink) 14%);
+  background: color-mix(in srgb, var(--tint) 92%, #000000);
 }
 
 button.danger:not(.menu-item) {
-  border-color: transparent;
   background: var(--danger);
-  color: var(--paper);
+  color: #ffffff;
 }
 
 input:not([type="checkbox"], [type="radio"], [type="range"]),
 select {
-  padding: 6px 9px;
-  border: 1px solid var(--line);
+  padding: 5px 9px;
+  border: 1px solid var(--hairline);
   border-radius: var(--radius);
   background: var(--paper);
 }
@@ -109,12 +108,12 @@ input[type="range"] {
 }
 
 :focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid color-mix(in srgb, var(--tint) 75%, transparent);
   outline-offset: 1px;
 }
 
 ::selection {
-  background: color-mix(in oklab, var(--workspace, #61a67a) 38%, transparent);
+  background: color-mix(in srgb, var(--tint) 38%, transparent);
 }
 
 .hidden {
@@ -133,4 +132,38 @@ input[type="range"] {
 /* Also where a style sets its own `display`. */
 [hidden] {
   display: none !important;
+}
+
+/* Thin scroll bars without arrows, as on a Mac. */
+::-webkit-scrollbar {
+  width: 11px;
+  height: 11px;
+}
+
+::-webkit-scrollbar-button {
+  display: none;
+}
+
+::-webkit-scrollbar-track,
+::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+/* The clear border leaves some air around the thumb. */
+::-webkit-scrollbar-thumb {
+  border: 2px solid transparent;
+  border-radius: 999px;
+  background: var(--faint) content-box;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background-color: var(--muted);
+}
+
+/* Firefox. */
+@supports not selector(::-webkit-scrollbar) {
+  * {
+    scrollbar-color: var(--faint) transparent;
+    scrollbar-width: thin;
+  }
 }

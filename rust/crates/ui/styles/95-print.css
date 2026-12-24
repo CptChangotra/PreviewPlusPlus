@@ -1,0 +1,273 @@
+/* Paper: the pages in the print sheet and in the printer.
+   Swift: `buildPrintCSS` in MarkdownPDFExporter.swift. One pixel is one point. */
+
+.print-ink {
+  --note-font: var(--sans);
+  --text-size: var(--print-size);
+  background: var(--sheet);
+  color: var(--text);
+  font-family: var(--sans);
+  font-size: var(--print-size);
+  line-height: 1.5;
+  /* Letters are as wide on the screen as on paper, so that lines break at the same words. */
+  text-rendering: geometricprecision;
+  print-color-adjust: exact;
+}
+
+.print-ink.light {
+  --sheet: #ffffff;
+  --surface: #f4f3ef;
+  --text: #1f2328;
+  --quiet: #59636e;
+  --border: rgb(0 0 0 / 14%);
+  --link: #2d5f78;
+  --code-fill: rgb(120 130 140 / 11%);
+  --quote-bar: #6f8f7f;
+}
+
+.print-ink.match {
+  --sheet: #faf9f6;
+  --surface: #f2f0ea;
+  --text: #25272a;
+  --quiet: #666b73;
+  --border: rgb(0 0 0 / 12%);
+  --link: #3d6b82;
+  --code-fill: rgb(120 130 140 / 11%);
+  --quote-bar: #88a496;
+}
+
+.print-ink.match[data-theme="dark"] {
+  --sheet: #1e1e1e;
+  --surface: #202326;
+  --text: #e3e5e8;
+  --quiet: #9aa1aa;
+  --border: rgb(255 255 255 / 14%);
+  --link: #74a9c4;
+  --code-fill: rgb(255 255 255 / 8%);
+  --quote-bar: #6e9482;
+}
+
+.print-ink.friendly {
+  --sheet: #ffffff;
+  --surface: #ffffff;
+  --text: #000000;
+  --quiet: #333333;
+  --border: #999999;
+  --link: #000000;
+  --code-fill: transparent;
+  --quote-bar: #555555;
+  line-height: 1.42;
+}
+
+/* The long sheet, while it is measured. */
+.print-desk {
+  position: fixed;
+  top: 0;
+  left: -10000px;
+  visibility: hidden;
+}
+
+.print-paper {
+  position: relative;
+  /* One solid piece. Otherwise the printer moves lines that it thinks lie between two pages. */
+  contain: strict;
+}
+
+.print-window {
+  position: absolute;
+  overflow: hidden;
+}
+
+.print-label {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  color: rgb(102 102 102);
+  font-size: 9.5px;
+  line-height: 1.2;
+}
+
+.print-label span {
+  overflow: hidden;
+  max-width: 100%;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.match[data-theme="dark"] .print-label {
+  color: rgb(184 184 184);
+}
+
+.friendly .print-label {
+  color: #000000;
+}
+
+.print-content {
+  display: flow-root;
+  max-width: none;
+  margin: 0;
+  padding: 0;
+  font-size: inherit;
+  line-height: inherit;
+}
+
+.print-title h1 {
+  margin: 0 0 0.7em !important;
+  font-size: 1.6em;
+}
+
+.print-content code {
+  background: var(--code-fill);
+}
+
+.print-content pre code {
+  background: none;
+}
+
+.print-content pre,
+.print-content pre code {
+  overflow: visible;
+  white-space: pre;
+}
+
+.wraps-code .print-content pre,
+.wraps-code .print-content pre code {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.print-content .code-language,
+.print-content .copy-code {
+  display: none;
+}
+
+.print-content table {
+  display: table;
+  overflow: visible;
+  width: 100%;
+  max-width: none;
+}
+
+.print-content :is(th, td) {
+  overflow-wrap: anywhere;
+}
+
+.print-content :is(.math-display, .diagram) {
+  overflow: visible;
+}
+
+.print-content :is(img, svg) {
+  max-width: 100%;
+  max-height: var(--print-room);
+  object-fit: contain;
+}
+
+.print-content .url-footnote-ref {
+  margin-inline-start: 2px;
+  color: var(--quiet);
+  font-size: 0.75em;
+}
+
+.print-content .url-footnotes {
+  margin-top: 2em;
+  color: var(--quiet);
+  font-size: 0.88em;
+  word-break: break-all;
+}
+
+.print-content .url-footnotes h2 {
+  margin-bottom: 0.5em;
+  font-size: 1.1em;
+}
+
+.print-ink.friendly .print-content :is(code, th, td, blockquote, .callout, .callout-title, details, kbd, mark, .tag) {
+  background: #ffffff;
+  color: #000000;
+}
+
+.print-ink.friendly .print-content :is(pre, pre *) {
+  background: #ffffff;
+  color: #000000;
+}
+
+.print-ink.friendly .print-content :is(pre, .callout, details) {
+  border: 1px solid #999999;
+}
+
+.print-ink.friendly .print-content :not(pre) > code {
+  border: 1px solid #cccccc;
+}
+
+@media screen {
+  /* Pictures are only fetched for the printer once they are part of the page. */
+  .print-sheets {
+    position: fixed;
+    left: -10000px;
+    visibility: hidden;
+  }
+}
+
+/* What the browser's own print command prints when nothing was prepared: the note. */
+@media print {
+  html,
+  body,
+  .window,
+  .middle,
+  .content,
+  .panes,
+  .pane,
+  .note,
+  .reading {
+    display: block !important;
+    height: auto !important;
+    overflow: visible !important;
+  }
+
+  .island,
+  .resizer,
+  .tab-bar,
+  .pills,
+  .status-pill,
+  .floating-bar,
+  .library,
+  .writing,
+  .problem-bar,
+  .notices,
+  .update-strip,
+  .hidden:not(.reading) {
+    display: none !important;
+  }
+
+  /* Pages that were made for the printer, one on each sheet. */
+  body:has(.print-sheets) > :not(.print-sheets) {
+    display: none !important;
+  }
+
+  .print-sheet {
+    overflow: hidden;
+    break-after: page;
+    break-inside: avoid;
+  }
+
+  .print-sheet:last-child {
+    break-after: auto;
+  }
+
+  .print-sheet > img {
+    display: block;
+    width: 100%;
+    max-height: 100vh;
+    object-fit: contain;
+  }
+
+  /* From points to pixels. */
+  .print-sheet > .print-paper {
+    transform: scale(1.33333);
+    transform-origin: top left;
+  }
+
+  .note-page {
+    max-width: none;
+    padding: 0;
+  }
+}

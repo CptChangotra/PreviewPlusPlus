@@ -10,8 +10,9 @@ publish.workspace = true
 [dependencies]
 ammonia.workspace = true
 highlight.workspace = true
+live.workspace = true
 model.workspace = true
-percent-encoding = "2"
+percent-encoding.workspace = true
 pulldown-cmark = { workspace = true, features = ["html"] }
 regex.workspace = true
 

@@ -1,13 +1,18 @@
-use crate::arguments::NewKind;
 use library::Folder;
-use model::pdf::PageStyle;
+use std::path::PathBuf;
 
-pub fn run(kind: NewKind, name: &str) -> anyhow::Result<()> {
+/// Creates a note in the current folder.
+pub fn note(name: &str) -> anyhow::Result<PathBuf> {
+    create(name, "md", "")
+}
+
+pub fn rich_text(name: &str) -> anyhow::Result<PathBuf> {
+    create(name, "rtf", &rtf::empty())
+}
+
+fn create(name: &str, extension: &str, content: &str) -> anyhow::Result<PathBuf> {
     let folder = Folder::open(".")?;
-    let path = match kind {
-        NewKind::Md => library::create_file(&folder, "", name, "md", b"")?,
-        NewKind::Pdf => library::create_file(&folder, "", name, "pdf", &pdf::create::blank(PageStyle::Blank)?)?,
-    };
-    println!("Created {}", folder.root().join(path).display());
-    Ok(())
+    let path = folder.root().join(library::create_file(&folder, "", name, extension, content.as_bytes())?);
+    println!("Created {}", path.display());
+    Ok(path)
 }
