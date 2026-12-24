@@ -66,7 +66,8 @@ desktop-file-validate %{buildroot}%{_datadir}/applications/com.previewplusplus.a
 %{_prefix}/lib/sushi/plugins-1/previewplusplus.js
 
 %changelog
-* Tue Dec 22 2026 Preview++ contributors - 0.3.0-1
+* Thu Dec 24 2026 Preview++ contributors - 0.3.0-1
+- Looks and works like the macOS app, part by part
 - Finds, downloads and installs newer versions by itself
 
 * Tue Dec 22 2026 Preview++ contributors - 0.2.0-1

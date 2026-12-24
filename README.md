@@ -32,7 +32,7 @@
 ### Fedora 45
 
 ```bash
-sudo dnf install https://github.com/M-Akram-H/PreviewPlusPlus/releases/download/fedora-v0.2.0/previewplusplus-0.2.0-1.fc45.x86_64.rpm
+sudo dnf install https://github.com/M-Akram-H/PreviewPlusPlus/releases/download/fedora-v0.3.0/previewplusplus-0.3.0-1.fc45.x86_64.rpm
 ```
 
 Then open **Preview++** from your applications, or a file with `ppp lecture.pdf`. The package is for Intel and AMD computers and isn't signed, which `dnf` will mention.
@@ -49,7 +49,7 @@ docker compose up --detach --build
 
 Then open <http://localhost:8080>. Your files stay in `rust/documents`, or in [any other folder you choose](rust/README.md#settings).
 
-Both are a new version written in Rust, which doesn't have every feature yet. The rest of this page is about the macOS app; [rust/README.md](rust/README.md) covers the new version and [what differs](rust/README.md#what-differs-from-the-macos-app).
+Both are the same app written in Rust. A few things are missing or work differently there. The rest of this page is about the macOS app; [rust/README.md](rust/README.md) covers the new version and [what differs](rust/README.md#what-differs-from-the-macos-app).
 
 ### macOS
 
