@@ -1,5 +1,5 @@
 Name:           previewplusplus
-Version:        0.3.2
+Version:        0.3.3
 Release:        1%{?dist}
 Summary:        Read and annotate PDFs, and write linked notes next to them
 # Ours first, then those of the libraries. Their texts are in THIRD-PARTY-LICENSES.txt.
@@ -66,6 +66,11 @@ desktop-file-validate %{buildroot}%{_datadir}/applications/com.previewplusplus.a
 %{_prefix}/lib/sushi/plugins-1/previewplusplus.js
 
 %changelog
+* Thu Dec 24 2026 Preview++ contributors - 0.3.3-1
+- Pauses the download of an update, and waits for the internet when it is gone
+- Opens new windows in Solo without the countdown, if wanted
+- Leaves no dots behind in menus
+
 * Thu Dec 24 2026 Preview++ contributors - 0.3.2-1
 - Moves the window every time, not only the first
 - Has the window buttons of Fedora, and maximizes instead of filling the screen
