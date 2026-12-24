@@ -3,14 +3,14 @@
 #
 #   ./run.sh                      open the app
 #   ./run.sh notes.md Lectures/   open something in it
-#   ./run.sh --quick              compile much faster, for an app that starts more slowly
+#   ./run.sh --release            compile the app as it is published, which takes much longer
 #   ./run.sh --fresh              forget the workspaces and settings of earlier tries
 #
 # It works in a terminal on Fedora and in one inside a Distrobox container. The window opens on the
 # desktop either way. Compiling happens in a container of its own, so all it needs is Docker.
 #
-# The first time takes about ten minutes. After that, the app opens at once unless something has changed.
-# A change to the interface takes about seven minutes, or two with `--quick`.
+# The first time takes about fifteen minutes. After that, the app opens at once unless something has changed.
+# A change to the interface takes about a minute, or about twelve with `--release`.
 #
 # The app keeps its test data in `target/run/data`. An installed Preview++ and its data stay as they are.
 
@@ -29,13 +29,14 @@ usage() {
 
 # What the command line asks for.
 
-profile=release
+profile=debug
 fresh=no
 options=()
 paths=()
 for argument in "$@"; do
     case "$argument" in
-        --quick) profile=debug options+=("$argument") ;;
+        --release) profile=release options+=("$argument") ;;
+        --quick) ;; # What this was called before it became the usual way.
         --fresh) fresh=yes options+=("$argument") ;;
         -h | --help) usage && exit ;;
         -*) fail "there is no option $argument. ./run.sh --help lists them all." ;;
@@ -64,14 +65,14 @@ is_outdated() {
 compile() {
     docker info > /dev/null 2>&1 || fail "Docker does not answer. Is it running? sudo systemctl start docker"
     local recipe=packaging/fedora/Dockerfile
-    local image terminal=() mode=(--release) ui=()
+    local image terminal=() mode=() ui=(--debug)
     image="previewplusplus-build:$(sha256sum "$recipe" | cut --characters=1-12)"
     if ! docker image inspect "$image" > /dev/null 2>&1; then
         echo "Preparing a container with a compiler. This is needed once."
         docker build --target tools --tag "$image" --file "$recipe" packaging/fedora
     fi
-    if [[ "$profile" == debug ]]; then
-        mode=() ui=(--debug)
+    if [[ "$profile" == release ]]; then
+        mode=(--release) ui=()
     fi
     if [[ -t 0 && -t 1 ]]; then
         terminal=(--interactive --tty)
@@ -79,7 +80,7 @@ compile() {
     # Docker would make missing folders itself, and they would belong to root.
     mkdir --parents "$HOME/.cargo/registry"
     touch target/run/started
-    # The folder has the same name in there, because the quick kind of app looks for its interface in it.
+    # The folder has the same name in there, because the usual kind of app looks for its interface in it.
     docker run --rm --init "${terminal[@]}" --user "$(id --user):$(id --group)" --security-opt label=disable \
         --volume "$here:$here" --volume "$HOME/.cargo/registry:/cargo/registry" --workdir "$here" \
         --env HOME=/tmp --env CARGO_HOME=/cargo --env CARGO_TARGET_DIR="$here/target/fedora" \

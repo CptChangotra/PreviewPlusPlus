@@ -105,6 +105,11 @@ debug = "line-tables-only"
 [profile.dev.package.latex]
 opt-level = 2
 
+# Libraries are compiled once and then left alone, so they can afford full optimisation. Without it, a
+# window waits twelve seconds for its interface, and packing that after each change takes twice as long.
+[profile.dev.package."*"]
+opt-level = 3
+
 [profile.release]
 lto = "thin"
 strip = true
@@ -114,6 +119,9 @@ strip = true
 inherits = "dev"
 opt-level = 1
 debug = false
+
+[profile.wasm-dev.package."*"]
+opt-level = 1
 
 # WebAssembly is downloaded by the browser, so size matters more than speed.
 [profile.wasm-release]
