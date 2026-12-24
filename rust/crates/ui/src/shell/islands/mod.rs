@@ -19,13 +19,9 @@ use resizer::Resizer;
 
 #[component]
 pub fn LeftIsland() -> impl IntoView {
-    let app = use_app();
     view! {
         <Island side=Side::Left label="Folder Pane">
             <header class="island-header">
-                <Show when=move || app.is_island_in_layout(Side::Left)>
-                    <WindowButtons />
-                </Show>
                 <MainMenu />
                 <WorkspacePill compact=true />
                 <span class="space"></span>
@@ -48,6 +44,7 @@ pub fn RightIsland() -> impl IntoView {
             <header class="island-header">
                 <h2 class="island-title">{title}</h2>
                 <CommandButton command=Command::ToggleRightIsland glyph=Glyph::SidebarRight title=button />
+                <WindowButtons />
             </header>
             <Show when=move || has_terminal.get() fallback=|| view! { <Tools /> }>
                 <TerminalPanel />

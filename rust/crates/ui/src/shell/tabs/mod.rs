@@ -48,7 +48,6 @@ pub fn TabBar() -> impl IntoView {
         <div class="tab-bar">
             <Show when=move || !is_left_open.get()>
                 <div class="tab-bar-start">
-                    <WindowButtons />
                     <MainMenu />
                     <CommandButton command=Command::ToggleLeftIsland glyph=Glyph::Sidebar title="Show Folder Pane" />
                     <WorkspacePill />
@@ -76,6 +75,7 @@ pub fn TabBar() -> impl IntoView {
                 </Show>
                 <Show when=move || !is_right_open.get()>
                     <CommandButton command=Command::ToggleRightIsland glyph=Glyph::SidebarRight title="Show Right Island" />
+                    <WindowButtons />
                 </Show>
             </div>
             <StripMenu at=menu />

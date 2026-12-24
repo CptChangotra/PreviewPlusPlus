@@ -65,6 +65,34 @@ pub fn watch_drags(page: &WebView, carried: impl Fn(Vec<PathBuf>) + 'static) {
 #[cfg(not(target_os = "linux"))]
 pub fn watch_drags(_: &WebView, _: impl Fn(Vec<PathBuf>) + 'static) {}
 
+/// Tells the page that the button of the mouse is up again. The system keeps the pointer to itself while
+/// it moves a window, so the page would hold on to the button and overlook the next press.
+#[cfg(target_os = "linux")]
+pub fn let_go(page: &WebView) {
+    use gtk::{gdk, glib::translate::*, prelude::*};
+    use wry::WebViewExtUnix;
+    let view = page.webview();
+    let pointer = view.display().default_seat().and_then(|seat| seat.pointer());
+    let (Some(window), Some(pointer)) = (view.window(), pointer) else { return };
+    let (_, x, y, _) = window.device_position_double(&pointer);
+    let (_, left, top) = window.origin();
+    let mut event = gdk::Event::new(gdk::EventType::ButtonRelease);
+    event.set_device(Some(&pointer));
+    if let Some(release) = event.downcast_mut::<gdk::EventButton>() {
+        let release = release.as_mut();
+        // The event frees the window it is given.
+        release.window = window.to_glib_full();
+        release.button = gdk::ffi::GDK_BUTTON_PRIMARY as u32;
+        release.state = gdk::ffi::GDK_BUTTON1_MASK;
+        (release.x, release.y) = (x, y);
+        (release.x_root, release.y_root) = (x + f64::from(left), y + f64::from(top));
+    }
+    view.event(&event);
+}
+
+#[cfg(not(target_os = "linux"))]
+pub fn let_go(_: &WebView) {}
+
 /// Only websites and mail. A document must not be able to start programs through other schemes.
 fn open_in_browser(address: &str) {
     if ["https://", "http://", "mailto:"].iter().any(|scheme| address.starts_with(scheme)) {

@@ -65,14 +65,17 @@ impl View {
         page::watch_drags(&page, move |paths| drop(drags.send_event(Request::Carried(id, paths))));
         let changes = proxy.clone();
         frame::dress(&window, move |shown| drop(changes.send_event(Request::Shown(id, shown))));
-        let shown = Shown { is_full: size.is_full_screen, is_maximized: size.is_maximized, is_behind: false };
+        let shown = Shown { is_full: size.is_full_screen, is_maximized: size.is_maximized, ..Shown::default() };
         Ok(Self { id, window, page, shown, asked: None, is_ready: false })
     }
 
     /// Does what the page wants, except for what the other windows have to do with.
     pub fn follow(&mut self, wish: Wish) {
         match wish {
-            Wish::Drag => drop(self.window.drag_window()),
+            Wish::Drag => {
+                let _ = self.window.drag_window();
+                page::let_go(&self.page);
+            }
             Wish::Minimize => self.window.set_minimized(true),
             Wish::Maximize => self.window.set_maximized(!self.window.is_maximized()),
             Wish::FullScreen => {

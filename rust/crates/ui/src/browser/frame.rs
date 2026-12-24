@@ -10,6 +10,9 @@ use wasm_bindgen_futures::JsFuture;
 pub struct Frame {
     pub is_full: bool,
     pub is_maximized: bool,
+    /// It fills a half or a corner of the screen.
+    #[serde(default)]
+    pub is_tiled: bool,
     /// Another window has the keyboard.
     #[serde(default)]
     pub is_behind: bool,

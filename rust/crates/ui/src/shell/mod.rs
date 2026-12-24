@@ -54,7 +54,7 @@ pub fn Root() -> impl IntoView {
             let _ = root.set_attribute("data-theme", if app.is_dark.get() { "dark" } else { "light" });
             let _ = root.set_attribute("style", &format!("--workspace: {}", color()));
             // Corners like those of other windows, unless the window reaches the edges of the screen.
-            let _ = root.toggle_attribute_with_force("data-rounded", app.draws_frame() && !app.is_maximized());
+            let _ = root.toggle_attribute_with_force("data-rounded", app.draws_frame() && !app.is_at_edge());
         }
     });
     Effect::new(move || {

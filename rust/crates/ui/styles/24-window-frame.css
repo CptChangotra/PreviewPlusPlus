@@ -1,59 +1,74 @@
 /* A window without a frame from the system, and one that fills the screen.
    Swift: WindowChromeConfigurator.swift, WorkspaceWindowView+FullScreen.swift. */
 
-/* The page is all there is to see of the window, so its corners are the window's. */
+/* The page is all there is to see of the window, so its corners are the window's. With no picture of
+   its own, the root would take the background from the body and fill the corners with it. */
+:root[data-rounded] {
+  background-image: linear-gradient(transparent, transparent);
+}
+
 :root[data-rounded] body {
   overflow: hidden;
   border-radius: 14px;
 }
 
+/* Like those of other windows on GNOME. */
 .window-buttons {
   display: flex;
   flex: none;
   gap: 8px;
-  padding: 0 6px 0 8px;
+  padding-inline-start: 4px;
 }
 
 .window-buttons button {
+  position: relative;
   display: grid;
-  width: 12px;
-  height: 12px;
+  width: 24px;
+  height: 24px;
   padding: 0;
   place-items: center;
-  border: 0.5px solid rgb(0 0 0 / 14%);
   border-radius: 50%;
+  background: color-mix(in srgb, currentcolor 10%, transparent);
+  color: var(--ink);
 }
 
-.window-buttons .close {
-  background: rgb(255 95 87);
+.window-buttons button:hover {
+  background: color-mix(in srgb, currentcolor 17%, transparent);
 }
 
-.window-buttons .minimize {
-  background: rgb(254 188 46);
+.window-buttons button:active {
+  background: color-mix(in srgb, currentcolor 30%, transparent);
 }
 
-.window-buttons .zoom {
-  background: rgb(40 200 64);
+/* No gap between them that would do nothing. */
+.window-buttons button::after {
+  position: absolute;
+  inset: -5px -4px;
+  content: "";
 }
 
-.window-buttons.unfocused:not(:hover) button {
-  background: var(--faint);
+.window-buttons.unfocused:not(:hover) {
+  opacity: 0.5;
 }
 
-/* The signs show up together, for as long as the pointer is near. */
 .window-buttons svg {
-  width: 11px;
-  height: 11px;
+  width: 16px;
+  height: 16px;
   fill: none;
-  stroke: rgb(0 0 0 / 60%);
+  stroke: currentcolor;
   stroke-linecap: round;
   stroke-linejoin: round;
-  stroke-width: 1.2;
-  opacity: 0;
+  stroke-width: 1.6;
 }
 
-.window-buttons:is(:hover, :focus-within) svg {
-  opacity: 1;
+/* There is always something left to move the window by, however many tabs there are. */
+.tab-bar-end .space {
+  min-width: 40px;
+}
+
+/* The island that waits at this edge must not cover the buttons when the pointer goes to them. */
+.edge.right:not(:has(.island)) {
+  top: calc(var(--gap) + var(--header));
 }
 
 .new-group {

@@ -1,5 +1,5 @@
-//! A window whose frame is drawn by its page, which has the buttons and the title bar of the
-//! macOS app. The page says what the pointer does there, and hears how the window is shown.
+//! A window whose frame is drawn by its page, which has the buttons and works like a title bar at its
+//! upper edge. The page says what the pointer does there, and hears how the window is shown.
 
 use super::{memory::Size, page, printer::Order};
 use serde::Serialize;
@@ -43,6 +43,8 @@ impl Wish {
 pub struct Shown {
     pub is_full: bool,
     pub is_maximized: bool,
+    /// It fills a half or a corner of the screen.
+    pub is_tiled: bool,
     /// Another window has the keyboard.
     pub is_behind: bool,
 }
@@ -72,9 +74,10 @@ pub fn dress(window: &Window, changed: impl Fn(Shown) + 'static) {
     use gtk::{gdk::WindowState, prelude::*};
     use tao::platform::unix::WindowExtUnix;
 
+    // The page has corners of 14 pixels. In points they grow with the size of text on the desktop, as the page does.
     const LOOK: &str = "
         window.csd, window.solid-csd { background: none; }
-        window.csd > decoration { border-radius: 14px; }
+        window.csd > decoration { border-radius: 10.5pt; }
         window.maximized > decoration, window.fullscreen > decoration, window.tiled > decoration { border-radius: 0; }
     ";
     let window = window.gtk_window();
@@ -89,7 +92,8 @@ pub fn dress(window: &Window, changed: impl Fn(Shown) + 'static) {
         let state = event.new_window_state();
         changed(Shown {
             is_full: state.contains(WindowState::FULLSCREEN),
-            is_maximized: state.intersects(WindowState::MAXIMIZED | WindowState::TILED),
+            is_maximized: state.contains(WindowState::MAXIMIZED),
+            is_tiled: state.contains(WindowState::TILED),
             is_behind: !window.is_active(),
         });
         gtk::glib::Propagation::Proceed

@@ -117,7 +117,10 @@ Everywhere:
 - On a phone, in the browser version, the islands lie on top of the document for want of room.
 - Split views stop where a pane would get too narrow, and say so.
 - In full screen the bar opens at the very top, because there is no menu bar above it.
-- A green button and F11 mean full screen, a double click on the bar fills the screen.
+- The window has the buttons of other windows on GNOME, on the right: minimize, maximize and close. Full
+  screen is F11 and in the View menu.
+- The window can be moved by every empty spot at its upper edge, and some of it stays empty however many
+  tabs there are. A double click there maximizes it.
 - The search on the whole computer looks at documents, desktop and downloads first, then at the rest of
   the home folder, four folders deep. In a container it stays in the documents.
 

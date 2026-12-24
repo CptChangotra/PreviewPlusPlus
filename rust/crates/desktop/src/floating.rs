@@ -64,7 +64,7 @@ pub fn run() -> anyhow::Result<()> {
             let proxy = events.create_proxy();
             move |message| drop(understand(message.body()).map(|request| proxy.send_event(request)))
         });
-    let _page = page::put(page, &window)?;
+    let page = page::put(page, &window)?;
     window.set_visible(true);
 
     let proxy = events.create_proxy();
@@ -75,8 +75,14 @@ pub fn run() -> anyhow::Result<()> {
     events.run(move |event, _, flow| {
         *flow = ControlFlow::Wait;
         match event {
-            Event::UserEvent(Request::Drag) => drop(window.drag_window()),
-            Event::UserEvent(Request::Resize(edge)) => drop(window.drag_resize_window(edge)),
+            Event::UserEvent(Request::Drag) => {
+                let _ = window.drag_window();
+                page::let_go(&page);
+            }
+            Event::UserEvent(Request::Resize(edge)) => {
+                let _ = window.drag_resize_window(edge);
+                page::let_go(&page);
+            }
             Event::UserEvent(Request::Close) | Event::WindowEvent { event: WindowEvent::CloseRequested, .. } => {
                 *flow = ControlFlow::Exit;
             }

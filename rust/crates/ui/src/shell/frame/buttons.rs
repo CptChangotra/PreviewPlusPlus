@@ -1,27 +1,33 @@
-//! The three buttons in the upper left corner, where the macOS app has them.
+//! The three buttons in the upper right corner, where windows have them on Fedora. The macOS app has
+//! its coloured ones on the left.
 
-use crate::{browser, commands::Command, state::use_app};
+use crate::{browser, state::use_app};
 use leptos::prelude::*;
+
+const MINIMIZE: &str = "M4.500 11.500h7";
+const MAXIMIZE: &str = "M4.500 4.500h7v7h-7z";
+const RESTORE: &str = "M3.750 6.250h6v6h-6zM6.500 3.750h5.750v5.750";
+const CLOSE: &str = "M4.500 4.500l7 7M11.500 4.500l-7 7";
 
 /// Nothing in a browser and in full screen, where the window has no frame to begin with.
 #[component]
 pub fn WindowButtons() -> impl IntoView {
     let app = use_app();
     let shown = Memo::new(move |_| app.draws_frame());
-    let button = move |name: &'static str, title: &'static str, sign: &'static str, wish: &'static str| {
+    let size = Signal::derive(move || if app.is_maximized() { ("Restore", RESTORE) } else { ("Maximize", MAXIMIZE) });
+    let button = move |title: Signal<&'static str>, sign: Signal<&'static str>, wish: &'static str| {
         view! {
-            <button type="button" class=name title=title aria-label=title on:click=move |_| { browser::tell_window(wish); }>
-                <svg viewBox="0 0 12 12" aria-hidden="true"><path d=sign /></svg>
+            <button type="button" title=title aria-label=title on:click=move |_| { browser::tell_window(wish); }>
+                <svg viewBox="0 0 16 16" aria-hidden="true"><path d=sign /></svg>
             </button>
         }
     };
-    let full_title = move || Command::ToggleFullScreen.title();
     view! {
         <Show when=move || shown.get()>
             <div class="window-buttons" class:unfocused=move || app.is_behind() role="group" aria-label="Window">
-                {button("close", "Close", "M3.700 3.700l4.600 4.600M8.300 3.700l-4.600 4.600", "close")}
-                {button("minimize", "Minimize", "M3 6h6", "minimize")}
-                {button("zoom", full_title(), "M3.500 6.700v1.800h1.800M8.500 5.300v-1.800h-1.800M3.700 8.300l1.700-1.700M8.300 3.700l-1.700 1.700", "fullscreen")}
+                {button("Minimize".into(), MINIMIZE.into(), "minimize")}
+                {button(Signal::derive(move || size.get().0), Signal::derive(move || size.get().1), "maximize")}
+                {button("Close".into(), CLOSE.into(), "close")}
             </div>
         </Show>
     }

@@ -6,6 +6,9 @@ use leptos::{ev, prelude::*};
 
 /// The parts of the window that work like a title bar.
 const BARS: &str = ".island-header, .tab-bar";
+/// How far the window reaches beyond them, as `--gap` says, and their outline. On a maximized window,
+/// this is where the pointer stops at the top of the screen.
+const GAP: i32 = 7;
 /// A click that shakes a little is still a click.
 const SLACK: i32 = 4;
 
@@ -14,7 +17,8 @@ pub fn use_handle() {
     let app = use_app();
     let start = StoredValue::new(None::<(i32, i32)>);
     let is_on_bar = move |event: &web_sys::MouseEvent| {
-        let is_bar = browser::closest(event.target(), BARS).is_some();
+        let parts = if event.client_y() < GAP { ".window" } else { BARS };
+        let is_bar = browser::closest(event.target(), parts).is_some();
         untrack(|| app.draws_frame()) && event.button() == 0 && is_bar && !browser::is_on_control(event)
     };
     let pressed = window_event_listener(ev::pointerdown, move |event| {

@@ -19,6 +19,12 @@ impl App {
         self.frame.get().is_maximized
     }
 
+    /// Whether the window lies at an edge of the screen, where it has no round corners.
+    pub fn is_at_edge(self) -> bool {
+        let frame = self.frame.get();
+        frame.is_maximized || frame.is_tiled
+    }
+
     /// Whether another window has the keyboard. The page cannot tell by itself, because it also loses
     /// the keyboard to the chapter of a book.
     pub fn is_behind(self) -> bool {
