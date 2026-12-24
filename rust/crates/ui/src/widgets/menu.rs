@@ -1,6 +1,6 @@
 //! Lists of actions.
 
-use super::{Glyph, Icon, Popup, PopupAt, submenu::provide_submenus};
+use super::{Glyph, Icon, Popup, PopupAt, submenu::Entries};
 use leptos::prelude::*;
 
 /// A popup with a list of actions.
@@ -12,15 +12,11 @@ pub fn Menu(
     above: bool,
     children: ChildrenFn,
 ) -> impl IntoView {
-    let children = StoredValue::new(children);
-    // Runs each time the menu opens, so all submenus are closed then.
-    let entries = move || {
-        provide_submenus();
-        children.with_value(|children| children())
-    };
     view! {
         <Popup at above class="menu">
-            <div role="menu" on:click=move |_| at.set(None)>{entries()}</div>
+            <div role="menu" on:click=move |_| at.set(None)>
+                <Entries children=children.clone() />
+            </div>
         </Popup>
     }
 }
