@@ -744,28 +744,7 @@ public final class ImageObjectController {
         document: PDFDocument,
         displayBox: PDFDisplayBox = .cropBox
     ) -> Bool {
-        guard phase != .committing, activeSession == nil,
-              !document.isEncrypted, !document.isLocked, document.allowsCommenting,
-              let page = annotation.page, page.document === document else {
-            return false
-        }
-        let pageIndex = document.index(for: page)
-        guard pageIndex != NSNotFound,
-              let draft = PDFImageStampStore.draft(from: annotation, on: page, pageIndex: pageIndex) else {
-            return false
-        }
-        select(annotation, in: tabID)
-        activeSession = ActiveSession(
-            tabID: tabID,
-            sourcePage: page,
-            page: page,
-            annotation: annotation,
-            draft: draft,
-            initial: draft,
-            displayBox: displayBox
-        )
-        phase = .transforming(kind)
-        return true
+        begin(.transforming(kind), annotation: annotation, tabID: tabID, document: document, displayBox: displayBox)
     }
 
     @discardableResult
@@ -774,6 +753,16 @@ public final class ImageObjectController {
         tabID: UUID,
         document: PDFDocument,
         displayBox: PDFDisplayBox = .cropBox
+    ) -> Bool {
+        begin(.cropping, annotation: annotation, tabID: tabID, document: document, displayBox: displayBox)
+    }
+
+    private func begin(
+        _ next: Phase,
+        annotation: PDFAnnotation,
+        tabID: UUID,
+        document: PDFDocument,
+        displayBox: PDFDisplayBox
     ) -> Bool {
         guard phase != .committing, activeSession == nil,
               !document.isEncrypted, !document.isLocked, document.allowsCommenting,
@@ -795,7 +784,7 @@ public final class ImageObjectController {
             initial: draft,
             displayBox: displayBox
         )
-        phase = .cropping
+        phase = next
         return true
     }
 

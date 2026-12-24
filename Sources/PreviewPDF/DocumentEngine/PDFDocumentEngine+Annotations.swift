@@ -180,39 +180,9 @@ extension PDFDocumentEngine {
         guard let page = document.page(at: pageIndex) else {
             throw PDFEngineError.invalidPageIndex(pageIndex)
         }
-        guard points.count >= 2 else {
+        guard let annotation = PDFInkEraser.makeInkAnnotation(from: points, color: color, lineWidth: lineWidth) else {
             throw PDFEngineError.failedToRenderPage
         }
-
-        var minX = points[0].x, maxX = points[0].x
-        var minY = points[0].y, maxY = points[0].y
-        for p in points {
-            minX = min(minX, p.x)
-            maxX = max(maxX, p.x)
-            minY = min(minY, p.y)
-            maxY = max(maxY, p.y)
-        }
-        let padding = lineWidth * 2
-        let bounds = CGRect(
-            x: minX - padding,
-            y: minY - padding,
-            width: max(4, (maxX - minX) + padding * 2),
-            height: max(4, (maxY - minY) + padding * 2)
-        )
-
-        let path = NSBezierPath()
-        path.move(to: CGPoint(x: points[0].x - bounds.minX, y: points[0].y - bounds.minY))
-        for p in points.dropFirst() {
-            path.line(to: CGPoint(x: p.x - bounds.minX, y: p.y - bounds.minY))
-        }
-
-        let border = PDFBorder()
-        border.lineWidth = lineWidth
-
-        let annotation = PDFAnnotation(bounds: bounds, forType: .ink, withProperties: nil)
-        annotation.color = color
-        annotation.border = border
-        annotation.add(path)
         page.addAnnotation(annotation)
         return annotation
     }
@@ -239,26 +209,9 @@ extension PDFDocumentEngine {
         return annotation
     }
 
-    public func inkAnnotation(at point: CGPoint, on page: PDFPage) -> PDFAnnotation? {
-        page.annotations.reversed().first { annotation in
-            guard annotation.type == "Ink", annotation.bounds.contains(point) else { return false }
-            let local = CGPoint(x: point.x - annotation.bounds.minX, y: point.y - annotation.bounds.minY)
-            let hitWidth = max(8, (annotation.border?.lineWidth ?? 1) + 4)
-            return annotation.paths?.contains {
-                $0.cgPath.copy(strokingWithWidth: hitWidth, lineCap: .round, lineJoin: .round, miterLimit: 2)
-                    .contains(local)
-            } == true
-        }
-    }
-
     public static let movableAnnotationTypes: Set<String> = [
         "Text", "FreeText", "Stamp", "Ink", "Square", "Circle", "Line"
     ]
-
-    public static func isMovableAnnotation(_ annotation: PDFAnnotation) -> Bool {
-        guard let type = annotation.type else { return false }
-        return movableAnnotationTypes.contains(type)
-    }
 
     /// Finds the topmost movable annotation (sticky note, text box, stamp, ink, or shape) at `point`.
     public static func movableAnnotation(at point: CGPoint, on page: PDFPage) -> PDFAnnotation? {

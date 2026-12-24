@@ -102,15 +102,6 @@ public final class WorkspaceSessionController {
     var rightInspectorOverlay: SideIslandOverlay = .hidden
     public var permissionDeniedFolderURL: URL?
     @ObservationIgnored let titleBarRegionsBox = TitleBarRegionsBox()
-    var titleBarHitRegions: [TitleBarHitRegion] {
-        get { titleBarRegionsBox.allRegions }
-        set {
-            titleBarRegionsBox.regionsByID.removeAll()
-            for region in newValue {
-                titleBarRegionsBox.regionsByID[UUID()] = region
-            }
-        }
-    }
 
     public var isNewGroupSheetPresented = false
     public var isMarkdownPrintSheetPresented = false
@@ -161,8 +152,12 @@ public final class WorkspaceSessionController {
     public var epubAnnotationsByTab: [UUID: [EPUBAnnotation]] = [:]
     @ObservationIgnored var epubSelectionStates: [UUID: Bool] = [:]
     @ObservationIgnored var epubSelectedTexts: [UUID: String] = [:]
+    @ObservationIgnored var epubSelectionReaders: [UUID: EPUBSelectionReader] = [:]
     public var epubApplyAnnotationRequest: EPUBAnnotationApplyRequest?
     public var epubRevealAnnotationRequest: EPUBAnnotationRevealRequest?
+    var epubSpotRequests: [UUID: EPUBSpotRequest] = [:]
+    /// Tabs showing a page of the book that is in no chapter, such as its notes.
+    var epubTabsOutsideChapters: Set<UUID> = []
     public var pdfRevisions: [UUID: Int] = [:]
     public internal(set) var pdfRedactions: [UUID: [PDFRedaction]] = [:]
     public internal(set) var isExportingRedactedCopy = false
@@ -306,7 +301,7 @@ public final class WorkspaceSessionController {
         didSet { findMatchIndex = 0 }
     }
     public var isFindPresented = false {
-        didSet { if !isFindPresented { pdfSearchResult = nil; vimSearch = nil } }
+        didSet { if !isFindPresented { pdfSearchResult = nil; epubFindResult = nil; vimSearch = nil } }
     }
     /// The find bar was opened with Vim's `/` or `?`, so matches count from the cursor and Enter returns to the text.
     var vimSearch: VimSearch?
@@ -315,6 +310,7 @@ public final class WorkspaceSessionController {
     public var findMatchIndex = 0
 
     var epubSearchReveals: [UUID: EPUBTextRevealRequest] = [:]
+    var epubFindResult: (scan: EPUBFindScan, matches: [EPUBFindMatch])?
     var isWorkspaceContentSearchPresented = false
 
     public init(

@@ -1,4 +1,5 @@
 import Foundation
+import PreviewCore
 
 public struct EPUBTextRevealRequest: Equatable, Sendable {
     public let text: String
@@ -10,9 +11,34 @@ public struct EPUBTextRevealRequest: Equatable, Sendable {
     }
 }
 
+/// One hit of a find in the open book: the chapter it is in, and what the reader selects there.
+public struct EPUBFindMatch: Equatable, Sendable {
+    public let chapter: Int
+    public let request: EPUBTextRevealRequest
+
+    public init(chapter: Int, request: EPUBTextRevealRequest) {
+        self.chapter = chapter
+        self.request = request
+    }
+}
+
 public enum EPUBChapterText {
     public static func read(from url: URL) throws -> String {
         try read(from: Data(contentsOf: url))
+    }
+
+    /// Every match in the book, in reading order. Reads the chapter files, so call it off the main thread.
+    /// An unreadable chapter is skipped; cancelling returns what was found so far.
+    public static func matches(of pattern: DocumentSearchPattern, inChapters chapterURLs: [URL], limit: Int = 10_000) -> [EPUBFindMatch] {
+        var found: [EPUBFindMatch] = []
+        for (index, url) in chapterURLs.enumerated() {
+            guard !Task.isCancelled, found.count < limit else { break }
+            guard let text = try? read(from: url) else { continue }
+            for range in pattern.ranges(in: text, limit: limit - found.count) {
+                found.append(EPUBFindMatch(chapter: index, request: revealRequest(for: range, in: text)))
+            }
+        }
+        return found
     }
 
     static func read(from data: Data) throws -> String {

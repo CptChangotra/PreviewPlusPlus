@@ -1,6 +1,7 @@
 import AppKit
 import PDFKit
 import PreviewCore
+import PreviewEPUB
 import PreviewPDF
 
 /// Indexes are zero-based in the readers and one-based in a pasted citation.
@@ -76,9 +77,19 @@ struct CitationSource {
 extension WorkspaceSessionController {
     var citationRoot: URL? { activeGroup == nil ? workspace.rootURL : nil }
 
-    func copyMarkdown(_ markdown: String) {
+    var canCopyWithSource: Bool {
+        // With a picture in front, its selection is the one the reader sees, and the command would copy the tab's.
+        guard !isWorkspaceContentSearchPresented, coordinator.keyPictureID == nil else { return false }
+        return switch activeTab?.kind {
+        case .pdf: activePDFSelection != nil && activePDFDocument()?.doc.allowsCopying == true
+        // EPUB selections are not observed, so the command stays on and says when nothing is selected.
+        case .epub: true
+        default: false
+        }
+    }
+
+    func copyMarkdown(_ markdown: String, to pasteboard: NSPasteboard = .general) {
         guard !markdown.isEmpty else { return }
-        let pasteboard = NSPasteboard.general
         pasteboard.clearContents()
         if pasteboard.setString(markdown, forType: .string) {
             showStatus("Copied as Markdown")
@@ -96,5 +107,33 @@ extension WorkspaceSessionController {
 
     func copyPDFSelection(_ selection: PDFSelection, in tab: TabState) {
         if let markdown = selectionMarkdown(selection, in: tab) { copyMarkdown(markdown) }
+    }
+
+    func epubSelectionReader(for tabID: UUID) -> EPUBSelectionReader {
+        if let reader = epubSelectionReaders[tabID] { return reader }
+        let reader = EPUBSelectionReader()
+        epubSelectionReaders[tabID] = reader
+        return reader
+    }
+
+    func clearEPUBSelection(for tabID: UUID) {
+        epubSelectionStates.removeValue(forKey: tabID)
+        epubSelectedTexts.removeValue(forKey: tabID)
+    }
+
+    /// The clipboard is a parameter so tests never touch the real one.
+    func copyEPUBSelection(in tab: TabState, pasteboard: NSPasteboard = .general) async {
+        guard tab.kind == .epub else { return }
+        let chapter = epubChapterIndices[tab.id, default: 0]
+        let selection = await epubSelectionReader(for: tab.id).read()
+        // The tab, its file or its chapter may have changed while the page answered.
+        guard let current = activeTab, current.id == tab.id, current.filePath == tab.filePath,
+              epubChapterIndices[tab.id, default: 0] == chapter else { return }
+        guard let selection, let document = epubDocuments[tab.id] else {
+            showStatus("Select text to copy it with its source")
+            return
+        }
+        let location = document.chapterIndex(at: selection.pageURL, current: chapter).map(SourceLocation.chapter) ?? .file
+        copyMarkdown(location.markdown(selection.text, file: tab.fileURL, root: citationRoot), to: pasteboard)
     }
 }

@@ -28,15 +28,6 @@ extension WorkspaceSessionController {
         openMarkdownLink(MarkdownRenderedLinkClick(target: target, isWikilink: true, openInNewTab: false), from: tab)
     }
 
-    public func resolveMarkdownImageURL(destination: String, isWikilink: Bool, for tabID: UUID) -> URL? {
-        guard let tab = tabs.first(where: { $0.id == tabID }),
-              isTabInsideWorkspace(tab),
-              let index = activeLinkIndex else {
-            return nil
-        }
-        return index.resolveImageURL(destination: destination, isWikilink: isWikilink, from: tab.fileURL)
-    }
-
     public func makeMarkdownImageResolver(for tabID: UUID) -> (@Sendable (String, Bool) -> URL?)? {
         guard let tab = tabs.first(where: { $0.id == tabID }) else {
             return nil

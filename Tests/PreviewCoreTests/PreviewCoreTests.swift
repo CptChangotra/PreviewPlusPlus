@@ -594,7 +594,7 @@ final class PreviewCoreTests: XCTestCase {
         }
 
         let fs = FileSystemService()
-        let results = fs.searchPDFAndMarkdownFiles(query: "", in: [root], limit: 20, maxDepth: 4)
+        let results = fs.searchFiles(query: "", in: [root], kinds: [.pdf, .markdown], limit: 20, maxDepth: 4)
         let names = Set(results.map(\.fileName))
 
         XCTAssertTrue(names.contains("notes.md"))

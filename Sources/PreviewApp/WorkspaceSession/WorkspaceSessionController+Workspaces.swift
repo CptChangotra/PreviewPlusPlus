@@ -127,6 +127,7 @@ extension WorkspaceSessionController {
         epubLoadTasks.removeAll()
         cleanPDFSnapshots.removeAll()
         pdfSearchResult = nil
+        epubFindResult = nil
         pdfOCRRevisions.removeAll()
         pdfRevisions.removeAll()
         pdfAnnotationRevisions.removeAll()
@@ -144,6 +145,7 @@ extension WorkspaceSessionController {
         epubAnnotationsByTab.removeAll()
         epubSelectionStates.removeAll()
         epubSelectedTexts.removeAll()
+        epubSelectionReaders.removeAll()
         epubLiveCFIs.removeAll()
         epubLiveScrollOffsets.removeAll()
         epubLiveScrollRatios.removeAll()

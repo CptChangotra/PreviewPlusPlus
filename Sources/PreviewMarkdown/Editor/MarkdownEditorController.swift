@@ -206,8 +206,6 @@ public final class MarkdownEditorController: ObservableObject {
     }
 
     public func toggleBold() { applyWrap("**") }
-    public func toggleItalic() { applyWrap("*") }
-    public func toggleInlineCode() { applyWrap("`") }
 
     public func applyArmedFormat(_ format: MarkdownArmedFormat) {
         applyWrap(format.marker, collapseSelectionToEnd: true)

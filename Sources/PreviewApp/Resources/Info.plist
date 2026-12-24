@@ -147,16 +147,6 @@
 				<string>public.data</string>
 			</array>
 		</dict>
-		<dict>
-			<key>UTTypeIdentifier</key>
-			<string>com.previewplusplus.pdf-page-reorder</string>
-			<key>UTTypeDescription</key>
-			<string>Preview++ PDF Page Reorder</string>
-			<key>UTTypeConformsTo</key>
-			<array>
-				<string>public.data</string>
-			</array>
-		</dict>
 	</array>
 	<key>UTImportedTypeDeclarations</key>
 	<array>

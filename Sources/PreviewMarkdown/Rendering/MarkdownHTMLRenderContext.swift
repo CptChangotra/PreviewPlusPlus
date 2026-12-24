@@ -54,4 +54,19 @@ public struct MarkdownHTMLRenderContext: Sendable {
         self.resolveImageURL = resolveImageURL
         self.resolveLinkMeta = resolveLinkMeta
     }
+
+    /// The local file a picture path points at, or nil without a folder to look in or outside the workspace.
+    func localImageFile(_ path: String, isWikilink: Bool, relativeTo baseDirectoryURL: URL?) -> URL? {
+        if let resolveImageURL { return resolveImageURL(path, isWikilink) }
+        guard let baseDirectoryURL else { return nil }
+        let baseDir = baseDirectoryURL.hasDirectoryPath
+            ? baseDirectoryURL
+            : URL(fileURLWithPath: baseDirectoryURL.path, isDirectory: true)
+        let candidate = URL(fileURLWithPath: path.removingPercentEncoding ?? path, relativeTo: baseDir).standardizedFileURL
+        if let workspaceRootURL,
+           !WorkspaceScopeGate.isInsideWorkspace(fileURL: candidate, workspaceRootURL: workspaceRootURL) {
+            return nil
+        }
+        return candidate
+    }
 }

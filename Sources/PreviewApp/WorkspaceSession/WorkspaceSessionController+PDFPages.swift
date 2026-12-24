@@ -119,10 +119,6 @@ extension WorkspaceSessionController {
         }
     }
 
-    public func slideInPDFFromURL(_ sourceURL: URL, at insertionIndex: Int, passwordProvider: ((URL) -> String?)? = nil) {
-        _ = slideInPDFs(from: [sourceURL], at: insertionIndex, passwordProvider: passwordProvider)
-    }
-
     @discardableResult
     public func slideInPDFs(
         from sourceURLs: [URL],

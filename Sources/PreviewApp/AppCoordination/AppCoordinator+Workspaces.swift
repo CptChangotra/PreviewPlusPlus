@@ -106,12 +106,6 @@ extension AppCoordinator {
         return destination
     }
 
-    func notifySessionsFolderTreeChanged() {
-        for session in sessions.values {
-            session.refreshFileTree()
-        }
-    }
-
     func rememberWorkspaceFile(_ file: URL) {
         if usesPersistentAppServices { LocationPermissionPrompter.shared.saveBookmark(for: file) }
     }

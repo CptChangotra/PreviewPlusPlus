@@ -328,154 +328,13 @@ public enum MarkdownHTMLSanitizer {
         detailsCounter: DetailsCounter = DetailsCounter(),
         textEscaper: ((String) -> String)? = nil
     ) -> String {
-        let tokens = tokenize(html)
-        var output = ""
-        output.reserveCapacity(html.utf8.count)
-        var openStack: [OpenElement] = []
-        var forbiddenStack: [(tag: String, depth: Int)] = []
-        var suppressMediaDepth = 0
-
-        func closeTop() {
-            guard let top = openStack.popLast() else { return }
-            if top.droppedTag { return }
-            output.append("</\(top.tag)>")
-            if top.wrappedTable {
-                output.append("</div>")
-            }
-        }
-
-        var idx = 0
-        while idx < tokens.count {
-            let token = tokens[idx]
-            idx += 1
-
-            switch token {
-            case .comment:
-                continue
-
-            case .text(let rawText):
-                if !forbiddenStack.isEmpty || suppressMediaDepth > 0 {
-                    continue
-                }
-                if let textEscaper {
-                    output.append(textEscaper(rawText))
-                } else {
-                    output.append(escapeTextPreservingEntities(rawText))
-                }
-
-            case let .startTag(name, raw, attributes, selfClosing):
-                if !forbiddenStack.isEmpty {
-                    if !selfClosing, let last = forbiddenStack.last, last.tag == name {
-                        forbiddenStack[forbiddenStack.count - 1].depth += 1
-                    }
-                    continue
-                }
-
-                if suppressMediaDepth > 0 {
-                    if !selfClosing && (name == "video" || name == "audio") {
-                        suppressMediaDepth += 1
-                    }
-                    continue
-                }
-
-                if forbiddenVoidTags.contains(name) {
-                    continue
-                }
-                if forbiddenContainerTags.contains(name) {
-                    if !selfClosing {
-                        forbiddenStack.append((name, 1))
-                    }
-                    continue
-                }
-                guard allowedTags.contains(name) else {
-                    output.append(escapeHTML(raw))
-                    continue
-                }
-
-                // Media remote-blocking check (including `<video><source src="https://..."></video>`)
-                if (name == "video" || name == "audio") && !context.loadRemoteImages {
-                    let hasDirectRemote = attributes.first(where: { $0.name == "src" })?.value.map { isRemoteURL($0) } ?? false
-                    let hasRemoteSource = !hasDirectRemote && hasRemoteSourceChild(in: tokens, startingAt: idx, parentTag: name)
-                    if hasDirectRemote || hasRemoteSource {
-                        output.append(remoteContentPlaceholderHTML)
-                        if !selfClosing {
-                            suppressMediaDepth = 1
-                        }
-                        continue
-                    }
-                }
-
-                let sanitized = sanitizeAllowedStartTag(
-                    name: name,
-                    attributes: attributes,
-                    selfClosing: selfClosing,
-                    context: context,
-                    detailsCounter: detailsCounter
-                )
-
-                switch sanitized {
-                case .dropTagKeepChildren:
-                    if !selfClosing && !voidTags.contains(name) {
-                        openStack.append(OpenElement(tag: name, wrappedTable: false, droppedTag: true))
-                    }
-                case .dropElement:
-                    break
-                case .replaceWithHTML(let replacement):
-                    output.append(replacement)
-                case .emit(let startHTML, let wrapTable):
-                    if wrapTable {
-                        output.append("<div class=\"table-scroll\">")
-                    }
-                    output.append(startHTML)
-                    if !selfClosing && !voidTags.contains(name) {
-                        openStack.append(OpenElement(tag: name, wrappedTable: wrapTable, droppedTag: false))
-                    } else if wrapTable {
-                        output.append("</div>")
-                    }
-                }
-
-            case let .endTag(name, raw):
-                if !forbiddenStack.isEmpty {
-                    if let matchIdx = forbiddenStack.lastIndex(where: { $0.tag == name }) {
-                        if forbiddenStack[matchIdx].depth > 1 {
-                            forbiddenStack[matchIdx].depth -= 1
-                        } else {
-                            forbiddenStack.removeSubrange(matchIdx...)
-                        }
-                    }
-                    continue
-                }
-
-                if suppressMediaDepth > 0 {
-                    if name == "video" || name == "audio" {
-                        suppressMediaDepth -= 1
-                    }
-                    continue
-                }
-
-                if forbiddenVoidTags.contains(name) || forbiddenContainerTags.contains(name) {
-                    continue
-                }
-                guard allowedTags.contains(name) else {
-                    output.append(escapeHTML(raw))
-                    continue
-                }
-                if voidTags.contains(name) {
-                    continue
-                }
-                guard let matchIdx = openStack.lastIndex(where: { $0.tag == name }) else {
-                    continue
-                }
-                while openStack.count > matchIdx {
-                    closeTop()
-                }
-            }
-        }
-
-        while !openStack.isEmpty {
-            closeTop()
-        }
-        return output
+        sanitizeInlineHTML(
+            html,
+            context: context,
+            detailsCounter: detailsCounter,
+            protect: { $0 },
+            transformText: textEscaper ?? escapeTextPreservingEntities
+        )
     }
 
     /// Sanitizes an opening container tag (e.g., `<div align="center">` or `<details open>`) and returns its sanitized open/close pair.
@@ -519,6 +378,7 @@ public enum MarkdownHTMLSanitizer {
     ) -> String {
         let tokens = tokenize(text)
         var output = ""
+        output.reserveCapacity(text.utf8.count)
         var openStack: [OpenElement] = []
         var forbiddenStack: [(tag: String, depth: Int)] = []
         var suppressMediaDepth = 0
@@ -977,24 +837,7 @@ public enum MarkdownHTMLSanitizer {
             return .resolved(trimmed, naturalSize: nil)
         }
 
-        let resolvedFile: URL?
-        if let customResolver = context.resolveImageURL {
-            resolvedFile = customResolver(trimmed, false)
-        } else if let baseDirectoryURL = context.baseDirectoryURL {
-            let decoded = trimmed.removingPercentEncoding ?? trimmed
-            let baseDir = baseDirectoryURL.hasDirectoryPath
-                ? baseDirectoryURL
-                : URL(fileURLWithPath: baseDirectoryURL.path, isDirectory: true)
-            let candidate = URL(fileURLWithPath: decoded, relativeTo: baseDir).standardizedFileURL
-            if let wsRoot = context.workspaceRootURL,
-               !WorkspaceScopeGate.isInsideWorkspace(fileURL: candidate, workspaceRootURL: wsRoot) {
-                resolvedFile = nil
-            } else {
-                resolvedFile = candidate
-            }
-        } else {
-            resolvedFile = nil
-        }
+        let resolvedFile = context.localImageFile(trimmed, isWikilink: false, relativeTo: context.baseDirectoryURL)
 
         guard let resolvedFile, FileManager.default.fileExists(atPath: resolvedFile.path) else {
             return .missingLocal

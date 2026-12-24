@@ -94,14 +94,6 @@ final class PDFPagesDragDropTests: XCTestCase {
         XCTAssertEqual(markers(in: doc), ["P-2", "P-3", "P-1", "P-4"])
         env.session.redoActiveDocument()
         XCTAssertEqual(markers(in: doc), ["P-4", "P-2", "P-3", "P-1"])
-
-        // End-to-end provider payload round-trip
-        let provider = PDFPageReorderDrag.provider(for: 0, in: tabID)
-        XCTAssertTrue(provider.hasItemConformingToTypeIdentifier(PDFPageReorderDrag.contentType.identifier))
-        let accepted = PDFPageDropSupport.handlePageReorderDrop(providers: [provider], gapIndex: 4, tabID: tabID, session: env.session)
-        XCTAssertTrue(accepted)
-        RunLoop.main.run(until: Date().addingTimeInterval(0.1))
-        XCTAssertEqual(markers(in: doc), ["P-2", "P-3", "P-1", "P-4"])
     }
 
     func testSlideInAcceptsFinderFileReferenceURLs() throws {

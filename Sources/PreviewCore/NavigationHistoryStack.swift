@@ -1,10 +1,24 @@
 import Foundation
 
+/// Where a reader is within a chapter. A chapter reflows, so it takes more than a scroll offset to find the place again.
+public struct EPUBSpot: Equatable, Sendable {
+    public let cfi: String?
+    public let scrollY: Double?
+    public let scrollRatio: Double?
+
+    public init(cfi: String? = nil, scrollY: Double? = nil, scrollRatio: Double? = nil) {
+        self.cfi = cfi
+        self.scrollY = scrollY
+        self.scrollRatio = scrollRatio
+    }
+}
+
 /// A point within a single tab's in-document navigation history.
 public struct NavigationLocation: Equatable, Sendable {
     public let filePath: String?
     public let pageIndex: Int?
     public let chapterIndex: Int?
+    public let epubSpot: EPUBSpot?
     public let cursorLocation: Int?
     public let headingAnchor: String?
 
@@ -12,12 +26,14 @@ public struct NavigationLocation: Equatable, Sendable {
         filePath: String? = nil,
         pageIndex: Int? = nil,
         chapterIndex: Int? = nil,
+        epubSpot: EPUBSpot? = nil,
         cursorLocation: Int? = nil,
         headingAnchor: String? = nil
     ) {
         self.filePath = filePath
         self.pageIndex = pageIndex
         self.chapterIndex = chapterIndex
+        self.epubSpot = epubSpot
         self.cursorLocation = cursorLocation
         self.headingAnchor = headingAnchor
     }

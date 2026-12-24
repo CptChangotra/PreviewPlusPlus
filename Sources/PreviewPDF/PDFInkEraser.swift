@@ -312,9 +312,12 @@ public enum PDFInkEraser {
         from points: [CGPoint],
         copyingStyleFrom template: PDFAnnotation
     ) -> PDFAnnotation? {
-        guard points.count >= 2 else { return nil }
-        let lineWidth = max(0.5, template.border?.lineWidth ?? 2.0)
+        makeInkAnnotation(from: points, color: template.color, lineWidth: max(0.5, template.border?.lineWidth ?? 2.0))
+    }
 
+    /// Creates an Ink `PDFAnnotation` through `points` (page space), padded so the stroke isn't clipped.
+    public static func makeInkAnnotation(from points: [CGPoint], color: NSColor, lineWidth: CGFloat) -> PDFAnnotation? {
+        guard points.count >= 2 else { return nil }
         var minX = points[0].x, maxX = points[0].x
         var minY = points[0].y, maxY = points[0].y
         for p in points {
@@ -341,7 +344,7 @@ public enum PDFInkEraser {
         border.lineWidth = lineWidth
 
         let annotation = PDFAnnotation(bounds: bounds, forType: .ink, withProperties: nil)
-        annotation.color = template.color
+        annotation.color = color
         annotation.border = border
         annotation.add(path)
         return annotation

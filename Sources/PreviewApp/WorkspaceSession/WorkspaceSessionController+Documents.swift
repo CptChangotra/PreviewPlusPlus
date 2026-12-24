@@ -198,6 +198,7 @@ extension WorkspaceSessionController {
         guard let targetIdx = tabs.firstIndex(where: { $0.id == targetTabID }) else { return }
 
         ensureHistoryInitialized(for: targetTabID)
+        updateEPUBHistorySpot(for: targetTabID)
         var history = tabHistories[targetTabID] ?? NavigationHistoryStack()
         if let outgoing = initialNavigationLocation(for: targetTabID) {
             history.visit(outgoing)
@@ -365,8 +366,11 @@ extension WorkspaceSessionController {
         cleanPDFSnapshots.removeValue(forKey: tabID)
         textBoxController.select(nil, in: tabID)
         if pdfSearchResult?.request.tabID == tabID { pdfSearchResult = nil }
+        if epubFindResult?.scan.tabID == tabID { epubFindResult = nil }
         pdfOCRRevisions.removeValue(forKey: tabID)
         epubSearchReveals.removeValue(forKey: tabID)
+        epubSpotRequests.removeValue(forKey: tabID)
+        epubTabsOutsideChapters.remove(tabID)
         pdfDocuments.removeValue(forKey: tabID)
         newPDFTabIDs.remove(tabID)
         pdfRedactions.removeValue(forKey: tabID)
@@ -378,8 +382,8 @@ extension WorkspaceSessionController {
         epubLiveScrollOffsets.removeValue(forKey: tabID)
         epubLiveScrollRatios.removeValue(forKey: tabID)
         epubAnnotationsByTab.removeValue(forKey: tabID)
-        epubSelectionStates.removeValue(forKey: tabID)
-        epubSelectedTexts.removeValue(forKey: tabID)
+        clearEPUBSelection(for: tabID)
+        epubSelectionReaders.removeValue(forKey: tabID)
         if !preserveHistory {
             tabHistories.removeValue(forKey: tabID)
         }

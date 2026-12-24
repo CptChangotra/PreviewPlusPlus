@@ -7,14 +7,6 @@ import PreviewPDF
 import SwiftUI
 
 extension AppCoordinator {
-    public func toggleAIEnabled() {
-        setAIEnabled(!appSettings.isAIEnabled)
-    }
-
-    public func disableAllAI() {
-        setAIEnabled(false)
-    }
-
     public func setAIEnabled(_ enabled: Bool) {
         appSettings.isAIEnabled = enabled
         aiGatekeeper.setAIEnabled(enabled)

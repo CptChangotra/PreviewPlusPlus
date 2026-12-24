@@ -78,13 +78,18 @@ final class EPUBContentIsolationTests: XCTestCase {
             webView.url?.lastPathComponent == "two.xhtml" && !webView.isLoading
         }
         // Real clicks on a contents entry and on a footnote, as readers use them.
-        for (link, file, fragment) in [("one.xhtml#note", "one.xhtml", "note"), ("#note", "one.xhtml", "note"), ("two.xhtml", "two.xhtml", nil)] {
+        for (link, file) in [("one.xhtml#note", "one.xhtml"), ("#note", "one.xhtml"), ("two.xhtml", "two.xhtml")] {
             _ = try await webView.evaluateJavaScript("""
             { const a = document.createElementNS('http://www.w3.org/1999/xhtml', 'a');
+              addEventListener('hashchange', (event) => { window.followed = new URL(event.newURL).hash; });
               a.setAttribute('href', '\(link)'); document.body.append(a); a.click(); } 0
             """)
             try await waitUntil("Clicking \(link) works") {
-                webView.url?.lastPathComponent == file && webView.url?.fragment == fragment && !webView.isLoading
+                guard webView.url?.lastPathComponent == file, !webView.isLoading else { return false }
+                // The reader takes the spot out of the address once the page is there.
+                guard webView.url?.fragment == nil else { return false }
+                guard link == "#note" else { return true }
+                return (try? await webView.evaluateJavaScript("window.followed") as? String) == link
             }
         }
         for target in [outside.absoluteString, "https://127.0.0.1:9/", "data:text/html,hi"] {

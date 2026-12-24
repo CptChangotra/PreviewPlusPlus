@@ -55,19 +55,6 @@ public struct SplitPaneLayoutCalculator: Sendable {
         return max(1, count)
     }
 
-    public func canFitAdditionalPane(
-        currentPaneCount: Int,
-        availableWidth: CGFloat,
-        minimumPaneWidth: CGFloat = SplitPaneLayoutCalculator.defaultMinimumPaneWidth,
-        dividerWidth: CGFloat = SplitPaneLayoutCalculator.defaultDividerWidth
-    ) -> Bool {
-        currentPaneCount < maxVisiblePanes(
-            for: availableWidth,
-            minimumPaneWidth: minimumPaneWidth,
-            dividerWidth: dividerWidth
-        )
-    }
-
     /// Dynamically selects the panes that fit in `availableWidth`, clamps any narrow panes
     /// to `minimumPaneWidth`, and distributes remaining width according to each pane's weight ratio.
     public func resolveLayout(

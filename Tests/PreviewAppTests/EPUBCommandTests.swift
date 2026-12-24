@@ -212,14 +212,15 @@ final class EPUBCommandTests: XCTestCase {
         XCTAssertNil(session.epubInitialCFI(for: tab.id))
         XCTAssertNil(session.epubBookStates[tab.id]?.cfi)
 
-        // Back navigation via history also clears stale CFI from the previous chapter
+        // Back returns to the place in the chapter it goes to, not the one in the chapter it leaves
         session.stepEPUBChapter(by: -1)
         session.updateEPUBPosition(chapterIndex: 1, cfi: "epubcfi(/4!9:0)", for: tab.id)
         session.stepEPUBChapter(by: 1)
         XCTAssertEqual(session.epubChapterIndices[tab.id], 2)
+        session.updateEPUBPosition(chapterIndex: 2, cfi: "epubcfi(/4!3:0)", for: tab.id)
         XCTAssertTrue(session.navigateBack())
         XCTAssertEqual(session.epubChapterIndices[tab.id], 1)
-        XCTAssertNil(session.epubInitialCFI(for: tab.id))
+        XCTAssertEqual(session.epubInitialCFI(for: tab.id), "epubcfi(/4!9:0)")
     }
 
     @MainActor
@@ -479,5 +480,93 @@ final class EPUBCommandTests: XCTestCase {
         XCTAssertFalse(startupSession.isWorkspaceAutoOpenBooksMode)
         XCTAssertTrue(startupSession.isTemporaryWindow)
         XCTAssertEqual(startupSession.tabs.first?.filePath, epubURL.path)
+    }
+
+    /// Cmd+F in a book did nothing: the find bar was never offered for EPUB.
+    @MainActor
+    func testFindInEPUBSearchesWholeBookFromCurrentChapterAndStepsAcrossChapters() async throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent("epub-find-\(UUID().uuidString)", isDirectory: true)
+        try fm.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: root) }
+        let bodies = ["<p>A fox, and a fox.</p>", "<p>Nothing.</p>", "<p>The last fox.</p>"]
+        let chapters = try bodies.enumerated().map { index, body in
+            let url = root.appendingPathComponent("c\(index).xhtml")
+            try Data(#"<html xmlns="http://www.w3.org/1999/xhtml"><body>\#(body)</body></html>"#.utf8).write(to: url)
+            return EPUBChapter(id: "c\(index)", title: "Chapter \(index + 1)", fileURL: url)
+        }
+        let coordinator = AppCoordinator(store: try WorkspaceStore(inMemory: true))
+        let workspace = try XCTUnwrap(coordinator.workspaces.first)
+        let session = WorkspaceSessionController(workspace: workspace, coordinator: coordinator, isTemporaryWindow: true)
+        let tab = TabState(workspaceID: workspace.id, filePath: root.appendingPathComponent("Book.epub").path)
+        session.tabs = [tab]
+        session.epubDocuments[tab.id] = EPUBDocument(
+            sourceURL: tab.fileURL, title: "Book", author: nil, rootDirectoryURL: root, chapters: chapters
+        )
+        session.selectTab(tab.id)
+        session.setEPUBChapter(1, for: tab.id)
+
+        XCTAssertTrue(DocumentKind.epub.supportsDocumentFind)
+        session.openFind()
+        XCTAssertTrue(session.isFindPresented)
+        XCTAssertNil(session.epubFindScan(for: tab, focused: true), "nothing to search before a query")
+
+        session.findQuery = "fox"
+        let scan = try XCTUnwrap(session.epubFindScan(for: tab, focused: true))
+        XCTAssertNil(session.epubFindScan(for: tab, focused: false), "only the focused pane searches")
+        await session.findInEPUB(scan)
+        XCTAssertEqual(session.findMatchCount, 3)
+        XCTAssertEqual(session.findMatchIndex, 2, "starts from the chapter being read, not the start of the book")
+        XCTAssertEqual(session.epubChapterIndices[tab.id], 2)
+        XCTAssertEqual(session.epubSearchReveals[tab.id], EPUBTextRevealRequest(text: "fox", occurrence: 0))
+
+        session.findNext()
+        session.revealEPUBFindMatch(in: tab.id)
+        XCTAssertEqual(session.findMatchIndex, 0, "wraps around to the start")
+        XCTAssertEqual(session.epubChapterIndices[tab.id], 0)
+        XCTAssertEqual(session.epubSearchReveals[tab.id], EPUBTextRevealRequest(text: "fox", occurrence: 0))
+        session.findNext()
+        session.revealEPUBFindMatch(in: tab.id)
+        XCTAssertEqual(session.epubSearchReveals[tab.id], EPUBTextRevealRequest(text: "fox", occurrence: 1))
+        session.findPrevious()
+        session.findPrevious()
+        session.revealEPUBFindMatch(in: tab.id)
+        XCTAssertEqual(session.epubChapterIndices[tab.id], 2)
+
+        // A new query resets the index before its search is done: the old matches must not move the reader.
+        session.findQuery = "nothing"
+        session.revealEPUBFindMatch(in: tab.id)
+        XCTAssertEqual(session.epubChapterIndices[tab.id], 2)
+        await session.findInEPUB(try XCTUnwrap(session.epubFindScan(for: tab, focused: true)))
+        XCTAssertEqual(session.findMatchCount, 1)
+        XCTAssertEqual(session.epubChapterIndices[tab.id], 1)
+
+        session.closeFind()
+        XCTAssertNil(session.epubFindResult)
+        XCTAssertNil(session.epubFindScan(for: tab, focused: true))
+    }
+
+    /// The reader selects its reveal again on every chapter load, so turning the page must drop it.
+    @MainActor
+    func testChangingChapterDropsStaleSearchReveal() throws {
+        let coordinator = AppCoordinator(store: try WorkspaceStore(inMemory: true))
+        let workspace = try XCTUnwrap(coordinator.workspaces.first)
+        let session = WorkspaceSessionController(workspace: workspace, coordinator: coordinator, isTemporaryWindow: true)
+        let directory = FileManager.default.temporaryDirectory
+        let tab = TabState(workspaceID: workspace.id, filePath: directory.appendingPathComponent("Book.epub").path)
+        session.tabs = [tab]
+        session.epubDocuments[tab.id] = EPUBDocument(
+            sourceURL: tab.fileURL, title: "Book", author: nil, rootDirectoryURL: directory,
+            chapters: (0..<3).map { EPUBChapter(id: "\($0)", title: "Chapter \($0 + 1)", fileURL: tab.fileURL) }
+        )
+        session.selectTab(tab.id)
+        let request = EPUBTextRevealRequest(text: "fox")
+        session.setEPUBChapter(1, for: tab.id)
+        session.epubSearchReveals[tab.id] = request
+
+        session.setEPUBChapter(1, for: tab.id)
+        XCTAssertEqual(session.epubSearchReveals[tab.id], request, "staying on the chapter keeps the match")
+        session.stepEPUBChapter(by: 1)
+        XCTAssertNil(session.epubSearchReveals[tab.id])
     }
 }

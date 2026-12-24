@@ -19,7 +19,7 @@ extension WorkspaceWindowView {
             let isFocusedPane = session.uiState.focusedPaneID == pane.id
 
             FloatingBarsLayout(topInset: toolbarInset) {
-                if isFocusedPane && session.isFindPresented && [.pdf, .markdown, .text, .rtf, .json, .image].contains(tab.kind) {
+                if isFocusedPane && session.isFindPresented && tab.kind.supportsDocumentFind {
                     documentFindBar
                 }
                 let marks = session.pdfRedactions[tab.id] ?? []
@@ -300,6 +300,7 @@ extension WorkspaceWindowView {
                     revealAnnotationRequest: isFocusedPane ? session.epubRevealAnnotationRequest : nil,
                     onDocumentClick: { focusClickedPane(pane.id) },
                     revealRequest: session.epubSearchReveals[tab.id],
+                    spotRequest: session.epubSpotRequests[tab.id],
                     onPositionChanged: { chapterIndex, cfi, scrollY, scrollRatio in
                         session.updateEPUBPosition(
                             chapterIndex: chapterIndex,
@@ -309,12 +310,18 @@ extension WorkspaceWindowView {
                             for: tab.id
                         )
                     },
+                    onJumpWithinChapter: { session.recordEPUBJumpWithinChapter(for: tab.id) },
+                    onOutsideChapters: { session.setEPUBOutsideChapters($0, for: tab.id) },
                     onResetAppearance: {
                         session.resetEPUBAppearance(for: tab.id)
                     },
+                    selectionReader: session.epubSelectionReader(for: tab.id),
                     onSelectionChanged: { hasSelection in
-                        session.epubSelectionStates[tab.id] = hasSelection
-                        if !hasSelection { session.epubSelectedTexts.removeValue(forKey: tab.id) }
+                        if hasSelection {
+                            session.epubSelectionStates[tab.id] = true
+                        } else {
+                            session.clearEPUBSelection(for: tab.id)
+                        }
                     },
                     onSelectedTextChanged: { session.epubSelectedTexts[tab.id] = $0 },
                     onCreateAnnotation: { created in
@@ -327,6 +334,12 @@ extension WorkspaceWindowView {
                         session.deleteEPUBAnnotation(deleted, for: tab.id)
                     }
                 )
+                .task(id: session.epubFindScan(for: tab, focused: isFocusedPane)) {
+                    if let scan = session.epubFindScan(for: tab, focused: isFocusedPane) { await session.findInEPUB(scan) }
+                }
+                .onChange(of: session.findMatchIndex) { _, _ in
+                    if isFocusedPane { session.revealEPUBFindMatch(in: tab.id) }
+                }
                 .id(tab.id)
             } else {
                 ProgressView("Opening EPUB…")
