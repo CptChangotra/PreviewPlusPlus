@@ -7,7 +7,7 @@ use uuid::Uuid;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Start {
-    /// Offers the workspaces, and opens the last one after a few seconds.
+    /// Offers the workspaces, and opens the last one after a few seconds. The settings can switch that off.
     #[default]
     Welcome,
     /// An empty window without a workspace.

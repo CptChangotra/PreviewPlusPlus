@@ -1,6 +1,6 @@
 //! "Workspaces": the list at the left, the chosen one at the right.
 
-use super::workspace::WorkspaceEditor;
+use super::{form::Toggle, workspace::WorkspaceEditor};
 use crate::{
     state::{Overlay, delete_workspace_question, use_app},
     widgets::{Glyph, Icon, IconButton},
@@ -77,6 +77,14 @@ pub fn Workspaces() -> impl IntoView {
                     }
                 }}
             </div>
+        </div>
+        <div class="form-rows">
+            <Toggle
+                label="Offer workspaces when a window opens"
+                note="Without it, new windows and files from other programs open in Solo at once."
+                get=|s| s.offer_workspaces
+                set=|s, on| s.offer_workspaces = on
+            />
         </div>
     }
 }

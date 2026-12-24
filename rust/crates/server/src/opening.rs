@@ -55,7 +55,7 @@ impl App {
             Wish::Files { paths } => {
                 let solo = self.solo(NewSolo { files: paths, ..Default::default() })?;
                 // The files may belong to a workspace, which the user may prefer.
-                let has_choice = !self.homes_of(&solo.files)?.is_empty();
+                let has_choice = self.store.settings()?.offer_workspaces && !self.homes_of(&solo.files)?.is_empty();
                 host.open_window(if has_choice { Start::Choose(solo.id) } else { Start::Place(solo.id) });
             }
             Wish::Folder { path, temporary: true } => {

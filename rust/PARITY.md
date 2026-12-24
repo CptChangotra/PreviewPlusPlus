@@ -158,6 +158,6 @@ Files from elsewhere:
 
 ## Only here
 
-The library of formulas and the checker, text recognition from the menu, updates from inside the app,
-rectangles, ellipses, lines and arrows as tools of their own, the choice between light and dark, and the
-version for the browser.
+The library of formulas and the checker, text recognition from the menu, updates from inside the app, a
+switch in the settings that opens new windows in Solo without the countdown, rectangles, ellipses, lines
+and arrows as tools of their own, the choice between light and dark, and the version for the browser.

@@ -153,7 +153,8 @@ impl App {
             // New users are shown around instead of an empty workspace.
             Start::Tour => self.offer_tour(),
             _ if self.settings.with_untracked(|settings| settings.tour_pending) => self.offer_tour(),
-            _ => self.count_down(),
+            _ if self.settings.with_untracked(|settings| settings.offer_workspaces) => self.count_down(),
+            _ => self.become_solo(),
         }
     }
 

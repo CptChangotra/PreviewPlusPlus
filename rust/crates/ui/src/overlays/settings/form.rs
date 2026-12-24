@@ -27,13 +27,16 @@ pub fn Toggle(
     /// Shown while the mouse rests on it.
     #[prop(optional)]
     hint: &'static str,
+    /// Shown below the label.
+    #[prop(optional)]
+    note: &'static str,
     get: impl Fn(&Settings) -> bool + Send + Sync + 'static,
     set: impl Fn(&mut Settings, bool) + 'static,
 ) -> impl IntoView {
     let app = use_app();
     view! {
         <label class="form-row" title=hint>
-            <span>{label}</span>
+            <span>{label}{(!note.is_empty()).then(|| view! { <small>{note}</small> })}</span>
             <input
                 type="checkbox"
                 class="switch"

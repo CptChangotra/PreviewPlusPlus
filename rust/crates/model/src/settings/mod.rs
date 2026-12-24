@@ -26,6 +26,9 @@ pub struct Settings {
     pub floating: HashMap<DocumentKind, FloatingSize>,
     /// The formats that Quick Open and the search look for.
     pub search_kinds: Vec<DocumentKind>,
+    /// Whether new windows offer the workspaces for a few seconds, and ask where files from other
+    /// programs belong. Otherwise they are Solo windows at once.
+    pub offer_workspaces: bool,
     /// Asks GitHub once a day whether there is a newer version of the app.
     pub check_for_updates: bool,
     pub ask_enabled: bool,
@@ -77,6 +80,7 @@ impl Default for Settings {
             book_look: BookLook::default(),
             floating: HashMap::new(),
             search_kinds: Self::DEFAULT_SEARCH_KINDS.to_vec(),
+            offer_workspaces: true,
             check_for_updates: true,
             ask_enabled: false,
             ask_site: None,

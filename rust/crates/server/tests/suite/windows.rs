@@ -55,6 +55,15 @@ async fn files_from_outside_get_a_window_of_their_own() {
 }
 
 #[tokio::test]
+async fn nobody_is_asked_who_does_not_want_it() {
+    let app = TestApp::start().await;
+    app.write("a.md", "");
+    assert!(matches!(open(&app, &["a.md"]).await, Start::Choose(_)));
+    app.put("/api/settings", &Settings { offer_workspaces: false, ..Default::default() }).await;
+    assert!(matches!(open(&app, &["a.md"]).await, Start::Place(_)));
+}
+
+#[tokio::test]
 async fn folders_from_outside_become_workspaces() {
     let app = TestApp::start().await;
     app.write("a/b.md", "");
