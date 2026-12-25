@@ -205,7 +205,7 @@ final class PDFTranslationStorageTests: XCTestCase {
     func testScansReadAtTheSameTimeAllFinish() async throws {
         let source = try page(oneColumn)
         nonisolated(unsafe) let scan = PDFDocument()
-        let picture = try XCTUnwrap(source.page(at: 0)).thumbnail(of: CGSize(width: 1224, height: 1584), for: .mediaBox)
+        let picture = try XCTUnwrap(source.page(at: 0)).thumbnail(of: CGSize(width: 1700, height: 2200), for: .mediaBox)
         for index in 0..<3 { scan.insert(try XCTUnwrap(PDFPage(image: picture)), at: index) }
         async let first = PDFParagraphs.find(onPage: 0, of: scan)
         async let second = PDFParagraphs.find(onPage: 1, of: scan)

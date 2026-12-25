@@ -12,10 +12,18 @@ public final class InteractivePDFView: PDFView, NSMenuItemValidation {
             if isActivePane && !oldValue { focusForReading() }
         }
     }
-    /// The point of the document at the top of the view, below the floating controls.
+    /// The point of the document at the top of the view, below the floating controls. A page that starts just below
+    /// them counts as reached, because macOS 26 rests a page lower after a jump than macOS 27 does.
     public var topVisiblePlace: (page: PDFPage, point: CGPoint)? {
-        let top = CGPoint(x: bounds.midX, y: isFlipped ? bounds.minY + topInset + 4 : bounds.maxY - topInset - 4)
-        return page(for: top, nearest: true).map { ($0, convert(top, to: $0)) }
+        func place(_ depth: CGFloat) -> (page: PDFPage, point: CGPoint)? {
+            let spot = CGPoint(x: bounds.midX, y: isFlipped ? bounds.minY + depth : bounds.maxY - depth)
+            return page(for: spot, nearest: true).map { ($0, convert(spot, to: $0)) }
+        }
+        guard let top = place(topInset + 4), let lower = place(topInset * 2 + 12), lower.page !== top.page else {
+            return place(topInset + 4)
+        }
+        let frame = convert(lower.page.bounds(for: displayBox), from: lower.page)
+        return (lower.page, convert(CGPoint(x: frame.midX, y: isFlipped ? frame.minY : frame.maxY), to: lower.page))
     }
 
     /// Pages rest below this line and scroll under the controls floating above it.

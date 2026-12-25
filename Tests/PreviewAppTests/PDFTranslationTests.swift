@@ -479,6 +479,15 @@ final class PDFTranslationTests: XCTestCase {
         try await settle()
         XCTAssertEqual(translation.topRow.page, 1)
 
+        // macOS 26 rests the page lower, with the end of the page before still showing.
+        let rested = pdfScroll.contentView.bounds
+        let lower = (pdfScroll.documentView?.isFlipped == true ? -40 : 40) / view.scaleFactor
+        pdfScroll.contentView.scroll(to: CGPoint(x: rested.minX, y: rested.minY + lower))
+        pdfScroll.reflectScrolledClipView(pdfScroll.contentView)
+        NotificationCenter.default.post(name: NSScrollView.didLiveScrollNotification, object: pdfScroll)
+        try await settle()
+        XCTAssertEqual(translation.topRow, .init(page: 1))
+
         // A long scroll in small steps goes one way on both sides.
         var last = translation.topRow
         for _ in 0..<60 {
