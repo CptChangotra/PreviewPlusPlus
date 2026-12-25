@@ -161,11 +161,11 @@ public struct WorkspaceLinkResolverSnapshot: Sendable {
         return (hasExtension ? entriesByUntaggedFilename[key] : entriesByUntaggedStem[key]) ?? []
     }
 
-    private func fileExists(_ path: String) -> Bool {
-        guard !undoneMoves.isEmpty else { return FileManager.default.fileExists(atPath: path) }
+    private func fileExists(_ path: String, allowsFolder: Bool = true) -> Bool {
         let current = undoneMoves.current(path)
         if current == path, undoneMoves.original(path) != path { return false }
-        return FileManager.default.fileExists(atPath: current)
+        var isFolder: ObjCBool = false
+        return FileManager.default.fileExists(atPath: current, isDirectory: &isFolder) && (allowsFolder || !isFolder.boolValue)
     }
 
     static func relativePath(_ path: String, in root: URL) -> String {
@@ -281,7 +281,8 @@ public struct WorkspaceLinkResolverSnapshot: Sendable {
             for candidateQuery in queries {
                 let direct = WorkspaceScopeGate.resolveCanonicalURL(base.appendingPathComponent(candidateQuery))
                 guard WorkspaceScopeGate.isInsideWorkspace(fileURL: direct, workspaceRootURL: rootURL) else { continue }
-                if fileExists(direct.path) {
+                // `[[Projects]]` means the note, also when a folder has the same name.
+                if fileExists(direct.path, allowsFolder: !allowWorkspaceRoot) {
                     return direct
                 }
                 if let ci = caseInsensitiveMatch(at: direct) {

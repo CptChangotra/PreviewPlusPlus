@@ -38,7 +38,7 @@ extension WorkspaceSessionController {
             catch { return }
             guard let self else { return }
             self.autosaveTasks.removeValue(forKey: tabID)
-            if self.isDocumentDirty(tabID) { self.saveDocument(tabID) }
+            if self.isDocumentDirty(tabID) { self.saveDocument(tabID, isAutosave: true) }
         }
     }
 
@@ -121,7 +121,7 @@ extension WorkspaceSessionController {
     }
 
     @discardableResult
-    func saveDocument(_ tabID: UUID) -> Bool {
+    func saveDocument(_ tabID: UUID, isAutosave: Bool = false) -> Bool {
         guard let tab = tabs.first(where: { $0.id == tabID }) else { return false }
         if tab.isUntitled || tab.isOpenedFromMissingOriginalCache {
             return saveDocumentAs(tab)
@@ -137,6 +137,11 @@ extension WorkspaceSessionController {
         } catch {
             if let fileError = error as? DocumentFileError, fileError == .changed || fileError == .missing {
                 documentConflicts.insert(tabID)
+            }
+            if isAutosave, case DocumentFileError.saveInProgress = error {
+                // Updating links after a rename saves many notes in a row, each in milliseconds.
+                scheduleAutosave(tabID, after: .milliseconds(100))
+                return false
             }
             let message = "Could not save \(tab.title). \(error.localizedDescription)"
             documentSaveErrors[tabID] = message

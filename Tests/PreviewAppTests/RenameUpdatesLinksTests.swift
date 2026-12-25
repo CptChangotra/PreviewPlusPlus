@@ -71,6 +71,83 @@ final class RenameUpdatesLinksTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: root.appendingPathComponent("Home.md")), Data("\u{FEFF}[[New]]".utf8))
     }
 
+    func testFinderTagsAndCreationDateSurvive() async throws {
+        let old = try write("# Old", to: "Old.md")
+        let home = try write("[[Old]]", to: "Home.md")
+        let created = Date(timeIntervalSince1970: 1_000_000_000)
+        try FileManager.default.setAttributes([.creationDate: created, .posixPermissions: 0o600], ofItemAtPath: home.path)
+        try (home as NSURL).setResourceValue(["Red"], forKey: .tagNamesKey)
+        try await rename(old, to: "New.md")
+
+        XCTAssertEqual(try text("Home.md"), "[[New]]")
+        let saved = URL(fileURLWithPath: home.path)
+        XCTAssertEqual(try saved.resourceValues(forKeys: [.tagNamesKey]).tagNames, ["Red"])
+        let attributes = try FileManager.default.attributesOfItem(atPath: home.path)
+        XCTAssertEqual(attributes[.creationDate] as? Date, created)
+        XCTAssertEqual(attributes[.posixPermissions] as? Int, 0o600)
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: root.path).sorted(), ["Home.md", "New.md"])
+    }
+
+    func testBackgroundTabChangedByAnotherProgramIsNotAConflict() async throws {
+        let old = try write("# Old", to: "Old.md")
+        let home = try write("[[Old]]", to: "Home.md")
+        let tab = try open(home)
+        _ = try open(old)
+        try Data("Changed elsewhere [[Old]]".utf8).write(to: home, options: .atomic)
+        try await rename(old, to: "New.md")
+        XCTAssertEqual(try text("Home.md"), "Changed elsewhere [[New]]")
+        XCTAssertEqual(session.markdownTexts[tab.id], "Changed elsewhere [[New]]")
+        XCTAssertTrue(session.documentConflicts.isEmpty)
+    }
+
+    func testNoteThatCannotBeReadIsReported() async throws {
+        let old = try write("# Old", to: "Old.md")
+        let home = try write("[[Old]]", to: "Home.md")
+        await session.activeLinkIndex?.waitUntilIndexed()
+        session.activeLinkIndex?.updateFile(at: home)
+        try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: home.path)
+        try await rename(old, to: "New.md")
+        XCTAssertEqual(session.statusMessage, "Could not update every link in Home.md.")
+    }
+
+    func testWaitsForAnotherSaveInTheSameFolder() async throws {
+        let old = try write("# Old", to: "Old.md")
+        try write("[[Old]]", to: "Home.md")
+        let tab = try open(write("text", to: "Open.md"))
+        await session.activeLinkIndex?.waitUntilIndexed()
+        let folder = Darwin.open(root.path, O_RDONLY | O_DIRECTORY)
+        XCTAssertEqual(flock(folder, LOCK_EX | LOCK_NB), 0)
+        session.updateMarkdownText("edited", for: tab.id)
+        XCTAssertFalse(session.saveDocument(tab.id, isAutosave: true))
+        XCTAssertNil(session.documentSaveErrors[tab.id])
+        _ = try session.renameSidebarItem(at: old, to: "New.md").get()
+        try await Task.sleep(for: .milliseconds(400))
+        XCTAssertEqual(try text("Home.md"), "[[Old]]")
+        close(folder)
+        await coordinator.linkUpdateTask?.value
+        XCTAssertEqual(try text("Home.md"), "[[New]]")
+        for _ in 0..<50 where session.isDocumentDirty(tab.id) { try await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertEqual(try text("Open.md"), "edited")
+    }
+
+    func testTextBeingComposedIsNotInterrupted() async throws {
+        let old = try write("# Old", to: "Old.md")
+        let tab = try open(write("[[Old]]", to: "Home.md"))
+        let view = NSTextView()
+        view.string = "[[Old]]"
+        session.markdownController(for: tab.id).textView = view
+        view.setMarkedText("か", selectedRange: NSRange(location: 1, length: 0), replacementRange: NSRange(location: 7, length: 0))
+        XCTAssertTrue(view.hasMarkedText())
+        _ = try session.renameSidebarItem(at: old, to: "New.md").get()
+        try await Task.sleep(for: .milliseconds(400))
+        XCTAssertEqual(session.markdownTexts[tab.id], "[[Old]]")
+        view.unmarkText()
+        session.updateMarkdownText(view.string, for: tab.id)
+        await coordinator.linkUpdateTask?.value
+        XCTAssertEqual(session.markdownTexts[tab.id], "[[New]]か")
+        XCTAssertEqual(try text("Home.md"), "[[New]]か")
+    }
+
     func testOpenNoteKeepsUnsavedEditsAndCanUndo() async throws {
         let old = try write("# Old", to: "Old.md")
         let tab = try open(write("[[Old]]", to: "Home.md"))

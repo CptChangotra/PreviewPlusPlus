@@ -81,7 +81,10 @@ public struct WorkspaceLinkRewriter: Sendable {
         after.entriesByPath.values.filter { entry in
             entry.kind == .markdown && (hasMoved(entry.path)
                 || entry.outgoingLinks.contains { mayBeAffected($0.targetPathPart) }
-                || entry.embeddedImageDestinations.contains { mayBeAffected($0.removingPercentEncoding ?? $0) })
+                || entry.embeddedImageDestinations.contains {
+                    let path = Self.imagePath($0).path
+                    return mayBeAffected(path.removingPercentEncoding ?? path)
+                })
         }.map(\.path).sorted()
     }
 
@@ -93,8 +96,8 @@ public struct WorkspaceLinkRewriter: Sendable {
         let source = text as NSString
 
         let parsed = WorkspaceLinkParser.parse(markdown: text)
-        let references = (parsed.links.map(Reference.init) + parsed.images.filter { !$0.isRemote }.map(Reference.init))
-            .sorted { $0.range.location < $1.range.location }
+        let references = Self.references(in: parsed, of: source).sorted { $0.range.location < $1.range.location }
+        let literal = Self.literalBlock.matches(in: text, range: NSRange(location: 0, length: source.length)).map(\.range)
 
         var output = ""
         var copied = 0
@@ -104,9 +107,16 @@ public struct WorkspaceLinkRewriter: Sendable {
             guard reference.range.location >= copied,
                   checksEveryLink || mayBeAffected(reference.path),
                   !Self.isEscaped(at: reference.range.location, in: source),
+                  !literal.contains(where: { NSLocationInRange(reference.range.location, $0) }),
                   let old = resolve(reference, in: before, from: previousNote) else { continue }
             let target = WorkspaceScopeGate.resolveCanonicalURL(URL(fileURLWithPath: history.current(old.url.path)))
-            let goal = Goal(url: target, anchor: reference.anchor, allowsChoice: old.isAmbiguous)
+            if old.choices.count > 1 {
+                // The app asks which file to open, so which one was meant is not known. Say so if the likeliest is gone.
+                let choices = resolve(reference, in: after, from: note)?.choices ?? []
+                if !choices.contains(where: { Self.isSameFile($0, target) }) { broken += 1 }
+                continue
+            }
+            let goal = Goal(url: target, anchor: reference.anchor)
             if opens(reference, goal, from: note) { continue }
             guard let replacement = replacement(
                 for: reference, syntax: source.substring(with: reference.range), previousTarget: old.url, goal: goal, from: note
@@ -132,24 +142,28 @@ public struct WorkspaceLinkRewriter: Sendable {
         let path: String
         let anchor: String?
         let isWikilink: Bool
-        let isImage: Bool
+        /// `![[chart.png]]`, or the same with a PDF.
+        let isEmbed: Bool
         let range: NSRange
 
-        init(_ link: MarkdownParsedLink) {
+        var isPDF: Bool { (path as NSString).pathExtension.lowercased() == "pdf" }
+
+        init(_ link: MarkdownParsedLink, in source: NSString) {
             target = link.rawTarget
             path = link.targetPathPart
             anchor = link.headingAnchor
             isWikilink = link.isWikilink
-            isImage = false
+            isEmbed = source.character(at: link.rangeLocation) == 33
             range = NSRange(location: link.rangeLocation, length: link.rangeLength)
         }
 
         init(_ image: MarkdownParsedImage) {
-            target = image.destination
-            path = image.destination.removingPercentEncoding ?? image.destination
-            anchor = nil
+            let parts = WorkspaceLinkRewriter.imagePath(image.destination)
+            target = parts.path
+            path = parts.path.removingPercentEncoding ?? parts.path
+            anchor = parts.anchor
             isWikilink = image.isWikilink
-            isImage = true
+            isEmbed = true
             range = NSRange(location: image.rangeLocation, length: image.rangeLength)
         }
     }
@@ -157,27 +171,42 @@ public struct WorkspaceLinkRewriter: Sendable {
     private struct Goal {
         let url: URL
         let anchor: String?
-        /// The link already asked which file to open.
-        let allowsChoice: Bool
     }
 
+    private static func references(in parsed: MarkdownDocumentParseResult, of source: NSString) -> [Reference] {
+        parsed.links.map { Reference($0, in: source) } + parsed.images.filter { !$0.isRemote }.map(Reference.init)
+    }
+
+    /// `![Paper](Paper.pdf#page=2)` shows a page. In other images, `#` is part of the name.
+    private static func imagePath(_ destination: String) -> (path: String, anchor: String?) {
+        let (path, anchor) = WorkspaceLinkParser.splitTargetAndAnchor(destination)
+        return (path as NSString).pathExtension.lowercased() == "pdf" ? (path, anchor) : (destination, nil)
+    }
+
+    /// `choices` has more than one file when the app would ask which to open.
     private func resolve(
         _ reference: Reference, in snapshot: WorkspaceLinkResolverSnapshot, from note: URL
-    ) -> (url: URL, isAmbiguous: Bool)? {
-        if reference.isImage {
-            return snapshot.resolveImageURL(destination: reference.target, isWikilink: reference.isWikilink, from: note)
-                .map { ($0, false) }
+    ) -> (url: URL, choices: [URL])? {
+        if reference.isEmbed, !(reference.isPDF && reference.isWikilink) {
+            func find(from place: URL) -> URL? {
+                snapshot.resolveImageURL(destination: reference.target, isWikilink: reference.isWikilink, from: place)
+            }
+            // The path to a PDF may also start at the workspace folder.
+            return (find(from: note) ?? (reference.isPDF ? find(from: snapshot.rootURL.appendingPathComponent("_")) : nil)).map { ($0, [$0]) }
         }
-        guard case .resolved(let url, _, let isAmbiguous, _) = snapshot.resolveLink(
+        guard case .resolved(let url, _, _, let candidates) = snapshot.resolveLink(
             rawTarget: reference.target, isWikilink: reference.isWikilink, from: note
         ) else { return nil }
-        return (url, isAmbiguous)
+        return (url, candidates.isEmpty ? [url] : candidates)
     }
 
     private func opens(_ reference: Reference, _ goal: Goal, from note: URL) -> Bool {
         guard reference.anchor == goal.anchor, let found = resolve(reference, in: after, from: note) else { return false }
-        let path = WorkspaceScopeGate.resolveCanonicalURL(found.url).path
-        return Self.folded(path) == Self.folded(goal.url.path) && (goal.allowsChoice || !found.isAmbiguous)
+        return found.choices.count == 1 && Self.isSameFile(found.url, goal.url)
+    }
+
+    private static func isSameFile(_ found: URL, _ target: URL) -> Bool {
+        folded(WorkspaceScopeGate.resolveCanonicalURL(found).path) == folded(target.path)
     }
 
     private func hasMoved(_ path: String) -> Bool { history.original(path) != path }
@@ -197,6 +226,12 @@ public struct WorkspaceLinkRewriter: Sendable {
         }
     }
 
+    /// Math and `<pre>` blocks are shown as written. The parser finds the other kinds of code.
+    private static let literalBlock = try! NSRegularExpression(
+        pattern: #"^[ \t>]*(?:\$\$.*?\$\$[ \t\r]*$|<pre\b.*?</pre>)"#,
+        options: [.anchorsMatchLines, .dotMatchesLineSeparators, .caseInsensitive]
+    )
+
     /// `\[[Note]]` is plain text.
     private static func isEscaped(at location: Int, in source: NSString) -> Bool {
         var backslashes = 0
@@ -214,8 +249,8 @@ public struct WorkspaceLinkRewriter: Sendable {
             : markdownLinks(for: reference, syntax: syntax, previousTarget: previousTarget, goal: goal, from: note)
         return candidates.first { candidate in
             let parsed = WorkspaceLinkParser.parse(markdown: candidate)
-            let found = parsed.links.map(Reference.init) + parsed.images.map(Reference.init)
-            guard found.count == 1, let only = found.first, only.isImage == reference.isImage,
+            let found = Self.references(in: parsed, of: candidate as NSString)
+            guard found.count == 1, let only = found.first, only.isEmbed == reference.isEmbed,
                   only.range == NSRange(location: 0, length: (candidate as NSString).length) else { return false }
             return opens(only, goal, from: note)
         }
@@ -224,9 +259,10 @@ public struct WorkspaceLinkRewriter: Sendable {
     private func wikilinks(
         for reference: Reference, syntax: String, previousTarget: URL, goal: Goal, from note: URL
     ) -> [String] {
-        let opening = reference.isImage ? "![[" : "[["
+        let opening = reference.isEmbed ? "![[" : "[["
         let inner = String(syntax.dropFirst(opening.count).dropLast(2))
-        let label = inner.firstIndex(of: "|").map { String(inner[$0...]) } ?? ""
+        let bar = inner.range(of: #"\\?\|"#, options: .regularExpression)
+        let label = bar.map { String(inner[$0.lowerBound...]) } ?? ""
         let target = inner.dropLast(label.count)
         let anchor = target.firstIndex(of: "#").map { String(target[$0...]) } ?? ""
 
@@ -244,9 +280,9 @@ public struct WorkspaceLinkRewriter: Sendable {
         // A name containing #, |, [ or ] cannot be written inside [[ ]].
         let name = DocumentTag.removingSuffix(fromFileName: goal.url.lastPathComponent) as NSString
         let visible = name.deletingPathExtension.replacingOccurrences(of: "[", with: "(").replacingOccurrences(of: "]", with: ")")
-        let text = reference.isImage ? visible + label : (label.isEmpty ? visible : String(label.dropFirst()))
+        let text = reference.isEmbed ? visible + label : (bar.map { String(inner[$0.upperBound...]) } ?? visible)
         let encodedAnchor = anchor.isEmpty ? "" : "#" + Self.encoded(String(anchor.dropFirst()), keepingUnicode: false)
-        let markdown = "\(reference.isImage ? "!" : "")[\(text)](\(Self.encoded(relative, keepingUnicode: false))\(encodedAnchor))"
+        let markdown = "\(reference.isEmbed ? "!" : "")[\(text)](\(Self.encoded(relative, keepingUnicode: false))\(encodedAnchor))"
         return links + [markdown]
     }
 
@@ -257,7 +293,7 @@ public struct WorkspaceLinkRewriter: Sendable {
         let written = syntax[bracket.upperBound...].dropLast()
         let isAngled = written.hasPrefix("<")
         let destination = isAngled ? written.dropFirst().dropLast() : written
-        let hash = reference.isImage ? nil : destination.firstIndex(of: "#")
+        let hash = reference.isEmbed && reference.anchor == nil ? nil : destination.firstIndex(of: "#")
         let anchor = hash.map { String(destination[$0...]) } ?? ""
         let writtenPath = destination[..<(hash ?? destination.endIndex)]
 

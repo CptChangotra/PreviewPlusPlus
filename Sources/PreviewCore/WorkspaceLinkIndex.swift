@@ -3,7 +3,8 @@ import Observation
 
 private struct PersistedLinkIndexSnapshot: Codable, Sendable {
     // 1 held decoded destinations and could include out-of-root symlinks. 2 had no tags.
-    static let currentFormat = 3
+    // 3 missed links in nested lists and tables, and PDFs shown in notes.
+    static let currentFormat = 4
     var formatVersion = currentFormat
     let rootPath: String
     let entriesByPath: [String: IndexedFileEntry]

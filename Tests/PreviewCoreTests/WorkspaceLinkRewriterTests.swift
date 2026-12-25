@@ -7,6 +7,7 @@ final class WorkspaceLinkRewriterTests: XCTestCase {
     private var root: URL!
 
     override func setUpWithError() throws {
+        if let root { try? FileManager.default.removeItem(at: root) }
         root = WorkspaceScopeGate.resolveCanonicalURL(
             FileManager.default.temporaryDirectory.appendingPathComponent("link-rewriter-\(UUID().uuidString)", isDirectory: true)
         )
@@ -94,6 +95,60 @@ final class WorkspaceLinkRewriterTests: XCTestCase {
         """
         let expected = text.replacingOccurrences(of: "👧 [[Old Plan]]", with: "👧 [[New Plan]]")
         XCTAssertEqual(try rewritten(text, files: ["Old Plan.md", "Other.md"], moves: [("Old Plan.md", "New Plan.md")]), expected)
+    }
+
+    func testOnlyLinksTheReaderSeesChange() throws {
+        let rename = [("Old.md", "New.md")]
+        for code in [
+            "> ```\n> [[Old]]\n> ```", "> ```\n> [[Old]]", "- ```\n  [[Old]]\n  ```", "1. a\n\n   ```\n   [[Old]]\n   ```",
+            "$$\n[[Old]]\n$$", "<pre>\n[[Old]]\n</pre>", "    [[Old]]", "\t[[Old]]", "# Title\n    [[Old]]", "- a\n\n      [[Old]]"
+        ] {
+            XCTAssertEqual(
+                try rewritten(code + "\n\nAfter [[Old]]", files: ["Old.md"], moves: rename), code + "\n\nAfter [[New]]", code
+            )
+            try setUpWithError()
+        }
+    }
+
+    func testLinksInNestedListsWrappedLinesAndTables() throws {
+        for text in [
+            "- a\n    - [[Old]]", "- a\n\t- [[Old]]\n\t\t- [[Old]]", "- a\n\n    - [[Old]]", "1. a\n    [[Old]]", "- a\n\n    [[Old]]",
+            "- [ ] a\n    - [ ] [[Old]]", "text\n    [[Old]]", "> - a\n>     - [[Old]]",
+            "| a | b |\n|---|---|\n| [[Old\\|label]] | [[Old#Top\\|x]] |"
+        ] {
+            XCTAssertEqual(
+                try rewritten(text, files: ["Old.md"], moves: [("Old.md", "New.md")]), text.replacingOccurrences(of: "Old", with: "New"), text
+            )
+            try setUpWithError()
+        }
+    }
+
+    func testPDFsShownInANote() throws {
+        XCTAssertEqual(
+            try rewritten(
+                "![[Paper.pdf]] ![[Paper.pdf#page=3&height=500]] ![x](Files/Paper.pdf#page=2)", files: ["Files/Paper.pdf"],
+                moves: [("Files/Paper.pdf", "Files/My Study.pdf")]
+            ),
+            "![[My Study.pdf]] ![[My Study.pdf#page=3&height=500]] ![x](Files/My%20Study.pdf#page=2)"
+        )
+    }
+
+    func testNoteAndFolderWithTheSameName() throws {
+        let files = ["Projects.md", "Projects/A.md"]
+        XCTAssertEqual(try rewritten("[[Projects]]", files: files, moves: [("Projects", "Jobs")]), "[[Projects]]")
+        try setUpWithError()
+        XCTAssertEqual(try rewritten("[[Projects]]", files: files, moves: [("Projects.md", "Jobs.md")]), "[[Jobs]]")
+    }
+
+    func testLinkThatCouldMeanSeveralNotesIsNotGuessed() throws {
+        let index = try makeIndex(["A/Plan.md", "Longer/Plan.md", "Home.md"])
+        let rewriter = try move([("A/Plan.md", "A/Draft.md")], in: index)
+        let home = root.appendingPathComponent("Home.md").path
+        XCTAssertEqual(rewriter.rewrite("[[Plan]]", inNoteAt: home), .init(text: "[[Plan]]", updatedCount: 0, brokenCount: 1))
+
+        try setUpWithError()
+        let second = try move([("Longer/Plan.md", "Longer/Draft.md")], in: makeIndex(["A/Plan.md", "Longer/Plan.md", "Home.md"]))
+        XCTAssertNil(second.rewrite("[[Plan]]", inNoteAt: root.appendingPathComponent("Home.md").path), "The likeliest note is still there")
     }
 
     func testImagesPDFsAndBooks() throws {
