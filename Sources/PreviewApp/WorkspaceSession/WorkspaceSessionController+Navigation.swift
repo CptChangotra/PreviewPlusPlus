@@ -110,6 +110,24 @@ extension WorkspaceSessionController {
         tabHistories[tabID]?.visit(NavigationLocation(chapterIndex: epubChapterIndices[tabID, default: 0]))
     }
 
+    /// Without a passage, a link to the chapter that is already open leaves the page where it is.
+    func openEPUBPassage(_ passage: EPUBTextRevealRequest?, inChapter chapter: Int, for tabID: UUID) {
+        guard epubDocuments[tabID]?.chapters.indices.contains(chapter) == true else { return }
+        if passage != nil, epubChapterIndices[tabID, default: 0] == chapter { recordEPUBJumpWithinChapter(for: tabID) }
+        setEPUBChapter(chapter, for: tabID)
+        guard let passage else { return }
+        // An open Find bar would move the page to its own match. A book that took a while to open can be behind another tab.
+        if uiState.activeTabID == tabID { isFindPresented = false }
+        epubSearchReveals[tabID] = passage
+    }
+
+    /// Shown once. Otherwise the reader would be taken back to it whenever the tab opens again.
+    /// The next chapter can be waiting to show the same words.
+    func finishEPUBReveal(_ request: EPUBTextRevealRequest, inChapter chapter: Int, for tabID: UUID) {
+        guard epubChapterIndices[tabID, default: 0] == chapter, epubSearchReveals[tabID] == request else { return }
+        epubSearchReveals.removeValue(forKey: tabID)
+    }
+
     /// Scrolling is not recorded as it happens, so the place being left is filled in just before leaving it.
     func updateEPUBHistorySpot(for tabID: UUID) {
         guard tabs.first(where: { $0.id == tabID })?.kind == .epub, let current = tabHistories[tabID]?.current else { return }
@@ -267,6 +285,8 @@ extension WorkspaceSessionController {
                 epubBookStates[tabID]?.scrollRatio = nil
             }
             epubChapterIndices[tabID] = clamped
+            // What was still to be shown is in the chapter being left.
+            epubSearchReveals.removeValue(forKey: tabID)
             if let spot = location.epubSpot {
                 epubLiveCFIs[tabID] = spot.cfi
                 epubLiveScrollOffsets[tabID] = spot.scrollY

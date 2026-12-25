@@ -6,6 +6,8 @@ public struct EPUBLiveSelection: Equatable, Sendable {
     public let text: String
     /// The page the text is on. A link inside the book can lead away from the reader's current chapter.
     public let pageURL: URL
+    /// Its first words, for a link that finds the passage again. `nil` when there are no words to look for.
+    public let opening: EPUBTextRevealRequest?
 }
 
 /// Reads the selection straight from the page. The text the page reports on its own arrives late and is cut short.
@@ -19,16 +21,23 @@ public final class EPUBSelectionReader {
     public func read() async -> EPUBLiveSelection? {
         guard let webView else { return nil }
         let result = try? await webView.callAsyncJavaScript(
-            """
+            EPUBPassageScript.functions + """
             const selection = window.getSelection();
-            return { text: selection && !selection.isCollapsed ? selection.toString() : '', page: location.href };
+            if (!selection || selection.isCollapsed) return null;
+            let opening = {};
+            // Without them the quote is still copied, with a link to its chapter.
+            try { opening = openingWords(selection.getRangeAt(0)); } catch {}
+            return { text: selection.toString(), page: location.href, ...opening };
             """,
             contentWorld: EPUBWebView.Coordinator.readerWorld
-        ) as? [String: String]
-        guard let text = result?["text"], !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-              let pageURL = result?["page"].flatMap(URL.init(string:)),
+        ) as? [String: Any]
+        guard let text = result?["text"] as? String, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              let pageURL = (result?["page"] as? String).flatMap(URL.init(string:)),
               self.webView === webView, webView.url?.path == pageURL.path else { return nil }
-        return EPUBLiveSelection(text: text, pageURL: pageURL)
+        let opening = (result?["opening"] as? String).flatMap { words in
+            words.isEmpty ? nil : EPUBTextRevealRequest(text: words, occurrence: result?["occurrence"] as? Int ?? 0)
+        }
+        return EPUBLiveSelection(text: text, pageURL: pageURL, opening: opening)
     }
 }
 

@@ -301,6 +301,7 @@ extension WorkspaceWindowView {
                     onDocumentClick: { focusClickedPane(pane.id) },
                     revealRequest: session.epubSearchReveals[tab.id],
                     spotRequest: session.epubSpotRequests[tab.id],
+                    onTextRevealed: { session.finishEPUBReveal($1, inChapter: $0, for: tab.id) },
                     onPositionChanged: { chapterIndex, cfi, scrollY, scrollRatio in
                         session.updateEPUBPosition(
                             chapterIndex: chapterIndex,
@@ -316,6 +317,10 @@ extension WorkspaceWindowView {
                         session.resetEPUBAppearance(for: tab.id)
                     },
                     selectionReader: session.epubSelectionReader(for: tab.id),
+                    onCopyWithSource: {
+                        session.focusPane(pane.id)
+                        Task { await session.copyEPUBSelection(in: tab) }
+                    },
                     onSelectionChanged: { hasSelection in
                         if hasSelection {
                             session.epubSelectionStates[tab.id] = true

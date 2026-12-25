@@ -6,15 +6,33 @@ import PreviewPDF
 
 /// Indexes are zero-based in the readers and one-based in a pasted citation.
 enum SourceLocation: Sendable {
-    case page(Int), chapter(Int), line(Int), file
+    case page(Int), chapter(Int, passage: EPUBTextRevealRequest? = nil), line(Int), file
 
     private var reference: (label: String, fragment: String) {
         switch self {
         case .page(let i): (" · p. \(i + 1)", "#page=\(i + 1)")
-        case .chapter(let i): (" · ch. \(i + 1)", "#chapter=\(i + 1)")
+        case .chapter(let i, let passage): (" · ch. \(i + 1)", "#chapter=\(i + 1)" + (passage.map(Self.fields) ?? ""))
         case .line(let i): (" · line \(i + 1)", "#line=\(i + 1)")
         case .file: ("", "")
         }
+    }
+
+    /// The words come last, so an `&` in them is never read as another field.
+    private static func fields(_ passage: EPUBTextRevealRequest) -> String {
+        guard let words = passage.text.addingPercentEncoding(
+            withAllowedCharacters: .alphanumerics.union(CharacterSet(charactersIn: "-._~"))
+        ) else { return "" }
+        return (passage.occurrence > 0 ? "&match=\(passage.occurrence + 1)" : "") + "&text=" + words
+    }
+
+    static func chapterLink(_ anchor: String) -> (chapter: Int, passage: EPUBTextRevealRequest?)? {
+        let words = anchor.range(of: "&text=")
+        let fields = anchor[..<(words?.lowerBound ?? anchor.endIndex)].split(separator: "&").map(String.init)
+        guard let first = fields.first, let chapter = index(first, key: "chapter") else { return nil }
+        let match = fields.lazy.compactMap { index($0, key: "match") }.first ?? 0
+        let text = words.map { String(anchor[$0.upperBound...]) } ?? ""
+        // Without words, it is a link to the chapter.
+        return (chapter, text.allSatisfy(\.isWhitespace) ? nil : EPUBTextRevealRequest(text: text, occurrence: match))
     }
 
     static func index(_ anchor: String, key: String) -> Int? {
@@ -133,7 +151,8 @@ extension WorkspaceSessionController {
             showStatus("Select text to copy it with its source")
             return
         }
-        let location = document.chapterIndex(at: selection.pageURL, current: chapter).map(SourceLocation.chapter) ?? .file
+        let location = document.chapterIndex(at: selection.pageURL, current: chapter)
+            .map { SourceLocation.chapter($0, passage: selection.opening) } ?? .file
         copyMarkdown(location.markdown(selection.text, file: tab.fileURL, root: citationRoot), to: pasteboard)
     }
 }
