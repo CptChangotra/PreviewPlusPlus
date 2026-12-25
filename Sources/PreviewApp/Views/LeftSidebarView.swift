@@ -76,6 +76,7 @@ struct SidebarSpaceSwitcher: View {
             }
         }
         .accessibilityLabel(space.fullTitle)
+        .accessibilityHint("⌥\(space.shortcutKey)")
         .accessibilityAddTraits(isActive ? .isSelected : [])
     }
 }
