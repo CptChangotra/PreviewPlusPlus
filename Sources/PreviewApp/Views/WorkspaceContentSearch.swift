@@ -2,6 +2,7 @@ import AppKit
 import PreviewCore
 import PreviewEPUB
 import SwiftUI
+import Synchronization
 
 struct WorkspaceContentMatch: Identifiable, Sendable {
     enum Location: Sendable {
@@ -99,6 +100,10 @@ enum WorkspaceContentSearch {
             }
         }
         publish()
+        let pdfs = PDFReadAhead(files.filter { $0.kind == .pdf }.map(\.url))
+        defer { pdfs.stop() }
+        // Recognizing a page takes far longer than reading one, so these files wait until all the others are searched.
+        var scans: [(file: WorkspaceSearchResult, pages: Int, firstPage: Int, matchIndex: Int)] = []
         for kind in [DocumentKind.markdown, .text, .rtf, .json, .epub, .pdf, .image] {
             for file in files where file.kind == kind {
                 try Task.checkCancellation()
@@ -113,8 +118,18 @@ enum WorkspaceContentSearch {
                         appendMatches(in: text, file: file, pattern: pattern, results: &results) { range in .markdown(range) }
                     }
                 case .pdf:
+                    pdfs.start(before: file.url)
                     var matchIndex = 0
-                    try? DocumentTextRecognition.visitPDFText(at: file.url) { index, text, allowsCopying in
+                    var firstScan: Int?
+                    var scannedPages = 0
+                    try? DocumentTextRecognition.visitReadyPDFText(at: file.url) { index, text, allowsCopying in
+                        guard let text else {
+                            firstScan = firstScan ?? index
+                            scannedPages += 1
+                            return true
+                        }
+                        // Find counts matches from the first page, so the rest of the file waits for this page.
+                        guard firstScan == nil else { return true }
                         appendMatches(in: text, file: file, pattern: pattern, results: &results) { _ in
                             defer { matchIndex += 1 }
                             return .pdf(page: index, matchIndex: matchIndex, allowsCopying: allowsCopying)
@@ -122,6 +137,7 @@ enum WorkspaceContentSearch {
                         publish()
                         return results.count < limit
                     }
+                    if let firstScan { scans.append((file, scannedPages, firstScan, matchIndex)) }
                 case .epub:
                     guard let epub = try? EPUBDocumentEngine().openEPUB(at: file.url) else { continue }
                     for (index, chapter) in epub.chapters.enumerated() {
@@ -134,13 +150,7 @@ enum WorkspaceContentSearch {
                         publish()
                     }
                 case .image:
-                    if let lines = try? DocumentTextRecognition.imageLines(at: file.url) {
-                        var matchIndex = 0
-                        appendMatches(in: lines.map(\.text).joined(separator: "\n"), file: file, pattern: pattern, results: &results) { _ in
-                            defer { matchIndex += 1 }
-                            return .image(matchIndex: matchIndex)
-                        }
-                    }
+                    scans.append((file, 1, 0, 0))
                 default:
                     break
                 }
@@ -148,8 +158,64 @@ enum WorkspaceContentSearch {
             }
             publish(force: true)
         }
+        for scan in scans.enumerated().sorted(by: { ($0.element.pages, $0.offset) < ($1.element.pages, $1.offset) }).map(\.element) {
+            try Task.checkCancellation()
+            guard results.count < limit else { break }
+            var matchIndex = scan.matchIndex
+            if scan.file.kind == .image {
+                guard let lines = try? DocumentTextRecognition.imageLines(at: scan.file.url) else { continue }
+                appendMatches(in: lines.map(\.text).joined(separator: "\n"), file: scan.file, pattern: pattern, results: &results) { _ in
+                    defer { matchIndex += 1 }
+                    return .image(matchIndex: matchIndex)
+                }
+            } else {
+                try? DocumentTextRecognition.visitPDFText(at: scan.file.url, from: scan.firstPage) { index, text, allowsCopying in
+                    appendMatches(in: text, file: scan.file, pattern: pattern, results: &results) { _ in
+                        defer { matchIndex += 1 }
+                        return .pdf(page: index, matchIndex: matchIndex, allowsCopying: allowsCopying)
+                    }
+                    publish()
+                    return results.count < limit
+                }
+            }
+            publish(force: true)
+        }
         try Task.checkCancellation()
         return results
+    }
+
+    /// Reads the next PDFs on other threads while the search works through them in order. Both use the same cache.
+    private final class PDFReadAhead: Sendable {
+        private let files: [URL]
+        private let state = Mutex((next: 0, isStarted: false, isStopped: false))
+
+        init(_ files: [URL]) { self.files = files }
+
+        func start(before file: URL) {
+            let isFirst = state.withLock { state in
+                if state.next < files.count, files[state.next] == file { state.next += 1 }
+                defer { state.isStarted = true }
+                return !state.isStarted
+            }
+            guard isFirst else { return }
+            for _ in 0..<min(4, files.count - 1) {
+                DispatchQueue.global(qos: .userInitiated).async { [self] in
+                    while let file = takeNext() {
+                        try? DocumentTextRecognition.visitReadyPDFText(at: file) { _, _, _ in !state.withLock(\.isStopped) }
+                    }
+                }
+            }
+        }
+
+        func stop() { state.withLock { $0.isStopped = true } }
+
+        private func takeNext() -> URL? {
+            state.withLock { state in
+                guard !state.isStopped, state.next < files.count else { return nil }
+                defer { state.next += 1 }
+                return files[state.next]
+            }
+        }
     }
 
     private static func appendMatches(
