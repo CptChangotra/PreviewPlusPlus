@@ -32,7 +32,7 @@ extension InteractivePDFView {
 
     /// Only while reading. An armed tool, an open editor or a pressed button has the pointer.
     private var canPeekAtLinks: Bool {
-        interactionMode == .browse && !isPencilEraserActive && NSEvent.pressedMouseButtons == 0
+        interactionMode == .browse && !isPencilEraserActive && linkPeekPressedButtons() == 0
             && activeAnnotationDrag == nil && activeTextBoxResize == nil && activeImageInteraction == nil
             && inlineTextEditor == nil && currentImageObjectDraft == nil && stickyNotePopover?.isShown != true
             && ProcessInfo.processInfo.systemUptime - linkPeekLastScroll > 0.15

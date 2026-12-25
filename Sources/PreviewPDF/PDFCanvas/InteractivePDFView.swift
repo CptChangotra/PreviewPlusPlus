@@ -55,6 +55,8 @@ public final class InteractivePDFView: PDFView, NSMenuItemValidation {
     var isPencilEraserActive = false
     let linkPeek = FileHoverPreview()
     var linkPeekLastScroll: TimeInterval = 0
+    /// Tests replace this so a real click during a run does not close the preview.
+    var linkPeekPressedButtons: () -> Int = { NSEvent.pressedMouseButtons }
     weak var linkPeekScrolledView: NSClipView?
     var linkPeekScrollObserver: PDFLinkPeekObservation?
     var linkPeekMonitor: PDFLinkPeekObservation?

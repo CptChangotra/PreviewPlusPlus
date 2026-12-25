@@ -195,6 +195,10 @@ final class PDFLinkPeekTests: XCTestCase {
         reader.point(at: reader.link, .command)
         XCTAssertFalse(reader.view.linkPeek.isShown)
         reader.view.isPencilEraserActive = false
+        reader.view.linkPeekPressedButtons = { 1 }
+        reader.point(at: reader.link, .command)
+        XCTAssertFalse(reader.view.linkPeek.isShown, "A click or drag is under way")
+        reader.view.linkPeekPressedButtons = { 0 }
         reader.point(at: reader.link, .command)
         XCTAssertTrue(reader.view.linkPeek.isShown)
 
@@ -249,6 +253,7 @@ final class PDFLinkPeekTests: XCTestCase {
             canvas = PDFCanvasView(document: document, currentPageIndex: .constant(0), zoomScale: .constant(1))
             coordinator = canvas.makeCoordinator()
             view = coordinator.makePDFView()
+            view.linkPeekPressedButtons = { 0 }
             window = NSWindow(
                 contentRect: CGRect(x: 0, y: 0, width: 700, height: 800), styleMask: .borderless, backing: .buffered, defer: false
             )
