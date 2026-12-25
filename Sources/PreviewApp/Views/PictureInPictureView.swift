@@ -125,7 +125,7 @@ struct PictureInPictureView: View {
                 } else {
                     ProgressView()
                 }
-            case .graph, .unsupported:
+            case .graph, .translation, .unsupported:
                 ContentUnavailableView("Unsupported File", systemImage: "doc", description: Text(tab.title))
             }
         }

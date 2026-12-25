@@ -47,6 +47,7 @@ extension WorkspaceStore {
         return AppSettings(
             isAIEnabled: dict["ai_enabled"] == "1",
             askProviderID: dict["ask_provider"].flatMap { $0.isEmpty ? nil : $0 },
+            translationLanguageID: dict["translation_language"].flatMap { $0.isEmpty ? nil : $0 },
             defaultMarkdownViewMode: MarkdownViewMode.migrating(rawValue: dict["md_view_mode"]) ?? .edit,
             defaultWorkspaceSidebarSpace: dict["default_ws_sidebar_space"].flatMap(SidebarSpace.init(rawValue:)) ?? .directory,
             defaultIndependentSidebarSpace: dict["default_ind_sidebar_space"].flatMap(SidebarSpace.init(rawValue:)) ?? .outline,
@@ -81,6 +82,7 @@ extension WorkspaceStore {
         let values: [(String, String)] = [
             ("ai_enabled", settings.isAIEnabled ? "1" : "0"),
             ("ask_provider", settings.askProviderID ?? ""),
+            ("translation_language", settings.translationLanguageID ?? ""),
             ("md_view_mode", settings.defaultMarkdownViewMode.rawValue),
             ("default_ws_sidebar_space", settings.defaultWorkspaceSidebarSpace.rawValue),
             ("default_ind_sidebar_space", settings.defaultIndependentSidebarSpace.rawValue),

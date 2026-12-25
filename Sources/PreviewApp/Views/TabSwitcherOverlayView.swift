@@ -235,7 +235,7 @@ struct TabSwitcherOverlayView: View {
                     }
                     .padding(20)
 
-                case .unsupported:
+                case .translation, .unsupported:
                     Text("No preview available")
                         .font(.caption)
                         .foregroundStyle(.secondary)
