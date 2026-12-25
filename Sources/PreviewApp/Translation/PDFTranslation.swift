@@ -65,7 +65,7 @@ final class PDFTranslation {
     /// Where the list should scroll next.
     var scrollTarget: Row?
     @ObservationIgnored private(set) var topRow = Row(page: 0)
-    @ObservationIgnored private var visiblePages: Set<Int> = []
+    @ObservationIgnored private(set) var visiblePages: Set<Int> = []
 
     @ObservationIgnored private(set) var document: PDFDocument?
     @ObservationIgnored private var source: Source?
@@ -86,10 +86,15 @@ final class PDFTranslation {
 
     var isWorking: Bool { task != nil }
 
-    var rows: [Row] {
-        (0..<pageCount).flatMap { page in
-            [Row(page: page)] + (pages[page]?.paragraphs.indices.map { Row(page: page, paragraph: $0) } ?? [])
-        }
+    func rows(onPage page: Int) -> [Row] {
+        [Row(page: page)] + (pages[page]?.paragraphs.indices.map { Row(page: page, paragraph: $0) } ?? [])
+    }
+
+    /// The shape of the PDF's page as displayed. One very long page, such as a saved website, counts as two squares.
+    func heightToWidth(ofPage index: Int) -> CGFloat {
+        guard let page = document?.page(at: index) else { return 0 }
+        let size = page.bounds(for: .cropBox).applying(page.transform(for: .cropBox)).size
+        return size.width > 0 ? min(size.height / size.width, 2) : 0
     }
 
     // MARK: - Source

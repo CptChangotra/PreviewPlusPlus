@@ -66,10 +66,12 @@ struct TranslationView: View {
     let translation: PDFTranslation
 
     @Environment(\.documentTopInset) private var topInset
+    @Environment(\.colorScheme) private var colorScheme
     @State private var download: TranslationSession.Configuration?
     /// Finds this list's scroll view, to tell the reader's scrolling from the PDF's.
     @State private var anchor = NSView()
     @State private var places = RowPlaces()
+    @State private var sheetWidth: CGFloat = 0
 
     var body: some View {
         Group {
@@ -80,7 +82,7 @@ struct TranslationView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color(nsColor: .textBackgroundColor))
+        .background(Color(nsColor: AppSurfaceColors.contentIslandBackground))
         .onChange(of: session.translationSource(for: tab), initial: true) { session.refreshTranslation(tab.id) }
         // A page reached before its paragraphs were known shows its heading. Line it up again once they are.
         .onChange(of: translation.pages.count) {
@@ -106,21 +108,12 @@ struct TranslationView: View {
     private var list: some View {
         ScrollViewReader { proxy in
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 14) {
-                    ForEach(translation.rows, id: \.self) { row in
-                        rowView(row)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .onGeometryChange(for: ClosedRange<CGFloat>.self) { geometry in
-                                let frame = geometry.frame(in: .scrollView)
-                                return frame.minY...max(frame.minY, frame.maxY)
-                            } action: { range in
-                                places.set(range, for: row) { reportPlace() }
-                            }
-                            .onDisappear { places.remove(row) }
-                    }
+                LazyVStack(spacing: 12) {
+                    ForEach((0..<translation.pageCount).map { PDFTranslation.Row(page: $0) }, id: \.self) { sheet($0) }
                 }
-                .frame(maxWidth: 680)
-                .padding(.horizontal, 28)
+                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { sheetWidth = $0 }
+                .frame(maxWidth: 736)
+                .padding(.horizontal, 12)
                 .padding(.bottom, 60)
                 .frame(maxWidth: .infinity)
                 .background(ScrollAnchor(view: anchor))
@@ -128,9 +121,43 @@ struct TranslationView: View {
             .contentMargins(.top, topInset + 12, for: .automatic)
             .onChange(of: translation.scrollTarget, initial: true) { _, target in
                 guard let target else { return }
-                proxy.scrollTo(target, anchor: .top)
                 translation.scrollTarget = nil
+                guard target.paragraph != nil, !translation.visiblePages.contains(target.page) else {
+                    return proxy.scrollTo(target, anchor: .top)
+                }
+                // A page off screen has no paragraphs to scroll to until it is drawn.
+                proxy.scrollTo(PDFTranslation.Row(page: target.page), anchor: .top)
+                Task { proxy.scrollTo(target, anchor: .top) }
             }
+        }
+    }
+
+    /// A page at least as tall as the PDF's own, so both sides break in the same places. Longer text makes it taller.
+    private func sheet(_ heading: PDFTranslation.Row) -> some View {
+        let rows = translation.rows(onPage: heading.page)
+        return VStack(alignment: .leading, spacing: 14) {
+            ForEach(rows, id: \.self) { row in
+                rowView(row)
+                    .padding(.top, row == rows.first ? 28 : 0)
+                    .padding(.bottom, row == rows.last ? 36 : 0)
+                    // The last row takes the empty rest of the page, so scrolling through it stays on this page.
+                    .frame(maxWidth: .infinity, maxHeight: row == rows.last ? .infinity : nil, alignment: .topLeading)
+                    .onGeometryChange(for: ClosedRange<CGFloat>.self) { geometry in
+                        let frame = geometry.frame(in: .scrollView)
+                        return frame.minY...max(frame.minY, frame.maxY)
+                    } action: { range in
+                        places.set(range, for: row) { reportPlace() }
+                    }
+                    .onDisappear { places.remove(row) }
+            }
+        }
+        .padding(.horizontal, 32)
+        .frame(minHeight: sheetWidth * translation.heightToWidth(ofPage: heading.page), alignment: .top)
+        .background {
+            // A shadow alone doesn't show on a dark background, so the page is lighter there.
+            Rectangle().fill(Color(nsColor: .textBackgroundColor))
+                .overlay(Color.white.opacity(colorScheme == .dark ? 0.07 : 0))
+                .shadow(color: .black.opacity(0.15), radius: 2, y: 1)
         }
     }
 
@@ -157,7 +184,6 @@ struct TranslationView: View {
                     .accessibilityAddTraits(.isHeader)
                 status(of: page)
             }
-            .padding(.top, row.page == 0 ? 0 : 18)
         }
     }
 
@@ -188,8 +214,6 @@ struct TranslationView: View {
                 Text("Translating…")
             }
             .foregroundStyle(.secondary)
-            // About a page's worth, so only a few pages count as on screen before their text arrives.
-            .frame(minHeight: 300, alignment: .top)
         case .translated:
             EmptyView()
         case .original(let reason):

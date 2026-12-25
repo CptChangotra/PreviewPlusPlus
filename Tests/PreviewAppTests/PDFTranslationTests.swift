@@ -519,11 +519,37 @@ final class PDFTranslationTests: XCTestCase {
         XCTAssertEqual(translation.topRow, resting)
     }
 
+    func testAShortPageStaysAsTallAsThePDFPage() async throws {
+        let (window, _, tab, translation) = try await showSideBySide(pages: 4, paragraphs: 1)
+        defer { window.close() }
+        XCTAssertEqual(translation.heightToWidth(ofPage: 0), 792.0 / 612, accuracy: 0.01)
+        let view = try XCTUnwrap(session.visiblePDFView(for: tab))
+        let pdfScroll = try XCTUnwrap(view.documentView?.enclosingScrollView)
+        let listScroll = try XCTUnwrap(scrollViews(in: window).first { $0 !== pdfScroll && $0.frame.height > 300 })
+        let top = listScroll.contentView.bounds.origin.y
+        func scrollList(to depth: CGFloat) async throws {
+            listScroll.contentView.scroll(to: CGPoint(x: 0, y: top + depth))
+            listScroll.reflectScrolledClipView(listScroll.contentView)
+            NotificationCenter.default.post(name: NSScrollView.didLiveScrollNotification, object: listScroll)
+            try await Task.sleep(for: .milliseconds(600))
+        }
+
+        // The one paragraph is long past, but this is still the first page on both sides.
+        try await scrollList(to: 400)
+        XCTAssertEqual(translation.topRow, .init(page: 0, paragraph: 0))
+        XCTAssertEqual(try XCTUnwrap(view.topVisiblePlace).page, view.document?.page(at: 0))
+
+        // The next page starts one page height and a gap further down.
+        let width = min(listScroll.contentView.bounds.width - 24, 736)
+        try await scrollList(to: width * 792 / 612 + 14)
+        XCTAssertEqual(translation.topRow, .init(page: 1))
+    }
+
     /// The app's own window content in a window that is never seen.
     private func showSideBySide(
-        pages: Int, appearance: NSAppearance.Name = .aqua
+        pages: Int, paragraphs: Int = 4, appearance: NSAppearance.Name = .aqua
     ) async throws -> (NSWindow, TabState, TabState, PDFTranslation) {
-        let pdf = try openPDF(pdf(pages: pages))
+        let pdf = try openPDF(pdf(pages: pages, paragraphs: paragraphs))
         session.translateActivePDF()
         let tab = try XCTUnwrap(session.activeTab)
         session.splitFocusedPane(withTabID: pdf.id)
