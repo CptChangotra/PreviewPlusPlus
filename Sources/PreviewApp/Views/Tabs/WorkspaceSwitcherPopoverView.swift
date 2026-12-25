@@ -197,7 +197,7 @@ struct WorkspaceSwitcherPopoverView: View {
                                             onDismiss()
                                         } label: {
                                             HStack(spacing: 6) {
-                                                Image(systemName: "shippingbox")
+                                                Image(systemName: "circle.hexagongrid")
                                                     .font(.system(size: 11, weight: .medium))
                                                     .foregroundStyle(ws.color.swiftUIColor)
                                                     .frame(width: 14)

@@ -136,7 +136,7 @@ struct FileTreeRow: View {
                                 .foregroundStyle(.tertiary)
                                 .frame(width: 10)
                             if pod != nil {
-                                Image(systemName: isMissing ? "exclamationmark.triangle" : "shippingbox")
+                                Image(systemName: isMissing ? "exclamationmark.triangle" : "circle.hexagongrid")
                                     .font(.system(size: 10.5))
                                     .foregroundStyle(.secondary)
                                     .accessibilityLabel(isMissing ? "Pod, folder not found" : "Pod")

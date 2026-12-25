@@ -34,7 +34,7 @@ struct WorkspaceContextMenu: View {
         }
 
         if session.canAddPod {
-            Button("Add Pod…", systemImage: "shippingbox") {
+            Button("Add Pod…", systemImage: "circle.hexagongrid") {
                 session.choosePodFolder()
             }
             .help("Search and link to a folder outside this workspace")
