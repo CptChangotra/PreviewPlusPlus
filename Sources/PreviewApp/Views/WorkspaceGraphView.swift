@@ -160,7 +160,7 @@ struct WorkspaceGraphView: View {
                 selection: filters.isLocalMode,
                 title: { $0 ? "Local" : "Global" },
                 symbol: { $0 ? "scope" : "globe" },
-                help: { $0 ? "Show links around the current note" : "Show the whole workspace" },
+                detail: { $0 ? "Show links around the current note" : "Show the whole workspace" },
                 select: { filters.isLocalMode = $0 }
             )
             .accessibilityElement(children: .contain)
@@ -210,7 +210,8 @@ struct WorkspaceGraphView: View {
             }
             .buttonStyle(.borderless)
             .controlSize(.small)
-            .help("Graph Filters")
+            .accessibilityLabel("Graph Filters")
+            .hoverLabel("Graph Filters")
             .popover(isPresented: $isFiltersPopoverPresented) {
                 filtersPopover
             }
@@ -223,7 +224,8 @@ struct WorkspaceGraphView: View {
             }
             .buttonStyle(.borderless)
             .controlSize(.small)
-            .help("Fit All Nodes")
+            .accessibilityLabel("Fit All Nodes")
+            .hoverLabel("Fit All Nodes")
 
             Button {
                 isVoiceOverTableMode.toggle()
@@ -234,7 +236,7 @@ struct WorkspaceGraphView: View {
             .buttonStyle(.borderless)
             .controlSize(.small)
             .accessibilityLabel(isVoiceOverTableMode ? "Switch to Visual Graph" : "Switch to Accessible Table")
-            .help(isVoiceOverTableMode ? "Visual Graph" : "Accessible List View")
+            .hoverLabel(isVoiceOverTableMode ? "Visual Graph" : "Accessible List View")
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 5)

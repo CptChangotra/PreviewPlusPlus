@@ -23,7 +23,8 @@ struct SidebarSpaceSwitcher: View {
         .padding(.vertical, 8)
         .overlay(alignment: .top) {
             if let hoveredSpace, spaces.contains(hoveredSpace) {
-                SidebarSpaceHoverLabel(space: hoveredSpace, isHighContrast: contrast == .increased)
+                HoverLabel(title: hoveredSpace.fullTitle, shortcut: "⌥\(hoveredSpace.shortcutKey)", isHighContrast: contrast == .increased)
+                    .fixedSize()
                     // No height of its own, so it grows upwards and never covers the buttons.
                     .frame(height: 0, alignment: .bottom)
                     .offset(y: -4)
@@ -70,32 +71,6 @@ struct SidebarSpaceSwitcher: View {
         }
         .accessibilityLabel(space.fullTitle)
         .accessibilityAddTraits(isActive ? .isSelected : [])
-    }
-}
-
-/// Fits the narrowest left pane, 180 points.
-struct SidebarSpaceHoverLabel: View {
-    let space: SidebarSpace
-    var isHighContrast = false
-
-    var body: some View {
-        let shape = RoundedRectangle(cornerRadius: ChromeButton.cornerRadius, style: .continuous)
-        HStack(spacing: 6) {
-            Text(space.fullTitle)
-                .fontWeight(.semibold)
-            Text(verbatim: "⌥\(space.shortcutKey)")
-                .foregroundStyle(isHighContrast ? Color.primary : AppSurfaceColors.sidebarLabel)
-        }
-        .font(.system(size: 13))
-        .lineLimit(1)
-        .fixedSize()
-        .padding(.horizontal, 8)
-        .padding(.vertical, 5)
-        .background(Color(nsColor: AppSurfaceColors.sidePanelBackground), in: shape)
-        .overlay {
-            shape.strokeBorder(Color.primary.opacity(isHighContrast ? 0.6 : 0.2), lineWidth: 1)
-        }
-        .shadow(color: .black.opacity(0.15), radius: 4, y: 1)
     }
 }
 
@@ -325,7 +300,7 @@ struct LeftSidebarView: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Graph View")
-                .help("Graph View (⌘⌥⇧G)")
+                .hoverLabel("Graph View", shortcut: "⌘⌥⇧G")
             }
 
             if session.activeGroup == nil {
@@ -341,7 +316,8 @@ struct LeftSidebarView: View {
                 }
                 .buttonStyle(.plain)
                 .frame(width: 20, height: 20, alignment: .center)
-                .help("New Group")
+                .accessibilityLabel("New Group")
+                .hoverLabel("New Group")
             } else {
                 Button {
                     session.openFilePanel()
@@ -353,7 +329,8 @@ struct LeftSidebarView: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .help("Add File to Group (⌘O)")
+                .accessibilityLabel("Add File to Group")
+                .hoverLabel("Add File to Group", shortcut: "⌘O")
 
                 Button {
                     session.exitGroup()
@@ -365,7 +342,8 @@ struct LeftSidebarView: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .help("Exit Group")
+                .accessibilityLabel("Exit Group")
+                .hoverLabel("Exit Group")
             }
 
             Button {
@@ -378,7 +356,8 @@ struct LeftSidebarView: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .help("New Document (.md or .pdf) (⌘⌥N)")
+            .accessibilityLabel("New Document")
+            .hoverLabel("New Document (.md or .pdf)", shortcut: "⌘⌥N")
 
             if session.activeGroup == nil {
                 Button(action: startFolderDraft) {
@@ -391,7 +370,7 @@ struct LeftSidebarView: View {
                 .buttonStyle(.plain)
                 .disabled(session.workspace.rootURL == nil || session.permissionDeniedFolderURL != nil)
                 .accessibilityLabel("New Folder")
-                .help("New Folder")
+                .hoverLabel("New Folder")
             }
         }
         .padding(.horizontal, 12)

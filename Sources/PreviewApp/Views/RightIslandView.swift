@@ -44,7 +44,7 @@ struct RightIslandView: View {
             }
             .buttonStyle(.borderless)
             .accessibilityLabel(label)
-            .help("\(label) (⌘⌥B)")
+            .hoverLabel(label, shortcut: "⌘⌥B")
             .registerTitleBarRegion(.control)
         }
         .padding(.leading, 14)

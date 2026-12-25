@@ -364,7 +364,9 @@ final class WindowPanelsTests: XCTestCase {
 
     func testSidebarButtonNamesFitTheNarrowestPane() {
         for space in SidebarSpace.allCases {
-            let label = NSHostingView(rootView: SidebarSpaceHoverLabel(space: space, isHighContrast: true))
+            let label = NSHostingView(rootView: HoverLabel(
+                title: space.fullTitle, shortcut: "⌥\(space.shortcutKey)", isHighContrast: true
+            ).fixedSize())
             XCTAssertGreaterThan(label.fittingSize.width, 0)
             XCTAssertLessThanOrEqual(label.fittingSize.width, 180, space.fullTitle)
         }
@@ -400,6 +402,51 @@ final class WindowPanelsTests: XCTestCase {
                 picture.colorAt(x: (left + point % 26) * scale, y: (58 + point / 26) * scale)
             }
         }
+    }
+
+    func testButtonNameStaysInTheWindowAndOffItsButton() {
+        let window = CGSize(width: 600, height: 400)
+        let label = CGSize(width: 200, height: 30)
+        for button in [
+            CGRect(x: 0, y: 0, width: 28, height: 24), CGRect(x: 572, y: 0, width: 28, height: 24),
+            CGRect(x: 300, y: 40, width: 28, height: 24), CGRect(x: 572, y: 376, width: 28, height: 24)
+        ] {
+            let frame = CGRect(origin: HoverLabelLayout.origin(of: label, for: button, in: window), size: label)
+            XCTAssertTrue(CGRect(origin: .zero, size: window).contains(frame), "\(button)")
+            XCTAssertFalse(frame.intersects(button), "\(button)")
+        }
+    }
+
+    func testDimmedButtonInAClippedBarIsNamedBelowTheBar() throws {
+        func picture(isHovered: Bool) throws -> (bar: [NSColor?], below: [NSColor?]) {
+            let host = NSHostingView(rootView: VStack(spacing: 0) {
+                HStack {
+                    Spacer()
+                    Button("", systemImage: "terminal") {}
+                        .buttonStyle(.plain)
+                        .disabled(true)
+                        .frame(width: 28, height: 24)
+                        .modifier(HoverLabelSource(title: "Terminal", shortcut: "⌘J", detail: nil, isHovered: isHovered))
+                }
+                .frame(height: 24)
+                .clipped()
+                Spacer()
+            }
+            .frame(width: 200, height: 80)
+            .showsHoverLabels())
+            host.frame = NSRect(x: 0, y: 0, width: 200, height: 80)
+            host.layoutSubtreeIfNeeded()
+            let image = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+            host.cacheDisplay(in: host.bounds, to: image)
+            let scale = image.pixelsWide / 200
+            func row(_ y: Int) -> [NSColor?] { (0..<200).map { image.colorAt(x: $0 * scale, y: y * scale) } }
+            // The label's soft shadow reaches the bar's last two rows.
+            return ((0..<22).flatMap(row), (30..<56).flatMap(row))
+        }
+        let plain = try picture(isHovered: false)
+        let hovered = try picture(isHovered: true)
+        XCTAssertEqual(hovered.bar, plain.bar)
+        XCTAssertNotEqual(hovered.below, plain.below)
     }
 
     func testScrollBarsAreNarrow() {
