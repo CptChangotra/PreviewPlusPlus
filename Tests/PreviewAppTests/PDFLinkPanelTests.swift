@@ -6,7 +6,7 @@ import PDFKit
 import SwiftUI
 import XCTest
 
-/// The Highlights & Notes panel lists a PDF's links. Listing them must not change them.
+/// Listing a PDF's links in the Highlights & Notes panel, or clicking one, must not change them.
 @MainActor
 final class PDFLinkPanelTests: XCTestCase {
     func testLinksStillWorkAfterThePanelListsThemAndTheFileIsSaved() throws {
@@ -38,6 +38,53 @@ final class PDFLinkPanelTests: XCTestCase {
         let links = try XCTUnwrap(saved.page(at: 0)).annotations.filter { $0.type == "Link" }
         XCTAssertEqual(links.map { $0.destination?.page.map(saved.index(for:)) }, [2, 1, nil])
         XCTAssertEqual(links.last?.url?.absoluteString, "https://example.com/")
+    }
+
+    func testAClickedLinkJumpsAndStillWorksAfterSaving() throws {
+        for (link, target) in [(0, 2), (1, 1)] {
+            let document = try XCTUnwrap(PDFDocument(data: Self.paper()))
+            let page = try XCTUnwrap(document.page(at: 0))
+            let bounds = page.annotations[link].bounds
+            XCTAssertEqual(try pageAfterClick(at: CGPoint(x: bounds.midX, y: bounds.midY), in: document), target)
+
+            let saved = try XCTUnwrap(PDFDocument(data: try XCTUnwrap(document.dataRepresentation())))
+            let links = try XCTUnwrap(saved.page(at: 0)).annotations
+            XCTAssertEqual(links.map { $0.destination?.page.map(saved.index(for:)) }, [2, 1, nil])
+        }
+    }
+
+    /// Clicks the first page in the app's own reader.
+    private func pageAfterClick(at point: CGPoint, in document: PDFDocument) throws -> Int? {
+        let coordinator = PDFCanvasView(document: document, currentPageIndex: .constant(0), zoomScale: .constant(1)).makeCoordinator()
+        let view = coordinator.makePDFView()
+        let window = NSWindow(
+            contentRect: CGRect(x: 0, y: 0, width: 400, height: 400), styleMask: .borderless, backing: .buffered, defer: false
+        )
+        window.isReleasedWhenClosed = false
+        window.alphaValue = 0
+        window.contentView = view
+        window.orderFrontRegardless()
+        defer {
+            coordinator.tearDown(view)
+            window.close()
+        }
+        view.document = document
+        view.layoutDocumentView()
+        RunLoop.current.run(until: Date() + 0.2)
+        let location = view.convert(view.convert(point, from: try XCTUnwrap(document.page(at: 0))), to: nil)
+        let events = try [NSEvent.EventType.leftMouseDown, .leftMouseUp].map { type in
+            try XCTUnwrap(NSEvent.mouseEvent(
+                with: type, location: location, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 1
+            ))
+        }
+        // PDFKit waits inside the press for the button to come up, so that event has to be there already.
+        // One left over from an earlier click would be taken first.
+        while NSApplication.shared.nextEvent(matching: .leftMouseUp, until: .distantPast, inMode: .default, dequeue: true) != nil {}
+        NSApplication.shared.postEvent(events[1], atStart: false)
+        events.forEach(window.sendEvent)
+        RunLoop.current.run(until: Date() + 0.2)
+        return view.currentPage.map(document.index(for:))
     }
 
     func testLinkActionLeadsWhereTheLinkDoes() throws {

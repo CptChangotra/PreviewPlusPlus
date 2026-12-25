@@ -354,7 +354,16 @@ public final class InteractivePDFView: PDFView, NSMenuItemValidation {
     public override func mouseDown(with event: NSEvent) {
         if handleEraserMouseDown(event) { return }
         if handleImageMouseDown(event) { return }
-        if !handleAnnotationMouseDown(event) { super.mouseDown(with: event) }
+        if !handleAnnotationMouseDown(event) { pressPage(with: event) }
+    }
+
+    /// PDFKit reads a link's `action` during the press and follows the link later. For a link without one, that
+    /// read adds the damaged action described at `linkAction`, so take it out again before a save can write it.
+    private func pressPage(with event: NSEvent) {
+        let page = page(for: convert(event.locationInWindow, from: nil), nearest: true)
+        let links = page?.annotations.filter { $0.type == "Link" && $0.value(forAnnotationKey: .action) == nil } ?? []
+        super.mouseDown(with: event)
+        links.forEach { $0.removeValue(forAnnotationKey: .action) }
     }
 
     public override func mouseDragged(with event: NSEvent) {
@@ -370,7 +379,7 @@ public final class InteractivePDFView: PDFView, NSMenuItemValidation {
         case .handled:
             break
         case .replay(let mouseDown):
-            super.mouseDown(with: mouseDown)
+            pressPage(with: mouseDown)
             super.mouseUp(with: event)
         case .forward:
             super.mouseUp(with: event)
