@@ -79,6 +79,7 @@ struct WorkspaceWindowView: View {
             )
         )
         .environment(\.chromeTint, session.headerColor.swiftUIColor)
+        .showsHoverLabels()
         .coordinateSpace(name: "previewTitleBar")
         .coordinateSpace(name: "workspaceWindow")
         .ignoresSafeArea(.container, edges: .top)

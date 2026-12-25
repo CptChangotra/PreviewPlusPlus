@@ -109,6 +109,7 @@ Use the [Homebrew commands](#quick-install) above, or build from source:
 - **Pods**: Add a folder from outside a workspace, such as your book library, to search it and link to its files.
 - **Finder previews**: Press space on a Markdown file or an EPUB in Finder. Notes show formatted, with math and diagrams. Books show their cover, title, author and first chapter. Open Preview++ once after installing to turn this on.
 - **Terminal (`⌘J`)**: Your own shell below or beside the document, with `ppp` ready for coding agents.
+- **All your highlights in one list (`⌥3`)**: Search the highlights and notes from every PDF and EPUB in a workspace, and copy them with links back to the source.
 - **Picture in Picture (`⌃⌘P`)**: Float any document while you work elsewhere.
 - **Picks up where you left off**: `⌘⇧T` reopens closed tabs and windows, even after a restart.
 

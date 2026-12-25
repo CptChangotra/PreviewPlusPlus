@@ -46,6 +46,18 @@ struct NotesAndHighlightsSpaceView: View {
     }
 
     var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HighlightsScopePicker(session: session, model: session.workspaceHighlights)
+            if session.workspaceHighlights.isWorkspaceScope {
+                WorkspaceHighlightsView(session: session, model: session.workspaceHighlights)
+            } else {
+                fileContent
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var fileContent: some View {
         let pdf = session.activeTab?.kind == .pdf ? pdfEntries : []
         let epub = session.activeTab?.kind == .epub ? epubEntries : []
         VStack(alignment: .leading, spacing: 0) {
@@ -75,7 +87,7 @@ struct NotesAndHighlightsSpaceView: View {
                             .labelStyle(.iconOnly)
                     }
                     .buttonStyle(.borderless)
-                    .help("Copy visible highlights and notes with sources")
+                    .hoverLabel("Copy Highlights and Notes", detail: "Copies the ones shown, with their sources")
                 }
             }
             .padding(.horizontal, 12)

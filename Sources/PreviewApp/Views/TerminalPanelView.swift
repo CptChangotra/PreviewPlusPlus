@@ -77,9 +77,9 @@ struct TerminalPanelView: View {
             }
             // Always leaves something to grab.
             Spacer(minLength: 28)
-            headerButton("plus", label: "New Terminal", help: "New Terminal Tab (⌥⌘T)") { session.addTerminal() }
+            headerButton("plus", label: "New Terminal", name: "New Terminal Tab", shortcut: "⌥⌘T") { session.addTerminal() }
             if place == .bottom {
-                headerButton("chevron.down", label: "Hide Terminal", help: "Hide Terminal (⌘J). It keeps running.") { session.hideTerminal() }
+                headerButton("chevron.down", label: "Hide Terminal", name: "Hide Terminal", shortcut: "⌘J", detail: "It keeps running.") { session.hideTerminal() }
             }
         }
         .padding(.leading, 8)
@@ -157,7 +157,14 @@ struct TerminalPanelView: View {
         .accessibilityAddTraits(isActive ? [.isButton, .isSelected] : .isButton)
     }
 
-    private func headerButton(_ symbol: String, label: String, help: String, action: @escaping () -> Void) -> some View {
+    private func headerButton(
+        _ symbol: String,
+        label: String,
+        name: String,
+        shortcut: String,
+        detail: String? = nil,
+        action: @escaping () -> Void
+    ) -> some View {
         Button(action: action) {
             Image(systemName: symbol)
                 .font(.system(size: 11.5))
@@ -167,7 +174,7 @@ struct TerminalPanelView: View {
         }
         .buttonStyle(.borderless)
         .accessibilityLabel(label)
-        .help(help)
+        .hoverLabel(name, shortcut: shortcut, detail: detail)
     }
 
     private var resizeHandle: some View {
