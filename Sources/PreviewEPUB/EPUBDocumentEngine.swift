@@ -28,12 +28,15 @@ public enum EPUBPageProgressionDirection: String, Codable, Equatable, Sendable {
 public struct EPUBChapter: Identifiable, Equatable, Sendable {
     public let id: String
     public let title: String
+    /// The book's own name for the chapter. `nil` when its contents don't list the file, or list several chapters in it.
+    public let contentsTitle: String?
     public let fileURL: URL
     public let properties: Set<String>
 
-    public init(id: String, title: String, fileURL: URL, properties: Set<String> = []) {
+    public init(id: String, title: String, contentsTitle: String? = nil, fileURL: URL, properties: Set<String> = []) {
         self.id = id
         self.title = title
+        self.contentsTitle = contentsTitle
         self.fileURL = fileURL
         self.properties = properties
     }
