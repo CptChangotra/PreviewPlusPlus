@@ -5,6 +5,82 @@ import PreviewPDF
 import SwiftUI
 import UniformTypeIdentifiers
 
+/// The buttons at the bottom of the left pane. Resting the pointer on one names it. The label is drawn here
+/// because the text of a macOS tooltip can't be made larger.
+struct SidebarSpaceSwitcher: View {
+    @Bindable var session: WorkspaceSessionController
+    let spaces: [SidebarSpace]
+    @State var hoveredSpace: SidebarSpace?
+    @State private var spaceToName: SidebarSpace?
+    @State var namedSpace: SidebarSpace?
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    var body: some View {
+        HStack(spacing: 6) {
+            ForEach(spaces) { space in
+                button(for: space)
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 8)
+        .overlay(alignment: .top) {
+            if let namedSpace, spaces.contains(namedSpace) {
+                HoverLabel(title: namedSpace.fullTitle, shortcut: "⌥\(namedSpace.shortcutKey)", isHighContrast: contrast == .increased)
+                    .fixedSize()
+                    // No height of its own, so it grows upwards and never covers the buttons.
+                    .frame(height: 0, alignment: .bottom)
+                    .offset(y: -4)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
+        }
+        .zIndex(1)
+        .modifier(HoverLabelDelay(hovered: spaceToName, named: $namedSpace))
+    }
+
+    private func button(for space: SidebarSpace) -> some View {
+        let isActive = session.visibleSidebarSpace == space
+        let isHovered = hoveredSpace == space
+        return Button {
+            spaceToName = nil
+            withAnimation(.easeOut(duration: 0.14)) {
+                session.selectSidebarSpace(space)
+            }
+        } label: {
+            Image(systemName: space.symbolName)
+                .font(.system(size: 12, weight: isActive ? .semibold : .regular))
+                .foregroundStyle(
+                    isActive
+                        ? session.headerColor.swiftUIColor.readableLabel
+                        : (isHovered ? AppSurfaceColors.sidebarLabelHovered : AppSurfaceColors.sidebarLabel)
+                )
+                .frame(width: 26, height: 24)
+                .background(
+                    RoundedRectangle(cornerRadius: ChromeButton.cornerRadius, style: .continuous)
+                        .fill(
+                            isActive
+                                ? session.headerColor.swiftUIColor.opacity(ChromeButton.selectedFillOpacity)
+                                : (isHovered ? AppSurfaceColors.sidebarButtonHoverFill : AppSurfaceColors.sidebarButtonFill)
+                        )
+                )
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { inside in
+            if inside {
+                hoveredSpace = space
+                spaceToName = space
+            } else if hoveredSpace == space {
+                hoveredSpace = nil
+                spaceToName = nil
+            }
+        }
+        .accessibilityLabel(space.fullTitle)
+        .accessibilityHint("⌥\(space.shortcutKey)")
+        .accessibilityAddTraits(isActive ? .isSelected : [])
+    }
+}
+
 /// Workspace files, document navigation, and tabs in the left pane.
 struct LeftSidebarView: View {
     @Environment(AppCoordinator.self) var coordinator
@@ -39,7 +115,7 @@ struct LeftSidebarView: View {
 
             if !coordinator.appSettings.visibleSidebarSpaces.isEmpty {
                 Divider().opacity(0.45)
-                bottomSpaceSwitcher
+                SidebarSpaceSwitcher(session: session, spaces: coordinator.appSettings.visibleSidebarSpaces)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -60,34 +136,6 @@ struct LeftSidebarView: View {
                 session.expandedFolderPaths.insert(draft.parentDirectoryURL.standardizedFileURL.path)
             }
         }
-    }
-
-    private var bottomSpaceSwitcher: some View {
-        HStack(spacing: 6) {
-            ForEach(coordinator.appSettings.visibleSidebarSpaces) { space in
-                let isActive = session.visibleSidebarSpace == space
-                Button {
-                    withAnimation(.easeOut(duration: 0.14)) {
-                        session.selectSidebarSpace(space)
-                    }
-                } label: {
-                    Image(systemName: space.symbolName)
-                        .font(.system(size: 10, weight: isActive ? .semibold : .regular))
-                        .foregroundStyle(isActive ? session.headerColor.swiftUIColor.readableLabel : .secondary)
-                        .frame(width: 26, height: 24)
-                        .background(
-                            RoundedRectangle(cornerRadius: ChromeButton.cornerRadius, style: .continuous)
-                                .fill(isActive ? session.headerColor.swiftUIColor.opacity(ChromeButton.selectedFillOpacity) : AppSurfaceColors.sidebarButtonFill)
-                        )
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(space.title)
-                .help(space.title)
-            }
-        }
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, 8)
     }
 
     // MARK: - Space 1: Directory View
@@ -259,7 +307,7 @@ struct LeftSidebarView: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Graph View")
-                .help("Graph View (⌘⌥⇧G)")
+                .hoverLabel("Graph View", shortcut: "⌘⌥⇧G")
             }
 
             if session.activeGroup == nil {
@@ -275,7 +323,8 @@ struct LeftSidebarView: View {
                 }
                 .buttonStyle(.plain)
                 .frame(width: 20, height: 20, alignment: .center)
-                .help("New Group")
+                .accessibilityLabel("New Group")
+                .hoverLabel("New Group")
             } else {
                 Button {
                     session.openFilePanel()
@@ -287,7 +336,8 @@ struct LeftSidebarView: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .help("Add File to Group (⌘O)")
+                .accessibilityLabel("Add File to Group")
+                .hoverLabel("Add File to Group", shortcut: "⌘O")
 
                 Button {
                     session.exitGroup()
@@ -299,7 +349,8 @@ struct LeftSidebarView: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .help("Exit Group")
+                .accessibilityLabel("Exit Group")
+                .hoverLabel("Exit Group")
             }
 
             Button {
@@ -312,7 +363,8 @@ struct LeftSidebarView: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .help("New Document (.md or .pdf) (⌘⌥N)")
+            .accessibilityLabel("New Document")
+            .hoverLabel("New Document (.md or .pdf)", shortcut: "⌘⌥N")
 
             if session.activeGroup == nil {
                 Button(action: startFolderDraft) {
@@ -325,7 +377,7 @@ struct LeftSidebarView: View {
                 .buttonStyle(.plain)
                 .disabled(session.workspace.rootURL == nil || session.permissionDeniedFolderURL != nil)
                 .accessibilityLabel("New Folder")
-                .help("New Folder")
+                .hoverLabel("New Folder")
             }
         }
         .padding(.horizontal, 12)

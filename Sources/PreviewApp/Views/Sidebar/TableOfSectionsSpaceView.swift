@@ -48,7 +48,8 @@ struct TableOfSectionsSpaceView: View {
                             .frame(width: 20, height: 20, alignment: .center)
                     }
                     .buttonStyle(.borderless)
-                    .help(allCollapsed ? "Expand All Sections" : "Collapse All Sections")
+                    .accessibilityLabel(allCollapsed ? "Expand All Sections" : "Collapse All Sections")
+                    .hoverLabel(allCollapsed ? "Expand All Sections" : "Collapse All Sections")
                 }
             }
             .padding(.horizontal, 12)

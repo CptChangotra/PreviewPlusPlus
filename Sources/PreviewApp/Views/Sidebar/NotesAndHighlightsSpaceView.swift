@@ -87,7 +87,7 @@ struct NotesAndHighlightsSpaceView: View {
                             .labelStyle(.iconOnly)
                     }
                     .buttonStyle(.borderless)
-                    .help("Copy visible highlights and notes with sources")
+                    .hoverLabel("Copy Highlights and Notes", detail: "Copies the ones shown, with their sources")
                 }
             }
             .padding(.horizontal, 12)

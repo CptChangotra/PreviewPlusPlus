@@ -429,6 +429,8 @@ header:not(.dock) { visibility: hidden; animation: header-reveal 0s 2s forwards;
   #hero .code.term-code { font-size: clamp(10.5px, .68vw, 13px); }
   #hero .facts { font-size: clamp(11px, .7vw, 13px); }
   #hero .stage3d { width: 100%; max-width: calc((100svh - 260px) * 1.6); justify-self: center; }
+  /* The demo keeps the hero's margins and fits in one window; heading and video share the same edges. */
+  main > section#demo:not(#merge) { padding-block: 96px 64px; padding-inline: max(clamp(32px, 6vw, 140px), (100% - max(640px, (100svh - 340px) * 16 / 9)) / 2); }
 }
 
 /* The closing terminal: macOS traffic lights. */

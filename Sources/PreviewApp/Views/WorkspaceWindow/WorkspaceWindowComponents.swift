@@ -49,17 +49,13 @@ struct WorkspaceDocumentControls: View {
                     }
                 }
 
-                iconButton("rectangle.split.2x1", label: "Split Pane with Another Open Tab", shortcut: "⌘\\", isOn: session.panes.count > 1) {
+                iconButton("rectangle.split.2x1", label: "Split Pane with Another Open Tab", shortcut: "⌘\\", isOn: session.panes.count > 1, isEnabled: session.canSplitFocusedPane) {
                     session.splitFocusedPane()
                 }
-                .disabled(!session.canSplitFocusedPane)
-                .opacity(session.canSplitFocusedPane ? 1 : 0.4)
 
-                iconButton("pip.enter", label: "Picture in Picture", shortcut: "⌃⌘P", isOn: session.isActiveDocumentInPicture) {
+                iconButton("pip.enter", label: "Picture in Picture", shortcut: "⌃⌘P", isOn: session.isActiveDocumentInPicture, isEnabled: session.canShowPictureInPicture) {
                     session.togglePictureInPicture()
                 }
-                .disabled(!session.canShowPictureInPicture)
-                .opacity(session.canShowPictureInPicture ? 1 : 0.4)
             }
             .padding(.horizontal, 3)
             .modifier(ToolbarGlassPill())
@@ -90,6 +86,7 @@ struct WorkspaceDocumentControls: View {
         label: String,
         shortcut: String? = nil,
         isOn: Bool = false,
+        isEnabled: Bool = true,
         action: @escaping () -> Void
     ) -> some View {
         Button(action: action) {
@@ -102,7 +99,10 @@ struct WorkspaceDocumentControls: View {
         .buttonStyle(.plain)
         .accessibilityLabel(label)
         .accessibilityAddTraits(isOn ? .isSelected : [])
-        .help(Text(verbatim: shortcut.map { "\(label) (\($0))" } ?? label))
+        .disabled(!isEnabled)
+        .opacity(isEnabled ? 1 : 0.4)
+        // Outside `disabled`, so a dimmed button is named too.
+        .hoverLabel(label, shortcut: shortcut)
     }
 
     private func markdownModePill(for tab: TabState) -> some View {
@@ -112,7 +112,7 @@ struct WorkspaceDocumentControls: View {
             isCompact: isCompact,
             title: \.displayName,
             symbol: \.symbolName,
-            help: { "\($0.displayName) (⌘⌥←/→ to switch)" },
+            shortcut: "⌘⌥←/→",
             select: { session.setMarkdownViewMode($0, for: tab.id) }
         )
         .padding(.horizontal, 3)
@@ -138,7 +138,7 @@ struct WorkspaceDocumentControls: View {
         .fixedSize()
         .accessibilityLabel("Content Width")
         .accessibilityValue(width.displayName)
-        .help("Toggle Content Width: Readable / Full Width (⌃⌘W)")
+        .hoverLabel("Toggle Content Width: Readable / Full Width", shortcut: "⌃⌘W")
     }
 
     private func pillLabel(_ title: String, symbol: String) -> some View {

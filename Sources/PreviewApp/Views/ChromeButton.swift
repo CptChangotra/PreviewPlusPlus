@@ -96,7 +96,8 @@ struct PillSegments<Option: Hashable>: View {
     var isCompact = false
     let title: (Option) -> String
     let symbol: (Option) -> String
-    let help: (Option) -> String
+    var shortcut: String?
+    var detail: ((Option) -> String)?
     let select: (Option) -> Void
 
     @Environment(\.chromeTint) private var chromeTint
@@ -126,9 +127,168 @@ struct PillSegments<Option: Hashable>: View {
                 .buttonStyle(.plain)
                 .accessibilityLabel(title(option))
                 .accessibilityAddTraits(isSelected ? .isSelected : [])
-                .help(help(option))
+                .hoverLabel(title(option), shortcut: shortcut, detail: detail?(option))
             }
         }
         .fixedSize()
+    }
+}
+
+// MARK: - Hover labels
+
+/// The name and shortcut of an icon button, readable at a glance. The text of a macOS tooltip can't be made larger.
+struct HoverLabel: View {
+    /// How long the pointer rests on a button before its name shows, so passing over the buttons shows nothing.
+    static let delay: Duration = .seconds(1.5)
+
+    let title: String
+    var shortcut: String?
+    var detail: String?
+    var isHighContrast = false
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: ChromeButton.cornerRadius, style: .continuous)
+        let secondary = isHighContrast ? Color.primary : AppSurfaceColors.sidebarLabel
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(spacing: 6) {
+                Text(verbatim: title)
+                    .fontWeight(.semibold)
+                if let shortcut {
+                    Text(verbatim: shortcut)
+                        .foregroundStyle(secondary)
+                        .fixedSize()
+                }
+            }
+            .font(.system(size: 13))
+            if let detail {
+                Text(verbatim: detail)
+                    .font(.system(size: 12))
+                    .foregroundStyle(secondary)
+            }
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 5)
+        .background(Color(nsColor: AppSurfaceColors.sidePanelBackground), in: shape)
+        .overlay {
+            shape.strokeBorder(Color.primary.opacity(isHighContrast ? 0.6 : 0.2), lineWidth: 1)
+        }
+        .shadow(color: .black.opacity(0.15), radius: 4, y: 1)
+    }
+}
+
+/// Names what the pointer is over once it has stayed there for `HoverLabel.delay`.
+struct HoverLabelDelay<Target: Equatable>: ViewModifier {
+    let hovered: Target?
+    @Binding var named: Target?
+
+    func body(content: Content) -> some View {
+        content
+            .onChange(of: hovered) { named = nil }
+            .task(id: hovered) {
+                guard let hovered, (try? await Task.sleep(for: HoverLabel.delay)) != nil else { return }
+                named = hovered
+            }
+    }
+}
+
+/// Tells the window which button to name. The bars clip what they hold, so the window draws the label.
+struct HoverLabelSource: ViewModifier {
+    let title: String
+    let shortcut: String?
+    let detail: String?
+    @State private var hovered: String?
+    @State var named: String?
+
+    func body(content: Content) -> some View {
+        content
+            .contentShape(Rectangle())
+            .onHover { hovered = $0 ? title : nil }
+            // A click often opens something right where the label is.
+            .simultaneousGesture(TapGesture().onEnded { hovered = nil })
+            .modifier(HoverLabelDelay(hovered: hovered, named: $named))
+            .anchorPreference(key: HoverLabelKey.self, value: .bounds) { bounds in
+                named != nil ? HoverLabelRequest(title: title, shortcut: shortcut, detail: detail, button: bounds) : nil
+            }
+            .accessibilityHint(Text(verbatim: [shortcut, detail].compactMap { $0 }.joined(separator: ". ")))
+    }
+}
+
+struct HoverLabelRequest {
+    let title: String
+    let shortcut: String?
+    let detail: String?
+    let button: Anchor<CGRect>
+}
+
+struct HoverLabelKey: PreferenceKey {
+    static var defaultValue: HoverLabelRequest? { nil }
+
+    static func reduce(value: inout HoverLabelRequest?, nextValue: () -> HoverLabelRequest?) {
+        value = value ?? nextValue()
+    }
+}
+
+/// Puts the label under its button, or above it at the bottom of the window, and keeps it inside the window.
+struct HoverLabelLayout: Layout {
+    static let gap: CGFloat = 6
+    static let margin: CGFloat = 8
+    static let maxWidth: CGFloat = 340
+
+    let button: CGRect
+
+    static func origin(of label: CGSize, for button: CGRect, in window: CGSize) -> CGPoint {
+        let below = button.maxY + gap
+        let fitsBelow = below + label.height + margin <= window.height
+        return CGPoint(
+            x: max(margin, min(button.midX - label.width / 2, window.width - margin - label.width)),
+            y: fitsBelow ? below : button.minY - gap - label.height
+        )
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        proposal.replacingUnspecifiedDimensions()
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let room = ProposedViewSize(width: min(Self.maxWidth, bounds.width - 2 * Self.margin), height: nil)
+        for subview in subviews {
+            let origin = Self.origin(of: subview.sizeThatFits(room), for: button, in: bounds.size)
+            subview.place(at: CGPoint(x: bounds.minX + origin.x, y: bounds.minY + origin.y), proposal: room)
+        }
+    }
+}
+
+private struct HoverLabelHost: ViewModifier {
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    func body(content: Content) -> some View {
+        content.overlayPreferenceValue(HoverLabelKey.self) { request in
+            if let request {
+                GeometryReader { window in
+                    HoverLabelLayout(button: window[request.button]) {
+                        HoverLabel(
+                            title: request.title,
+                            shortcut: request.shortcut,
+                            detail: request.detail,
+                            isHighContrast: contrast == .increased
+                        )
+                    }
+                }
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+            }
+        }
+    }
+}
+
+extension View {
+    /// Names an icon button when the pointer rests on it. Apply it outside `disabled`.
+    func hoverLabel(_ title: String, shortcut: String? = nil, detail: String? = nil) -> some View {
+        modifier(HoverLabelSource(title: title, shortcut: shortcut, detail: detail))
+    }
+
+    /// Draws the labels of the icon buttons inside this view.
+    func showsHoverLabels() -> some View {
+        modifier(HoverLabelHost())
     }
 }
