@@ -236,9 +236,12 @@ header.addEventListener("click", event => {
 addEventListener("pointerdown", event => { if (!header.contains(event.target)) { tapped = false; fold(); } });
 addEventListener("scroll", () => { tapped = false; fold(); }, { passive: true });
 addEventListener("resize", measure);
-addEventListener("load", measure);
-document.fonts?.ready.then(measure);
-measure();
+// Dock only once the header's fonts are in, so the width is measured once. This also waits for the rest
+// of this script, which shows the ⌘K button. Until then the header is centred by the normal page flow.
+const dock = () => Promise.all([400, 700, 800].map(weight => document.fonts.load(`${weight} 13px "JetBrains Mono"`))).then(measure, measure);
+// Waiting for "load" as well makes sure the stylesheet is applied: measured unstyled, the header spans the window.
+if (document.readyState === "complete") dock();
+else addEventListener("load", dock);
 
 // The header's install button goes to the nearer terminal, which glows gold once it is in view.
 const installButton = $("header nav a.button");

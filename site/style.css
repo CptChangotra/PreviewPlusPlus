@@ -409,3 +409,6 @@ header.dock.folded nav > :not(.wordmark), header.dock.folded .wordmark span { op
 .card .page-shortcuts, .card .page-shortcuts kbd { color: var(--muted); }
 #install .code { border: 1px solid var(--red-d); }
 #install .code.arrived { border-color: rgba(212, 169, 55, .6); }
+/* The header appears once it has its final width, so nothing resizes on screen. The delayed reveal covers a failed script. */
+header:not(.dock) { visibility: hidden; animation: header-reveal 0s 2s forwards; }
+@keyframes header-reveal { to { visibility: visible; } }
