@@ -113,6 +113,7 @@ let package = Package(
         .testTarget(
             name: "PreviewIntegrationTests",
             dependencies: [
+                "PreviewCLI",
                 "PreviewCore",
                 "PreviewPDF",
                 "PreviewMarkdown",
