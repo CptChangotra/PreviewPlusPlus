@@ -229,7 +229,7 @@ struct WorkspaceContentSearchView: View {
     }
 
     private func copy(_ match: WorkspaceContentMatch) {
-        session.copyMarkdown(match.markdown(root: session.citationRoot))
+        session.copyMarkdown(match.markdown(root: session.citationRoot, pods: session.pods))
         copiedID = match.id
     }
 
@@ -247,12 +247,13 @@ struct WorkspaceContentSearchView: View {
         do {
             try await Task.sleep(for: .milliseconds(180))
             let (root, files, buffers) = session.workspaceContentSearchScope()
+            let pods = session.pods
             let titles = Dictionary(uniqueKeysWithValues: session.tabs.filter(\.isUntitled).map { ($0.fileURL, $0.title) })
             let batches = AsyncThrowingStream<[WorkspaceContentMatch], Error> { continuation in
                 let worker = Task.detached(priority: .userInitiated) {
                     do {
                         _ = try WorkspaceContentSearch.search(
-                            request.query, options: request.options, root: root, additionalFiles: files,
+                            request.query, options: request.options, root: root, additionalFiles: files, pods: pods,
                             openMarkdown: buffers, kind: request.kind, untitledTitles: titles
                         ) { continuation.yield($0) }
                         continuation.finish()

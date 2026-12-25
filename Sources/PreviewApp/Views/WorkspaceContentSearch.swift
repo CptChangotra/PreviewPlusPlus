@@ -33,9 +33,10 @@ struct WorkspaceContentMatch: Identifiable, Sendable {
         return file.url.isFileURL
     }
 
-    func markdown(root: URL?) -> String {
-        if case .filename = location { return sourceLocation.markdown("", file: file.url, root: root) }
-        return sourceLocation.markdown(snippet, file: file.url, root: root)
+    func markdown(root: URL?, pods: [WorkspacePod] = []) -> String {
+        let source = CitationSource(file: file.url, root: root, pods: pods)
+        if case .filename = location { return sourceLocation.markdown("", source: source) }
+        return sourceLocation.markdown(snippet, source: source)
     }
 
     var highlightedSnippet: Text {
@@ -61,6 +62,7 @@ enum WorkspaceContentSearch {
         options: DocumentFindOptions,
         root: URL?,
         additionalFiles: [URL],
+        pods: [WorkspacePod] = [],
         openMarkdown: [URL: String],
         kind: DocumentKind? = nil,
         untitledTitles: [URL: String] = [:],
@@ -69,7 +71,7 @@ enum WorkspaceContentSearch {
         try Task.checkCancellation()
         guard let pattern = try DocumentSearchPattern(query, options: options) else { return [] }
         let files = FileSystemService().searchWorkspaceFiles(
-            query: "", in: root, additionalURLs: additionalFiles,
+            query: "", in: root, additionalURLs: additionalFiles, pods: pods,
             kinds: kind.map { [$0] } ?? Set(DocumentKind.searchableKinds), limit: Int.max
         )
         .map { file in

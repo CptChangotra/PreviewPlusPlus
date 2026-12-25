@@ -66,7 +66,7 @@ struct NotesAndHighlightsSpaceView: View {
                 if let tab = session.activeTab, !epub.isEmpty ||
                     (session.pdfDocuments[tab.id]?.allowsCopying == true && pdf.contains(where: isTextEntry)) {
                     Button {
-                        let source = CitationSource(file: tab.fileURL, root: session.citationRoot)
+                        let source = session.citationSource(for: tab.fileURL)
                         let quotes = pdf.filter(isTextEntry).map { SourceLocation.page($0.pageIndex).markdown($0.excerpt, source: source) }
                             + epub.map { SourceLocation.chapter($0.chapterIndex).markdown($0.displayExcerpt, source: source) }
                         session.copyMarkdown(quotes.joined(separator: "\n\n"))
@@ -264,11 +264,11 @@ struct NotesAndHighlightsSpaceView: View {
     }
 
     private func markdown(_ entry: PDFAnnotationEntry, tab: TabState) -> String {
-        SourceLocation.page(entry.pageIndex).markdown(entry.excerpt, file: tab.fileURL, root: session.citationRoot)
+        SourceLocation.page(entry.pageIndex).markdown(entry.excerpt, source: session.citationSource(for: tab.fileURL))
     }
 
     private func markdown(_ entry: EPUBAnnotation, tab: TabState) -> String {
-        SourceLocation.chapter(entry.chapterIndex).markdown(entry.displayExcerpt, file: tab.fileURL, root: session.citationRoot)
+        SourceLocation.chapter(entry.chapterIndex).markdown(entry.displayExcerpt, source: session.citationSource(for: tab.fileURL))
     }
 
     private func pdfAnnotationRow(_ entry: PDFAnnotationEntry) -> some View {

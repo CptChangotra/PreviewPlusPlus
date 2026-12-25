@@ -180,7 +180,9 @@ extension WorkspaceSessionController {
         coordinator.persistOpenWorkspaceWindows()
     }
 
-    public func setWorkspaceFolder(_ url: URL) {
+    /// False when the workspace kept its folder because the new one overlaps a Pod.
+    @discardableResult
+    public func setWorkspaceFolder(_ url: URL) -> Bool {
         let granted = LocationPermissionPrompter.shared.requestAccessIfNeeded(
             for: url,
             isDirectory: true,
@@ -195,14 +197,14 @@ extension WorkspaceSessionController {
                 let created = coordinator.createWorkspace(name: granted.lastPathComponent, color: .sage, rootURL: granted)
                 switchWorkspace(to: created)
             }
-            return
+            return true
         }
         var updated = workspace
         updated.rootPath = granted.path
         if updated.name == "Study Space" || updated.name == "Workspace" || NamePolicy.reservedNames.contains(updated.name) {
             updated.name = granted.lastPathComponent
         }
-        coordinator.updateWorkspace(updated)
+        return coordinator.updateWorkspace(updated)
     }
 
     public func promptAccessForDeniedWorkspaceFolder() {
@@ -228,6 +230,7 @@ extension WorkspaceSessionController {
         let groupHasMarkdownTab = group != nil && tabs.contains { $0.kind == .markdown }
         let root = workspace.rootURL
         let externalPaths = externalFilePaths
+        let pods = self.pods
         let tagMap = tagsByPath
         let filterTag = uiState.activeTagFilter
         let fileSystem = coordinator.fileSystem
@@ -270,9 +273,16 @@ extension WorkspaceSessionController {
                     tree = all
                 }
             }
+            let (podNodes, unavailable) = Self.podNodes(
+                pods, fileSystem: fileSystem, tagMap: tagMap, filterTag: filterTag
+            )
+            // A file added on its own before its folder became a Pod is listed once, in the Pod.
+            let external = externalPaths.filter { path in
+                !pods.contains { $0.contains(URL(fileURLWithPath: path)) }
+            }
             return TreeScan(nodes: Self.appendExternalNodes(
-                to: tree, externalFilePaths: externalPaths, tagMap: tagMap, filterTag: filterTag
-            ), names: names)
+                to: tree, externalFilePaths: external, tagMap: tagMap, filterTag: filterTag
+            ) + podNodes, names: names, unavailablePodPaths: unavailable)
         }
 
         guard coordinator.usesPersistentAppServices else {
@@ -294,6 +304,7 @@ extension WorkspaceSessionController {
         var deniedRoot: URL?
         var nodes: [FileTreeNode] = []
         var names: [String] = []
+        var unavailablePodPaths: Set<String> = []
     }
 
     private func applyTreeScan(_ result: TreeScan) {
@@ -315,6 +326,7 @@ extension WorkspaceSessionController {
             return
         }
         if workspaceFileNames != result.names { workspaceFileNames = result.names }
+        if unavailablePodPaths != result.unavailablePodPaths { unavailablePodPaths = result.unavailablePodPaths }
         if fileTree != result.nodes { fileTree = result.nodes }
     }
 

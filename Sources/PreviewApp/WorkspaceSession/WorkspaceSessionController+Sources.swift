@@ -71,7 +71,7 @@ struct CitationSource {
     let name: String
     let destination: String?
 
-    init(file: URL, root: URL?) {
+    init(file: URL, root: URL?, pods: [WorkspacePod] = []) {
         name = file.lastPathComponent
             .replacingOccurrences(of: "[", with: "(")
             .replacingOccurrences(of: "]", with: ")")
@@ -82,6 +82,10 @@ struct CitationSource {
                 let base = WorkspaceScopeGate.resolveCanonicalURL(root).pathComponents
                 let full = WorkspaceScopeGate.resolveCanonicalURL(file).pathComponents
                 path = "/" + full.dropFirst(base.count).joined(separator: "/")
+            } else if let podPath = pods.lazy.compactMap({ $0.path(for: file) }).first,
+                      !FileManager.default.fileExists(atPath: root.appendingPathComponent(podPath).path) {
+                // Without the check, a link could open the workspace's own file at that path.
+                path = "/" + podPath
             }
         } else if file.isFileURL {
             path = file.lastPathComponent
@@ -94,6 +98,10 @@ struct CitationSource {
 
 extension WorkspaceSessionController {
     var citationRoot: URL? { activeGroup == nil ? workspace.rootURL : nil }
+
+    func citationSource(for file: URL) -> CitationSource {
+        CitationSource(file: file, root: citationRoot, pods: pods)
+    }
 
     var canCopyWithSource: Bool {
         // With a picture in front, its selection is the one the reader sees, and the command would copy the tab's.
@@ -120,7 +128,7 @@ extension WorkspaceSessionController {
               let text = selection.string, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
         let pageIndex = doc.index(for: page)
         guard pageIndex < doc.pageCount else { return nil }
-        return SourceLocation.page(pageIndex).markdown(text, file: tab.fileURL, root: citationRoot)
+        return SourceLocation.page(pageIndex).markdown(text, source: citationSource(for: tab.fileURL))
     }
 
     func copyPDFSelection(_ selection: PDFSelection, in tab: TabState) {
@@ -153,6 +161,6 @@ extension WorkspaceSessionController {
         }
         let location = document.chapterIndex(at: selection.pageURL, current: chapter)
             .map { SourceLocation.chapter($0, passage: selection.opening) } ?? .file
-        copyMarkdown(location.markdown(selection.text, file: tab.fileURL, root: citationRoot), to: pasteboard)
+        copyMarkdown(location.markdown(selection.text, source: citationSource(for: tab.fileURL)), to: pasteboard)
     }
 }

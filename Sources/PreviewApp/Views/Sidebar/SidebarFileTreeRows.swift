@@ -111,6 +111,8 @@ struct FileTreeRow: View {
     var body: some View {
         if node.isDirectory {
             let isExpanded = session.uiState.activeTagFilter != nil || session.expandedFolderPaths.contains(stdPath)
+            let pod = depth == 0 ? session.pod(atFolder: node.url) : nil
+            let isMissing = pod != nil && session.unavailablePodPaths.contains(stdPath)
             let hasNestedDraft = session.pendingSidebarDraft?.parentDirectoryURL.standardizedFileURL.path == stdPath
             VStack(alignment: .leading, spacing: 1) {
                 if isRenaming {
@@ -133,8 +135,15 @@ struct FileTreeRow: View {
                                 .font(.system(size: 9.5, weight: .semibold))
                                 .foregroundStyle(.tertiary)
                                 .frame(width: 10)
+                            if pod != nil {
+                                Image(systemName: isMissing ? "exclamationmark.triangle" : "shippingbox")
+                                    .font(.system(size: 10.5))
+                                    .foregroundStyle(.secondary)
+                                    .accessibilityLabel(isMissing ? "Pod, folder not found" : "Pod")
+                            }
                             Text(node.name)
                                 .font(.system(size: 12.5))
+                                .opacity(isMissing ? 0.55 : 1)
                                 .foregroundStyle(isHovered ? AppSurfaceColors.sidebarLabelHovered : AppSurfaceColors.sidebarLabel)
                                 .lineLimit(1)
                             Spacer()
@@ -147,6 +156,9 @@ struct FileTreeRow: View {
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                    .help(pod == nil ? "" : isMissing
+                        ? "Folder not found: \(node.url.path). Right-click to choose its new location."
+                        : node.url.path)
                     .id(stdPath)
                     .onGeometryChange(for: CGRect.self) { proxy in
                         proxy.frame(in: .named("workspaceWindow"))

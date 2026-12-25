@@ -68,6 +68,8 @@ public final class WorkspaceSessionController {
     public var tagsByPath: [String: DocumentTag] = [:]
     public var expandedFolderPaths: Set<String> = []
     public var externalFilePaths: [String] = []
+    /// Pods whose folder is missing or can't be read, by path.
+    var unavailablePodPaths: Set<String> = []
 
     public var sidebarSpace: SidebarSpace = .directory
 

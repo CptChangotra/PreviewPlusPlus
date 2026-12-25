@@ -111,7 +111,7 @@ extension WorkspaceSessionController {
         guard let tab = tabs.first(where: { $0.id == tabID }) else {
             return nil
         }
-        guard isTabInsideWorkspace(tab), let snapshot = activeLinkIndex?.resolverSnapshot() else {
+        guard isTabInsideWorkspace(tab), let snapshot = activeLinkResolver else {
             return { _, isWikilink in
                 MarkdownResolvedLinkMeta(isResolved: !isWikilink, tooltipPath: nil)
             }
@@ -135,10 +135,10 @@ extension WorkspaceSessionController {
         guard let tab = tabs.first(where: { $0.id == tabID }) else {
             return MarkdownResolvedLinkMeta(isResolved: false, tooltipPath: nil)
         }
-        guard isTabInsideWorkspace(tab), let index = activeLinkIndex else {
+        guard isTabInsideWorkspace(tab), let resolver = activeLinkResolver else {
             return MarkdownResolvedLinkMeta(isResolved: !isWikilink, tooltipPath: nil)
         }
-        switch index.resolveLink(rawTarget: target, isWikilink: isWikilink, from: tab.fileURL) {
+        switch resolver.resolveLink(rawTarget: target, isWikilink: isWikilink, from: tab.fileURL) {
         case .resolved(let url, _, let isAmbiguous, let candidates):
             if isAmbiguous && candidates.count > 1 {
                 let rels = candidates.prefix(3).map { relativePath(for: $0) }.joined(separator: ", ")
@@ -161,7 +161,7 @@ extension WorkspaceSessionController {
             return
         }
 
-        guard isTabInsideWorkspace(sourceTab), let index = activeLinkIndex else {
+        guard isTabInsideWorkspace(sourceTab), let resolver = activeLinkResolver else {
             if click.isWikilink {
                 let key = WorkspaceScopeGate.resolveCanonicalURL(sourceTab.fileURL).path
                 if !shownWikilinkNoticePaths.contains(key) {
@@ -182,7 +182,7 @@ extension WorkspaceSessionController {
             return
         }
 
-        switch index.resolveLink(rawTarget: trimmed, isWikilink: click.isWikilink, from: sourceTab.fileURL) {
+        switch resolver.resolveLink(rawTarget: trimmed, isWikilink: click.isWikilink, from: sourceTab.fileURL) {
         case .resolved(let targetURL, let headingAnchor, let isAmbiguous, let candidates):
             let chosenURL: URL
             if isAmbiguous && candidates.count > 1 && canPresentAlerts {

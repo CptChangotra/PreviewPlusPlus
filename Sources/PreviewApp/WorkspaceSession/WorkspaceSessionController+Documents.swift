@@ -41,7 +41,8 @@ extension WorkspaceSessionController {
            !isTemporaryWindow,
            let rootURL = workspace.rootURL,
            !isURLInsideWorkspaceFolder(standardized, rootURL: rootURL),
-           !externalFilePaths.contains(standardized.path) {
+           !externalFilePaths.contains(standardized.path),
+           pod(containing: standardized) == nil {
             let alert = NSAlert()
             alert.alertStyle = .informational
             alert.messageText = "“\(standardized.lastPathComponent)” is outside “\(workspace.name)”"
@@ -689,6 +690,8 @@ extension WorkspaceSessionController {
             .filter { self.selectedSidebarPaths.contains($0) }
             .compactMap { path -> URL? in
                 let url = URL(fileURLWithPath: path)
+                // Opening a Pod selects it, and a new note belongs in the workspace.
+                guard self.pod(containing: url) == nil else { return nil }
                 return (try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true ? url : nil
             }
             .first
@@ -752,7 +755,7 @@ extension WorkspaceSessionController {
             panel.directoryURL = root
         }
         if panel.runModal() == .OK, let url = panel.url {
-            setWorkspaceFolder(url)
+            guard setWorkspaceFolder(url) else { return }
             showStatus("Workspace folder set to \(url.lastPathComponent)")
         }
     }

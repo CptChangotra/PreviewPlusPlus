@@ -67,6 +67,9 @@ struct WorkspaceGraphView: View {
         .onChange(of: session.activeLinkIndex?.indexRevision ?? 0) { _, _ in
             rebuild(fitAfter: false)
         }
+        .onChange(of: session.pods) { _, _ in
+            rebuild(fitAfter: false)
+        }
         .onChange(of: filters) { old, new in
             // Typing changes the highlights only. Preserve the layout, camera and ongoing drag.
             var previous = old
@@ -302,6 +305,7 @@ struct WorkspaceGraphView: View {
     private func rebuild(fitAfter: Bool) {
         controller.rebuild(
             index: session.activeLinkIndex,
+            pods: session.pods,
             workspaceID: session.workspace.id,
             filters: filters,
             localCenterURL: activeNoteURL,

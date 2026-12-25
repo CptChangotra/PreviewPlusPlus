@@ -43,6 +43,8 @@ struct WorkspaceSwitcherPopoverView: View {
 
                     ForEach(coordinator.workspaces) { ws in
                         let wsGroups = coordinator.groups(in: ws.id)
+                        let wsPods = coordinator.pods(in: ws.id)
+                        let hasChildren = !wsGroups.isEmpty || !wsPods.isEmpty
                         let isSelected = (ws.id == session.workspace.id && session.activeGroup == nil && !session.isTemporaryWindow)
                         let isExpanded = hoveredWorkspaceID == ws.id
                             || pinnedExpandedWorkspaceIDs.contains(ws.id)
@@ -92,7 +94,7 @@ struct WorkspaceSwitcherPopoverView: View {
                                 }
                                 .buttonStyle(.plain)
 
-                                if !wsGroups.isEmpty {
+                                if hasChildren {
                                     Button {
                                         withAnimation(.easeOut(duration: 0.14)) {
                                             if pinnedExpandedWorkspaceIDs.contains(ws.id) {
@@ -110,7 +112,7 @@ struct WorkspaceSwitcherPopoverView: View {
                                             .contentShape(Rectangle())
                                     }
                                     .buttonStyle(.plain)
-                                    .help("Show groups in \(ws.name)")
+                                    .help("Show groups and Pods in \(ws.name)")
                                 }
                             }
                             .padding(.horizontal, 7)
@@ -145,7 +147,7 @@ struct WorkspaceSwitcherPopoverView: View {
                                 }
                             }
 
-                            if isExpanded && !wsGroups.isEmpty {
+                            if isExpanded && hasChildren {
                                 VStack(alignment: .leading, spacing: 2) {
                                     ForEach(wsGroups) { group in
                                         let isGroupActive = session.activeGroup?.id == group.id
@@ -188,6 +190,29 @@ struct WorkspaceSwitcherPopoverView: View {
                                                 }
                                             }
                                         }
+                                    }
+                                    ForEach(wsPods) { pod in
+                                        Button {
+                                            session.revealPod(pod)
+                                            onDismiss()
+                                        } label: {
+                                            HStack(spacing: 6) {
+                                                Image(systemName: "shippingbox")
+                                                    .font(.system(size: 11, weight: .medium))
+                                                    .foregroundStyle(ws.color.swiftUIColor)
+                                                    .frame(width: 14)
+                                                Text(pod.name)
+                                                    .font(.system(size: 12))
+                                                    .lineLimit(1)
+                                                Spacer()
+                                            }
+                                            .padding(.horizontal, 7)
+                                            .padding(.vertical, 4)
+                                            .contentShape(Rectangle())
+                                        }
+                                        .buttonStyle(.plain)
+                                        .accessibilityHint("Pod")
+                                        .help(pod.folderPath)
                                     }
                                 }
                                 .padding(.leading, 18)
