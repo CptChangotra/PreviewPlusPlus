@@ -37,12 +37,14 @@ public final class InteractivePDFView: PDFView, NSMenuItemValidation {
             other.map { $0.contains((own.lowerBound + own.upperBound) / 2) } ?? false
         }
         let previous = rows(index - 1), next = rows(index + 1)
+        /// macOS 26 can start two pages side by side a few points apart.
+        func start(ofPairAt index: Int) -> CGFloat? { [rows(index), rows(index + 1)].compactMap { $0?.lowerBound }.min() }
         if shares(next), let next {
             let top = min(own.lowerBound, next.lowerBound)
-            return (top, nil, (top + (rows(index + 2)?.lowerBound ?? max(own.upperBound, next.upperBound))) / 2)
+            return (top, nil, (top + (start(ofPairAt: index + 2) ?? max(own.upperBound, next.upperBound))) / 2)
         }
         if shares(previous), let previous {
-            let end = next?.lowerBound ?? max(own.upperBound, previous.upperBound)
+            let end = start(ofPairAt: index + 1) ?? max(own.upperBound, previous.upperBound)
             return ((min(own.lowerBound, previous.lowerBound) + end) / 2, nil, end)
         }
         return (own.lowerBound, own.upperBound - own.lowerBound, next?.lowerBound ?? own.upperBound)

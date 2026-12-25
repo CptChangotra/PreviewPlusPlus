@@ -29,7 +29,11 @@ extension NSScrollView {
         // A zoomed document counts in units of its own.
         let length = clip.convert(CGSize(width: 0, height: distance), from: self).height
         let step = abs(length) * (distance < 0 ? -1 : 1) * (isFlipped ? 1 : -1)
-        clip.scroll(to: clip.constrainBoundsRect(clip.bounds.offsetBy(dx: 0, dy: step)).origin)
+        // Only the two ends are asked for. On macOS 26 PDFKit pulls anything near a page's top back to it.
+        let ends = [-1_000_000, 1_000_000].map {
+            clip.constrainBoundsRect(NSRect(origin: NSPoint(x: clip.bounds.minX, y: $0), size: clip.bounds.size)).minY
+        }
+        clip.scroll(to: NSPoint(x: clip.bounds.minX, y: min(max(clip.bounds.minY + step, ends[0]), ends[1])))
         reflectScrolledClipView(clip)
     }
 

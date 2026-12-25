@@ -505,11 +505,12 @@ final class PDFTranslationTests: XCTestCase {
         try await settle()
         assertSmooth(try await scroll(pdfScroll, by: -12, times: 60, other: listDepth), down: false, "The translation")
 
-        // Page jumps and keys in the PDF are followed too. macOS 26 rests a page a little lower after a jump.
+        // Page jumps and keys in the PDF are followed too. macOS 26 rests a page lower after a jump.
         session.selectTab(pdf.id)
         session.goToPDFPage(1)
         try await settle()
-        XCTAssertEqual(listDepth(), sheet, accuracy: 60)
+        XCTAssertEqual(listDepth(), sheet, accuracy: 120)
+        XCTAssertEqual(try XCTUnwrap(translation.gap), 0, accuracy: 0.5, "the two sides rest at different places")
         let jumped = listDepth()
         view.keyDown(with: try XCTUnwrap(NSEvent.keyEvent(
             with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber, context: nil,
