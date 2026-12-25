@@ -21,9 +21,9 @@ final class PDFLinkPeekTests: XCTestCase {
         for link in inside + elsewhere {
             let document = try Self.document(link: link, pages: everyPage)
             let annotation = try XCTUnwrap(document.page(at: 0)?.annotations.first)
-            let before = Self.withoutFileID(document)
+            let before = Self.withoutSaveMarks(document)
             let target = PDFLinkTarget(of: annotation, in: document)
-            XCTAssertEqual(Self.withoutFileID(document), before, "Looking at a link must not change the file: \(link)")
+            XCTAssertEqual(Self.withoutSaveMarks(document), before, "Looking at a link must not change the file: \(link)")
             XCTAssertEqual(target != nil, inside.contains(link), link)
             if let target {
                 XCTAssertEqual(document.index(for: target.page), 1, link)
@@ -132,7 +132,7 @@ final class PDFLinkPeekTests: XCTestCase {
         let reader = try Reader(document: Self.document(link: "/Dest[4 0 R/XYZ 72 500 0]", pages: everyPage))
         defer { reader.close() }
         let view = reader.view
-        let before = try XCTUnwrap(Self.withoutFileID(view.document))
+        let before = try XCTUnwrap(Self.withoutSaveMarks(view.document))
         let responder = reader.window.firstResponder
         // PDFKit finishes its first layout on the next turn of the run loop, which moves the page.
         try await Task.sleep(for: .milliseconds(200))
@@ -144,7 +144,7 @@ final class PDFLinkPeekTests: XCTestCase {
         XCTAssertTrue(reader.window.firstResponder === responder)
         try await Task.sleep(for: .milliseconds(300))
         XCTAssertTrue(view.linkPeek.isShown)
-        XCTAssertEqual(Self.withoutFileID(view.document), before, "Drawing the page must not change the document")
+        XCTAssertEqual(Self.withoutSaveMarks(view.document), before, "Drawing the page must not change the document")
         XCTAssertEqual(view.document?.index(for: try XCTUnwrap(view.currentPage)), 0)
         reader.point(at: reader.link, [])
         XCTAssertFalse(view.linkPeek.isShown)
@@ -153,7 +153,7 @@ final class PDFLinkPeekTests: XCTestCase {
         XCTAssertTrue(view.linkPeek.isShown)
         reader.point(at: CGPoint(x: reader.link.x, y: reader.link.y - 200), .command)
         XCTAssertFalse(view.linkPeek.isShown, "Moving away closes it")
-        XCTAssertEqual(Self.withoutFileID(view.document), before)
+        XCTAssertEqual(Self.withoutSaveMarks(view.document), before)
     }
 
     func testClickingTheLinkStillJumps() throws {
@@ -299,10 +299,11 @@ final class PDFLinkPeekTests: XCTestCase {
         return PDFLinkPeekPage(page: try XCTUnwrap(document.page(at: 1)), isDark: isDark).picture()
     }
 
-    /// The document as it would be saved, without the identifier that is new every time.
-    private static func withoutFileID(_ document: PDFDocument?) -> String? {
+    /// The document as it would be saved, without the identifier and the dates that every save renews.
+    private static func withoutSaveMarks(_ document: PDFDocument?) -> String? {
         document?.dataRepresentation().map { String(decoding: $0, as: UTF8.self) }?
             .replacing(/\/ID \[[^\]]*\]/, with: "")
+            .replacing(/D:\d{14}Z/, with: "")
     }
 
     /// A letter-size PDF with one link on its first page. `pages` adds keys to each page.
