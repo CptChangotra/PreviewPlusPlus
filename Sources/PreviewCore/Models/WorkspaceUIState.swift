@@ -94,6 +94,28 @@ public enum SidebarSpace: String, CaseIterable, Codable, Sendable, Identifiable 
         }
     }
 
+    /// The name in the menu and on the button's hover label, where there is room for more than one word.
+    public var fullTitle: String {
+        switch self {
+        case .directory: "Files"
+        case .pdfPages: "Pages Grid"
+        case .notes: "Highlights & Notes"
+        case .outline: "Table of Sections"
+        case .verticalTabs: "Vertical Tabs"
+        }
+    }
+
+    /// Pressed with Option to open the space.
+    public var shortcutKey: Character {
+        switch self {
+        case .directory: "1"
+        case .pdfPages: "2"
+        case .notes: "3"
+        case .outline: "4"
+        case .verticalTabs: "5"
+        }
+    }
+
     public var symbolName: String {
         switch self {
         case .directory: "books.vertical"

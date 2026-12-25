@@ -5,6 +5,100 @@ import PreviewPDF
 import SwiftUI
 import UniformTypeIdentifiers
 
+/// The buttons at the bottom of the left pane. Pointing at one names it right away. The label is drawn here
+/// because a macOS tooltip comes after a delay and its text can't be made larger.
+struct SidebarSpaceSwitcher: View {
+    @Bindable var session: WorkspaceSessionController
+    let spaces: [SidebarSpace]
+    @State var hoveredSpace: SidebarSpace?
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    var body: some View {
+        HStack(spacing: 6) {
+            ForEach(spaces) { space in
+                button(for: space)
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 8)
+        .overlay(alignment: .top) {
+            if let hoveredSpace, spaces.contains(hoveredSpace) {
+                SidebarSpaceHoverLabel(space: hoveredSpace, isHighContrast: contrast == .increased)
+                    // No height of its own, so it grows upwards and never covers the buttons.
+                    .frame(height: 0, alignment: .bottom)
+                    .offset(y: -4)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
+        }
+        .zIndex(1)
+    }
+
+    private func button(for space: SidebarSpace) -> some View {
+        let isActive = session.visibleSidebarSpace == space
+        let isHovered = hoveredSpace == space
+        return Button {
+            withAnimation(.easeOut(duration: 0.14)) {
+                session.selectSidebarSpace(space)
+            }
+        } label: {
+            Image(systemName: space.symbolName)
+                .font(.system(size: 12, weight: isActive ? .semibold : .regular))
+                .foregroundStyle(
+                    isActive
+                        ? session.headerColor.swiftUIColor.readableLabel
+                        : (isHovered ? AppSurfaceColors.sidebarLabelHovered : AppSurfaceColors.sidebarLabel)
+                )
+                .frame(width: 26, height: 24)
+                .background(
+                    RoundedRectangle(cornerRadius: ChromeButton.cornerRadius, style: .continuous)
+                        .fill(
+                            isActive
+                                ? session.headerColor.swiftUIColor.opacity(ChromeButton.selectedFillOpacity)
+                                : (isHovered ? AppSurfaceColors.sidebarButtonHoverFill : AppSurfaceColors.sidebarButtonFill)
+                        )
+                )
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { inside in
+            if inside {
+                hoveredSpace = space
+            } else if hoveredSpace == space {
+                hoveredSpace = nil
+            }
+        }
+        .accessibilityLabel(space.fullTitle)
+        .accessibilityAddTraits(isActive ? .isSelected : [])
+    }
+}
+
+/// Fits the narrowest left pane, 180 points.
+struct SidebarSpaceHoverLabel: View {
+    let space: SidebarSpace
+    var isHighContrast = false
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: ChromeButton.cornerRadius, style: .continuous)
+        HStack(spacing: 6) {
+            Text(space.fullTitle)
+                .fontWeight(.semibold)
+            Text(verbatim: "⌥\(space.shortcutKey)")
+                .foregroundStyle(isHighContrast ? Color.primary : AppSurfaceColors.sidebarLabel)
+        }
+        .font(.system(size: 13))
+        .lineLimit(1)
+        .fixedSize()
+        .padding(.horizontal, 8)
+        .padding(.vertical, 5)
+        .background(Color(nsColor: AppSurfaceColors.sidePanelBackground), in: shape)
+        .overlay {
+            shape.strokeBorder(Color.primary.opacity(isHighContrast ? 0.6 : 0.2), lineWidth: 1)
+        }
+        .shadow(color: .black.opacity(0.15), radius: 4, y: 1)
+    }
+}
+
 /// Workspace files, document navigation, and tabs in the left pane.
 struct LeftSidebarView: View {
     @Environment(AppCoordinator.self) var coordinator
@@ -39,7 +133,7 @@ struct LeftSidebarView: View {
 
             if !coordinator.appSettings.visibleSidebarSpaces.isEmpty {
                 Divider().opacity(0.45)
-                bottomSpaceSwitcher
+                SidebarSpaceSwitcher(session: session, spaces: coordinator.appSettings.visibleSidebarSpaces)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -60,34 +154,6 @@ struct LeftSidebarView: View {
                 session.expandedFolderPaths.insert(draft.parentDirectoryURL.standardizedFileURL.path)
             }
         }
-    }
-
-    private var bottomSpaceSwitcher: some View {
-        HStack(spacing: 6) {
-            ForEach(coordinator.appSettings.visibleSidebarSpaces) { space in
-                let isActive = session.visibleSidebarSpace == space
-                Button {
-                    withAnimation(.easeOut(duration: 0.14)) {
-                        session.selectSidebarSpace(space)
-                    }
-                } label: {
-                    Image(systemName: space.symbolName)
-                        .font(.system(size: 10, weight: isActive ? .semibold : .regular))
-                        .foregroundStyle(isActive ? session.headerColor.swiftUIColor.readableLabel : .secondary)
-                        .frame(width: 26, height: 24)
-                        .background(
-                            RoundedRectangle(cornerRadius: ChromeButton.cornerRadius, style: .continuous)
-                                .fill(isActive ? session.headerColor.swiftUIColor.opacity(ChromeButton.selectedFillOpacity) : AppSurfaceColors.sidebarButtonFill)
-                        )
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(space.title)
-                .help(space.title)
-            }
-        }
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, 8)
     }
 
     // MARK: - Space 1: Directory View

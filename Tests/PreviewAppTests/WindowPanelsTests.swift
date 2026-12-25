@@ -362,6 +362,46 @@ final class WindowPanelsTests: XCTestCase {
         XCTAssertEqual(session.tabs.filter { $0.title.hasPrefix("Lecture 5") }.count, 1)
     }
 
+    func testSidebarButtonNamesFitTheNarrowestPane() {
+        for space in SidebarSpace.allCases {
+            let label = NSHostingView(rootView: SidebarSpaceHoverLabel(space: space, isHighContrast: true))
+            XCTAssertGreaterThan(label.fittingSize.width, 0)
+            XCTAssertLessThanOrEqual(label.fittingSize.width, 180, space.fullTitle)
+        }
+    }
+
+    func testSidebarButtonNameLeavesTheButtonsInPlaceAndUncovered() throws {
+        let plain = try sidebarButtonsPicture(hovered: nil)
+        for (index, space) in SidebarSpace.allCases.enumerated() {
+            let hovered = try sidebarButtonsPicture(hovered: space)
+            for (other, button) in plain.enumerated() where other != index {
+                XCTAssertEqual(hovered[other], button, "\(space.fullTitle) changes button \(other + 1)")
+            }
+            if space != session.visibleSidebarSpace {
+                XCTAssertNotEqual(hovered[index], plain[index], "\(space.fullTitle) shows it is under the pointer")
+            }
+        }
+    }
+
+    /// The pixels of each button at the bottom of a 180-point left pane.
+    private func sidebarButtonsPicture(hovered: SidebarSpace?) throws -> [[NSColor?]] {
+        let host = NSHostingView(rootView: VStack(spacing: 0) {
+            Spacer()
+            SidebarSpaceSwitcher(session: session, spaces: SidebarSpace.allCases, hoveredSpace: hovered)
+        }.frame(width: 180, height: 90))
+        host.frame = NSRect(x: 0, y: 0, width: 180, height: 90)
+        host.layoutSubtreeIfNeeded()
+        let picture = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+        host.cacheDisplay(in: host.bounds, to: picture)
+        let scale = picture.pixelsWide / 180
+        return (0..<5).map { index in
+            let left = 13 + index * 32
+            return (0..<24 * 26).map { point in
+                picture.colorAt(x: (left + point % 26) * scale, y: (58 + point / 26) * scale)
+            }
+        }
+    }
+
     func testScrollBarsAreNarrow() {
         XCTAssertEqual(ThinScroller.scrollerWidth(for: .regular, scrollerStyle: .legacy), 9)
         XCTAssertLessThan(ThinScroller.width, NSScroller.scrollerWidth(for: .regular, scrollerStyle: .legacy))
