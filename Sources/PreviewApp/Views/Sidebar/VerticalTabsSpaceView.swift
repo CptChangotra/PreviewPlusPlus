@@ -54,7 +54,8 @@ struct VerticalTabsSpaceView: View {
                             .frame(width: 20, height: 20, alignment: .center)
                     }
                     .buttonStyle(.borderless)
-                    .help("New Group")
+                    .accessibilityLabel("New Group")
+                    .hoverLabel("New Group")
                 }
             }
             .padding(.horizontal, 12)

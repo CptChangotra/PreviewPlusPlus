@@ -47,7 +47,7 @@ extension WorkspaceWindowView {
             }
             .buttonStyle(.borderless)
             .accessibilityLabel("Hide Folder Sidebar")
-            .help("Hide Folder Pane (⌘B)")
+            .hoverLabel("Hide Folder Pane", shortcut: "⌘B")
             .registerTitleBarRegion(.control)
         }
         .padding(.leading, 6)

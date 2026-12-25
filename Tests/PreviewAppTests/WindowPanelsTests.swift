@@ -362,6 +362,131 @@ final class WindowPanelsTests: XCTestCase {
         XCTAssertEqual(session.tabs.filter { $0.title.hasPrefix("Lecture 5") }.count, 1)
     }
 
+    func testSidebarButtonNamesFitTheNarrowestPane() {
+        for space in SidebarSpace.allCases {
+            let label = NSHostingView(rootView: HoverLabel(
+                title: space.fullTitle, shortcut: "⌥\(space.shortcutKey)", isHighContrast: true
+            ).fixedSize())
+            XCTAssertGreaterThan(label.fittingSize.width, 0)
+            XCTAssertLessThanOrEqual(label.fittingSize.width, 180, space.fullTitle)
+        }
+    }
+
+    func testSidebarButtonNameLeavesTheButtonsInPlaceAndUncovered() throws {
+        let plain = try sidebarButtonsPicture(hovered: nil)
+        for (index, space) in SidebarSpace.allCases.enumerated() {
+            let hovered = try sidebarButtonsPicture(hovered: space)
+            for (other, button) in plain.enumerated() where other != index {
+                XCTAssertEqual(hovered[other], button, "\(space.fullTitle) changes button \(other + 1)")
+            }
+            if space != session.visibleSidebarSpace {
+                XCTAssertNotEqual(hovered[index], plain[index], "\(space.fullTitle) shows it is under the pointer")
+            }
+        }
+    }
+
+    /// The pixels of each button at the bottom of a 180-point left pane.
+    private func sidebarButtonsPicture(hovered: SidebarSpace?) throws -> [[NSColor?]] {
+        let host = NSHostingView(rootView: VStack(spacing: 0) {
+            Spacer()
+            SidebarSpaceSwitcher(session: session, spaces: SidebarSpace.allCases, hoveredSpace: hovered, namedSpace: hovered)
+        }.frame(width: 180, height: 90))
+        host.frame = NSRect(x: 0, y: 0, width: 180, height: 90)
+        host.layoutSubtreeIfNeeded()
+        let picture = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+        host.cacheDisplay(in: host.bounds, to: picture)
+        let scale = picture.pixelsWide / 180
+        return (0..<5).map { index in
+            let left = 13 + index * 32
+            return (0..<24 * 26).map { point in
+                picture.colorAt(x: (left + point % 26) * scale, y: (58 + point / 26) * scale)
+            }
+        }
+    }
+
+    func testButtonNameStaysInTheWindowAndOffItsButton() {
+        let window = CGSize(width: 600, height: 400)
+        let label = CGSize(width: 200, height: 30)
+        for button in [
+            CGRect(x: 0, y: 0, width: 28, height: 24), CGRect(x: 572, y: 0, width: 28, height: 24),
+            CGRect(x: 300, y: 40, width: 28, height: 24), CGRect(x: 572, y: 376, width: 28, height: 24)
+        ] {
+            let frame = CGRect(origin: HoverLabelLayout.origin(of: label, for: button, in: window), size: label)
+            XCTAssertTrue(CGRect(origin: .zero, size: window).contains(frame), "\(button)")
+            XCTAssertFalse(frame.intersects(button), "\(button)")
+        }
+    }
+
+    func testDimmedButtonInAClippedBarIsNamedBelowTheBar() throws {
+        func opacity(isHovered: Bool, scale: Int) throws -> (bar: [CGFloat], below: [CGFloat]) {
+            let host = NSHostingView(rootView: VStack(spacing: 0) {
+                HStack {
+                    Spacer()
+                    Button("", systemImage: "terminal") {}
+                        .buttonStyle(.plain)
+                        .disabled(true)
+                        .frame(width: 28, height: 24)
+                        .modifier(HoverLabelSource(title: "Terminal", shortcut: "⌘J", detail: nil, named: isHovered ? "Terminal" : nil))
+                }
+                .frame(height: 24)
+                .clipped()
+                Spacer()
+            }
+            .frame(width: 200, height: 80)
+            .showsHoverLabels())
+            host.frame = NSRect(x: 0, y: 0, width: 200, height: 80)
+            host.layoutSubtreeIfNeeded()
+            let image = try XCTUnwrap(NSBitmapImageRep(
+                bitmapDataPlanes: nil, pixelsWide: 200 * scale, pixelsHigh: 80 * scale, bitsPerSample: 8, samplesPerPixel: 4,
+                hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0
+            ))
+            image.size = host.bounds.size
+            host.cacheDisplay(in: host.bounds, to: image)
+            func row(_ y: Int) -> [CGFloat] { (0..<200).map { image.colorAt(x: $0 * scale, y: y * scale)?.alphaComponent ?? 0 } }
+            return ((0..<24).flatMap(row), (30..<56).flatMap(row))
+        }
+        func largestChange(_ before: [CGFloat], _ after: [CGFloat]) -> CGFloat {
+            zip(before, after).map { abs($0 - $1) }.max() ?? 0
+        }
+        for scale in [1, 2] {
+            let plain = try opacity(isHovered: false, scale: scale)
+            let hovered = try opacity(isHovered: true, scale: scale)
+            // Only the edge of the label's soft shadow may reach the bar.
+            XCTAssertLessThan(largestChange(plain.bar, hovered.bar), 0.1, "at \(scale)x")
+            XCTAssertGreaterThan(largestChange(plain.below, hovered.below), 0.9, "at \(scale)x")
+        }
+    }
+
+    func testButtonIsNamedOnlyAfterThePointerRestsOnIt() async throws {
+        struct Probe: View {
+            @Bindable var pointer: HoverLabelTestPointer
+            var body: some View { Color.clear.modifier(HoverLabelDelay(hovered: pointer.hovered, named: $pointer.named)) }
+        }
+        let resting = HoverLabelTestPointer(), passing = HoverLabelTestPointer()
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 100, height: 100), styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = NSHostingView(rootView: VStack { Probe(pointer: resting); Probe(pointer: passing) })
+        window.orderFront(nil)
+        defer { window.close() }
+        try await Task.sleep(for: .milliseconds(100))
+
+        let clock = ContinuousClock(), start = clock.now
+        resting.hovered = "Terminal"
+        passing.hovered = "Terminal"
+        try await Task.sleep(for: .milliseconds(500))
+        XCTAssertNil(resting.named)
+        passing.hovered = nil
+        while resting.named == nil, clock.now - start < .seconds(10) { try await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertEqual(resting.named, "Terminal")
+        XCTAssertGreaterThanOrEqual(clock.now - start, .seconds(1.5))
+        try await Task.sleep(for: .milliseconds(300))
+        XCTAssertNil(passing.named, "The pointer left before the name was due")
+
+        resting.hovered = nil
+        for _ in 0..<50 where resting.named != nil { try await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertNil(resting.named, "The name goes away with the pointer")
+    }
+
     func testScrollBarsAreNarrow() {
         XCTAssertEqual(ThinScroller.scrollerWidth(for: .regular, scrollerStyle: .legacy), 9)
         XCTAssertLessThan(ThinScroller.width, NSScroller.scrollerWidth(for: .regular, scrollerStyle: .legacy))
@@ -391,4 +516,9 @@ final class WindowPanelsTests: XCTestCase {
         for _ in 0..<100 where model.isOpen { try await Task.sleep(for: .milliseconds(20)) }
         XCTAssertFalse(model.isOpen)
     }
+}
+
+@MainActor @Observable private final class HoverLabelTestPointer {
+    var hovered: String?
+    var named: String?
 }
