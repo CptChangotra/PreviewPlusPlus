@@ -31,16 +31,6 @@ final class PDFTranslation {
         var status: Status
     }
 
-    /// One line of the list: a page's heading when `paragraph` is `nil`.
-    struct Row: Hashable, Comparable {
-        let page: Int
-        var paragraph: Int?
-
-        static func < (lhs: Row, rhs: Row) -> Bool {
-            (lhs.page, lhs.paragraph ?? -1) < (rhs.page, rhs.paragraph ?? -1)
-        }
-    }
-
     /// What the pages were made from. A change starts them over, and saved translations keep that quick.
     private struct Source: Equatable {
         let path: String
@@ -58,13 +48,26 @@ final class PDFTranslation {
     /// Pages finished so far while saving a file, which needs all of them.
     private(set) var saveProgress: Int?
 
-    /// Only the side the reader last scrolled leads, so the two can't push each other.
+    /// Only the side the reader last moved leads, so the two can't push each other.
     enum Side { case pdf, translation }
-    var isLinked = true
-    @ObservationIgnored var leader = Side.pdf
-    /// Where the list should scroll next.
-    var scrollTarget: Row?
-    @ObservationIgnored private(set) var topRow = Row(page: 0)
+    var isLinked = true {
+        didSet {
+            leader = nil
+            gap = nil
+        }
+    }
+    @ObservationIgnored var leader: Side? = .pdf
+    /// How far the leader would have to scroll if it were the one following. More than nothing once the other
+    /// side has reached its end and can't keep up. `nil` when nothing was lined up yet.
+    @ObservationIgnored var gap: CGFloat?
+    /// The distance the side that follows still keeps after the sides swap. The reader's next scrolling makes up
+    /// for it little by little, so nothing jumps.
+    @ObservationIgnored var lag: CGFloat = 0
+    /// The link itself is moving the PDF, so that isn't the reader.
+    @ObservationIgnored var isMovingPDF = false
+    /// The page the list should go to next.
+    var scrollTarget: Int?
+    @ObservationIgnored private(set) var topPage: Int
     @ObservationIgnored private(set) var visiblePages: Set<Int> = []
 
     @ObservationIgnored private(set) var document: PDFDocument?
@@ -78,17 +81,13 @@ final class PDFTranslation {
     @ObservationIgnored private let store: WorkspaceStore
 
     init(page: Int, gatekeeper: AIGatekeeper, store: WorkspaceStore) {
-        topRow = Row(page: page)
-        scrollTarget = topRow
+        topPage = page
+        scrollTarget = page
         self.gatekeeper = gatekeeper
         self.store = store
     }
 
     var isWorking: Bool { task != nil }
-
-    func rows(onPage page: Int) -> [Row] {
-        [Row(page: page)] + (pages[page]?.paragraphs.indices.map { Row(page: page, paragraph: $0) } ?? [])
-    }
 
     /// The shape of the PDF's page as displayed. One very long page, such as a saved website, counts as two squares.
     func heightToWidth(ofPage index: Int) -> CGFloat {
@@ -164,15 +163,14 @@ final class PDFTranslation {
 
     // MARK: - Pages
 
-    func didShow(top: Row, pages: Set<Int>) {
-        topRow = top
+    func didShow(top: Int, pages: Set<Int>) {
+        topPage = top
         visiblePages = pages
         start()
     }
 
     private func nextPage() -> Int? {
-        let top = topRow.page
-        let wanted = [top] + visiblePages.sorted() + [top + 1, top + 2]
+        let wanted = [topPage] + visiblePages.sorted() + [topPage + 1, topPage + 2]
         if let page = wanted.first(where: { $0 < pageCount && !finished.contains($0) }) { return page }
         return saveProgress == nil ? nil : (0..<pageCount).first { !finished.contains($0) }
     }
@@ -284,32 +282,37 @@ final class PDFTranslation {
 
     // MARK: - Linked scrolling
 
-    /// The row for a point in the PDF: the first paragraph that starts there or further down.
-    func row(at point: CGPoint, onPage index: Int) -> Row {
-        guard let page = document?.page(at: index), let paragraphs = pages[index]?.paragraphs else { return Row(page: index) }
-        // Compare as displayed, since a rotated page's own coordinates run sideways.
-        let toDisplay = page.transform(for: .cropBox)
-        let line: CGFloat = 12
-        let y = point.applying(toDisplay).y + line
-        let next = paragraphs.firstIndex { $0.top.applying(toDisplay).y <= y }
-        return next == 0 ? Row(page: index) : Row(page: index, paragraph: next ?? paragraphs.indices.last)
-    }
-
-    /// The place in the PDF for a row, or the top of its page.
-    func place(of row: Row) -> (page: PDFPage, point: CGPoint)? {
-        guard let page = document?.page(at: row.page) else { return nil }
-        if let index = row.paragraph, let paragraphs = pages[row.page]?.paragraphs, paragraphs.indices.contains(index) {
-            return (page, paragraphs[index].top)
-        }
+    /// The paragraphs to line up on both sides, and how far down the page each starts, from 0 to 1.
+    func paragraphStarts(onPage index: Int) -> [(paragraph: Int, start: CGFloat)] {
+        guard let page = document?.page(at: index), let paragraphs = pages[index]?.paragraphs else { return [] }
+        // Measure as displayed, since a rotated page's own coordinates run sideways.
         let toDisplay = page.transform(for: .cropBox)
         let bounds = page.bounds(for: .cropBox).applying(toDisplay)
-        return (page, CGPoint(x: bounds.minX, y: bounds.maxY).applying(toDisplay.inverted()))
+        guard bounds.height > 0 else { return [] }
+        return Self.inOrder(paragraphs.map { (bounds.maxY - $0.top.applying(toDisplay).y) / bounds.height })
     }
 
-    func follow(_ row: Row) {
-        guard isLinked, topRow != row, scrollTarget != row else { return }
-        leader = .pdf
-        scrollTarget = row
+    /// Leaves out a paragraph beside the one before it, as in a table, and all of them when the text goes back up
+    /// for another column.
+    static func inOrder(_ starts: [CGFloat]) -> [(paragraph: Int, start: CGFloat)] {
+        let least: CGFloat = 0.01
+        var found: [(paragraph: Int, start: CGFloat)] = []
+        for (paragraph, start) in starts.enumerated() {
+            let last = found.last?.start ?? 0
+            if start < last - least { return [] }
+            if start > last + least, start < 1 - least { found.append((paragraph, start)) }
+        }
+        return found
+    }
+
+    /// How far one side has to scroll to show what the other has at its top line. Both lists give the distances
+    /// of the same places below that line, so a line halfway between two of them stays halfway on both sides.
+    static func distance(for following: [CGFloat], toMatch leading: [CGFloat]) -> CGFloat? {
+        guard leading.count == following.count, leading.count > 1 else { return nil }
+        let next = max(1, leading.firstIndex { $0 > 0 } ?? leading.count - 1)
+        let length = leading[next] - leading[next - 1]
+        let part = length > 0 ? min(max(-leading[next - 1] / length, 0), 1) : 0
+        return following[next - 1] + part * (following[next] - following[next - 1])
     }
 
     // MARK: - Saving

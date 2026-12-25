@@ -68,10 +68,11 @@ struct TranslationView: View {
     @Environment(\.documentTopInset) private var topInset
     @Environment(\.colorScheme) private var colorScheme
     @State private var download: TranslationSession.Configuration?
-    /// Finds this list's scroll view, to tell the reader's scrolling from the PDF's.
-    @State private var anchor = NSView()
-    @State private var places = RowPlaces()
+    @State private var places = TranslationPlaces()
     @State private var sheetWidth: CGFloat = 0
+    private static let listSpace = NamedCoordinateSpace.named("translation")
+    /// Tells pages from paragraphs, which are numbered too.
+    private struct SheetID: Hashable { let page: Int }
 
     var body: some View {
         Group {
@@ -84,107 +85,102 @@ struct TranslationView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color(nsColor: AppSurfaceColors.contentIslandBackground))
         .onChange(of: session.translationSource(for: tab), initial: true) { session.refreshTranslation(tab.id) }
-        // A page reached before its paragraphs were known shows its heading. Line it up again once they are.
-        .onChange(of: translation.pages.count) {
-            if translation.leader == .pdf { session.translationShouldFollowPDF(tab.id) }
-        }
         // macOS asks before it downloads a language, and shows the progress itself.
         .translationTask(download) { provided in
             nonisolated(unsafe) let translationSession = provided
             try? await translationSession.prepareTranslation()
             translation.retry()
         }
-        // Sent only for a person's scrolling, never for a jump, so the side that follows can't lead.
+        // Sent only for a person's scrolling, never when the list follows the PDF.
         .onReceive(NotificationCenter.default.publisher(for: NSScrollView.didLiveScrollNotification)) { note in
-            guard let scrolled = note.object as? NSScrollView else { return }
-            if scrolled === anchor.enclosingScrollView {
-                translation.leader = .translation
-            } else if scrolled === session.visiblePDFView(for: tab)?.documentView?.enclosingScrollView {
-                session.translationShouldFollowPDF(tab.id)
-            }
+            guard let scrolled = note.object as? NSScrollView, scrolled === places.scrollView else { return }
+            session.scrollTogether(tab.id, places: places, scrolled: .translation)
+        }
+        // Keys, links, thumbnails, and page arrows move the PDF without that notification.
+        .onReceive(NotificationCenter.default.publisher(for: NSView.boundsDidChangeNotification)) { note in
+            guard let clip = note.object as? NSClipView,
+                  clip === session.visiblePDFView(for: tab)?.documentView?.enclosingScrollView?.contentView else { return }
+            session.scrollTogether(tab.id, places: places, scrolled: .pdf)
         }
     }
 
     private var list: some View {
         ScrollViewReader { proxy in
             ScrollView {
-                LazyVStack(spacing: 12) {
-                    ForEach((0..<translation.pageCount).map { PDFTranslation.Row(page: $0) }, id: \.self) { sheet($0) }
+                LazyVStack(spacing: TranslationPlaces.gap) {
+                    ForEach((0..<translation.pageCount).map(SheetID.init), id: \.self) { sheet($0.page) }
                 }
-                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { sheetWidth = $0 }
+                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width in
+                    sheetWidth = width
+                    places.pageHeight = { width * translation.heightToWidth(ofPage: $0) }
+                }
                 .frame(maxWidth: 736)
                 .padding(.horizontal, 12)
                 .padding(.bottom, 60)
                 .frame(maxWidth: .infinity)
-                .background(ScrollAnchor(view: anchor))
+                .coordinateSpace(Self.listSpace)
+                .background(ScrollAnchor(view: places.anchor))
             }
             .contentMargins(.top, topInset + 12, for: .automatic)
+            .onChange(of: topInset, initial: true) { places.topLine = topInset + 12 }
+            // Keys move the list too, without counting as live scrolling.
+            .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y } action: { _, _ in places.reportOnce(reportPlace) }
             .onChange(of: translation.scrollTarget, initial: true) { _, target in
                 guard let target else { return }
                 translation.scrollTarget = nil
-                guard target.paragraph != nil, !translation.visiblePages.contains(target.page) else {
-                    return proxy.scrollTo(target, anchor: .top)
-                }
-                // A page off screen has no paragraphs to scroll to until it is drawn.
-                proxy.scrollTo(PDFTranslation.Row(page: target.page), anchor: .top)
-                Task { proxy.scrollTo(target, anchor: .top) }
+                proxy.scrollTo(SheetID(page: target), anchor: .top)
             }
         }
     }
 
     /// A page at least as tall as the PDF's own, so both sides break in the same places. Longer text makes it taller.
-    private func sheet(_ heading: PDFTranslation.Row) -> some View {
-        let rows = translation.rows(onPage: heading.page)
+    private func sheet(_ index: Int) -> some View {
+        let page = translation.pages[index]
         return VStack(alignment: .leading, spacing: 14) {
-            ForEach(rows, id: \.self) { row in
-                rowView(row)
-                    .padding(.top, row == rows.first ? 28 : 0)
-                    .padding(.bottom, row == rows.last ? 36 : 0)
-                    // The last row takes the empty rest of the page, so scrolling through it stays on this page.
-                    .frame(maxWidth: .infinity, maxHeight: row == rows.last ? .infinity : nil, alignment: .topLeading)
-                    .onGeometryChange(for: ClosedRange<CGFloat>.self) { geometry in
-                        let frame = geometry.frame(in: .scrollView)
-                        return frame.minY...max(frame.minY, frame.maxY)
-                    } action: { range in
-                        places.set(range, for: row) { reportPlace() }
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Page \(index + 1)")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                    .accessibilityAddTraits(.isHeader)
+                status(of: page)
+            }
+            ForEach(Array((page?.paragraphs ?? []).enumerated()), id: \.offset) { number, paragraph in
+                paragraphView(paragraph)
+                    .font(.system(size: 15))
+                    .lineSpacing(4)
+                    .textSelection(.enabled)
+                    .onGeometryChange(for: CGFloat.self) { $0.frame(in: Self.listSpace).minY } action: { top in
+                        places.set(top, forParagraph: number, onPage: index)
+                        places.reportOnce(reportPlace)
                     }
-                    .onDisappear { places.remove(row) }
             }
         }
-        .padding(.horizontal, 32)
-        .frame(minHeight: sheetWidth * translation.heightToWidth(ofPage: heading.page), alignment: .top)
+        .padding(EdgeInsets(top: 28, leading: 32, bottom: 36, trailing: 32))
+        .frame(maxWidth: .infinity, minHeight: sheetWidth * translation.heightToWidth(ofPage: index), alignment: .topLeading)
         .background {
             // A shadow alone doesn't show on a dark background, so the page is lighter there.
             Rectangle().fill(Color(nsColor: .textBackgroundColor))
                 .overlay(Color.white.opacity(colorScheme == .dark ? 0.07 : 0))
                 .shadow(color: .black.opacity(0.15), radius: 2, y: 1)
         }
+        .onGeometryChange(for: ClosedRange<CGFloat>.self) { geometry in
+            let frame = geometry.frame(in: Self.listSpace)
+            return frame.minY...max(frame.minY, frame.maxY)
+        } action: { range in
+            places.set(range, forPage: index)
+            places.reportOnce(reportPlace)
+        }
+        .onAppear {
+            places.setDrawn(true, page: index)
+            places.reportOnce(reportPlace)
+        }
+        .onDisappear { places.setDrawn(false, page: index) }
     }
 
     private func reportPlace() {
-        guard let shown = places.shown(height: anchor.enclosingScrollView?.bounds.height ?? .infinity) else { return }
-        session.translationDidShow(top: shown.top, pages: shown.pages, in: tab.id)
-    }
-
-    @ViewBuilder
-    private func rowView(_ row: PDFTranslation.Row) -> some View {
-        let page = translation.pages[row.page]
-        if let index = row.paragraph {
-            if let page, page.paragraphs.indices.contains(index) {
-                paragraphView(page.paragraphs[index])
-                    .font(.system(size: 15))
-                    .lineSpacing(4)
-                    .textSelection(.enabled)
-            }
-        } else {
-            VStack(alignment: .leading, spacing: 8) {
-                Text("Page \(row.page + 1)")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                    .accessibilityAddTraits(.isHeader)
-                status(of: page)
-            }
-        }
+        guard let top = places.pageAtTop else { return }
+        session.translationDidShow(top: top, pages: places.visiblePages, in: tab.id)
+        session.scrollTogether(tab.id, places: places)
     }
 
     @ViewBuilder
@@ -245,32 +241,6 @@ struct TranslationView: View {
         case .copyingNotAllowed: ("Copying is not allowed", "The author of \(name) does not allow copying its text, so it can't be translated.")
         }
         return ContentUnavailableView(text.title, systemImage: "translate", description: Text(verbatim: text.detail))
-    }
-}
-
-/// Where the rows on screen are. Kept outside the view's state, since it changes with every scroll.
-@MainActor
-private final class RowPlaces {
-    private var ranges: [PDFTranslation.Row: ClosedRange<CGFloat>] = [:]
-    private var isReporting = false
-
-    /// Rows move together, so one report follows them all.
-    func set(_ range: ClosedRange<CGFloat>, for row: PDFTranslation.Row, report: @escaping @MainActor () -> Void) {
-        ranges[row] = range
-        guard !isReporting else { return }
-        isReporting = true
-        Task {
-            isReporting = false
-            report()
-        }
-    }
-
-    func remove(_ row: PDFTranslation.Row) { ranges[row] = nil }
-
-    /// Zero is the line below the floating controls.
-    func shown(height: CGFloat) -> (top: PDFTranslation.Row, pages: Set<Int>)? {
-        let visible = ranges.filter { $0.value.upperBound > 4 && $0.value.lowerBound < height }.keys
-        return visible.min().map { ($0, Set(visible.map(\.page))) }
     }
 }
 

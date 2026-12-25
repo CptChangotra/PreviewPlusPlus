@@ -12,18 +12,47 @@ public final class InteractivePDFView: PDFView, NSMenuItemValidation {
             if isActivePane && !oldValue { focusForReading() }
         }
     }
-    /// The point of the document at the top of the view, below the floating controls. A page that starts just below
-    /// them counts as reached, because macOS 26 rests a page lower after a jump than macOS 27 does.
-    public var topVisiblePlace: (page: PDFPage, point: CGPoint)? {
-        func place(_ depth: CGFloat) -> (page: PDFPage, point: CGPoint)? {
-            let spot = CGPoint(x: bounds.midX, y: isFlipped ? bounds.minY + depth : bounds.maxY - depth)
-            return page(for: spot, nearest: true).map { ($0, convert(spot, to: $0)) }
+    /// The page at the top of the view, below the floating controls. The space after a page belongs to it.
+    public var pageIndexAtTop: Int? {
+        let line = CGPoint(x: bounds.midX, y: isFlipped ? bounds.minY + topInset : bounds.maxY - topInset)
+        guard let document, let nearest = page(for: line, nearest: true) else { return nil }
+        let index = document.index(for: nearest)
+        guard showsEveryPage else { return index }
+        let around = max(0, index - 1)...min(document.pageCount - 1, index + 1)
+        return around.last { span(ofPage: $0).top <= 0.5 } ?? around.lowerBound
+    }
+
+    /// How far below that top line a page starts and the next one starts. Two pages side by side share their row,
+    /// the left one its upper half and the right one its lower half, and have no `height` of their own.
+    public func span(ofPage index: Int) -> (top: CGFloat, height: CGFloat?, end: CGFloat) {
+        func rows(_ index: Int) -> ClosedRange<CGFloat>? {
+            guard index >= 0, let page = document?.page(at: index) else { return nil }
+            let frame = convert(page.bounds(for: displayBox), from: page)
+            let top = isFlipped ? frame.minY - bounds.minY : bounds.maxY - frame.maxY
+            return (top - topInset)...(top - topInset + frame.height)
         }
-        guard let top = place(topInset + 4), let lower = place(topInset * 2 + 12), lower.page !== top.page else {
-            return place(topInset + 4)
+        guard let own = rows(index) else { return (0, nil, 0) }
+        guard showsEveryPage else { return (own.lowerBound, own.upperBound - own.lowerBound, own.upperBound) }
+        func shares(_ other: ClosedRange<CGFloat>?) -> Bool {
+            other.map { $0.contains((own.lowerBound + own.upperBound) / 2) } ?? false
         }
-        let frame = convert(lower.page.bounds(for: displayBox), from: lower.page)
-        return (lower.page, convert(CGPoint(x: frame.midX, y: isFlipped ? frame.minY : frame.maxY), to: lower.page))
+        let previous = rows(index - 1), next = rows(index + 1)
+        if shares(next), let next {
+            let top = min(own.lowerBound, next.lowerBound)
+            return (top, nil, (top + (rows(index + 2)?.lowerBound ?? max(own.upperBound, next.upperBound))) / 2)
+        }
+        if shares(previous), let previous {
+            let end = next?.lowerBound ?? max(own.upperBound, previous.upperBound)
+            return ((min(own.lowerBound, previous.lowerBound) + end) / 2, nil, end)
+        }
+        return (own.lowerBound, own.upperBound - own.lowerBound, next?.lowerBound ?? own.upperBound)
+    }
+
+    private var showsEveryPage: Bool { displayMode == .singlePageContinuous || displayMode == .twoUpContinuous }
+
+    /// Turns to a page in the layouts that show one page or one pair at a time.
+    public func bringIntoLayout(_ page: PDFPage) {
+        if !showsEveryPage, !visiblePages.contains(page) { go(to: page) }
     }
 
     /// Pages rest below this line and scroll under the controls floating above it.

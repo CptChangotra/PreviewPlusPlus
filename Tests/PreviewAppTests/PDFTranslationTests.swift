@@ -128,7 +128,7 @@ final class PDFTranslationTests: XCTestCase {
         XCTAssertEqual(translation.pages[5]?.status, .translated)
         XCTAssertEqual(translation.pages[5]?.paragraphs.map(\.text), (1...4).map { "[es] \(text(6, $0))" })
 
-        translation.didShow(top: .init(page: 0), pages: [0])
+        translation.didShow(top: 0, pages: [0])
         try await wait { !translation.isWorking }
         XCTAssertEqual(translation.pages.keys.sorted(), [0, 1, 2, 5, 6, 7])
         XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: folder.path).filter { !$0.hasPrefix("db.") }, ["Garden.pdf"])
@@ -279,7 +279,7 @@ final class PDFTranslationTests: XCTestCase {
         session.translateActivePDF()
         XCTAssertEqual(session.activeTab?.id, tab.id)
         XCTAssertEqual(session.tabs.count, 2)
-        XCTAssertEqual(translation.scrollTarget, .init(page: 2))
+        XCTAssertEqual(translation.scrollTarget, 2)
         XCTAssertFalse(session.isDocumentDirty(tab.id))
     }
 
@@ -287,7 +287,7 @@ final class PDFTranslationTests: XCTestCase {
         try openPDF(pdf(pages: 6))
         let (tab, translation) = try translate()
         try await wait { !translation.isWorking }
-        session.translationDidShow(top: .init(page: 3, paragraph: 1), pages: [3], in: tab.id)
+        session.translationDidShow(top: 3, pages: [3], in: tab.id)
         session.persistTabsAndUI()
         translation.stop()
 
@@ -295,7 +295,7 @@ final class PDFTranslationTests: XCTestCase {
         let restored = try XCTUnwrap(session.tabs.first { $0.kind == .translation })
         XCTAssertEqual(restored.filePath, tab.filePath)
         XCTAssertEqual(restored.pdfPageIndex, 3)
-        XCTAssertEqual(session.translation(for: restored).scrollTarget, .init(page: 3))
+        XCTAssertEqual(session.translation(for: restored).scrollTarget, 3)
 
         session.closeTab(restored.id)
         XCTAssertTrue(coordinator.restoreLastClosed(preferringSession: session))
@@ -437,86 +437,114 @@ final class PDFTranslationTests: XCTestCase {
 
     // MARK: - Scrolling together
 
-    func testScrollingOneSideMovesTheOtherWithoutALoop() async throws {
+    func testALineBetweenTwoParagraphsStaysBetweenThem() {
+        // Page top, two paragraphs, next page. The top line is a quarter of the way from the first paragraph to the second.
+        let pdf: [CGFloat] = [-150, -50, 150, 600], list: [CGFloat] = [-500, -100, 300, 900]
+        XCTAssertEqual(PDFTranslation.distance(for: list, toMatch: pdf), 0)
+        XCTAssertEqual(PDFTranslation.distance(for: list.map { $0 + 30 }, toMatch: pdf), 30)
+        XCTAssertEqual(PDFTranslation.distance(for: pdf, toMatch: [20, 100, 200, 300]), -150, "pulled past the start")
+        XCTAssertEqual(PDFTranslation.distance(for: pdf, toMatch: [-400, -300, -200, -100]), 600, "pulled past the end")
+        XCTAssertNil(PDFTranslation.distance(for: pdf, toMatch: [0, 100]))
+    }
+
+    func testBothSidesScrollSmoothlyTogether() async throws {
         let (window, pdf, tab, translation) = try await showSideBySide(pages: 8)
         defer { window.close() }
         let view = try XCTUnwrap(session.visiblePDFView(for: tab))
         let pdfScroll = try XCTUnwrap(view.documentView?.enclosingScrollView)
         let listScroll = try XCTUnwrap(scrollViews(in: window).first { $0 !== pdfScroll && $0.frame.height > 300 })
-        func settle() async throws { try await Task.sleep(for: .milliseconds(900)) }
+        let listStart = listScroll.contentView.bounds.origin.y
+        let sheet = min(listScroll.contentView.bounds.width - 24, 736) * 792 / 612 + 12
+        func listDepth() -> CGFloat { listScroll.contentView.bounds.origin.y - listStart }
+        func pdfDepth() -> CGFloat { -view.span(ofPage: 0).top }
+        func settle() async throws { try await Task.sleep(for: .milliseconds(600)) }
+        /// Scrolls by hand in small steps and returns how far the other side went in each, before it is drawn again.
+        func scroll(_ side: NSScrollView, by step: CGFloat, times: Int, other: () -> CGFloat) async throws -> [CGFloat] {
+            var moves: [CGFloat] = []
+            for _ in 0..<times {
+                let before = other()
+                side.scrollDown(by: step)
+                NotificationCenter.default.post(name: NSScrollView.didLiveScrollNotification, object: side)
+                moves.append(other() - before)
+                try await Task.sleep(for: .milliseconds(16))
+            }
+            return moves
+        }
+        func assertSmooth(_ moves: [CGFloat], down: Bool = true, _ message: String, line: UInt = #line) {
+            let ahead = moves.map { down ? $0 : -$0 }
+            XCTAssertGreaterThanOrEqual(ahead.min() ?? -1, -0.6, "\(message) went back", line: line)
+            XCTAssertLessThan(ahead.max() ?? .infinity, 45, "\(message) jumped", line: line)
+            XCTAssertLessThan(ahead.filter { $0 < 0.5 }.count, moves.count / 10, "\(message) stood still", line: line)
+        }
 
-        XCTAssertEqual(translation.topRow, .init(page: 0))
-
-        // The reader scrolls the PDF.
-        let target = try XCTUnwrap(view.document?.page(at: 3))
-        view.go(to: PDFDestination(page: target, at: CGPoint(x: 0, y: 440)))
-        NotificationCenter.default.post(name: NSScrollView.didLiveScrollNotification, object: pdfScroll)
+        // The reader scrolls the PDF through three pages.
+        assertSmooth(try await scroll(pdfScroll, by: 12, times: 200, other: listDepth), "The translation")
+        let place = pdfDepth()
         try await settle()
-        XCTAssertEqual(translation.topRow, .init(page: 3, paragraph: 2))
-        let pdfPlace = pdfScroll.contentView.bounds.origin
-        try await settle()
-        XCTAssertEqual(pdfScroll.contentView.bounds.origin, pdfPlace, "the list pushed the PDF back")
+        XCTAssertEqual(pdfDepth(), place, accuracy: 0.5, "the list pushed the PDF back")
+        XCTAssertGreaterThan(translation.topPage, 1)
+        XCTAssertEqual(translation.topPage, view.pageIndexAtTop)
 
-        // The reader scrolls the translation.
-        let before = listScroll.contentView.bounds.origin.y
-        listScroll.contentView.scroll(to: CGPoint(x: 0, y: before + 420))
-        listScroll.reflectScrolledClipView(listScroll.contentView)
+        // The reader takes over on the other side, and goes back up.
+        assertSmooth(try await scroll(listScroll, by: 12, times: 120, other: pdfDepth), "The PDF")
+        assertSmooth(try await scroll(listScroll, by: -12, times: 120, other: pdfDepth), down: false, "The PDF")
+        let resting = listDepth()
+        try await settle()
+        XCTAssertEqual(listDepth(), resting, accuracy: 0.5, "the PDF pushed the list back")
+
+        // A page that starts at the top of one side starts at the top of the other.
+        listScroll.scrollDown(by: 3 * sheet - listDepth())
         NotificationCenter.default.post(name: NSScrollView.didLiveScrollNotification, object: listScroll)
         try await settle()
-        let row = translation.topRow
-        XCTAssertGreaterThan(row, .init(page: 3, paragraph: 2))
-        let shown = try XCTUnwrap(view.topVisiblePlace)
-        let there = translation.row(at: shown.point, onPage: try XCTUnwrap(view.document).index(for: shown.page))
-        // A page's heading and its first paragraph are the same place in the PDF.
-        XCTAssertEqual([there.page, there.paragraph ?? 0], [row.page, row.paragraph ?? 0])
-        let listPlace = listScroll.contentView.bounds.origin
-        try await settle()
-        XCTAssertEqual(listScroll.contentView.bounds.origin, listPlace, "the PDF pushed the list back")
+        XCTAssertEqual(view.span(ofPage: 3).top, 0, accuracy: 2)
+        XCTAssertEqual(try XCTUnwrap(session.tabs.first { $0.id == pdf.id }).pdfPageIndex, view.document?.index(for: try XCTUnwrap(view.currentPage)))
 
-        // A page jump in the PDF is followed too.
+        // At its end the PDF can't follow any further. Going back up from there doesn't make the list jump.
+        listScroll.scrollDown(by: 100_000)
+        NotificationCenter.default.post(name: NSScrollView.didLiveScrollNotification, object: listScroll)
+        try await settle()
+        assertSmooth(try await scroll(pdfScroll, by: -12, times: 60, other: listDepth), down: false, "The translation")
+
+        // Page jumps and keys in the PDF are followed too. macOS 26 rests a page a little lower after a jump.
         session.selectTab(pdf.id)
         session.goToPDFPage(1)
         try await settle()
-        XCTAssertEqual(translation.topRow.page, 1)
-
-        // macOS 26 rests the page this much lower, with the end of the page before still showing.
-        let second = try XCTUnwrap(view.document?.page(at: 1))
-        let rested = pdfScroll.contentView.bounds
-        let pageTop = view.convert(second.bounds(for: view.displayBox), from: second).maxY
-        let move = (view.bounds.maxY - 2 * pdfScroll.contentInsets.top - pageTop) / view.scaleFactor
-        let isUpsideDown = pdfScroll.documentView?.isFlipped == true
-        pdfScroll.contentView.scroll(to: CGPoint(x: rested.minX, y: rested.minY + (isUpsideDown ? move : -move)))
-        pdfScroll.reflectScrolledClipView(pdfScroll.contentView)
-        XCTAssertEqual(
-            view.convert(second.bounds(for: view.displayBox), from: second).maxY,
-            view.bounds.maxY - 2 * pdfScroll.contentInsets.top, accuracy: 1
-        )
-        NotificationCenter.default.post(name: NSScrollView.didLiveScrollNotification, object: pdfScroll)
+        XCTAssertEqual(listDepth(), sheet, accuracy: 60)
+        let jumped = listDepth()
+        view.keyDown(with: try XCTUnwrap(NSEvent.keyEvent(
+            with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber, context: nil,
+            characters: " ", charactersIgnoringModifiers: " ", isARepeat: false, keyCode: 49
+        )))
         try await settle()
-        XCTAssertEqual(translation.topRow, .init(page: 1))
-
-        // A long scroll in small steps goes one way on both sides.
-        var last = translation.topRow
-        for _ in 0..<60 {
-            let bounds = pdfScroll.contentView.bounds
-            let isFlipped = pdfScroll.documentView?.isFlipped == true
-            pdfScroll.contentView.scroll(to: CGPoint(x: bounds.minX, y: bounds.minY + (isFlipped ? 40 : -40)))
-            pdfScroll.reflectScrolledClipView(pdfScroll.contentView)
-            NotificationCenter.default.post(name: NSScrollView.didLiveScrollNotification, object: pdfScroll)
-            try await Task.sleep(for: .milliseconds(20))
-            XCTAssertGreaterThanOrEqual(translation.topRow, last)
-            last = translation.topRow
-        }
-        try await settle()
-        XCTAssertGreaterThan(translation.topRow.page, 2)
+        XCTAssertGreaterThan(listDepth(), jumped + 100)
 
         // Unlinked, each stays where it is.
         translation.isLinked = false
-        let resting = translation.topRow
-        view.go(to: PDFDestination(page: try XCTUnwrap(view.document?.page(at: 0)), at: CGPoint(x: 0, y: 440)))
-        NotificationCenter.default.post(name: NSScrollView.didLiveScrollNotification, object: pdfScroll)
+        let list = listDepth()
+        _ = try await scroll(pdfScroll, by: 40, times: 20, other: listDepth)
         try await settle()
-        XCTAssertEqual(translation.topRow, resting)
+        XCTAssertEqual(listDepth(), list, accuracy: 0.5)
+    }
+
+    func testAPDFOpenedBesideATranslationComesToItsPlace() async throws {
+        let (window, pdf, tab, translation) = try await showSideBySide(pages: 8)
+        defer { window.close() }
+        session.closeSplitPane(try XCTUnwrap(session.panes.first { $0.tabID == pdf.id }).id)
+        session.selectTab(tab.id)
+        try await wait("the PDF is still on screen") { session.visiblePDFView(for: tab) == nil }
+        try await Task.sleep(for: .milliseconds(400))
+        let list = try XCTUnwrap(scrollViews(in: window).first { $0.frame.height > 300 })
+        list.scrollDown(by: 3500)
+        NotificationCenter.default.post(name: NSScrollView.didLiveScrollNotification, object: list)
+        try await Task.sleep(for: .milliseconds(400))
+        let page = translation.topPage
+        XCTAssertGreaterThan(page, 1)
+
+        session.splitFocusedPane(withTabID: pdf.id)
+        try await wait("the PDF view never appeared") { session.visiblePDFView(for: tab) != nil }
+        try await Task.sleep(for: .milliseconds(900))
+        XCTAssertEqual(translation.topPage, page, accuracy: 1, "the narrower list is longer")
+        XCTAssertEqual(session.visiblePDFView(for: tab)?.pageIndexAtTop, translation.topPage)
     }
 
     func testAShortPageStaysAsTallAsThePDFPage() async throws {
@@ -536,13 +564,42 @@ final class PDFTranslationTests: XCTestCase {
 
         // The one paragraph is long past, but this is still the first page on both sides.
         try await scrollList(to: 400)
-        XCTAssertEqual(translation.topRow, .init(page: 0, paragraph: 0))
-        XCTAssertEqual(try XCTUnwrap(view.topVisiblePlace).page, view.document?.page(at: 0))
+        XCTAssertEqual(translation.topPage, 0)
+        XCTAssertEqual(view.pageIndexAtTop, 0)
 
         // The next page starts one page height and a gap further down.
         let width = min(listScroll.contentView.bounds.width - 24, 736)
         try await scrollList(to: width * 792 / 612 + 14)
-        XCTAssertEqual(translation.topRow, .init(page: 1))
+        XCTAssertEqual(translation.topPage, 1)
+    }
+
+    func testParagraphsLineUpUnlessTheyGoBackUpThePage() {
+        XCTAssertEqual(PDFTranslation.inOrder([0.1, 0.3, 0.302, 0.6]).map(\.paragraph), [0, 1, 3], "a table row counts once")
+        XCTAssertTrue(PDFTranslation.inOrder([0.1, 0.5, 0.1, 0.5]).isEmpty, "two columns")
+    }
+
+    func testEveryPageLayoutHasItsPagesInOrder() throws {
+        let view = InteractivePDFView(frame: CGRect(x: 0, y: 0, width: 700, height: 500))
+        view.document = try pdf(pages: 6)
+        for layout in [PDFDisplayMode.singlePageContinuous, .twoUpContinuous] {
+            view.displayMode = layout
+            view.scaleFactor = 0.8
+            view.layoutDocumentView()
+            let spans = (0..<6).map { view.span(ofPage: $0) }
+            for (span, next) in zip(spans, spans.dropFirst()) {
+                XCTAssertGreaterThan(span.end, span.top + 100)
+                XCTAssertEqual(span.end, next.top, accuracy: 0.5, "a hole or an overlap between two pages")
+            }
+            for page in 0..<5 {
+                let scroll = try XCTUnwrap(view.documentView?.enclosingScrollView)
+                scroll.scrollDown(by: view.span(ofPage: page).top + 20)
+                XCTAssertEqual(view.span(ofPage: page).top, -20, accuracy: 1)
+                XCTAssertEqual(view.pageIndexAtTop, page)
+            }
+        }
+        view.displayMode = .singlePage
+        view.bringIntoLayout(try XCTUnwrap(view.document?.page(at: 4)))
+        XCTAssertEqual(view.pageIndexAtTop, 4)
     }
 
     /// The app's own window content in a window that is never seen.

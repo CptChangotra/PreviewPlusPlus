@@ -22,6 +22,17 @@ extension NSScrollView {
         reflectScrolledClipView(contentView)
     }
 
+    /// Scrolls at once, without animating, and stops at either end of the document.
+    public func scrollDown(by distance: CGFloat) {
+        let clip = contentView
+        let isFlipped = documentView?.isFlipped ?? true
+        // A zoomed document counts in units of its own.
+        let length = clip.convert(CGSize(width: 0, height: distance), from: self).height
+        let step = abs(length) * (distance < 0 ? -1 : 1) * (isFlipped ? 1 : -1)
+        clip.scroll(to: clip.constrainBoundsRect(clip.bounds.offsetBy(dx: 0, dy: step)).origin)
+        reflectScrolledClipView(clip)
+    }
+
     /// The clip origin that shows the start of the document, with any content inset above it.
     public var topOrigin: NSPoint {
         let clip = contentView
