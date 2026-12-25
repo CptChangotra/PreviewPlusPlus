@@ -389,7 +389,7 @@ final class WindowPanelsTests: XCTestCase {
     private func sidebarButtonsPicture(hovered: SidebarSpace?) throws -> [[NSColor?]] {
         let host = NSHostingView(rootView: VStack(spacing: 0) {
             Spacer()
-            SidebarSpaceSwitcher(session: session, spaces: SidebarSpace.allCases, hoveredSpace: hovered)
+            SidebarSpaceSwitcher(session: session, spaces: SidebarSpace.allCases, hoveredSpace: hovered, namedSpace: hovered)
         }.frame(width: 180, height: 90))
         host.frame = NSRect(x: 0, y: 0, width: 180, height: 90)
         host.layoutSubtreeIfNeeded()
@@ -426,7 +426,7 @@ final class WindowPanelsTests: XCTestCase {
                         .buttonStyle(.plain)
                         .disabled(true)
                         .frame(width: 28, height: 24)
-                        .modifier(HoverLabelSource(title: "Terminal", shortcut: "⌘J", detail: nil, isHovered: isHovered))
+                        .modifier(HoverLabelSource(title: "Terminal", shortcut: "⌘J", detail: nil, named: isHovered ? "Terminal" : nil))
                 }
                 .frame(height: 24)
                 .clipped()
@@ -455,6 +455,36 @@ final class WindowPanelsTests: XCTestCase {
             XCTAssertLessThan(largestChange(plain.bar, hovered.bar), 0.1, "at \(scale)x")
             XCTAssertGreaterThan(largestChange(plain.below, hovered.below), 0.9, "at \(scale)x")
         }
+    }
+
+    func testButtonIsNamedOnlyAfterThePointerRestsOnIt() async throws {
+        struct Probe: View {
+            @Bindable var pointer: HoverLabelTestPointer
+            var body: some View { Color.clear.modifier(HoverLabelDelay(hovered: pointer.hovered, named: $pointer.named)) }
+        }
+        let resting = HoverLabelTestPointer(), passing = HoverLabelTestPointer()
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 100, height: 100), styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = NSHostingView(rootView: VStack { Probe(pointer: resting); Probe(pointer: passing) })
+        window.orderFront(nil)
+        defer { window.close() }
+        try await Task.sleep(for: .milliseconds(100))
+
+        let clock = ContinuousClock(), start = clock.now
+        resting.hovered = "Terminal"
+        passing.hovered = "Terminal"
+        try await Task.sleep(for: .milliseconds(500))
+        XCTAssertNil(resting.named)
+        passing.hovered = nil
+        while resting.named == nil, clock.now - start < .seconds(10) { try await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertEqual(resting.named, "Terminal")
+        XCTAssertGreaterThanOrEqual(clock.now - start, .seconds(1.5))
+        try await Task.sleep(for: .milliseconds(300))
+        XCTAssertNil(passing.named, "The pointer left before the name was due")
+
+        resting.hovered = nil
+        for _ in 0..<50 where resting.named != nil { try await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertNil(resting.named, "The name goes away with the pointer")
     }
 
     func testScrollBarsAreNarrow() {
@@ -486,4 +516,9 @@ final class WindowPanelsTests: XCTestCase {
         for _ in 0..<100 where model.isOpen { try await Task.sleep(for: .milliseconds(20)) }
         XCTAssertFalse(model.isOpen)
     }
+}
+
+@MainActor @Observable private final class HoverLabelTestPointer {
+    var hovered: String?
+    var named: String?
 }

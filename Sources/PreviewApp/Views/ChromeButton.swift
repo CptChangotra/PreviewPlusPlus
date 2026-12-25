@@ -136,9 +136,11 @@ struct PillSegments<Option: Hashable>: View {
 
 // MARK: - Hover labels
 
-/// The name and shortcut of an icon button, readable at a glance. A macOS tooltip comes after a delay and its
-/// text can't be made larger.
+/// The name and shortcut of an icon button, readable at a glance. The text of a macOS tooltip can't be made larger.
 struct HoverLabel: View {
+    /// How long the pointer rests on a button before its name shows, so passing over the buttons shows nothing.
+    static let delay: Duration = .seconds(1.5)
+
     let title: String
     var shortcut: String?
     var detail: String?
@@ -174,21 +176,38 @@ struct HoverLabel: View {
     }
 }
 
-/// Tells the window which button the pointer is over. The bars clip what they hold, so the window draws the label.
+/// Names what the pointer is over once it has stayed there for `HoverLabel.delay`.
+struct HoverLabelDelay<Target: Equatable>: ViewModifier {
+    let hovered: Target?
+    @Binding var named: Target?
+
+    func body(content: Content) -> some View {
+        content
+            .onChange(of: hovered) { named = nil }
+            .task(id: hovered) {
+                guard let hovered, (try? await Task.sleep(for: HoverLabel.delay)) != nil else { return }
+                named = hovered
+            }
+    }
+}
+
+/// Tells the window which button to name. The bars clip what they hold, so the window draws the label.
 struct HoverLabelSource: ViewModifier {
     let title: String
     let shortcut: String?
     let detail: String?
-    @State var isHovered = false
+    @State private var hovered: String?
+    @State var named: String?
 
     func body(content: Content) -> some View {
         content
             .contentShape(Rectangle())
-            .onHover { isHovered = $0 }
+            .onHover { hovered = $0 ? title : nil }
             // A click often opens something right where the label is.
-            .simultaneousGesture(TapGesture().onEnded { isHovered = false })
+            .simultaneousGesture(TapGesture().onEnded { hovered = nil })
+            .modifier(HoverLabelDelay(hovered: hovered, named: $named))
             .anchorPreference(key: HoverLabelKey.self, value: .bounds) { bounds in
-                isHovered ? HoverLabelRequest(title: title, shortcut: shortcut, detail: detail, button: bounds) : nil
+                named != nil ? HoverLabelRequest(title: title, shortcut: shortcut, detail: detail, button: bounds) : nil
             }
             .accessibilityHint(Text(verbatim: [shortcut, detail].compactMap { $0 }.joined(separator: ". ")))
     }
@@ -263,7 +282,7 @@ private struct HoverLabelHost: ViewModifier {
 }
 
 extension View {
-    /// Names an icon button as soon as the pointer is over it. Apply it outside `disabled`.
+    /// Names an icon button when the pointer rests on it. Apply it outside `disabled`.
     func hoverLabel(_ title: String, shortcut: String? = nil, detail: String? = nil) -> some View {
         modifier(HoverLabelSource(title: title, shortcut: shortcut, detail: detail))
     }

@@ -5,12 +5,14 @@ import PreviewPDF
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// The buttons at the bottom of the left pane. Pointing at one names it right away. The label is drawn here
-/// because a macOS tooltip comes after a delay and its text can't be made larger.
+/// The buttons at the bottom of the left pane. Resting the pointer on one names it. The label is drawn here
+/// because the text of a macOS tooltip can't be made larger.
 struct SidebarSpaceSwitcher: View {
     @Bindable var session: WorkspaceSessionController
     let spaces: [SidebarSpace]
     @State var hoveredSpace: SidebarSpace?
+    @State private var spaceToName: SidebarSpace?
+    @State var namedSpace: SidebarSpace?
     @Environment(\.colorSchemeContrast) private var contrast
 
     var body: some View {
@@ -22,8 +24,8 @@ struct SidebarSpaceSwitcher: View {
         .frame(maxWidth: .infinity)
         .padding(.vertical, 8)
         .overlay(alignment: .top) {
-            if let hoveredSpace, spaces.contains(hoveredSpace) {
-                HoverLabel(title: hoveredSpace.fullTitle, shortcut: "⌥\(hoveredSpace.shortcutKey)", isHighContrast: contrast == .increased)
+            if let namedSpace, spaces.contains(namedSpace) {
+                HoverLabel(title: namedSpace.fullTitle, shortcut: "⌥\(namedSpace.shortcutKey)", isHighContrast: contrast == .increased)
                     .fixedSize()
                     // No height of its own, so it grows upwards and never covers the buttons.
                     .frame(height: 0, alignment: .bottom)
@@ -33,12 +35,14 @@ struct SidebarSpaceSwitcher: View {
             }
         }
         .zIndex(1)
+        .modifier(HoverLabelDelay(hovered: spaceToName, named: $namedSpace))
     }
 
     private func button(for space: SidebarSpace) -> some View {
         let isActive = session.visibleSidebarSpace == space
         let isHovered = hoveredSpace == space
         return Button {
+            spaceToName = nil
             withAnimation(.easeOut(duration: 0.14)) {
                 session.selectSidebarSpace(space)
             }
@@ -65,8 +69,10 @@ struct SidebarSpaceSwitcher: View {
         .onHover { inside in
             if inside {
                 hoveredSpace = space
+                spaceToName = space
             } else if hoveredSpace == space {
                 hoveredSpace = nil
+                spaceToName = nil
             }
         }
         .accessibilityLabel(space.fullTitle)
