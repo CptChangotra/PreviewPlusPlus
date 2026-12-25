@@ -145,7 +145,7 @@ extension AppCoordinator {
     }
 
     /// Keeps what the note's owner did not ask to change: Finder tags, dates, and a byte order mark, which reading as text drops.
-    private nonisolated static func replaceText(ofNoteAt url: URL, with text: String) throws {
+    nonisolated static func replaceText(ofNoteAt url: URL, with text: String) throws {
         let files = FileManager.default
         let mark = Data([0xEF, 0xBB, 0xBF])
         let hasMark = try Data(contentsOf: url, options: .mappedIfSafe).starts(with: mark)
@@ -170,6 +170,11 @@ extension AppCoordinator {
         }
     }
 
+    /// Accepts what an input method has composed so far, so quitting does not wait for it.
+    func finishComposingText() {
+        for (session, tab) in openNoteTabs() { session.markdownControllers[tab.id]?.textView?.unmarkText() }
+    }
+
     /// Changes an open note in its tab, so unsaved edits and Undo are kept.
     private func apply(_ update: NoteUpdate, to summary: inout UpdateSummary) {
         for (session, tab) in openNoteTabs() where Self.path(of: tab) == update.path { session.checkForExternalDocumentChange(tab.id) }
@@ -192,7 +197,7 @@ extension AppCoordinator {
             guard result.updatedCount > 0 else { continue }
             session.updateMarkdownText(result.text, for: tab.id)
             guard !saved else { continue }
-            saved = session.saveDocument(tab.id)
+            saved = session.saveDocument(tab.id, keepsMetadata: true)
             failed = failed || !saved
         }
         if saved {

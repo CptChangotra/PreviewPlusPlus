@@ -73,19 +73,24 @@ final class RenameUpdatesLinksTests: XCTestCase {
 
     func testFinderTagsAndCreationDateSurvive() async throws {
         let old = try write("# Old", to: "Old.md")
-        let home = try write("[[Old]]", to: "Home.md")
         let created = Date(timeIntervalSince1970: 1_000_000_000)
-        try FileManager.default.setAttributes([.creationDate: created, .posixPermissions: 0o600], ofItemAtPath: home.path)
-        try (home as NSURL).setResourceValue(["Red"], forKey: .tagNamesKey)
+        let notes = try ["Closed.md", "Open.md"].map { try write("\u{FEFF}[[Old]]", to: $0) }
+        for note in notes {
+            try FileManager.default.setAttributes([.creationDate: created, .posixPermissions: 0o600], ofItemAtPath: note.path)
+            try (note as NSURL).setResourceValue(["Red"], forKey: .tagNamesKey)
+        }
+        _ = try open(notes[1])
         try await rename(old, to: "New.md")
 
-        XCTAssertEqual(try text("Home.md"), "[[New]]")
-        let saved = URL(fileURLWithPath: home.path)
-        XCTAssertEqual(try saved.resourceValues(forKeys: [.tagNamesKey]).tagNames, ["Red"])
-        let attributes = try FileManager.default.attributesOfItem(atPath: home.path)
-        XCTAssertEqual(attributes[.creationDate] as? Date, created)
-        XCTAssertEqual(attributes[.posixPermissions] as? Int, 0o600)
-        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: root.path).sorted(), ["Home.md", "New.md"])
+        for note in notes {
+            let name = note.lastPathComponent
+            XCTAssertEqual(try Data(contentsOf: note), Data("\u{FEFF}[[New]]".utf8), name)
+            XCTAssertEqual(try URL(fileURLWithPath: note.path).resourceValues(forKeys: [.tagNamesKey]).tagNames, ["Red"], name)
+            let attributes = try FileManager.default.attributesOfItem(atPath: note.path)
+            XCTAssertEqual(attributes[.creationDate] as? Date, created, name)
+            XCTAssertEqual(attributes[.posixPermissions] as? Int, 0o600, name)
+        }
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: root.path).sorted(), ["Closed.md", "New.md", "Open.md"])
     }
 
     func testBackgroundTabChangedByAnotherProgramIsNotAConflict() async throws {
@@ -141,7 +146,8 @@ final class RenameUpdatesLinksTests: XCTestCase {
         _ = try session.renameSidebarItem(at: old, to: "New.md").get()
         try await Task.sleep(for: .milliseconds(400))
         XCTAssertEqual(session.markdownTexts[tab.id], "[[Old]]")
-        view.unmarkText()
+        coordinator.finishComposingText()
+        XCTAssertFalse(view.hasMarkedText())
         session.updateMarkdownText(view.string, for: tab.id)
         await coordinator.linkUpdateTask?.value
         XCTAssertEqual(session.markdownTexts[tab.id], "[[New]]か")

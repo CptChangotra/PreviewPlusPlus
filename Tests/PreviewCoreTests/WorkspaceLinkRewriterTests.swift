@@ -101,7 +101,9 @@ final class WorkspaceLinkRewriterTests: XCTestCase {
         let rename = [("Old.md", "New.md")]
         for code in [
             "> ```\n> [[Old]]\n> ```", "> ```\n> [[Old]]", "- ```\n  [[Old]]\n  ```", "1. a\n\n   ```\n   [[Old]]\n   ```",
-            "$$\n[[Old]]\n$$", "<pre>\n[[Old]]\n</pre>", "    [[Old]]", "\t[[Old]]", "# Title\n    [[Old]]", "- a\n\n      [[Old]]"
+            "$$\n[[Old]]\n$$", "<pre>\n[[Old]]\n</pre>", "    [[Old]]", "\t[[Old]]", "# Title\n    [[Old]]", "- a\n\n      [[Old]]",
+            "- a\n## Usage\n\n    [[Old]]", "- a\n\n```\ncode\n```\n\n    [[Old]]", "Text\n\n* * *\n\n    [[Old]]", "- a\n---\n\n    [[Old]]",
+            "---\ntags:\n  - x\n---\n\n    [[Old]]", "---\n    [[Old]]"
         ] {
             XCTAssertEqual(
                 try rewritten(code + "\n\nAfter [[Old]]", files: ["Old.md"], moves: rename), code + "\n\nAfter [[New]]", code
@@ -113,7 +115,8 @@ final class WorkspaceLinkRewriterTests: XCTestCase {
     func testLinksInNestedListsWrappedLinesAndTables() throws {
         for text in [
             "- a\n    - [[Old]]", "- a\n\t- [[Old]]\n\t\t- [[Old]]", "- a\n\n    - [[Old]]", "1. a\n    [[Old]]", "- a\n\n    [[Old]]",
-            "- [ ] a\n    - [ ] [[Old]]", "text\n    [[Old]]", "> - a\n>     - [[Old]]",
+            "- [ ] a\n    - [ ] [[Old]]", "text\n    [[Old]]", "- a\n    - b\n\n    [[Old]] one\n\n    [[Old]] two", "```sh\n$$\n```\n\n[[Old]]\n\n$$\nx\n$$",
+            "- ``` starts code\n- b\n\n[[Old]]", "- ~~~done~~~ item\n\n[[Old]]", "> - a\n>     - [[Old]]",
             "| a | b |\n|---|---|\n| [[Old\\|label]] | [[Old#Top\\|x]] |"
         ] {
             XCTAssertEqual(
@@ -121,6 +124,11 @@ final class WorkspaceLinkRewriterTests: XCTestCase {
             )
             try setUpWithError()
         }
+    }
+
+    func testCodeOnAListLineEndsWithTheListItem() {
+        let parsed = WorkspaceLinkParser.parse(markdown: "- ``` opens a code block\n- b\n\n# Heading\n\n[[Old]] #tag\n\n- [ ] task")
+        XCTAssertEqual([parsed.links.count, parsed.headings.count, parsed.tags.count, parsed.tasks.count], [1, 1, 1, 1])
     }
 
     func testPDFsShownInANote() throws {

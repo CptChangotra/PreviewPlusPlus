@@ -97,7 +97,7 @@ public struct WorkspaceLinkRewriter: Sendable {
 
         let parsed = WorkspaceLinkParser.parse(markdown: text)
         let references = Self.references(in: parsed, of: source).sorted { $0.range.location < $1.range.location }
-        let literal = Self.literalBlock.matches(in: text, range: NSRange(location: 0, length: source.length)).map(\.range)
+        let literal = Self.literalBlocks(in: source, outside: parsed.codeBlockRanges)
 
         var output = ""
         var copied = 0
@@ -231,6 +231,13 @@ public struct WorkspaceLinkRewriter: Sendable {
         pattern: #"^[ \t>]*(?:\$\$.*?\$\$[ \t\r]*$|<pre\b.*?</pre>)"#,
         options: [.anchorsMatchLines, .dotMatchesLineSeparators, .caseInsensitive]
     )
+
+    private static func literalBlocks(in source: NSString, outside code: [NSRange]) -> [NSRange] {
+        // `$$` in a shell script does not start math.
+        let text = NSMutableString(string: source)
+        for range in code { text.replaceCharacters(in: range, with: String(repeating: " ", count: range.length)) }
+        return literalBlock.matches(in: text as String, range: NSRange(location: 0, length: text.length)).map(\.range)
+    }
 
     /// `\[[Note]]` is plain text.
     private static func isEscaped(at location: Int, in source: NSString) -> Bool {

@@ -121,7 +121,7 @@ extension WorkspaceSessionController {
     }
 
     @discardableResult
-    func saveDocument(_ tabID: UUID, isAutosave: Bool = false) -> Bool {
+    func saveDocument(_ tabID: UUID, isAutosave: Bool = false, keepsMetadata: Bool = false) -> Bool {
         guard let tab = tabs.first(where: { $0.id == tabID }) else { return false }
         if tab.isUntitled || tab.isOpenedFromMissingOriginalCache {
             return saveDocumentAs(tab)
@@ -130,7 +130,11 @@ extension WorkspaceSessionController {
 
         do {
             let (_, saved) = try version.replacing(at: tab.fileURL) { url in
-                try writeDocument(tab, to: url, replacing: version)
+                if keepsMetadata, tab.kind == .markdown, let text = markdownTexts[tabID] {
+                    try AppCoordinator.replaceText(ofNoteAt: url, with: text)
+                } else {
+                    try writeDocument(tab, to: url, replacing: version)
+                }
             }
             finishSave(tabID, version: saved)
             return true

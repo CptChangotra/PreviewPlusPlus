@@ -123,6 +123,8 @@ private struct MarkdownLineStart {
     let text: Substring
     /// `text` without the list marker.
     let content: Substring
+    /// A line across the page, such as `---` or `* * *`.
+    let isRule: Bool
 
     init(_ line: String, maxQuoteDepth: Int) {
         var rest = line[...]
@@ -137,6 +139,12 @@ private struct MarkdownLineStart {
         quoteDepth = depth
         column = Self.skipSpaces(&rest, from: 0)
         text = rest
+        let marks = rest.filter { $0 != " " && $0 != "\t" }
+        isRule = marks.count >= 3 && "-*_".contains(marks.first ?? " ") && marks.allSatisfy { $0 == marks.first }
+        guard !isRule else {
+            (itemColumn, content) = (nil, rest)
+            return
+        }
 
         var marker = rest.prefix { $0.isASCII && $0.isNumber }.count
         let delimiter = rest.dropFirst(marker).first
@@ -226,9 +234,11 @@ public enum WorkspaceLinkParser {
         var fenceLength = 0
         var fenceStartLocation: Int?
         var fenceQuoteDepth = 0
+        var fenceItemColumn = 0
 
         var quoteDepth = 0
-        var itemColumn = 0
+        // Where the text of each open list item starts, outermost first.
+        var itemColumns: [Int] = []
         var followsText = false
 
         var offset = 0
@@ -241,22 +251,33 @@ public enum WorkspaceLinkParser {
                 if last == 10 || last == 13 { contentRange.length -= 1 } else { break }
             }
             let line = ns.substring(with: contentRange)
-            let lineStart = MarkdownLineStart(line, maxQuoteDepth: fenceMarker == nil ? .max : fenceQuoteDepth)
-            if fenceMarker != nil, lineStart.quoteDepth < fenceQuoteDepth {
-                // A quote that ends also ends the code block in it.
+            var lineStart = MarkdownLineStart(line, maxQuoteDepth: fenceMarker == nil ? .max : fenceQuoteDepth)
+            if fenceMarker != nil,
+               lineStart.quoteDepth < fenceQuoteDepth || (!lineStart.text.isEmpty && lineStart.column < fenceItemColumn) {
+                // A quote or list item that ends also ends the code block in it.
                 if let start = fenceStartLocation {
                     codeRanges.append(NSRange(location: start, length: lineRange.location - start))
                 }
                 fenceMarker = nil
                 fenceStartLocation = nil
+                lineStart = MarkdownLineStart(line, maxQuoteDepth: .max)
             }
             if lineStart.quoteDepth != quoteDepth {
                 quoteDepth = lineStart.quoteDepth
-                itemColumn = 0
+                itemColumns = []
                 followsText = false
             }
             let trimmed = (fenceMarker == nil ? lineStart.content : lineStart.text).trimmingCharacters(in: .whitespaces)
             defer { if trimmed.isEmpty || fenceMarker != nil { followsText = false } }
+
+            // A heading or rule ends the text before it, unless it is indented enough to continue that text.
+            let isHeadingOrRule = lineStart.column < (itemColumns.last ?? 0) + 4
+                && (lineStart.isRule || parseHeading(line: trimmed, lineNumber: lineNumber, location: 0) != nil)
+            let isFence = trimmed.hasPrefix("```") || trimmed.hasPrefix("~~~")
+            if fenceMarker == nil, !lineStart.text.isEmpty,
+               !followsText || isHeadingOrRule || isFence || lineStart.itemColumn != nil {
+                while let column = itemColumns.last, lineStart.column < column { itemColumns.removeLast() }
+            }
 
             if let activeFence = fenceMarker {
                 let runLength = trimmed.prefix { $0 == activeFence }.count
@@ -268,8 +289,9 @@ public enum WorkspaceLinkParser {
                     fenceLength = 0
                     fenceStartLocation = nil
                 }
-            } else if trimmed.hasPrefix("```") || trimmed.hasPrefix("~~~"),
-                      let first = trimmed.first {
+            } else if lineStart.column >= (itemColumns.last ?? 0) + 4, !followsText {
+                codeRanges.append(contentRange)
+            } else if isFence, let first = trimmed.first {
                 let runLength = trimmed.prefix { $0 == first }.count
                 let rest = trimmed.dropFirst(runLength)
                 if runLength >= 3 && (first != "`" || !rest.contains("`")) {
@@ -277,19 +299,17 @@ public enum WorkspaceLinkParser {
                     fenceLength = runLength
                     fenceStartLocation = lineRange.location
                     fenceQuoteDepth = lineStart.quoteDepth
+                    // The preview lets the code of a fence on its own line start further left than the list.
+                    fenceItemColumn = lineStart.itemColumn ?? 0
                 } else {
                     if !outlineOnly { candidateLines.append((lineNumber, contentRange.location, line)) }
+                    followsText = true
                 }
-            } else if lineStart.column >= itemColumn + 4, !followsText {
-                codeRanges.append(contentRange)
+                if let column = lineStart.itemColumn { itemColumns.append(column) }
             } else {
                 if !outlineOnly { candidateLines.append((lineNumber, contentRange.location, line)) }
-                if let column = lineStart.itemColumn {
-                    itemColumn = column
-                } else if !followsText, !trimmed.isEmpty, lineStart.column < itemColumn {
-                    itemColumn = 0
-                }
-                followsText = true
+                if let column = lineStart.itemColumn { itemColumns.append(column) }
+                followsText = !isHeadingOrRule
                 if lineStart.column >= 4 {
                     // Nested list items and wrapped lines have links, but are not part of the outline.
                 } else if let heading = parseHeading(line: line, lineNumber: lineNumber, location: contentRange.location) {
@@ -300,7 +320,6 @@ public enum WorkspaceLinkParser {
                         level: heading.level, title: heading.title, slug: "\(heading.slug)-\(occurrence)",
                         lineNumber: lineNumber, characterLocation: contentRange.location
                     ))
-                    followsText = false
                 } else if let task = parseTask(line, lineNumber: lineNumber, location: contentRange.location) {
                     tasks.append(task)
                 }

@@ -134,9 +134,20 @@ final class PreviewAppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        guard Self.coordinator?.confirmQuit() != false else { return .terminateCancel }
-        Self.coordinator?.recordOpenTemporarySessionsBeforeQuit()
-        return .terminateNow
+        guard let updates = Self.coordinator?.linkUpdateTask else { return Self.canQuit() ? .terminateNow : .terminateCancel }
+        // Quitting right after a rename would leave some links on the old name.
+        Self.coordinator?.finishComposingText()
+        Task {
+            await updates.value
+            sender.reply(toApplicationShouldTerminate: Self.canQuit())
+        }
+        return .terminateLater
+    }
+
+    private static func canQuit() -> Bool {
+        guard coordinator?.confirmQuit() != false else { return false }
+        coordinator?.recordOpenTemporarySessionsBeforeQuit()
+        return true
     }
 
     static func trimRebuildableCaches(_ coordinator: AppCoordinator) {
