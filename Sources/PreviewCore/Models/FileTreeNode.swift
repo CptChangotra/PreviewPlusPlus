@@ -17,11 +17,12 @@ public struct FileTreeNode: Identifiable, Hashable, Sendable {
         url: URL,
         isDirectory: Bool,
         kind: DocumentKind,
-        children: [FileTreeNode] = []
+        children: [FileTreeNode] = [],
+        name: String? = nil
     ) {
         self.id = url.standardizedFileURL.path
         self.url = url.standardizedFileURL
-        self.name = url.lastPathComponent
+        self.name = name ?? url.lastPathComponent
         self.isDirectory = isDirectory
         self.kind = kind
         self.children = children

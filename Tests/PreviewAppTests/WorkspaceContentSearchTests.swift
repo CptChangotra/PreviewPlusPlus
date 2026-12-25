@@ -1,4 +1,5 @@
-import Foundation
+import AppKit
+import PDFKit
 @testable import PreviewApp
 import PreviewCore
 import XCTest
@@ -74,5 +75,67 @@ final class WorkspaceContentSearchTests: XCTestCase {
             _ = try await task.value
             XCTFail("Cancelled search should not return stale matches")
         } catch is CancellationError {}
+    }
+
+    @MainActor
+    func testScannedPagesWaitForEveryOtherFileAndKeepTheirMatchNumbers() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        func draw(_ text: String, in context: CGContext) {
+            NSGraphicsContext.saveGraphicsState()
+            NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: false)
+            (text as NSString).draw(at: CGPoint(x: 40, y: 90), withAttributes: [.font: NSFont.systemFont(ofSize: 48)])
+            NSGraphicsContext.restoreGraphicsState()
+        }
+        let picture = try XCTUnwrap(CGContext(
+            data: nil, width: 900, height: 220, bitsPerComponent: 8, bytesPerRow: 0,
+            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue
+        ))
+        picture.setFillColor(.white)
+        picture.fill(CGRect(x: 0, y: 0, width: 900, height: 220))
+        draw("Local invoice 42", in: picture)
+        let scan = try XCTUnwrap(picture.makeImage())
+        func writePDF(_ name: String, scanned: [Bool]) throws {
+            var box = CGRect(x: 0, y: 0, width: 900, height: 220)
+            let context = try XCTUnwrap(CGContext(root.appendingPathComponent(name) as CFURL, mediaBox: &box, nil))
+            for isScan in scanned {
+                context.beginPDFPage(nil)
+                if isScan { context.draw(scan, in: box) } else { draw("Local invoice 42", in: context) }
+                context.endPDFPage()
+            }
+            context.closePDF()
+        }
+        try writePDF("A.pdf", scanned: [true, true])
+        try writePDF("B.pdf", scanned: [false, true, false])
+        try writePDF("C.pdf", scanned: [false])
+        try XCTUnwrap(NSBitmapImageRep(cgImage: scan).representation(using: .png, properties: [:]))
+            .write(to: root.appendingPathComponent("D.png"))
+
+        func search() throws -> [String] {
+            var batches: [WorkspaceContentMatch] = []
+            let matches = try WorkspaceContentSearch.search(
+                "invoice", options: .init(), root: root, additionalFiles: [], openMarkdown: [:]
+            ) { batches += $0 }
+            XCTAssertEqual(batches.map(\.id), matches.map(\.id))
+            return matches.map { match in
+                switch match.location {
+                case .pdf(let page, let index, _): "\(match.file.fileName) page \(page) match \(index)"
+                case .image(let index): "\(match.file.fileName) match \(index)"
+                default: "unexpected"
+                }
+            }
+        }
+        DocumentTextRecognition.clearScanCache()
+        XCTAssertEqual(try search(), [
+            "B.pdf page 0 match 0", "C.pdf page 0 match 0", "B.pdf page 1 match 1", "B.pdf page 2 match 2",
+            "D.png match 0", "A.pdf page 0 match 0", "A.pdf page 1 match 1"
+        ])
+        // Everything is known now, so the files come in their usual order.
+        XCTAssertEqual(try search(), [
+            "A.pdf page 0 match 0", "A.pdf page 1 match 1", "B.pdf page 0 match 0", "B.pdf page 1 match 1",
+            "B.pdf page 2 match 2", "C.pdf page 0 match 0", "D.png match 0"
+        ])
     }
 }

@@ -95,7 +95,7 @@ extension WorkspaceWindowView {
                 title: tab.title,
                 fileURL: tab.isUntitled ? nil : tab.fileURL,
                 baseDirectoryURL: tab.isUntitled ? nil : tab.fileURL.deletingLastPathComponent(),
-                workspaceRootURL: isInsideWS ? session.workspace.rootURL : nil,
+                workspaceRootURL: session.contentRoot(for: tab),
                 allowedImageRoots: session.allowedMarkdownImageRoots(for: tab.id),
                 workspaceFileNames: session.workspaceFileNames,
                 viewMode: Binding(

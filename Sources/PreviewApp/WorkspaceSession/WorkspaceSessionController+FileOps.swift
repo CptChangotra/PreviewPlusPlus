@@ -17,6 +17,10 @@ extension WorkspaceSessionController {
             addDroppedFileReference(file)
             return nil
         }
+        if let folder, let pod = pod(containing: folder) {
+            showStatus("Preview++ doesn’t move files into Pods. Use Finder to add files to “\(pod.name)”.", duration: 6)
+            return nil
+        }
 
         let target = folder ?? root
         let isWorkspaceFile = isURLInsideWorkspaceFolder(file, rootURL: root)
@@ -61,6 +65,17 @@ extension WorkspaceSessionController {
         let kind = DocumentKind.detect(for: file)
         guard file.isFileURL, kind != .graph else {
             showStatus("This file type cannot be added to the workspace.")
+            return
+        }
+        // A Pod's files stay where they are, whichever workspace the Pod belongs to. Dropping one opens it, adds it to the group, or copies it.
+        if kind != .pdf, coordinator.pod(listing: file) != nil {
+            if openInTab || targetPaneID != nil {
+                openFile(file, inNewTab: targetPaneID == nil, allowOutsideWorkspacePrompt: false, targetPaneID: targetPaneID)
+            } else if activeGroup != nil {
+                addFileToActiveGroup(file)
+            } else {
+                Task { await receiveDirectoryDrop(file, into: folder) }
+            }
             return
         }
         if kind == .unsupported || kind == .rtf {
@@ -311,14 +326,15 @@ extension WorkspaceSessionController {
         if activeGroup != nil {
             fileWatcher?.watch(directoryURL: nil)
         } else {
-            fileWatcher?.watch(directoryURL: workspace.rootURL)
+            fileWatcher?.watch(directoryURLs: [workspace.rootURL].compactMap { $0 } + pods.map(\.folderURL))
         }
     }
 
     // MARK: - Path & Permission Helpers
 
     func relativePath(for url: URL) -> String {
-        fileOps.relativePath(of: url, relativeTo: workspace.rootURL)
+        pods.lazy.compactMap { $0.path(for: url) }.first
+            ?? fileOps.relativePath(of: url, relativeTo: workspace.rootURL)
     }
 
     func isReadOnly(at url: URL) -> Bool {
@@ -501,7 +517,7 @@ extension WorkspaceSessionController {
     }
 
     func trashSidebarItems(_ urls: [URL]) {
-        let uniqueURLs = deduplicatedURLs(urls)
+        let uniqueURLs = deduplicatedURLs(urls).filter { pod(atFolder: $0) == nil }
         guard !uniqueURLs.isEmpty else { return }
 
         // Gather all open tabs affected (exact file match or nested inside a trashed folder).

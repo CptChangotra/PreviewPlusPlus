@@ -192,10 +192,11 @@ struct LeftSidebarView: View {
                         session.isSidebarInteractionActive = true
                         session.selectedSidebarPaths.removeAll()
                     }
-                    .contextMenu {
-                        WorkspaceContextMenu(session: session)
-                    }
             )
+            // On the scroll view itself: it covers its background, which never gets the right-click.
+            .contextMenu {
+                WorkspaceContextMenu(session: session)
+            }
             .task(id: session.pendingSidebarDraft?.id) {
                 guard let id = session.pendingSidebarDraft?.id else { return }
                 await Task.yield()
