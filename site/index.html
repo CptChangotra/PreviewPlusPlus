@@ -11,7 +11,7 @@
   <link rel="canonical" href="https://cptchangotra.github.io/PreviewPlusPlus/">
   <link rel="icon" type="image/png" href="assets/favicon.png">
   <link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
-  <link rel="preload" as="image" type="image/png" imagesrcset="assets/hero-full-feat-900.png 900w, assets/hero-full-feat-1800.png 1800w" imagesizes="(min-width: 1140px) 1080px, 100vw">
+  <link rel="preload" as="image" type="image/png" imagesrcset="assets/hero-full-feat-900.png 900w, assets/hero-full-feat-1800.png 1800w" imagesizes="(min-width: 960px) 580px, 100vw">
   <link rel="stylesheet" href="style.css">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="Preview++">
@@ -35,44 +35,43 @@
 <body>
   <a class="skip" href="#main">skip to content</a>
   <div class="scrollbar" aria-hidden="true"></div>
-  <div class="aurora" aria-hidden="true"><i></i><i></i><i></i></div>
   <header>
     <nav aria-label="Main">
       <a class="wordmark" href="#hero"><img src="assets/apple-touch-icon.png" width="31" height="31" alt="" aria-hidden="true"><span>Preview<b>++</b></span></a>
       <a class="extra" href="#tour">tour</a>
-      <a class="extra" href="#sort">sort</a>
       <a class="extra" href="#ram">ram</a>
       <a class="extra" href="#compare">compare</a>
+      <a class="extra" href="#features">features</a>
       <a class="extra" href="#faq">faq</a>
       <a href="https://github.com/CptChangotra/PreviewPlusPlus">GitHub</a>
       <button type="button" class="palette-open" hidden aria-haspopup="dialog">⌘K</button>
-      <a class="button" href="#install">get it free</a>
+      <a class="button" href="#install">install</a>
     </nav>
   </header>
 
   <main id="main">
     <section id="hero">
+      <div class="intro">
       <p class="eyebrow">free · open source · native macOS</p>
       <h1><span class="line"><span class="word"><span style="--i:0">Close</span></span> <span class="word"><span style="--i:1">Preview.</span></span></span> <span class="line"><span class="word"><span style="--i:2">Quit</span></span> <span class="word"><span style="--i:3">Obsidian.</span></span></span> <span class="line"><span class="word"><span style="--i:4">Use</span></span> <span class="word"><span style="--i:5">Preview++</span></span></span></h1>
-      <p class="sub">Hit two birds with one arrow. Lighter, Faster and Prettier.<br><strong>Preview++</strong> marks up your PDFs and writes your notes in one window, with a terminal for your agents.</p>
+      <p class="sub">Hit two birds with one arrow.<br>Lighter, Faster and Prettier.<br><strong>Preview++</strong> marks up your PDFs and writes your notes in one window, with a terminal for your agents.</p>
       <div class="cta">
         <div id="hero-install" class="code term-code">
           <p class="bar" aria-hidden="true"><i></i><i></i><i></i><span>zsh</span></p>
           <div class="code-body"><pre><span class="brew-comment">// requires <a href="https://brew.sh/">Homebrew</a></span>
 <code id="hero-brew">brew trust --cask cptchangotra/tap/previewplusplus
-brew install --cask cptchangotra/tap/previewplusplus</code></pre><button type="button" class="copy" data-copy="hero-brew" aria-label="copy the install command">copy</button></div>
+brew install --cask cptchangotra/tap/previewplusplus</code></pre><button type="button" class="copy" data-copy="hero-brew" aria-label="copy the install command" title="copy the install command"><svg viewBox="0 0 16 18" aria-hidden="true"><path class="i-copy" d="M5.1 4.7V3Q5.1 1.55 6.55 1.55H9Q9.85 1.55 10.4 2.1L13.4 5.1Q14 5.7 14 6.55V11.9Q14 13.35 12.55 13.35H10.9M9.85 1.8V5.25Q9.85 5.95 10.55 5.95H13.9M3.45 4.7H5.9Q6.75 4.7 7.3 5.25L10.3 8.25Q10.9 8.85 10.9 9.7V15.05Q10.9 16.5 9.45 16.5H3.45Q2 16.5 2 15.05V6.15Q2 4.7 3.45 4.7ZM6.1 4.75V8.9Q6.1 9.6 6.8 9.6H10.85"/><path class="i-done" d="M2.5 9.5L6.5 13.5L14 4.5"/></svg></button></div>
         </div>
-        <p class="facts">macOS 26.0+ · Apple Silicon and Intel · GPL-3.0-or-later · <a href="https://github.com/CptChangotra/PreviewPlusPlus">view on GitHub →</a></p>
+        <p class="facts">macOS 26.0+ · Apple Silicon and Intel<br>GPL-3.0-or-later · <a href="https://github.com/CptChangotra/PreviewPlusPlus">view on GitHub →</a></p>
+      </div>
       </div>
       <div class="stage3d">
-        <div class="tilt"><img src="assets/hero-full-feat-900.png" srcset="assets/hero-full-feat-900.png 900w, assets/hero-full-feat-1800.png 1800w" sizes="(min-width: 1140px) 1080px, 100vw" width="1800" height="1169" alt="Preview++ in dark mode with the file list on the left, a textbook PDF with a floating hover preview in the middle, Claude Code in the terminal below, and the PDF tools panel on the right." fetchpriority="high"></div>
+        <div class="tilt"><img src="assets/hero-full-feat-900.png" srcset="assets/hero-full-feat-900.png 900w, assets/hero-full-feat-1800.png 1800w" sizes="(min-width: 960px) 580px, 100vw" width="1800" height="1169" alt="Preview++ in dark mode with the file list on the left, a textbook PDF with a floating hover preview in the middle, Claude Code in the terminal below, and the PDF tools panel on the right." fetchpriority="high"></div>
         <p class="float f1" aria-hidden="true"><kbd>⌃</kbd><kbd>Tab</kbd><kbd>S</kbd> split</p>
         <p class="float f2" aria-hidden="true"><kbd>⌘</kbd><kbd>J</kbd> terminal</p>
         <p class="float f3" aria-hidden="true"><kbd>⌃</kbd><kbd>⌘</kbd><kbd>C</kbd> quote with source</p>
       </div>
     </section>
-
-    <div class="ticker" aria-hidden="true"><ul><li>PDF</li><li>EPUB</li><li>Markdown</li><li>LaTeX</li><li>Mermaid</li><li>JSON</li><li>TXT</li><li>RTF</li><li>images</li><li>wikilinks</li><li>OCR</li><li>redaction</li><li>signatures</li><li>split panes</li><li>knowledge graph</li><li>terminal</li><li>ppp CLI</li></ul><ul><li>PDF</li><li>EPUB</li><li>Markdown</li><li>LaTeX</li><li>Mermaid</li><li>JSON</li><li>TXT</li><li>RTF</li><li>images</li><li>wikilinks</li><li>OCR</li><li>redaction</li><li>signatures</li><li>split panes</li><li>knowledge graph</li><li>terminal</li><li>ppp CLI</li></ul></div>
 
     <section id="merge" aria-labelledby="merge-title">
       <div class="stage">
@@ -104,30 +103,10 @@ brew install --cask cptchangotra/tap/previewplusplus</code></pre><button type="b
         <div class="steps">
           <article class="step" data-step="hover"><h3>Hold ⌘. Peek anything.</h3><p>Hold ⌘ over a note or PDF in the sidebar to preview it without switching tabs.</p><p class="keys"><kbd>⌘</kbd><span>hover</span></p></article>
           <article class="step" data-step="pip"><h3>Float. Stay put.</h3><p>Float your slides in a corner, drag them anywhere and keep scrolling or coding underneath.</p><p class="keys"><kbd>⌃</kbd><kbd>⌘</kbd><kbd>P</kbd></p></article>
-          <article class="step" data-step="agent"><h3>Your agent, right beside the page.</h3><p>Ask Claude Code to turn your PDF highlights into three exam questions. Read the questions and answers in a Markdown note beside the terminal.</p><p class="keys"><kbd>⌥</kbd><kbd>⌘</kbd><kbd>J</kbd></p></article>
+          <article class="step" data-step="agent"><h3>Built for Agentic Workflows</h3><p>With <code>ppp</code>-CLI and an integrated terminal, your agent can list and read your files, OCR a scan and pull every highlight as JSON. Ask for three exam questions from what you marked.</p><p class="keys"><kbd>⌥</kbd><kbd>⌘</kbd><kbd>J</kbd></p></article>
           <article class="step" data-step="latex"><h3>Type maths in plain English.</h3><p>Forgot the LaTeX command? Type words like <em>fraction</em>, <em>belongs to</em> or <em>multiply</em> and pick the symbol from autocomplete.</p></article>
+          <article class="step" data-step="vim"><h3>Vim motions: in-built</h3><p>Vim motions in notes, text and JSON files. Turn them on in Settings → Markdown.</p></article>
           <article class="step" data-step="search"><h3>Remember just one word?</h3><p>Use Quick Open to find a file by name. If you only remember a phrase, search inside your notes, PDFs and EPUBs together.</p><p class="keys"><kbd>⌘</kbd><kbd>T</kbd><span></span><kbd>⌘</kbd><kbd>⇧</kbd><kbd>F</kbd></p></article>
-          <article class="step" data-step="keys"><h3>Forgot the shortcut?</h3><p>Press ⌘K and type what you want to do. Every shortcut, one searchable list.</p><p class="keys"><kbd>⌘</kbd><kbd>K</kbd></p></article>
-          <article class="step" data-step="switcher"><h3>Twelve tabs? Zero panic.</h3><p>Hold Control, tap Tab, and see what you are about to land on. Or stand your tabs up vertically.</p><p class="keys"><kbd>⌃</kbd><kbd>Tab</kbd><span></span><kbd>⌥</kbd><kbd>5</kbd></p></article>
-          <article class="step" data-step="markup"><h3>Switch colors as you draw.</h3><p>Highlight a claim, then circle the tricky part. Hold Option and tap ↑ or ↓ to cycle colors. The cursor shows the active color.</p><p class="keys"><kbd>⌥</kbd><kbd>↑</kbd><span></span><kbd>⌥</kbd><kbd>↓</kbd></p></article>
-          <article class="step" data-step="markdown"><h3>Keep the slide in your notes.</h3><p>Embed a PDF page directly in a Markdown note. Check off tasks, link a lecture and watch LaTeX turn into an equation as you write.</p></article>
-          <article class="step" data-step="pages">
-            <h3>Dark mode and quick layout switches.</h3>
-            <p>Toggle dark mode for one PDF. Cycle through single-page and two-page views, with or without continuous scrolling, or fit the height or width.</p>
-            <dl class="page-shortcuts">
-              <dt>Dark mode</dt>
-              <dd><span class="keys" role="group" aria-label="Control Command Shift D"><kbd>⌃</kbd><kbd>⌘</kbd><kbd>⇧</kbd><kbd>D</kbd></span></dd>
-              <dt>View mode</dt>
-              <dd><span class="keys" role="group" aria-label="Command Option Left Arrow for the previous view or Command Option Right Arrow for the next view"><kbd>⌘</kbd><kbd>⌥</kbd><kbd>←</kbd> or <kbd>→</kbd></span></dd>
-              <dt>Fit to height</dt>
-              <dd><span class="keys" role="group" aria-label="Command Option H"><kbd>⌘</kbd><kbd>⌥</kbd><kbd>H</kbd></span></dd>
-              <dt>Fit to width</dt>
-              <dd><span class="keys" role="group" aria-label="Command Option W"><kbd>⌘</kbd><kbd>⌥</kbd><kbd>W</kbd></span></dd>
-            </dl>
-          </article>
-          <article class="step" data-step="ask"><h3>Don’t wanna pay for AI? I got you covered!</h3><p>No AI subscription or API key? Preview++ copies the context so you can paste it into any free chatbot.</p></article>
-          <article class="step" data-step="graph"><h3>See how it all connects.</h3><p>[[wikilinks]], backlinks and a live graph. Hover a note to light up everything linked to it.</p></article>
-          <article class="step" data-step="raycast"><h3>Jump in from Raycast.</h3><p>Search your workspaces and groups and open one without touching the mouse.</p></article>
         </div>
         <div class="screen">
           <div class="lens">
@@ -155,73 +134,98 @@ brew install --cask cptchangotra/tap/previewplusplus</code></pre><button type="b
                 <button type="button" class="play" hidden>play</button>
               </div>
             </figure>
+            <figure class="shot" data-shot="vim">
+              <div class="video">
+                <video muted loop playsinline preload="none" poster="assets/vim-poster.webp" width="1600" height="900" aria-label="Vim motions jump by word, change a word, select lines and jump to the top of a Markdown note." src="assets/vim.mp4"></video>
+                <button type="button" class="play" hidden>play</button>
+              </div>
+            </figure>
             <figure class="shot" data-shot="search">
               <div class="video">
                 <video muted loop playsinline preload="none" poster="assets/search-poster.webp" width="1600" height="1000" aria-label="Quick Open finds files by name. A workspace search finds the word cheapest in notes, a textbook and lecture slides." src="assets/search.mp4"></video>
                 <button type="button" class="play" hidden>play</button>
               </div>
             </figure>
-            <figure class="shot" data-shot="keys">
-              <div class="video">
-                <video muted loop playsinline preload="none" poster="assets/keys-poster.webp" width="1600" height="1000" aria-label="Searching for terminal shortcuts in the command palette." src="assets/keys.mp4"></video>
-                <button type="button" class="play" hidden>play</button>
-              </div>
-            </figure>
-            <figure class="shot" data-shot="switcher">
-              <div class="video">
-                <video muted loop playsinline preload="none" poster="assets/switcher-poster.webp" width="1600" height="1000" aria-label="The tab switcher previews open files, then the tabs appear in the sidebar." src="assets/switcher.mp4"></video>
-                <button type="button" class="play" hidden>play</button>
-              </div>
-            </figure>
-            <figure class="shot" data-shot="markup">
-              <div class="video">
-                <video muted loop playsinline preload="none" poster="assets/markup-poster.webp" width="1600" height="1000" aria-label="Command Shift H highlights text. Command Shift D switches to freehand drawing. Each press of Option Down changes the cursor color." src="assets/markup.mp4"></video>
-                <button type="button" class="play" hidden>play</button>
-              </div>
-            </figure>
-            <figure class="shot" data-shot="markdown">
-              <div class="video">
-                <video muted loop playsinline preload="none" poster="assets/markdown-poster.webp" width="1600" height="1000" aria-label="A checklist, a link and an equation render in Markdown. Another note shows a PDF slide between a table and a code example." src="assets/markdown.mp4"></video>
-                <button type="button" class="play" hidden>play</button>
-              </div>
-            </figure>
-            <figure class="shot" data-shot="pages">
-              <div class="video">
-                <video muted loop playsinline preload="none" poster="assets/pages-poster.webp" width="1600" height="1000" aria-label="Control Command Shift D toggles dark PDF pages. Command Option Right Arrow cycles through four view modes. Command Option H fits the height and Command Option W fits the width." src="assets/pages.mp4"></video>
-                <button type="button" class="play" hidden>play</button>
-              </div>
-            </figure>
-            <figure class="shot" data-shot="ask">
-              <div class="video">
-                <video muted loop playsinline preload="none" poster="assets/ask-poster.webp" width="1600" height="1000" aria-label="The Ask menu offers ChatGPT, Claude and Gemini for the open PDF." src="assets/ask.mp4"></video>
-                <button type="button" class="play" hidden>play</button>
-              </div>
-            </figure>
-            <figure class="shot" data-shot="graph">
-              <div class="video">
-                <video muted loop playsinline preload="none" poster="assets/graph-poster.webp" width="1600" height="1000" aria-label="Hovering over a note in the knowledge graph highlights its connections." src="assets/graph.mp4"></video>
-                <button type="button" class="play" hidden>play</button>
-              </div>
-            </figure>
-            <figure class="shot" data-shot="raycast"><img src="assets/raycast-900.webp" srcset="assets/raycast-900.webp 900w, assets/raycast-1800.webp 1800w" sizes="(min-width: 960px) 760px, 100vw" width="1800" height="1125" alt="Raycast listing Preview++ workspaces and groups." loading="lazy" decoding="async"></figure>
           </div>
           <div class="progress" aria-hidden="true"><i></i></div>
         </div>
       </div>
     </section>
 
-    <section id="sort" aria-labelledby="sort-title">
-      <h2 id="sort-title">Drag. Drop.<br>Sorted.</h2>
-      <p class="lead">The chores before you can study, done with the mouse.</p>
-      <article class="trick"><div><h3>Drop a PDF in. It’s merged.</h3><p>Drag a problem set from Finder into the page grid and its pages join your lecture. The original file stays where it is.</p><p class="keys"><kbd>⌥</kbd><kbd>2</kbd></p></div>
-        <figure class="video"><video muted loop playsinline preload="none" poster="assets/merge-poster.jpg" width="1600" height="900" aria-label="A PDF is dragged from Finder into the page grid and its page is added."><source src="assets/merge.mp4" type="video/mp4"></video><button type="button" class="play" hidden>pause</button></figure></article>
-      <article class="trick"><div><h3>Wrong order? Drag the page.</h3><p>Pick up any page in the grid and drop it where it belongs. Undo if you change your mind.</p><p class="keys"><kbd>⌘</kbd><kbd>Z</kbd></p></div>
-        <figure class="video"><video muted loop playsinline preload="none" poster="assets/order-poster.webp" width="1280" height="868" aria-label="Pages in the grid are dragged into a new order."><source src="assets/order.mp4" type="video/mp4"></video><button type="button" class="play" hidden>pause</button></figure></article>
-      <article class="trick"><div><h3>Todo. Doing. Done.</h3><p>Tag a file with one shortcut, then show only what still needs you.</p><p class="keys"><kbd>⌘</kbd><kbd>⇧</kbd><kbd>1</kbd><span></span><kbd>2</kbd><kbd>3</kbd></p></div>
-        <figure class="video">
+    <section id="closer" class="gallery-section" aria-labelledby="closer-title">
+      <h2 id="closer-title">Read. Mark.<br>Connect.</h2>
+      <div class="gallery">
+        <div class="track" tabindex="0" role="group" aria-label="Read, mark and connect">
+        <article class="card"><div><h3>Don’t wanna pay for AI? I got you covered!</h3><p>No AI subscription or API key? Preview++ copies the context so you can paste it into any free chatbot.</p></div>
+          <figure class="video media">
+                <video muted loop playsinline preload="none" poster="assets/ask-poster.webp" width="1600" height="1000" aria-label="The Ask menu offers ChatGPT, Claude and Gemini for the open PDF." src="assets/ask.mp4"></video>
+                <button type="button" class="play" hidden>play</button>
+              </figure></article>
+        <article class="card"><div><h3>See how it all connects.</h3><p>[[wikilinks]], backlinks and a live graph. Hover a note to light up everything linked to it.</p></div>
+          <figure class="video media">
+                <video muted loop playsinline preload="none" poster="assets/graph-poster.webp" width="1600" height="1000" aria-label="Hovering over a note in the knowledge graph highlights its connections." src="assets/graph.mp4"></video>
+                <button type="button" class="play" hidden>play</button>
+              </figure></article>
+        <article class="card"><div><h3>Switch colors as you draw.</h3><p>Highlight a claim, then circle the tricky part. Hold Option and tap ↑ or ↓ to cycle colors. The cursor shows the active color.</p><p class="keys"><kbd>⌥</kbd><kbd>↑</kbd><span></span><kbd>⌥</kbd><kbd>↓</kbd></p></div>
+          <figure class="video media">
+                <video muted loop playsinline preload="none" poster="assets/markup-poster.webp" width="1600" height="1000" aria-label="Command Shift H highlights text. Command Shift D switches to freehand drawing. Each press of Option Down changes the cursor color." src="assets/markup.mp4"></video>
+                <button type="button" class="play" hidden>play</button>
+              </figure></article>
+        <article class="card"><div><h3>Switch layouts fast.</h3><p>Single or two pages, scrolling or not, fit to height or width.</p>
+            <dl class="page-shortcuts">
+              <dt>View mode</dt>
+              <dd><span class="keys" role="group" aria-label="Command Option Left Arrow for the previous view or Command Option Right Arrow for the next view"><kbd>⌘</kbd><kbd>⌥</kbd><kbd>←</kbd> or <kbd>→</kbd></span></dd>
+              <dt>Fit to height/width</dt>
+              <dd><span class="keys" role="group" aria-label="Command Option H to fit the height or Command Option W to fit the width"><kbd>⌘</kbd><kbd>⌥</kbd><kbd>H</kbd>/<kbd>W</kbd></span></dd>
+            </dl></div>
+          <figure class="video media">
+                <video muted loop playsinline preload="none" poster="assets/layouts-poster.webp" width="1600" height="1000" aria-label="Command Option Right Arrow cycles through four view modes. Command Option H fits the height and Command Option W fits the width." src="assets/layouts.mp4"></video>
+                <button type="button" class="play" hidden>play</button>
+              </figure></article>
+        <article class="card"><div><h3>Dark pages, per PDF.</h3><p>Toggle dark mode for one PDF and leave the rest as they are.</p>
+            <p class="keys" role="group" aria-label="Control Command Shift D"><kbd>⌃</kbd><kbd>⌘</kbd><kbd>⇧</kbd><kbd>D</kbd></p></div>
+          <figure class="video media">
+                <video muted loop playsinline preload="none" poster="assets/darkpages-poster.webp" width="1600" height="1000" aria-label="Control Command Shift D toggles dark PDF pages." src="assets/darkpages.mp4"></video>
+                <button type="button" class="play" hidden>play</button>
+              </figure></article>
+        <article class="card"><div><h3>Keep the slide in your notes.</h3><p>Embed a PDF page directly in a Markdown note. Check off tasks, link a lecture and watch LaTeX turn into an equation as you write.</p></div>
+          <figure class="video media">
+                <video muted loop playsinline preload="none" poster="assets/markdown-poster.webp" width="1600" height="1000" aria-label="A checklist, a link and an equation render in Markdown. Another note shows a PDF slide between a table and a code example." src="assets/markdown.mp4"></video>
+                <button type="button" class="play" hidden>play</button>
+              </figure></article>
+        </div>
+        <p class="arrows" hidden><button type="button" data-dir="-1" aria-label="previous">‹</button><button type="button" data-dir="1" aria-label="next">›</button></p>
+      </div>
+    </section>
+
+    <section id="sort" class="gallery-section" aria-labelledby="sort-title">
+      <h2 id="sort-title">Less hunting.<br>More studying.</h2>
+      <div class="gallery">
+        <div class="track" tabindex="0" role="group" aria-label="Sort and switch">
+        <article class="card"><div><h3>Twelve tabs? Zero panic.</h3><p>Hold Control, tap Tab, and see what you are about to land on. Or stand your tabs up vertically.</p><p class="keys"><kbd>⌃</kbd><kbd>Tab</kbd><span></span><kbd>⌥</kbd><kbd>5</kbd></p></div>
+          <figure class="video media">
+                <video muted loop playsinline preload="none" poster="assets/switcher-poster.webp" width="1600" height="1000" aria-label="The tab switcher previews open files, then the tabs appear in the sidebar." src="assets/switcher.mp4"></video>
+                <button type="button" class="play" hidden>play</button>
+              </figure></article>
+        <article class="card"><div><h3>Jump in from Raycast.</h3><p>Search your workspaces and groups and open one without touching the mouse.</p></div>
+          <figure class="media"><img src="assets/raycast-900.webp" srcset="assets/raycast-900.webp 900w, assets/raycast-1800.webp 1800w" sizes="(min-width: 1000px) 900px, 100vw" width="1800" height="1125" alt="Raycast listing Preview++ workspaces and groups." loading="lazy" decoding="async"></figure></article>
+      <article class="card"><div><h3>Drop a PDF in. It’s merged.</h3><p>Drag a problem set from Finder into the page grid and its pages join your lecture. The original file stays where it is.</p><p class="keys"><kbd>⌥</kbd><kbd>2</kbd></p></div>
+        <figure class="video media"><video muted loop playsinline preload="none" poster="assets/merge-poster.jpg" width="1600" height="900" aria-label="A PDF is dragged from Finder into the page grid and its page is added."><source src="assets/merge.mp4" type="video/mp4"></video><button type="button" class="play" hidden>pause</button></figure></article>
+      <article class="card"><div><h3>Wrong order? Drag the page.</h3><p>Pick up any page in the grid and drop it where it belongs. Undo if you change your mind.</p><p class="keys"><kbd>⌘</kbd><kbd>Z</kbd></p></div>
+        <figure class="video media"><video muted loop playsinline preload="none" poster="assets/order-poster.webp" width="1280" height="868" aria-label="Pages in the grid are dragged into a new order."><source src="assets/order.mp4" type="video/mp4"></video><button type="button" class="play" hidden>pause</button></figure></article>
+      <article class="card"><div><h3>Todo. Doing. Done.</h3><p>Tag a file with one shortcut, then show only what still needs you.</p><p class="keys"><kbd>⌘</kbd><kbd>⇧</kbd><kbd>1</kbd><span></span><kbd>2</kbd><kbd>3</kbd></p></div>
+        <figure class="video media">
           <video muted loop playsinline preload="none" poster="assets/tags-poster.webp" width="1280" height="1000" aria-label="Files are tagged and the sidebar is filtered by Todo, Doing and Done." src="assets/tags.mp4"></video>
           <button type="button" class="play" hidden>play</button>
         </figure></article>
+        <article class="card"><div><h3>Forgot the shortcut?</h3><p>Press ⌘K and type what you want to do. Every shortcut, one searchable list.</p><p class="keys"><kbd>⌘</kbd><kbd>K</kbd></p></div>
+          <figure class="video media">
+                <video muted loop playsinline preload="none" poster="assets/keys-poster.webp" width="1600" height="1000" aria-label="Searching for terminal shortcuts in the command palette." src="assets/keys.mp4"></video>
+                <button type="button" class="play" hidden>play</button>
+              </figure></article>
+        </div>
+        <p class="arrows" hidden><button type="button" data-dir="-1" aria-label="previous">‹</button><button type="button" data-dir="1" aria-label="next">›</button></p>
+      </div>
     </section>
 
     <!-- ram:start -->
@@ -249,7 +253,7 @@ ppp annotations Algorithms.pdf | jq -r '.[].text'</code></pre>
     </section>
 
     <section id="who" aria-labelledby="who-title">
-      <h2 id="who-title">Pick your side.</h2>
+      <h2 id="who-title">Why would you use it?</h2>
       <div class="sides">
         <article class="side">
           <p class="tag">students</p>
@@ -274,21 +278,6 @@ ppp annotations Algorithms.pdf | jq -r '.[].text'</code></pre>
       </div>
     </section>
 
-    <section id="more" aria-labelledby="more-title">
-      <h2 id="more-title">And it keeps going.</h2>
-      <ul class="tiles">
-        <li class="tile"><h3>True redaction</h3><p>Export a copy with the marked text actually removed.</p></li>
-        <li class="tile"><h3>On-device OCR</h3><p>Search scanned handouts. Nothing is uploaded.</p></li>
-        <li class="tile"><h3>⌘-hover to peek</h3><p>Hold ⌘ over a linked note or sidebar file. No tab switch.</p></li>
-        <li class="tile"><h3>Sign and paste</h3><p>Drop in your signature, images and ruled or grid pages.</p></li>
-        <li class="tile wide"><h3>Workspaces that remember</h3><p>Switch courses from the title bar. Each workspace remembers your tabs, split panes and reading position.</p></li>
-        <li class="tile"><h3>Vim, if you want it</h3><p>Motions across notes and text. PDFs scroll with H J K L.</p></li>
-        <li class="tile"><h3>Find that highlight</h3><p>Use ⌥2 for page thumbnails, ⌥3 for highlights and notes, or ⌥4 for sections.</p></li>
-        <li class="tile"><h3>Closed the wrong tab?</h3><p>Press ⌘⇧T to reopen the last tab or window you closed, even after a restart.</p></li>
-      </ul>
-      <p class="pick">Every workspace gets a colour. Try one on this page. <span class="dots"><button type="button" class="dot" style="--c:214 143 77" data-colour="214 143 77" aria-label="Orange workspace colour" aria-pressed="false"></button><button type="button" class="dot" style="--c:209 122 148" data-colour="209 122 148" aria-label="Pink workspace colour" aria-pressed="false"></button><button type="button" class="dot" style="--c:148 122 199" data-colour="148 122 199" aria-label="Purple workspace colour" aria-pressed="false"></button><button type="button" class="dot" style="--c:77 143 204" data-colour="77 143 204" aria-label="Blue workspace colour" aria-pressed="false"></button><button type="button" class="dot" style="--c:87 166 168" data-colour="87 166 168" aria-label="Teal workspace colour" aria-pressed="false"></button><button type="button" class="dot" style="--c:97 166 122" data-colour="97 166 122" aria-label="Green workspace colour" aria-pressed="true"></button><button type="button" class="dot" style="--c:209 184 87" data-colour="209 184 87" aria-label="Yellow workspace colour" aria-pressed="false"></button></span></p>
-    </section>
-
     <section id="compare" aria-labelledby="compare-title">
       <h2 id="compare-title">Why keep two<br>half-answers?</h2>
       <div class="scroll">
@@ -300,14 +289,32 @@ ppp annotations Algorithms.pdf | jq -r '.[].text'</code></pre>
       <p class="fine">Built-in features only. Plugins not counted.</p>
     </section>
 
+    <section id="features" aria-labelledby="features-title">
+      <h2 id="features-title">And the rest.</h2>
+      <ul class="rest">
+        <li><b>Formats</b> PDF, EPUB, Markdown, LaTeX, Mermaid, images, JSON, TXT and RTF</li>
+        <li><b>Markup</b> highlight, ink, shapes, text boxes and signatures, with undo</li>
+        <li><b>Pages</b> merge, reorder, rotate, add ruled or grid pages</li>
+        <li><b>Redaction</b> exports a copy with the marked text actually removed</li>
+        <li><b>OCR</b> searches scans and images on your Mac, nothing uploaded</li>
+        <li><b>Workspaces</b> remember tabs, split panes and reading position</li>
+        <li><b>Reopen</b> ⌘⇧T brings back a closed tab or window, even after a restart</li>
+      </ul>
+      <p class="fine"><a href="https://github.com/CptChangotra/PreviewPlusPlus#readme">every feature, in the README →</a></p>
+    </section>
+
     <section id="install">
-      <h2>Two lines.<br>Then study.</h2>
-      <div class="code"><pre><span class="brew-comment">// requires <a href="https://brew.sh/">Homebrew</a></span>
-<code id="install-brew">brew trust --cask cptchangotra/tap/previewplusplus
-brew install --cask cptchangotra/tap/previewplusplus</code></pre><button type="button" class="copy" data-copy="install-brew" aria-label="copy the install commands">copy</button></div>
-      <p><a href="https://github.com/CptChangotra/PreviewPlusPlus/releases/download/v2.0.0/PreviewPlusPlus-v2.0.0-macos.zip">download the .zip</a> / <a href="https://github.com/CptChangotra/PreviewPlusPlus/releases/tag/v2.0.0">release 2.0.0</a></p>
+      <h2>Two lines.<br><em>Then study.</em></h2>
+      <div class="code term-code">
+        <p class="bar" aria-hidden="true"><i></i><i></i><i></i><span>zsh</span></p>
+        <div class="code-body"><pre><span class="brew-comment">// requires <a href="https://brew.sh/">Homebrew</a></span>
+<code id="install-brew"><span class="cmd">brew trust --cask cptchangotra/tap/previewplusplus</span>
+<span class="cmd">brew install --cask cptchangotra/tap/previewplusplus</span></code></pre><button type="button" class="copy" data-copy="install-brew" aria-label="copy the install commands" title="copy the install commands"><svg viewBox="0 0 16 18" aria-hidden="true"><path class="i-copy" d="M5.1 4.7V3Q5.1 1.55 6.55 1.55H9Q9.85 1.55 10.4 2.1L13.4 5.1Q14 5.7 14 6.55V11.9Q14 13.35 12.55 13.35H10.9M9.85 1.8V5.25Q9.85 5.95 10.55 5.95H13.9M3.45 4.7H5.9Q6.75 4.7 7.3 5.25L10.3 8.25Q10.9 8.85 10.9 9.7V15.05Q10.9 16.5 9.45 16.5H3.45Q2 16.5 2 15.05V6.15Q2 4.7 3.45 4.7ZM6.1 4.75V8.9Q6.1 9.6 6.8 9.6H10.85"/><path class="i-done" d="M2.5 9.5L6.5 13.5L14 4.5"/></svg></button></div>
+      </div>
+      <p><a href="https://github.com/CptChangotra/PreviewPlusPlus/releases">changelog</a></p>
       <p class="fine">Requires macOS 26.0 (Tahoe) or newer (Universal Apple Silicon + Intel) and <a href="https://brew.sh/">Homebrew</a>.</p>
       <p class="fine">Community builds are ad-hoc signed rather than Apple Developer notarized; the Homebrew cask automatically clears the macOS Gatekeeper quarantine attribute (<code>com.apple.quarantine</code>) during installation.</p>
+      <p class="signoff">Go study.<i aria-hidden="true"></i></p>
     </section>
 
     <section id="faq">

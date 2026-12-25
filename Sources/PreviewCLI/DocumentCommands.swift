@@ -5,7 +5,7 @@ import PreviewEPUB
 import PreviewPDF
 
 enum DocumentCommands {
-    static let names = ["list", "read", "ocr", "annotations"]
+    static let names = ["list", "search", "read", "ocr", "annotations"]
 
     private struct ListedFile: Encodable {
         let path: String
@@ -26,6 +26,7 @@ enum DocumentCommands {
 
     static func run(_ arguments: [String]) -> Int32? {
         guard let command = arguments.first, names.contains(command) else { return nil }
+        if command == "search" { return runSearch(Array(arguments.dropFirst())) }
         guard arguments.count == 2 || (command == "list" && arguments.count == 1) else {
             stderr("Usage: ppp \(command) \(command == "list" ? "[folder]" : "<file>")")
             return 64
@@ -67,6 +68,8 @@ enum DocumentCommands {
                 try output(engine.collectAnnotations(in: document).map {
                     FileAnnotation(page: $0.pageIndex + 1, type: $0.kindLabel, text: $0.excerpt, bounds: $0.annotation.bounds)
                 })
+            case ("annotations", .epub):
+                try output(try bookAnnotations(for: url))
             case ("ocr", .image), ("read", .image):
                 let lines = try DocumentTextRecognition.imageLines(at: url)
                 try output(FileText(path: url.path, text: lines.map(\.text).joined(separator: "\n")))
@@ -92,7 +95,7 @@ enum DocumentCommands {
         }
     }
 
-    private static func output(_ value: some Encodable) throws {
+    static func output(_ value: some Encodable) throws {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
         var data = try encoder.encode(value)
@@ -100,7 +103,7 @@ enum DocumentCommands {
         try FileHandle.standardOutput.write(contentsOf: data)
     }
 
-    private static func stderr(_ message: String) {
+    static func stderr(_ message: String) {
         FileHandle.standardError.write(Data((message + "\n").utf8))
     }
 }

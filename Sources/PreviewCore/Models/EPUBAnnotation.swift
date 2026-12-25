@@ -70,7 +70,7 @@ public enum EPUBAnnotationColor: String, Codable, CaseIterable, Sendable, Identi
 /// Anchored text markup or note stored per EPUB file in SQLite (reflow-safe CFI range + quote fallback).
 public struct EPUBAnnotation: Identifiable, Codable, Equatable, Sendable {
     public let id: UUID
-    public let filePath: String
+    public var filePath: String
     public let chapterIndex: Int
     public let startCFI: String
     public let endCFI: String

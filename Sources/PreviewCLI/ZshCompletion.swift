@@ -56,6 +56,18 @@ _ppp_workspace_names() {
     compadd -a candidates
 }
 
+_ppp_commands() {
+    local -a commands
+    commands=(
+        'list:List supported files as JSON'
+        'search:Find text in files as JSON'
+        'read:Read document text as JSON'
+        'ocr:Recognize text in a PDF or image as JSON'
+        'annotations:List PDF annotations or book highlights as JSON'
+    )
+    _describe 'command' commands
+}
+
 _ppp_arguments() {
     local -a positional
     case $mode in
@@ -80,6 +92,13 @@ _ppp_arguments() {
 
 _ppp() {
     local mode=files i
+    if (( CURRENT > 2 )); then
+        case ${words[2]} in
+            list) _arguments '2:folder:_directories'; return ;;
+            search) _arguments '--ocr[Read images and scanned pages too]' '2:text:' '3:folder or file:_files'; return ;;
+            read|ocr|annotations) _arguments '2:document:_files'; return ;;
+        esac
+    fi
     for (( i = 2; i <= $#words; i++ )); do
         (( i == CURRENT )) && continue
         case ${words[i]} in
@@ -90,7 +109,9 @@ _ppp() {
         esac
     done
 
-    if [[ $mode == group && $PREFIX == -* ]]; then
+    if (( CURRENT == 2 )) && [[ $PREFIX != -* ]]; then
+        _alternative 'commands:command:_ppp_commands' 'files:document:_files'
+    elif [[ $mode == group && $PREFIX == -* ]]; then
         _alternative 'options:ppp option:_ppp_arguments' 'workspaces:workspace:_ppp_workspace_names'
     else
         _ppp_arguments

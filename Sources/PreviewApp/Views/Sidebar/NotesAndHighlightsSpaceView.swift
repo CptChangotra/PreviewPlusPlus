@@ -23,7 +23,7 @@ struct NotesAndHighlightsSpaceView: View {
             case "Highlight", "Underline", "StrikeOut": showHighlights
             case "Text": showNotes
             case "FreeText": showTextBoxes
-            case "Link": entry.annotation.action is PDFActionURL ? showHyperlinks : showLinks
+            case "Link": entry.annotation.linkAction is PDFActionURL ? showHyperlinks : showLinks
             default: showOther
             }
         }
@@ -212,11 +212,11 @@ struct NotesAndHighlightsSpaceView: View {
     }
 
     private func open(_ entry: PDFAnnotationEntry) {
-        if let external = entry.annotation.action as? PDFActionURL, let url = external.url, DocumentLink.isAllowed(url) {
+        if let external = entry.annotation.linkAction as? PDFActionURL, let url = external.url, DocumentLink.isAllowed(url) {
             DocumentLink.open(url)
             return
         }
-        if let destination = (entry.annotation.action as? PDFActionGoTo)?.destination,
+        if let destination = (entry.annotation.linkAction as? PDFActionGoTo)?.destination,
            let page = destination.page, let doc = page.document {
             session.goToPDFPage(doc.index(for: page))
             return

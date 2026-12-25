@@ -81,7 +81,7 @@ extension WorkspaceSessionController {
         var list = epubAnnotationsByTab[tabID] ?? []
         list.append(annotation)
         epubAnnotationsByTab[tabID] = sortedEPUBAnnotations(list)
-        storeEPUBAnnotation(annotation)
+        storeEPUBAnnotation(annotation, for: tabID)
         registerEPUBInsertUndo(annotation, actionName: annotation.kind.displayName, tabID: tabID)
     }
 
@@ -92,7 +92,7 @@ extension WorkspaceSessionController {
         guard previous != updated else { return }
         list[idx] = updated
         epubAnnotationsByTab[tabID] = list
-        storeEPUBAnnotation(updated)
+        storeEPUBAnnotation(updated, for: tabID)
         registerEPUBUpdateUndo(from: previous, to: updated, actionName: "Edit \(updated.kind.displayName)", tabID: tabID)
     }
 
@@ -113,7 +113,10 @@ extension WorkspaceSessionController {
         epubRevealAnnotationRequest = EPUBAnnotationRevealRequest(annotationID: annotation.id, openEditor: openEditor)
     }
 
-    private func storeEPUBAnnotation(_ annotation: EPUBAnnotation) {
+    /// Saves under the tab's current path. The annotation, or an undo step holding it, can predate a rename.
+    private func storeEPUBAnnotation(_ annotation: EPUBAnnotation, for tabID: UUID) {
+        var annotation = annotation
+        if let tab = tabs.first(where: { $0.id == tabID }) { annotation.filePath = tab.fileURL.path }
         coordinator.saveOrWarn(
             "Could not save your \(annotation.kind.displayName.lowercased()). It will be gone when you close this book.", in: self
         ) { try coordinator.store.saveEPUBAnnotation(annotation) }
@@ -150,7 +153,7 @@ extension WorkspaceSessionController {
                 var restored = target.epubAnnotationsByTab[tabID] ?? []
                 restored.append(annotation)
                 target.epubAnnotationsByTab[tabID] = target.sortedEPUBAnnotations(restored)
-                target.storeEPUBAnnotation(annotation)
+                target.storeEPUBAnnotation(annotation, for: tabID)
                 target.registerEPUBInsertUndo(annotation, actionName: actionName, tabID: tabID)
             }
         }
@@ -163,7 +166,7 @@ extension WorkspaceSessionController {
                 if let idx = list.firstIndex(where: { $0.id == previous.id }) {
                     list[idx] = previous
                     target.epubAnnotationsByTab[tabID] = list
-                    target.storeEPUBAnnotation(previous)
+                    target.storeEPUBAnnotation(previous, for: tabID)
                 }
                 target.registerEPUBUpdateUndo(from: updated, to: previous, actionName: actionName, tabID: tabID)
             }
@@ -176,7 +179,7 @@ extension WorkspaceSessionController {
                 var list = target.epubAnnotationsByTab[tabID] ?? []
                 list.append(annotation)
                 target.epubAnnotationsByTab[tabID] = target.sortedEPUBAnnotations(list)
-                target.storeEPUBAnnotation(annotation)
+                target.storeEPUBAnnotation(annotation, for: tabID)
                 target.registerEPUBInsertUndo(annotation, actionName: actionName, tabID: tabID)
             }
         }
