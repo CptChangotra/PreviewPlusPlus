@@ -42,7 +42,7 @@ extension WorkspaceSessionController {
            let rootURL = workspace.rootURL,
            !isURLInsideWorkspaceFolder(standardized, rootURL: rootURL),
            !externalFilePaths.contains(standardized.path),
-           pod(containing: standardized) == nil {
+           pod(listing: standardized) == nil {
             let alert = NSAlert()
             alert.alertStyle = .informational
             alert.messageText = "“\(standardized.lastPathComponent)” is outside “\(workspace.name)”"
@@ -295,7 +295,7 @@ extension WorkspaceSessionController {
 
         if activeGroup?.isIndependent != true,
            let root = workspace.rootURL,
-           isURLInsideWorkspaceFolder(file, rootURL: root) || pod(containing: file) != nil {
+           isURLInsideWorkspaceFolder(file, rootURL: root) || pod(listing: file) != nil {
             openFile(
                 file,
                 inNewTab: targetPaneID == nil,

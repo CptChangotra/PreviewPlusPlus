@@ -22,6 +22,12 @@ public struct WorkspacePod: Identifiable, Hashable, Sendable {
         WorkspaceScopeGate.isInsideWorkspace(fileURL: url, workspaceRootURL: folderURL)
     }
 
+    /// True for every file the Pod's folder shows, including a symlink that leads out of it.
+    /// Only for files the user picks. Links and search use `contains`.
+    public func lists(_ file: URL) -> Bool {
+        contains(file) || contains(file.deletingLastPathComponent())
+    }
+
     /// `Books/Fiction/Dune.epub`, or nil for a file outside the Pod.
     public func path(for file: URL) -> String? {
         guard contains(file) else { return nil }

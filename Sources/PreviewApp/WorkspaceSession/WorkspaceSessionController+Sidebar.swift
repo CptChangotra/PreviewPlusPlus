@@ -282,7 +282,7 @@ extension WorkspaceSessionController {
     }
 
     func expandAncestors(of url: URL) {
-        let pod = pod(containing: url)
+        let pod = pod(listing: url)
         if let pod { setFolderExpanded(true, at: pod.folderURL) }
         guard let root = pod?.folderURL ?? workspace.rootURL?.standardizedFileURL else { return }
         var current = url.standardizedFileURL.deletingLastPathComponent()

@@ -280,7 +280,7 @@ extension WorkspaceSessionController {
             let podFiles = pods.isEmpty ? [] : fileSystem.searchWorkspaceFiles(query: "", in: nil, pods: pods, limit: .max)
             // A file added on its own before its folder became a Pod is listed once, in the Pod.
             let external = externalPaths.filter { path in
-                !pods.contains { $0.contains(URL(fileURLWithPath: path)) }
+                !pods.contains { $0.lists(URL(fileURLWithPath: path)) }
             }
             return TreeScan(nodes: Self.appendExternalNodes(
                 to: tree, externalFilePaths: external, tagMap: tagMap, filterTag: filterTag

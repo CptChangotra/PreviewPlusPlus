@@ -68,7 +68,7 @@ extension WorkspaceSessionController {
             return
         }
         // A Pod's files stay where they are, whichever workspace the Pod belongs to. Dropping one opens it, adds it to the group, or copies it.
-        if kind != .pdf, coordinator.pod(containing: file) != nil {
+        if kind != .pdf, coordinator.pod(listing: file) != nil {
             if openInTab || targetPaneID != nil {
                 openFile(file, inNewTab: targetPaneID == nil, allowOutsideWorkspacePrompt: false, targetPaneID: targetPaneID)
             } else if activeGroup != nil {

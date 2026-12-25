@@ -208,6 +208,44 @@ final class WorkspacePodSessionTests: XCTestCase {
         }
     }
 
+    func testASymlinkOutOfAPodKeepsItsRowAndOpensWhereItIs() throws {
+        let elsewhere = base.appendingPathComponent("Elsewhere")
+        try FileManager.default.createDirectory(at: elsewhere, withIntermediateDirectories: true)
+        let real = elsewhere.appendingPathComponent("Real.md")
+        try "[Secret](Secret.md)".write(to: real, atomically: true, encoding: .utf8)
+        try "x".write(to: elsewhere.appendingPathComponent("Secret.md"), atomically: true, encoding: .utf8)
+        let shortcut = books.appendingPathComponent("Fiction/Shortcut.md")
+        try FileManager.default.createSymbolicLink(at: shortcut, withDestinationURL: real)
+        session.setPodFolder(books)
+        session.setFolderExpanded(true, at: shortcut.deletingLastPathComponent())
+        // Saved by an earlier "Add this persistently to workspace".
+        session.externalFilePaths = [shortcut.path]
+        session.refreshFileTree()
+        XCTAssertEqual(session.visibleSidebarRows().filter { $0.id == shortcut.path }.map(\.depth), [2])
+
+        // The prompt to add it to the workspace is for files outside every Pod.
+        XCTAssertNotNil(session.pod(listing: shortcut))
+        XCTAssertNil(session.pod(listing: real))
+        session.receiveDroppedFile(shortcut, openInTab: true)
+        let tab = try XCTUnwrap(session.activeTab)
+        XCTAssertEqual(tab.filePath, shortcut.path)
+        XCTAssertNotNil(try? FileManager.default.destinationOfSymbolicLink(atPath: shortcut.path))
+
+        // Links still can't use it to leave the Pod.
+        XCTAssertNil(WorkspacePod.file(at: "Books/Fiction/Shortcut.md", in: session.pods))
+        XCTAssertEqual(session.contentRoot(for: tab), session.pods.first?.folderURL)
+        let count = session.tabs.count
+        session.openMarkdownLink(.init(target: "Secret.md", isWikilink: false, openInNewTab: true), from: tab)
+        XCTAssertEqual(session.tabs.count, count)
+        XCTAssertNil(session.citationSource(for: shortcut).destination)
+
+        // Once the real file's folder is a Pod too, its link works.
+        session.setPodFolder(elsewhere)
+        XCTAssertEqual(session.citationSource(for: shortcut).destination, "/Elsewhere/Real.md")
+        XCTAssertEqual(WorkspacePod.file(at: "Elsewhere/Real.md", in: session.pods), real)
+        XCTAssertEqual(session.visibleSidebarRows().filter { $0.id == shortcut.path }.map(\.depth), [2])
+    }
+
     func testRightClickingEmptySidebarSpaceOffersAddPod() async throws {
         session.refreshFileTree()
         let size = NSSize(width: 260, height: 600)
