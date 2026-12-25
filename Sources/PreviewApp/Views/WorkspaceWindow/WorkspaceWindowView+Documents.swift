@@ -37,6 +37,10 @@ extension WorkspaceWindowView {
                     }
                     .modifier(FloatingBarSurface())
                 }
+                if tab.kind == .translation {
+                    TranslationBar(session: session, tab: tab, translation: session.translation(for: tab))
+                        .modifier(FloatingBarSurface())
+                }
                 if let error = session.documentSaveErrors[tab.id] {
                     HStack(spacing: 10) {
                         Label(error, systemImage: "exclamationmark.triangle")
@@ -355,6 +359,9 @@ extension WorkspaceWindowView {
 
         case .graph:
             WorkspaceGraphView(session: session)
+
+        case .translation:
+            TranslationView(session: session, tab: tab, translation: session.translation(for: tab)).id(tab.id)
 
         case .unsupported:
             ContentUnavailableView("Unsupported File", systemImage: "doc", description: Text(tab.title))

@@ -27,6 +27,7 @@ extension WorkspaceSessionController {
         tabs[idx].pdfPageIndex = pageIndex
         tabs[idx].zoomScale = zoomScale
         tabs[idx].zoomMode = resolvedMode
+        if recordHistoryJump { translationsShouldFollow(page: pageIndex, of: tabID) }
         if !isNavigatingHistory && oldPage != pageIndex {
             ensureHistoryInitialized(for: tabID, fallbackLocation: NavigationLocation(pageIndex: oldPage))
             let newLoc = NavigationLocation(pageIndex: pageIndex)
@@ -236,7 +237,7 @@ extension WorkspaceSessionController {
             return NavigationLocation(filePath: filePath, cursorLocation: loc)
         case .image, .unsupported:
             return NavigationLocation(filePath: filePath)
-        case .graph:
+        case .graph, .translation:
             return NavigationLocation()
         }
     }

@@ -1,0 +1,386 @@
+import Foundation
+import NaturalLanguage
+import Observation
+import PDFKit
+import PreviewAI
+import PreviewCore
+
+/// The translation one tab shows. It works on one page at a time: the one being read, then the ones after it.
+@MainActor @Observable
+final class PDFTranslation {
+    /// Why nothing can be translated.
+    enum Problem: Equatable { case aiIsOff, missing, unreadable, locked, copyingNotAllowed }
+
+    struct Paragraph: Equatable {
+        let text: String
+        var style = PDFParagraph.Style.body
+        /// Top left of the original paragraph, in page coordinates.
+        let top: CGPoint
+    }
+
+    enum Status: Equatable {
+        case translated
+        /// The text is shown as it is in the PDF, with the reason.
+        case original(String)
+        case needsDownload(Locale.Language)
+        case failed(String)
+    }
+
+    struct Page: Equatable {
+        var paragraphs: [Paragraph] = []
+        var status: Status
+    }
+
+    /// One line of the list: a page's heading when `paragraph` is `nil`.
+    struct Row: Hashable, Comparable {
+        let page: Int
+        var paragraph: Int?
+
+        static func < (lhs: Row, rhs: Row) -> Bool {
+            (lhs.page, lhs.paragraph ?? -1) < (rhs.page, rhs.paragraph ?? -1)
+        }
+    }
+
+    /// What the pages were made from. A change starts them over, and saved translations keep that quick.
+    private struct Source: Equatable {
+        let path: String
+        let document: ObjectIdentifier?
+        let revision: Int
+        let version: DocumentFileVersion?
+        let target: String
+        let isAllowed: Bool
+    }
+
+    private(set) var problem: Problem?
+    private(set) var pageCount = 0
+    private(set) var pages: [Int: Page] = [:]
+    private(set) var target = Locale.Language(identifier: "en")
+    /// Pages finished so far while saving a file, which needs all of them.
+    private(set) var saveProgress: Int?
+
+    /// Only the side the reader last scrolled leads, so the two can't push each other.
+    enum Side { case pdf, translation }
+    var isLinked = true
+    @ObservationIgnored var leader = Side.pdf
+    /// Where the list should scroll next.
+    var scrollTarget: Row?
+    @ObservationIgnored private(set) var topRow = Row(page: 0)
+    @ObservationIgnored private var visiblePages: Set<Int> = []
+
+    @ObservationIgnored private(set) var document: PDFDocument?
+    @ObservationIgnored private var source: Source?
+    @ObservationIgnored private var finished: Set<Int> = []
+    @ObservationIgnored private var task: Task<Void, Never>?
+    @ObservationIgnored private var saveTask: Task<Void, Never>?
+    /// The last language a page showed clearly. A title page has too few words to tell.
+    @ObservationIgnored private var usualLanguage: Locale.Language?
+    @ObservationIgnored private let gatekeeper: AIGatekeeper
+    @ObservationIgnored private let store: WorkspaceStore
+
+    init(page: Int, gatekeeper: AIGatekeeper, store: WorkspaceStore) {
+        topRow = Row(page: page)
+        scrollTarget = topRow
+        self.gatekeeper = gatekeeper
+        self.store = store
+    }
+
+    var isWorking: Bool { task != nil }
+
+    var rows: [Row] {
+        (0..<pageCount).flatMap { page in
+            [Row(page: page)] + (pages[page]?.paragraphs.indices.map { Row(page: page, paragraph: $0) } ?? [])
+        }
+    }
+
+    // MARK: - Source
+
+    /// `open` is the PDF as it is in its own tab, with any page changes not saved yet. Without one the file is read.
+    func update(path: String, open: PDFDocument?, revision: Int, target: Locale.Language) {
+        let url = URL(fileURLWithPath: path)
+        let isAllowed = gatekeeper.isAIEnabled
+        let version = open == nil ? try? DocumentFileVersion.read(at: url, includeDigest: false) : nil
+        let next = Source(
+            path: path, document: open.map(ObjectIdentifier.init), revision: revision, version: version,
+            target: target.maximalIdentifier, isAllowed: isAllowed
+        )
+        guard next != source else { return }
+        let previous = source
+        source = next
+        task?.cancel()
+        task = nil
+        finished = []
+        if previous?.target != next.target { pages = [:] }
+        if previous?.target != next.target || !isAllowed { cancelSave() }
+        self.target = target
+
+        if let open {
+            document = open
+        } else if let document, document.isEncrypted, !document.isLocked, previous?.path == path,
+                  previous?.version == nil || previous?.version == version {
+            // The password was typed in the PDF's own tab, which has closed. Keep reading what it unlocked.
+        } else {
+            document = PDFDocument(url: url)
+        }
+        problem = if !isAllowed {
+            .aiIsOff
+        } else if let document {
+            document.isLocked ? .locked : (document.allowsCopying ? nil : .copyingNotAllowed)
+        } else {
+            FileManager.default.fileExists(atPath: path) ? .unreadable : .missing
+        }
+        pageCount = problem == nil ? document?.pageCount ?? 0 : 0
+        if problem != nil {
+            pages = [:]
+            cancelSave()
+        }
+        pages = pages.filter { $0.key < pageCount }
+        start()
+    }
+
+    func stop() {
+        task?.cancel()
+        task = nil
+        cancelSave()
+    }
+
+    /// Tries again the pages that failed or were waiting for a language.
+    func retry() {
+        for (index, page) in pages {
+            switch page.status {
+            case .failed, .needsDownload:
+                pages[index] = nil
+                finished.remove(index)
+            case .translated, .original:
+                break
+            }
+        }
+        start()
+    }
+
+    // MARK: - Pages
+
+    func didShow(top: Row, pages: Set<Int>) {
+        topRow = top
+        visiblePages = pages
+        start()
+    }
+
+    private func nextPage() -> Int? {
+        let top = topRow.page
+        let wanted = [top] + visiblePages.sorted() + [top + 1, top + 2]
+        if let page = wanted.first(where: { $0 < pageCount && !finished.contains($0) }) { return page }
+        return saveProgress == nil ? nil : (0..<pageCount).first { !finished.contains($0) }
+    }
+
+    private func start() {
+        guard task == nil, problem == nil, nextPage() != nil else { return }
+        task = Task { [weak self] in
+            while !Task.isCancelled, let index = self?.nextPage() {
+                let page = await self?.translate(index)
+                guard !Task.isCancelled, let self else { return }
+                guard let page else { break }
+                finished.insert(index)
+                if pages[index] != page { pages[index] = page }
+                if saveProgress != nil { saveProgress = finished.count }
+            }
+            if !Task.isCancelled { self?.task = nil }
+        }
+    }
+
+    /// `nil` when the work was cancelled or AI features were turned off.
+    private func translate(_ index: Int) async -> Page? {
+        guard let document else { return nil }
+        do {
+            let found = try await PDFParagraphs.find(onPage: index, of: document)
+            guard !found.isEmpty else { return Page(status: .original("No text found on this page.")) }
+            let original = found.map { Paragraph(text: $0.text, style: $0.style, top: $0.top) }
+            guard let language = language(of: found.map(\.text).joined(separator: "\n")) else {
+                return Page(paragraphs: original, status: .original("The language of this page is not clear, so it is not translated."))
+            }
+            if Self.isSame(language, target) {
+                return Page(paragraphs: original, status: .original("This page is already in \(Self.name(of: language))."))
+            }
+
+            let translator = gatekeeper.translator
+            let keys = found.map { key(for: $0, from: language, engine: translator.engine) }
+            var translations: [String: String] = [:]
+            var missing: [(key: String, text: String)] = []
+            for (key, text) in zip(keys, found.map(\.text)) where translations[key] == nil && !missing.contains(where: { $0.key == key }) {
+                // Page numbers and rules have nothing to translate.
+                guard text.contains(where: \.isLetter) else { translations[key] = text; continue }
+                translations[key] = try? store.savedTranslation(forKey: key)
+                if translations[key] == nil { missing.append((key, text)) }
+            }
+            if !missing.isEmpty {
+                switch await translator.readiness(from: language, to: target) {
+                case .ready: break
+                case .needsDownload: return Page(status: .needsDownload(language))
+                case .unsupported:
+                    let pair = "\(Self.name(of: language)) into \(Self.name(of: target))"
+                    return Page(paragraphs: original, status: .original("Apple can't translate \(pair)."))
+                }
+                let new = try await gatekeeper.translate(missing.map(\.text), from: language, to: target)
+                try Task.checkCancellation()
+                let saved = Dictionary(uniqueKeysWithValues: zip(missing.map(\.key), new))
+                translations.merge(saved) { $1 }
+                // A translation that could not be kept is only made again next time.
+                try? store.saveTranslations(saved)
+            }
+            return Page(
+                paragraphs: zip(keys, original).map { key, paragraph in
+                    Paragraph(text: translations[key] ?? paragraph.text, style: paragraph.style, top: paragraph.top)
+                },
+                status: .translated
+            )
+        } catch {
+            if Task.isCancelled || error as? AIServiceError == .aiDisabledByUser { return nil }
+            return Page(status: .failed(error.localizedDescription))
+        }
+    }
+
+    private func key(for paragraph: PDFParagraph, from language: Locale.Language, engine: String) -> String {
+        WorkspaceStore.translationKey(
+            for: paragraph.text, style: paragraph.style,
+            from: language.maximalIdentifier, to: target.maximalIdentifier, engine: engine
+        )
+    }
+
+    // MARK: - Languages
+
+    private func language(of text: String) -> Locale.Language? {
+        let recognizer = NLLanguageRecognizer()
+        recognizer.processString(text)
+        guard let best = recognizer.languageHypotheses(withMaximum: 1).first, best.key != .undetermined else { return usualLanguage }
+        let language = Locale.Language(identifier: best.key.rawValue)
+        guard best.value > 0.8, text.count > 60 else { return usualLanguage ?? language }
+        usualLanguage = language
+        return language
+    }
+
+    /// English for the US and the UK count as the same. Simplified and Traditional Chinese do not.
+    static func isSame(_ a: Locale.Language, _ b: Locale.Language) -> Bool {
+        let a = Locale.Language(identifier: a.maximalIdentifier), b = Locale.Language(identifier: b.maximalIdentifier)
+        return a.languageCode == b.languageCode && a.script == b.script
+    }
+
+    /// The language without its region, since the choice is between languages.
+    static func withoutRegion(_ language: Locale.Language) -> Locale.Language {
+        let full = Locale.Language(identifier: language.maximalIdentifier)
+        return Locale.Language(languageCode: full.languageCode, script: full.script)
+    }
+
+    /// Chinese is the one language offered in two scripts, so only its name says which.
+    static func name(of language: Locale.Language) -> String {
+        let plain = withoutRegion(language)
+        let identifier = plain.languageCode == .chinese ? plain.maximalIdentifier.split(separator: "-").prefix(2).joined(separator: "-")
+            : plain.languageCode?.identifier ?? language.minimalIdentifier
+        return Locale.current.localizedString(forIdentifier: identifier) ?? identifier
+    }
+
+    // MARK: - Linked scrolling
+
+    /// The row for a point in the PDF: the first paragraph that starts there or further down.
+    func row(at point: CGPoint, onPage index: Int) -> Row {
+        guard let page = document?.page(at: index), let paragraphs = pages[index]?.paragraphs else { return Row(page: index) }
+        // Compare as displayed, since a rotated page's own coordinates run sideways.
+        let toDisplay = page.transform(for: .cropBox)
+        let line: CGFloat = 12
+        let y = point.applying(toDisplay).y + line
+        let next = paragraphs.firstIndex { $0.top.applying(toDisplay).y <= y }
+        return next == 0 ? Row(page: index) : Row(page: index, paragraph: next ?? paragraphs.indices.last)
+    }
+
+    /// The place in the PDF for a row, or the top of its page.
+    func place(of row: Row) -> (page: PDFPage, point: CGPoint)? {
+        guard let page = document?.page(at: row.page) else { return nil }
+        if let index = row.paragraph, let paragraphs = pages[row.page]?.paragraphs, paragraphs.indices.contains(index) {
+            return (page, paragraphs[index].top)
+        }
+        let toDisplay = page.transform(for: .cropBox)
+        let bounds = page.bounds(for: .cropBox).applying(toDisplay)
+        return (page, CGPoint(x: bounds.minX, y: bounds.maxY).applying(toDisplay.inverted()))
+    }
+
+    func follow(_ row: Row) {
+        guard isLinked, topRow != row, scrollTarget != row else { return }
+        leader = .pdf
+        scrollTarget = row
+    }
+
+    // MARK: - Saving
+
+    /// Translates the rest of the PDF first, then hands over the whole text once.
+    func save(title: String, then finish: @escaping @MainActor (Result<String, SaveError>) -> Void) {
+        guard problem == nil, saveTask == nil else { return }
+        saveProgress = 0
+        retry()
+        saveProgress = finished.count
+        saveTask = Task { [weak self] in
+            // An edit to the PDF starts the pages over with another task.
+            while !Task.isCancelled, let task = self?.task { await task.value }
+            guard !Task.isCancelled, let self else { return }
+            saveTask = nil
+            saveProgress = nil
+            let unfinished = (0..<pageCount).first { index in
+                switch pages[index]?.status {
+                case .translated, .original: false
+                case .needsDownload, .failed, nil: true
+                }
+            }
+            if let unfinished {
+                finish(.failure(SaveError(page: unfinished + 1)))
+            } else {
+                let texts = (0..<pageCount).map { pages[$0]?.paragraphs ?? [] }
+                finish(.success(TranslationMarkdown.text(title: title, language: Self.name(of: target), pages: texts)))
+            }
+        }
+    }
+
+    struct SaveError: Error { let page: Int }
+
+    func cancelSave() {
+        saveTask?.cancel()
+        saveTask = nil
+        saveProgress = nil
+    }
+}
+
+enum TranslationMarkdown {
+    static func text(title: String, language: String, pages: [[PDFTranslation.Paragraph]]) -> String {
+        var blocks = ["# \(escape(title))", "*Machine translation into \(language) by Apple. It can contain mistakes or leave things out.*"]
+        for (index, paragraphs) in pages.enumerated() where !paragraphs.isEmpty {
+            blocks.append("## Page \(index + 1)")
+            var previous = PDFParagraph.Style.body
+            for paragraph in paragraphs {
+                let text = escape(paragraph.text)
+                switch paragraph.style {
+                case .body:
+                    blocks.append(text)
+                case .heading(let level):
+                    // Below the page's own heading. A "#" at the end would be dropped as decoration.
+                    blocks.append(String(repeating: "#", count: level + 2) + " " + text.replacing(/#$/, with: "\\#"))
+                case .listItem(let marker):
+                    let item = "\(listMarker(marker)) \(text)"
+                    // Items of one list follow each other without an empty line.
+                    if case .listItem = previous { blocks[blocks.count - 1] += "\n" + item } else { blocks.append(item) }
+                }
+                previous = paragraph.style
+            }
+        }
+        return blocks.joined(separator: "\n\n") + "\n"
+    }
+
+    /// Markdown knows "4." and "4)", so "(4)" and "4、" become "4.".
+    private static func listMarker(_ marker: String) -> String {
+        let number = marker.filter { $0.isASCII && $0.isNumber }
+        guard !number.isEmpty else { return "-" }
+        return marker == number + ")" ? marker : number + "."
+    }
+
+    /// Keeps characters from the PDF from turning into formatting.
+    static func escape(_ text: String) -> String {
+        let line = text.replacing(/\s*\n\s*/, with: " ").replacing(/[\\`*_<>$|~]/) { "\\\($0.output)" }
+        if line.contains(/^([#+\-=]|\[[^\]]+\]:)/) { return "\\" + line }
+        return line.replacing(/^(\d{1,9})([.)])(?=\s|$)/) { "\($0.output.1)\\\($0.output.2)" }
+    }
+}

@@ -73,6 +73,9 @@ struct WorkspaceDocumentControls: View {
                     session.toggleTerminal()
                 }
                 .contextMenu { TerminalPlacementPicker(session: session).pickerStyle(.inline).labelsHidden() }
+                if session.canTranslatePDF {
+                    iconButton("translate", label: "Translate PDF") { session.translateActivePDF() }
+                }
                 if session.canShowAsk, coordinator.showsAsk {
                     AskButton(session: session)
                 }

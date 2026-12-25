@@ -22,6 +22,10 @@ extension WorkspaceStore {
             for table in ["workspace_tabs", "group_tabs"] {
                 try db.execute("UPDATE \(table) SET file_path = ?, title = ? WHERE file_path = ?;",
                     bindings: [.text(newPath), .text(newURL.lastPathComponent), .text(oldPath)])
+                try db.execute("UPDATE \(table) SET file_path = ?, title = ? WHERE file_path = ?;", bindings: [
+                    .text(TranslationTab.path(forPDF: newPath)), .text(TranslationTab.title(forPDF: newPath)),
+                    .text(TranslationTab.path(forPDF: oldPath))
+                ])
             }
             for table in Self.filePathTables {
                 try db.execute("UPDATE OR REPLACE \(table) SET file_path = ? WHERE file_path = ?;", bindings: bindings)
@@ -39,11 +43,15 @@ extension WorkspaceStore {
         let prefixLen = Int64(oldPrefix.unicodeScalars.count)
 
         try db.inTransaction {
+            let oldTranslations = TranslationTab.path(forPDF: oldPrefix), newTranslations = TranslationTab.path(forPDF: newPrefix)
             for table in ["workspace_tabs", "group_tabs"] {
-                try db.execute(
-                    "UPDATE \(table) SET file_path = ? || SUBSTR(file_path, ? + 1) WHERE SUBSTR(file_path, 1, ?) = ?;",
-                    bindings: [.text(newPrefix), .integer(prefixLen), .integer(prefixLen), .text(oldPrefix)]
-                )
+                for (old, new) in [(oldPrefix, newPrefix), (oldTranslations, newTranslations)] {
+                    let length = SQLiteValue.integer(Int64(old.unicodeScalars.count))
+                    try db.execute(
+                        "UPDATE \(table) SET file_path = ? || SUBSTR(file_path, ? + 1) WHERE SUBSTR(file_path, 1, ?) = ?;",
+                        bindings: [.text(new), length, length, .text(old)]
+                    )
+                }
             }
             for table in Self.filePathTables {
                 try db.execute(

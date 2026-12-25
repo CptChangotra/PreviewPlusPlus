@@ -12,6 +12,12 @@ public final class InteractivePDFView: PDFView, NSMenuItemValidation {
             if isActivePane && !oldValue { focusForReading() }
         }
     }
+    /// The point of the document at the top of the view, below the floating controls.
+    public var topVisiblePlace: (page: PDFPage, point: CGPoint)? {
+        let top = CGPoint(x: bounds.midX, y: isFlipped ? bounds.minY + topInset + 4 : bounds.maxY - topInset - 4)
+        return page(for: top, nearest: true).map { ($0, convert(top, to: $0)) }
+    }
+
     /// Pages rest below this line and scroll under the controls floating above it.
     var topInset: CGFloat = 0 {
         didSet { if topInset != oldValue { applyTopInset() } }

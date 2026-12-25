@@ -235,7 +235,7 @@ public final class AppCoordinator {
     }
 
     public func recordRecentIndependentFile(at url: URL, kind: DocumentKind) {
-        guard kind != .unsupported, kind != .graph, kind != .epub else { return }
+        guard kind.isFile, kind != .unsupported, kind != .epub else { return }
         try? store.recordRecentIndependentFile(at: url, kind: kind)
         refreshRecentWelcomeLists()
     }

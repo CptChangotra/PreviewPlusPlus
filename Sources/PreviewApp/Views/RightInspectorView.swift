@@ -21,7 +21,7 @@ struct RightInspectorView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 if let tab = session.activeTab {
-                    tagSection(for: tab)
+                    if tab.kind.isFile { tagSection(for: tab) }
                     historyAndViewSection(for: tab)
 
                     switch tab.kind {
@@ -62,7 +62,7 @@ struct RightInspectorView: View {
                             }
                         }
                         .disabled(!session.canEditActiveRTF)
-                    case .text:
+                    case .text, .translation:
                         EmptyView()
                     case .image:
                         imageSection(for: tab)
