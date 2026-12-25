@@ -479,11 +479,18 @@ final class PDFTranslationTests: XCTestCase {
         try await settle()
         XCTAssertEqual(translation.topRow.page, 1)
 
-        // macOS 26 rests the page lower, with the end of the page before still showing.
+        // macOS 26 rests the page this much lower, with the end of the page before still showing.
+        let second = try XCTUnwrap(view.document?.page(at: 1))
         let rested = pdfScroll.contentView.bounds
-        let lower = (pdfScroll.documentView?.isFlipped == true ? -40 : 40) / view.scaleFactor
-        pdfScroll.contentView.scroll(to: CGPoint(x: rested.minX, y: rested.minY + lower))
+        let pageTop = view.convert(second.bounds(for: view.displayBox), from: second).maxY
+        let move = (view.bounds.maxY - 2 * pdfScroll.contentInsets.top - pageTop) / view.scaleFactor
+        let isUpsideDown = pdfScroll.documentView?.isFlipped == true
+        pdfScroll.contentView.scroll(to: CGPoint(x: rested.minX, y: rested.minY + (isUpsideDown ? move : -move)))
         pdfScroll.reflectScrolledClipView(pdfScroll.contentView)
+        XCTAssertEqual(
+            view.convert(second.bounds(for: view.displayBox), from: second).maxY,
+            view.bounds.maxY - 2 * pdfScroll.contentInsets.top, accuracy: 1
+        )
         NotificationCenter.default.post(name: NSScrollView.didLiveScrollNotification, object: pdfScroll)
         try await settle()
         XCTAssertEqual(translation.topRow, .init(page: 1))

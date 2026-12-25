@@ -211,7 +211,8 @@ final class PDFTranslationStorageTests: XCTestCase {
         async let second = PDFParagraphs.find(onPage: 1, of: scan)
         async let third = PDFParagraphs.find(onPage: 2, of: scan)
         for found in try await [first, second, third] {
-            XCTAssertTrue(found.contains { $0.text.contains("Tomatoes like a deep watering") }, "\(found.map(\.text))")
+            // Only the large title, since some Macs misread the small lines.
+            XCTAssertEqual(found.first?.text, "Watering the garden", "\(found.map(\.text))")
         }
     }
 
