@@ -311,6 +311,21 @@ struct LeftSidebarView: View {
                 .hoverLabel("Graph View", shortcut: "⌘⌥⇧G")
             }
 
+            if session.canAddPod {
+                Button {
+                    session.choosePodFolder()
+                } label: {
+                    Image(systemName: "circle.hexagongrid")
+                        .font(.system(size: 12))
+                        .foregroundStyle(AppSurfaceColors.headerIcon)
+                        .frame(width: 20, height: 20, alignment: .center)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Add Pod")
+                .hoverLabel("Add Pod")
+            }
+
             if session.activeGroup == nil {
                 Button {
                     session.requestNewGroup()
