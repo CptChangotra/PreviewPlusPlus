@@ -3,6 +3,7 @@ import PDFKit
 @testable import PreviewCore
 @testable import PreviewMarkdown
 import PreviewPDF
+import SwiftUI
 import XCTest
 
 @MainActor
@@ -205,6 +206,26 @@ final class WorkspacePodSessionTests: XCTestCase {
             try await Task.sleep(for: .milliseconds(200))
             XCTAssertTrue(FileManager.default.fileExists(atPath: file.path), name)
         }
+    }
+
+    func testRightClickingEmptySidebarSpaceOffersAddPod() async throws {
+        session.refreshFileTree()
+        let size = NSSize(width: 260, height: 600)
+        let sidebar = LeftSidebarView(session: session, dropTargetFrames: DropTargetFramesBox()).environment(coordinator)
+        let host = NSHostingView(rootView: sidebar.frame(width: size.width, height: size.height))
+        let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.borderless], backing: .buffered, defer: false)
+        window.contentView = host
+        host.layoutSubtreeIfNeeded()
+        try await Task.sleep(for: .milliseconds(300))
+
+        let point = NSPoint(x: 60, y: 200)
+        let click = try XCTUnwrap(NSEvent.mouseEvent(
+            with: .rightMouseDown, location: point, modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber,
+            context: nil, eventNumber: 0, clickCount: 1, pressure: 1
+        ))
+        let clicked = sequence(first: host.hitTest(host.convert(point, from: nil))) { $0?.superview }.prefix { $0 != nil }
+        let menu = clicked.lazy.compactMap { $0?.menu(for: click) }.first
+        XCTAssertEqual(menu?.items.contains { $0.title == "Add Pod…" }, true)
     }
 
     private func addWorkspace(at name: String) throws -> Workspace {
