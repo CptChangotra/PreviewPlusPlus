@@ -22,6 +22,7 @@ final class WorkspaceHighlightsTests: XCTestCase {
 
     override func setUp() async throws {
         _ = NSApplication.shared
+        UserDefaults.standard.removeObject(forKey: WorkspaceHighlightsModel.scopeKey)
         let base = FileManager.default.temporaryDirectory.appendingPathComponent("Highlights-\(UUID().uuidString)")
         folder = base.appendingPathComponent("Library")
         outside = base.appendingPathComponent("Elsewhere")
@@ -39,6 +40,7 @@ final class WorkspaceHighlightsTests: XCTestCase {
     }
 
     override func tearDown() async throws {
+        UserDefaults.standard.removeObject(forKey: WorkspaceHighlightsModel.scopeKey)
         session.activeLinkIndex?.stop()
         pasteboard.releaseGlobally()
         try? FileManager.default.removeItem(at: folder.deletingLastPathComponent())
@@ -363,6 +365,14 @@ final class WorkspaceHighlightsTests: XCTestCase {
     }
 
     // MARK: - Scope
+
+    func testThePanelStartsOnTheOpenFileAndRemembersTheLastChoice() {
+        XCTAssertFalse(model.isWorkspaceScope)
+        model.isWorkspaceScope = true
+        XCTAssertTrue(WorkspaceHighlightsModel().isWorkspaceScope)
+        model.isWorkspaceScope = false
+        XCTAssertFalse(WorkspaceHighlightsModel().isWorkspaceScope)
+    }
 
     func testAGroupListsOnlyItsFilesAndDropsTheWorkspaceList() async throws {
         let herons = try makePDF("Herons.pdf", notes: [0: [note("In the group")]])

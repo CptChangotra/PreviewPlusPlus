@@ -15,7 +15,12 @@ final class WorkspaceHighlightsModel {
         let revision: Int
     }
 
-    var isWorkspaceScope = false
+    static let scopeKey = "sidebarHighlightsWorkspaceScope"
+
+    /// Starts on the open file. After that, a new window or a relaunch starts with the last choice.
+    var isWorkspaceScope = UserDefaults.standard.bool(forKey: scopeKey) {
+        didSet { UserDefaults.standard.set(isWorkspaceScope, forKey: Self.scopeKey) }
+    }
     var query = ""
     var selection: Set<String> = []
 

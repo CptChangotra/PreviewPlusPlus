@@ -5,7 +5,7 @@ import SwiftUI
 /// Chooses between the open file and every file in the window's scope.
 struct HighlightsScopePicker: View {
     let session: WorkspaceSessionController
-    @Bindable var model: WorkspaceHighlightsModel
+    let model: WorkspaceHighlightsModel
 
     private var wideScope: String {
         if session.activeGroup != nil { return "Group" }
@@ -13,13 +13,16 @@ struct HighlightsScopePicker: View {
     }
 
     var body: some View {
-        Picker("Show highlights and notes from", selection: $model.isWorkspaceScope) {
-            Text("This File").tag(false)
-            Text(wideScope).tag(true)
+        HStack(spacing: 4) {
+            ChromeButton(title: "This File", symbol: "doc.text", isSelected: !model.isWorkspaceScope) {
+                model.isWorkspaceScope = false
+            }
+            ChromeButton(title: wideScope, symbol: "square.stack", isSelected: model.isWorkspaceScope) {
+                model.isWorkspaceScope = true
+            }
         }
-        .pickerStyle(.segmented)
-        .labelsHidden()
-        .controlSize(.small)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Show highlights and notes from")
         .padding(.horizontal, 12)
         .padding(.top, 9)
     }
