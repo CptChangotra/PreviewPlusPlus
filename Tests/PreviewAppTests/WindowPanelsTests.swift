@@ -418,7 +418,7 @@ final class WindowPanelsTests: XCTestCase {
     }
 
     func testDimmedButtonInAClippedBarIsNamedBelowTheBar() throws {
-        func picture(isHovered: Bool) throws -> (bar: [NSColor?], below: [NSColor?]) {
+        func opacity(isHovered: Bool, scale: Int) throws -> (bar: [CGFloat], below: [CGFloat]) {
             let host = NSHostingView(rootView: VStack(spacing: 0) {
                 HStack {
                     Spacer()
@@ -436,17 +436,25 @@ final class WindowPanelsTests: XCTestCase {
             .showsHoverLabels())
             host.frame = NSRect(x: 0, y: 0, width: 200, height: 80)
             host.layoutSubtreeIfNeeded()
-            let image = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+            let image = try XCTUnwrap(NSBitmapImageRep(
+                bitmapDataPlanes: nil, pixelsWide: 200 * scale, pixelsHigh: 80 * scale, bitsPerSample: 8, samplesPerPixel: 4,
+                hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0
+            ))
+            image.size = host.bounds.size
             host.cacheDisplay(in: host.bounds, to: image)
-            let scale = image.pixelsWide / 200
-            func row(_ y: Int) -> [NSColor?] { (0..<200).map { image.colorAt(x: $0 * scale, y: y * scale) } }
-            // The label's soft shadow reaches the bar's last two rows.
-            return ((0..<22).flatMap(row), (30..<56).flatMap(row))
+            func row(_ y: Int) -> [CGFloat] { (0..<200).map { image.colorAt(x: $0 * scale, y: y * scale)?.alphaComponent ?? 0 } }
+            return ((0..<24).flatMap(row), (30..<56).flatMap(row))
         }
-        let plain = try picture(isHovered: false)
-        let hovered = try picture(isHovered: true)
-        XCTAssertEqual(hovered.bar, plain.bar)
-        XCTAssertNotEqual(hovered.below, plain.below)
+        func largestChange(_ before: [CGFloat], _ after: [CGFloat]) -> CGFloat {
+            zip(before, after).map { abs($0 - $1) }.max() ?? 0
+        }
+        for scale in [1, 2] {
+            let plain = try opacity(isHovered: false, scale: scale)
+            let hovered = try opacity(isHovered: true, scale: scale)
+            // Only the edge of the label's soft shadow may reach the bar.
+            XCTAssertLessThan(largestChange(plain.bar, hovered.bar), 0.1, "at \(scale)x")
+            XCTAssertGreaterThan(largestChange(plain.below, hovered.below), 0.9, "at \(scale)x")
+        }
     }
 
     func testScrollBarsAreNarrow() {
