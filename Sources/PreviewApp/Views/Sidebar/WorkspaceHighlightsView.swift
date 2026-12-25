@@ -53,15 +53,24 @@ struct WorkspaceHighlightsView: View {
             } else {
                 list
             }
-            if model.skippedCount > 0 {
+            if model.skippedCount + model.offloadedCount > 0 {
                 Divider().opacity(0.45)
-                Text(model.skippedCount == 1
-                    ? "1 locked or unreadable file isn’t shown"
-                    : "\(model.skippedCount) locked or unreadable files aren’t shown")
-                    .font(.caption2)
-                    .foregroundStyle(AppSurfaceColors.sidebarMetadata)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 6)
+                VStack(alignment: .leading, spacing: 3) {
+                    if model.offloadedCount > 0 {
+                        Text(model.offloadedCount == 1
+                            ? "Skipped 1 file that isn’t downloaded"
+                            : "Skipped \(model.offloadedCount) files that aren’t downloaded")
+                    }
+                    if model.skippedCount > 0 {
+                        Text(model.skippedCount == 1
+                            ? "Skipped 1 locked or unreadable file"
+                            : "Skipped \(model.skippedCount) locked or unreadable files")
+                    }
+                }
+                .font(.caption2)
+                .foregroundStyle(AppSurfaceColors.sidebarMetadata)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 6)
             }
         }
         .background { ScanTrigger(session: session) }

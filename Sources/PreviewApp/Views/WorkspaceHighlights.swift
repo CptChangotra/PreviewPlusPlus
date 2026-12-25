@@ -62,9 +62,19 @@ enum WorkspaceHighlightScanner {
             }
     }
 
-    /// Returns nil for a file that is locked or can't be read.
+    /// The file's content is in iCloud or another cloud service and not on this Mac.
+    struct NotDownloaded: Error {}
+
+    /// Asking for the flags doesn't download the file. Opening it would.
+    static func isOffloaded(_ url: URL) -> Bool {
+        var info = stat()
+        return stat(url.path, &info) == 0 && info.st_flags & UInt32(SF_DATALESS) != 0
+    }
+
+    /// Returns nil for a file that is locked or can't be read, and throws `NotDownloaded` rather than download one.
     @concurrent static func read(
-        _ source: WorkspaceHighlightSource, engine: PDFDocumentEngine, store: WorkspaceStore
+        _ source: WorkspaceHighlightSource, engine: PDFDocumentEngine, store: WorkspaceStore,
+        isOffloaded: @Sendable (URL) -> Bool = WorkspaceHighlightScanner.isOffloaded
     ) async throws -> WorkspaceHighlightFile? {
         try Task.checkCancellation()
         if source.kind == .epub {
@@ -76,6 +86,7 @@ enum WorkspaceHighlightScanner {
         if let cached = cache.object(forKey: key), cached.version == version {
             return WorkspaceHighlightFile(source: source, canCopy: cached.file.canCopy, highlights: cached.file.highlights)
         }
+        guard !isOffloaded(source.url) else { throw NotDownloaded() }
         guard let document = PDFDocument(url: source.url), !document.isLocked else { return nil }
         var highlights: [WorkspaceHighlight] = []
         for page in 0..<document.pageCount {
@@ -96,25 +107,60 @@ enum WorkspaceHighlightScanner {
     static func highlights(
         onPage page: Int, of document: PDFDocument, path: String, engine: PDFDocumentEngine
     ) -> [WorkspaceHighlight] {
-        var repeats: [String: Int] = [:]
-        return engine.collectAnnotations(in: document, pages: page..<(page + 1)).compactMap { entry in
+        var found: [(entry: PDFAnnotationEntry, category: WorkspaceHighlight.Category, last: PDFAnnotation, excerpt: String)] = []
+        for entry in engine.collectAnnotations(in: document, pages: page..<(page + 1)) {
             let category: WorkspaceHighlight.Category
             switch entry.annotation.type {
             case "Highlight", "Underline", "StrikeOut": category = .markup
             case "Text": category = .note
             case "FreeText": category = .textBox
-            default: return nil
+            default: continue
             }
+            if category == .markup, let previous = found.last, previous.category == .markup,
+               let excerpt = joinedText(from: previous.entry.annotation, through: previous.last, to: entry.annotation) {
+                found[found.count - 1].last = entry.annotation
+                found[found.count - 1].excerpt = excerpt
+            } else {
+                found.append((entry, category, entry.annotation, entry.excerpt))
+            }
+        }
+
+        var repeats: [String: Int] = [:]
+        return found.map { entry, category, _, excerpt in
             // PDF annotations have no identity of their own. This one survives a new scan, so a selection does too.
-            let key = "\(path)#\(page):\(entry.kindLabel):\(entry.excerpt)"
+            let key = "\(path)#\(page):\(entry.kindLabel):\(excerpt)"
             let count = repeats[key, default: 0]
             repeats[key] = count + 1
             return WorkspaceHighlight(
                 id: "\(key):\(count)", category: category, location: .page(page), label: entry.kindLabel,
-                symbolName: entry.symbolName, excerpt: entry.excerpt,
+                symbolName: entry.symbolName, excerpt: excerpt,
                 color: Color(nsColor: entry.color.alphaComponent < 0.1 ? .secondaryLabelColor : entry.color)
             )
         }
+    }
+
+    /// A highlight over several lines is saved as one annotation per line. Returns the whole text when `next` goes on
+    /// where `last` stops, and nil when it is a highlight of its own.
+    private static func joinedText(
+        from first: PDFAnnotation, through last: PDFAnnotation, to next: PDFAnnotation
+    ) -> String? {
+        guard next.type == last.type, next.color == last.color, let page = next.page, let text = page.string as NSString?,
+              abs(next.bounds.midY - last.bounds.midY) > min(next.bounds.height, last.bounds.height) / 2,
+              let start = textRange(of: first, on: page), let end = textRange(of: last, on: page),
+              let added = textRange(of: next, on: page),
+              start.location <= end.location, end.upperBound <= added.location, added.upperBound <= text.length,
+              text.substring(with: NSRange(location: end.upperBound, length: added.location - end.upperBound))
+                .allSatisfy(\.isWhitespace) else { return nil }
+        return text.substring(with: NSRange(location: start.location, length: added.upperBound - start.location))
+            .split(whereSeparator: \.isWhitespace).joined(separator: " ")
+    }
+
+    private static func textRange(of annotation: PDFAnnotation, on page: PDFPage) -> NSRange? {
+        // The middle of the line, because the edges can touch the lines above and below.
+        let middle = annotation.bounds.insetBy(dx: 0, dy: annotation.bounds.height * 0.3)
+        guard let selection = page.selection(for: middle) else { return nil }
+        let ranges = (0..<selection.numberOfTextRanges(on: page)).map { selection.range(at: $0, on: page) }
+        return ranges.dropFirst().reduce(ranges.first) { $0?.union($1) }
     }
 
     static func book(_ source: WorkspaceHighlightSource, annotations: [EPUBAnnotation]) -> WorkspaceHighlightFile {

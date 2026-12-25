@@ -25,8 +25,10 @@ final class WorkspaceHighlightsModel {
     fileprivate(set) var appliedFilter: Filter?
     fileprivate(set) var revision = 0
     fileprivate(set) var skippedCount = 0
+    fileprivate(set) var offloadedCount = 0
     fileprivate(set) var isScanning = false
 
+    @ObservationIgnored var isOffloaded: @Sendable (URL) -> Bool = WorkspaceHighlightScanner.isOffloaded
     @ObservationIgnored fileprivate var scope: WorkspaceHighlightScan.Scope?
     @ObservationIgnored fileprivate var scanID: UUID?
     @ObservationIgnored fileprivate var openPDFs: [WorkspaceHighlightScan.OpenPDF: [WorkspaceHighlight]] = [:]
@@ -42,6 +44,7 @@ final class WorkspaceHighlightsModel {
             appliedFilter = nil
             selection = []
             skippedCount = 0
+            offloadedCount = 0
             openPDFs = [:]
         }
         let id = UUID()
@@ -125,9 +128,11 @@ extension WorkspaceSessionController {
 
         var found: [WorkspaceHighlightFile] = []
         var skipped = 0
+        var offloaded = 0
         var lastUpdate = ContinuousClock.now
         for source in sources {
-            let file: WorkspaceHighlightFile?
+            var file: WorkspaceHighlightFile?
+            var isOffloaded = false
             if let tabID = openTabs[source.path], let document = pdfDocuments[tabID], let key = openPDF(tabID) {
                 if document.isLocked {
                     file = nil
@@ -139,10 +144,19 @@ extension WorkspaceSessionController {
             } else if let tabID = openTabs[source.path], let annotations = epubAnnotationsByTab[tabID] {
                 file = WorkspaceHighlightScanner.book(source, annotations: annotations)
             } else {
-                file = try? await WorkspaceHighlightScanner.read(source, engine: coordinator.pdfEngine, store: coordinator.store)
+                do {
+                    file = try await WorkspaceHighlightScanner.read(
+                        source, engine: coordinator.pdfEngine, store: coordinator.store, isOffloaded: model.isOffloaded
+                    )
+                } catch {
+                    isOffloaded = error is WorkspaceHighlightScanner.NotDownloaded
+                }
             }
             guard !Task.isCancelled else { return }
-            guard let file else { skipped += 1; continue }
+            guard let file else {
+                if isOffloaded { offloaded += 1 } else { skipped += 1 }
+                continue
+            }
             if !file.highlights.isEmpty { found.append(file) }
             // A repeated scan keeps the list it has until the new one has caught up, so rows don't vanish and return.
             if found.count > model.files.count, lastUpdate.duration(to: .now) >= .milliseconds(60) {
@@ -153,6 +167,7 @@ extension WorkspaceSessionController {
         let current = Set(scan.openPDFs)
         model.openPDFs = model.openPDFs.filter { current.contains($0.key) }
         model.skippedCount = skipped
+        model.offloadedCount = offloaded
         model.show(found)
     }
 

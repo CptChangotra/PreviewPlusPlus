@@ -2,6 +2,7 @@ import AppKit
 import PDFKit
 @testable import PreviewApp
 import PreviewCore
+import PreviewPDF
 import SwiftUI
 import XCTest
 
@@ -121,26 +122,78 @@ final class WorkspaceHighlightsTests: XCTestCase {
         XCTAssertFalse(model.isScanning)
     }
 
-    func testHighlightedWordsAreTheExcerpt() async throws {
+    /// One page of text, 18 points high with lines 20 points apart.
+    private func paper(_ lines: [String]) throws -> PDFDocument {
         let data = NSMutableData()
         var box = CGRect(x: 0, y: 0, width: 400, height: 300)
         let context = try XCTUnwrap(CGContext(consumer: try XCTUnwrap(CGDataConsumer(data: data)), mediaBox: &box, nil))
         context.beginPDFPage(nil)
-        context.textPosition = CGPoint(x: 40, y: 200)
-        CTLineDraw(CTLineCreateWithAttributedString(
-            NSAttributedString(string: "Egrets follow cattle", attributes: [.font: NSFont.systemFont(ofSize: 18)])
-        ), context)
+        for (index, line) in lines.enumerated() {
+            context.textPosition = CGPoint(x: 40, y: 240 - 20 * index)
+            CTLineDraw(CTLineCreateWithAttributedString(
+                NSAttributedString(string: line, attributes: [.font: NSFont.systemFont(ofSize: 18)])
+            ), context)
+        }
         context.endPDFPage()
         context.closePDF()
-        let document = try XCTUnwrap(PDFDocument(data: data as Data))
-        let selection = try XCTUnwrap(document.findString("follow cattle", withOptions: []).first)
-        coordinator.pdfEngine.addMarkup(subtype: .highlight, for: selection, in: document)
+        return try XCTUnwrap(PDFDocument(data: data as Data))
+    }
+
+    private func mark(
+        _ first: String, through last: String? = nil, as subtype: PDFAnnotationSubtype = .highlight,
+        color: PDFHighlightColor = .yellow, in document: PDFDocument
+    ) throws {
+        let page = try XCTUnwrap(document.page(at: 0)), text = try XCTUnwrap(page.string) as NSString
+        let start = text.range(of: first), end = text.range(of: last ?? first)
+        let selection = try XCTUnwrap(page.selection(for: start.union(end)))
+        coordinator.pdfEngine.addMarkup(subtype: subtype, for: selection, color: color, in: document)
+    }
+
+    func testHighlightedWordsAreTheExcerpt() async throws {
+        let document = try paper(["Egrets follow cattle"])
+        try mark("follow cattle", in: document)
         XCTAssertTrue(document.write(to: folder.appendingPathComponent("Egrets.pdf")))
 
         await refresh()
 
         XCTAssertEqual(model.visible.first?.highlights.map(\.category), [.markup])
         XCTAssertTrue(try XCTUnwrap(excerpts.first).contains("follow cattle"))
+    }
+
+    func testAHighlightOverSeveralLinesIsOneEntry() async throws {
+        let document = try paper([
+            "Egrets follow cattle across", "wet meadows and pick off", "the insects they disturb.", "Herons hunt alone at dawn.",
+        ])
+        try mark("cattle", through: "insects", in: document)
+        XCTAssertEqual(document.page(at: 0)?.annotations.count, 3)
+        try mark("Herons hunt", in: document)
+        try mark("at dawn", in: document)
+        try mark("Egrets", through: "meadows", as: .underline, in: document)
+        let expected = [
+            "cattle across wet meadows and pick off the insects", "Herons hunt", "at dawn", "Egrets follow cattle across wet meadows",
+        ]
+        let url = folder.appendingPathComponent("Egrets.pdf")
+        XCTAssertTrue(document.write(to: url))
+
+        // Read from disk, then from the open document.
+        await refresh()
+        XCTAssertEqual(excerpts, expected)
+        session.openFile(url, inNewTab: true)
+        await refresh()
+        XCTAssertEqual(excerpts, expected)
+        await filter("off the insects")
+        XCTAssertEqual(excerpts, [expected[0]])
+    }
+
+    func testSeparateHighlightsOnNeighboringLinesStaySeparate() async throws {
+        let document = try paper(["Egrets follow cattle across", "wet meadows and pick off", "the insects they disturb."])
+        // The next line in another color, and then a line whose highlight stops short of its end.
+        try mark("cattle across", in: document)
+        try mark("wet meadows", color: .green, in: document)
+        try mark("the insects", color: .green, in: document)
+        XCTAssertTrue(document.write(to: folder.appendingPathComponent("Egrets.pdf")))
+        await refresh()
+        XCTAssertEqual(excerpts.count, 3)
     }
 
     func testSearchMatchesTextOrFileNameAndSettingsHideKinds() async throws {
@@ -172,6 +225,32 @@ final class WorkspaceHighlightsTests: XCTestCase {
         await refresh()
         XCTAssertEqual(excerpts, ["Plain"])
         XCTAssertEqual(model.skippedCount, 2)
+    }
+
+    func testFilesThatAreNotDownloadedAreCountedAndLeftAlone() async throws {
+        try makePDF("Away.pdf", notes: [0: [note("In the cloud")]])
+        try makePDF("Here.pdf", notes: [0: [note("On this Mac")]])
+        try makeBook("Atlas.epub", quotes: [(0, "From the library")])
+        try Data("not a pdf".utf8).write(to: folder.appendingPathComponent("Broken.pdf"))
+        XCTAssertFalse(WorkspaceHighlightScanner.isOffloaded(folder.appendingPathComponent("Here.pdf")))
+
+        // The app keeps the highlights of a book itself, so the book doesn't have to be here.
+        model.isOffloaded = { ["Away.pdf", "Atlas.epub"].contains($0.lastPathComponent) }
+        await refresh()
+        XCTAssertEqual(excerpts, ["From the library", "On this Mac"])
+        XCTAssertEqual(model.offloadedCount, 1)
+        XCTAssertEqual(model.skippedCount, 1)
+
+        model.isOffloaded = { _ in false }
+        await refresh()
+        XCTAssertEqual(excerpts, ["From the library", "In the cloud", "On this Mac"])
+        XCTAssertEqual(model.offloadedCount, 0)
+
+        // A file read earlier and offloaded since is still known, so it stays in the list.
+        model.isOffloaded = { $0.lastPathComponent != "Broken.pdf" }
+        await refresh()
+        XCTAssertEqual(excerpts, ["From the library", "In the cloud", "On this Mac"])
+        XCTAssertEqual(model.offloadedCount, 0)
     }
 
     // MARK: - Open files and changes on disk
