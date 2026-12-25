@@ -38,6 +38,7 @@ public final class WorkspaceSessionController {
     public var recentTabIDs: [UUID] = []
     public var isTabSwitcherPresented = false
     let terminalPanel = TerminalPanelModel()
+    let workspaceHighlights = WorkspaceHighlightsModel()
     var pictures: [PictureInPicture] = []
     public var tabSwitcherSelectedID: UUID? = nil
 
