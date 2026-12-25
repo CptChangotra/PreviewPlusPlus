@@ -412,3 +412,21 @@ header.dock.folded nav > :not(.wordmark), header.dock.folded .wordmark span { op
 /* The header appears once it has its final width, so nothing resizes on screen. The delayed reveal covers a failed script. */
 header:not(.dock) { visibility: hidden; animation: header-reveal 0s 2s forwards; }
 @keyframes header-reveal { to { visibility: visible; } }
+/* Wider page: the column grows with the window, with more air between text and panes. */
+:root { --col: min(1440px, 90vw); }
+@media (min-width: 861px) { .tour { grid-template-columns: clamp(300px, 24vw, 400px) minmax(0, 1fr); gap: clamp(32px, 4vw, 72px); } }
+@media (min-width: 961px) { .sides { gap: 28px; } }
+:is(#closer, #sort) { --card-w: clamp(460px, 34vw, 560px); }
+@media (max-width: 560px) { :is(#closer, #sort) { --card-w: 82vw; } }
+
+/* The hero fills the window and everything in it scales with the window's size. */
+@media (min-width: 961px) and (min-aspect-ratio: 6/5) {
+  main > section#hero:not(#merge) { grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr); gap: clamp(40px, 4vw, 96px); padding-inline: max(clamp(32px, 6vw, 140px), (100% - 1720px) / 2); }
+  #hero h1 { font-size: clamp(34px, min(3.2vw, 6.4svh), 66px); }
+  #hero .eyebrow { font-size: clamp(13px, .85vw, 17px); }
+  #hero .sub { font-size: clamp(15px, .95vw, 18px); }
+  #hero .cta { max-width: clamp(390px, 27vw, 500px); }
+  #hero .code.term-code { font-size: clamp(10.5px, .68vw, 13px); }
+  #hero .facts { font-size: clamp(11px, .7vw, 13px); }
+  #hero .stage3d { width: 100%; max-width: calc((100svh - 260px) * 1.6); justify-self: center; }
+}
