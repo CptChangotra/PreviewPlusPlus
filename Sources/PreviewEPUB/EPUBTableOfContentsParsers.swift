@@ -1,9 +1,34 @@
 import CryptoKit
 import Foundation
 
+struct EPUBContentsTitles {
+    /// The first entry for each file, from any list in the contents.
+    private(set) var titles: [String: String] = [:]
+    private var chapters: [String: (title: String, level: Int)] = [:]
+    private var sharedFiles: Set<String> = []
+
+    /// `level` is the entry's depth in the table of contents, or `nil` in another list, such as the page numbers.
+    mutating func add(_ title: String, path: String, level: Int?) {
+        if titles[path] == nil { titles[path] = title }
+        guard let level else { return }
+        guard let first = chapters[path] else {
+            chapters[path] = (title, level)
+            return
+        }
+        // A deeper entry is a section of the same chapter.
+        if level <= first.level, title != first.title { sharedFiles.insert(path) }
+    }
+
+    /// `nil` when the file holds several chapters, because the first title could name the wrong one.
+    func chapterTitle(for path: String) -> String? {
+        sharedFiles.contains(path) ? nil : chapters[path]?.title
+    }
+}
+
 final class NCXTOCParser: NSObject, XMLParserDelegate {
     let baseDirectory: URL
-    private var titlesByPath: [String: String] = [:]
+    private var contents = EPUBContentsTitles()
+    private var level = 0
     private var inNavLabelText = false
     private var currentLabel = ""
     private var pendingLabel: String?
@@ -12,12 +37,12 @@ final class NCXTOCParser: NSObject, XMLParserDelegate {
         self.baseDirectory = baseDirectory
     }
 
-    static func parse(data: Data, baseDirectory: URL) -> [String: String] {
+    static func parse(data: Data, baseDirectory: URL) -> EPUBContentsTitles {
         let delegate = NCXTOCParser(baseDirectory: baseDirectory)
         let parser = XMLParser(data: data)
         parser.delegate = delegate
         parser.parse()
-        return delegate.titlesByPath
+        return delegate.contents
     }
 
     func parser(
@@ -28,15 +53,17 @@ final class NCXTOCParser: NSObject, XMLParserDelegate {
         attributes attributeDict: [String: String]
     ) {
         let lower = elementName.lowercased()
-        if lower == "text" {
+        if lower == "navpoint" {
+            level += 1
+        } else if lower == "text" {
             inNavLabelText = true
             currentLabel = ""
         } else if lower == "content", let src = attributeDict["src"] {
             let decoded = src.removingPercentEncoding ?? src
             let clean = decoded.components(separatedBy: "#").first ?? decoded
             let fullPath = baseDirectory.appendingPathComponent(clean).standardizedFileURL.path
-            if let label = pendingLabel, !label.isEmpty, titlesByPath[fullPath] == nil {
-                titlesByPath[fullPath] = label
+            if let label = pendingLabel, !label.isEmpty {
+                contents.add(label, path: fullPath, level: level > 0 ? level : nil)
             }
             pendingLabel = nil
         }
@@ -54,7 +81,9 @@ final class NCXTOCParser: NSObject, XMLParserDelegate {
         namespaceURI: String?,
         qualifiedName qName: String?
     ) {
-        if elementName.lowercased() == "text" {
+        if elementName.lowercased() == "navpoint" {
+            level -= 1
+        } else if elementName.lowercased() == "text" {
             inNavLabelText = false
             let trimmed = currentLabel.trimmingCharacters(in: .whitespacesAndNewlines)
             if !trimmed.isEmpty {
@@ -66,7 +95,9 @@ final class NCXTOCParser: NSObject, XMLParserDelegate {
 
 final class NavHTMLTOCParser: NSObject, XMLParserDelegate {
     let baseDirectory: URL
-    private var titlesByPath: [String: String] = [:]
+    private var contents = EPUBContentsTitles()
+    private var level = 0
+    private var isInTableOfContents = false
     private var currentHref: String?
     var currentText = ""
 
@@ -74,12 +105,12 @@ final class NavHTMLTOCParser: NSObject, XMLParserDelegate {
         self.baseDirectory = baseDirectory
     }
 
-    static func parse(data: Data, baseDirectory: URL) -> [String: String] {
+    static func parse(data: Data, baseDirectory: URL) -> EPUBContentsTitles {
         let delegate = NavHTMLTOCParser(baseDirectory: baseDirectory)
         let parser = XMLParser(data: data)
         parser.delegate = delegate
         parser.parse()
-        return delegate.titlesByPath
+        return delegate.contents
     }
 
     func parser(
@@ -89,7 +120,13 @@ final class NavHTMLTOCParser: NSObject, XMLParserDelegate {
         qualifiedName qName: String?,
         attributes attributeDict: [String: String]
     ) {
-        if elementName.lowercased() == "a", let href = attributeDict["href"] {
+        let lower = elementName.lowercased()
+        if lower == "nav" {
+            isInTableOfContents = attributeDict["epub:type"]?.split(whereSeparator: \.isWhitespace).contains("toc") == true
+            level = 0
+        } else if lower == "ol" {
+            level += 1
+        } else if lower == "a", let href = attributeDict["href"] {
             currentHref = href
             currentText = ""
         }
@@ -107,13 +144,18 @@ final class NavHTMLTOCParser: NSObject, XMLParserDelegate {
         namespaceURI: String?,
         qualifiedName qName: String?
     ) {
-        if elementName.lowercased() == "a", let href = currentHref {
+        let lower = elementName.lowercased()
+        if lower == "nav" {
+            isInTableOfContents = false
+        } else if lower == "ol" {
+            level -= 1
+        } else if lower == "a", let href = currentHref {
             let trimmed = currentText.trimmingCharacters(in: .whitespacesAndNewlines)
             let decoded = href.removingPercentEncoding ?? href
             let clean = decoded.components(separatedBy: "#").first ?? decoded
             let fullPath = baseDirectory.appendingPathComponent(clean).standardizedFileURL.path
-            if !trimmed.isEmpty && titlesByPath[fullPath] == nil {
-                titlesByPath[fullPath] = trimmed
+            if !trimmed.isEmpty {
+                contents.add(trimmed, path: fullPath, level: isInTableOfContents ? level : nil)
             }
             currentHref = nil
             currentText = ""

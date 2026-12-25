@@ -4,6 +4,7 @@ import PDFKit
 @testable import PreviewApp
 import PreviewCore
 import PreviewEPUB
+import PreviewMarkdown
 import PreviewPDF
 import XCTest
 
@@ -190,6 +191,61 @@ final class SourceLinkTests: XCTestCase {
         for invalid in ["", "chapter=0", "chapter=x&text=a", "text=a", "&text=chapter=2", "page=2&text=a"] {
             XCTAssertNil(SourceLocation.chapterLink(invalid), invalid)
         }
+    }
+
+    func testChapterTitleNamesTheLinkAndLeavesItsTargetAlone() throws {
+        let file = URL(fileURLWithPath: "/tmp/Books/A Book.epub")
+        let passage = EPUBTextRevealRequest(text: "some words", occurrence: 1)
+        let target = "A%20Book.epub#chapter=8&match=2&text=some%20words"
+        let long = "Chapter 9: " + String(repeating: "word ", count: 60)
+        // What a reader sees in the note's preview.
+        for (title, shown) in [
+            ("Chapter 4: Birds of the Northern Shore", "Chapter 4: Birds of the Northern Shore"),
+            ("  Part\n\tTwo ", "Part Two"), ("1984", "ch. 1984"), ("12.", "ch. 12."), ("第四章 海岸", "第四章 海岸"),
+            ("[Draft] Notes [2]", "(Draft) Notes (2)"), ("Trailing ]( here", "Trailing )( here"), ("Path C:\\", "Path C:\\"),
+            ("*Stars* and __lines__", "*Stars* and __lines__"), ("Use `code` and ``more``", "Use 'code' and ''more''"),
+            ("From $0 to $100 Million", "From $0 to $100 Million"), ("The #MeToo Years", "The #MeToo Years"),
+            ("a < b & c = ~d", "a < b & c = ~d"),
+            (long, "Chapter 9: " + Array(repeating: "word", count: 21).joined(separator: " ") + "…"),
+            (String(repeating: "章", count: 200), String(repeating: "章", count: 119) + "…"),
+            ("", "ch. 8"), (" \n", "ch. 8"), ("* * *", "ch. 8"), ("[]", "ch. 8")
+        ] {
+            let markdown = SourceLocation.chapter(7, passage: passage).markdown("Quote", file: file, root: nil, chapterTitle: title)
+            let links = WorkspaceLinkParser.parse(markdown: markdown).links
+            XCTAssertEqual(links.map(\.rawTarget), [target], title)
+            XCTAssertTrue(WorkspaceLinkParser.parse(markdown: markdown).tags.isEmpty, title)
+            let html = MarkdownHTMLRenderer().renderInline(String(try XCTUnwrap(markdown.split(separator: "\n").last)))
+            let label = shown.replacingOccurrences(of: "&", with: "&amp;")
+                .replacingOccurrences(of: "<", with: "&lt;").replacingOccurrences(of: ">", with: "&gt;")
+            XCTAssertTrue(html.hasSuffix(">A Book.epub · \(label)</a>"), "\(title): \(html)")
+        }
+        let untitled = SourceLocation.chapter(7, passage: passage).markdown("Quote", file: file, root: nil)
+        XCTAssertEqual(untitled, "> Quote\n\n[A Book.epub · ch. 8](\(target))")
+        XCTAssertEqual(SourceLocation.page(2).markdown("", file: file, root: nil, chapterTitle: "No"), "[A Book.epub · p. 3](A%20Book.epub#page=3)")
+    }
+
+    func testSearchCitesTheChapterTitle() throws {
+        let book = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString)/A Book.epub")
+        defer { try? FileManager.default.removeItem(at: book.deletingLastPathComponent()) }
+        try FileManager.default.createDirectory(at: book.appendingPathComponent("META-INF"), withIntermediateDirectories: true)
+        let files = [
+            "META-INF/container.xml": #"<container><rootfiles><rootfile full-path="content.opf"/></rootfiles></container>"#,
+            "content.opf": """
+            <package><manifest><item id="nav" properties="nav" href="nav.xhtml"/><item id="cover" href="cover.xhtml"/>
+            <item id="one" href="one.xhtml"/></manifest><spine><itemref idref="cover"/><itemref idref="one"/></spine></package>
+            """,
+            "nav.xhtml": """
+            <html xmlns:epub="http://www.idpf.org/2007/ops"><body><nav epub:type="toc"><ol><li><a href="one.xhtml">Chapter 1: Start</a></li></ol></nav>
+            </body></html>
+            """,
+            "cover.xhtml": "<html><body><p>needle</p></body></html>", "one.xhtml": "<html><body><p>needle</p></body></html>"
+        ]
+        for (name, text) in files { try Data(text.utf8).write(to: book.appendingPathComponent(name)) }
+        let hits = try WorkspaceContentSearch.search("needle", options: .init(), root: nil, additionalFiles: [book], openMarkdown: [:])
+        XCTAssertEqual(hits.map { $0.markdown(root: nil) }, [
+            "> needle\n\n[A Book.epub · ch. 1](A%20Book.epub#chapter=1)",
+            "> needle\n\n[A Book.epub · Chapter 1: Start](A%20Book.epub#chapter=2)"
+        ])
     }
 
     func testExternalCitationOmitsPathAndLineJumpUsesUTF16() throws {
