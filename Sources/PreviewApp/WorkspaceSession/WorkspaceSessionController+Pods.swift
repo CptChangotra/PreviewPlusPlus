@@ -23,6 +23,20 @@ extension WorkspaceSessionController {
         pods.first { $0.contains(url) }
     }
 
+    /// The Pod that a file outside the workspace may not link out of. This holds in every window that opens the file,
+    /// including groups, Solo windows, and other workspaces, where `pods` doesn't list it.
+    func podLimitingLinks(from file: URL) -> WorkspacePod? {
+        if let root = workspace.rootURL, WorkspaceScopeGate.isInsideWorkspace(fileURL: file, workspaceRootURL: root) {
+            return nil
+        }
+        return coordinator.pods(in: workspace.id).first { $0.contains(file) } ?? coordinator.pod(containing: file)
+    }
+
+    /// The folder a tab's links and embeds have to stay in. Nil for a file on its own, which has no such limit.
+    func contentRoot(for tab: TabState) -> URL? {
+        isTabInsideWorkspace(tab) ? workspace.rootURL : podLimitingLinks(from: tab.fileURL)?.folderURL
+    }
+
     func pod(atFolder url: URL) -> WorkspacePod? {
         let path = url.standardizedFileURL.path
         return pods.first { $0.folderURL.path == path }
@@ -140,6 +154,11 @@ extension WorkspaceSessionController {
 extension AppCoordinator {
     func pods(in workspaceID: UUID) -> [WorkspacePod] {
         pods.filter { $0.workspaceID == workspaceID }
+    }
+
+    /// Looks in every workspace's Pods.
+    func pod(containing file: URL) -> WorkspacePod? {
+        pods.first { $0.contains(file) }
     }
 
     /// Updates every window that shows the workspace.

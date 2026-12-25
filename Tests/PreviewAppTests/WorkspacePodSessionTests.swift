@@ -1,6 +1,7 @@
 import PDFKit
 @testable import PreviewApp
 @testable import PreviewCore
+@testable import PreviewMarkdown
 import PreviewPDF
 import XCTest
 
@@ -148,6 +149,71 @@ final class WorkspacePodSessionTests: XCTestCase {
         let file = books.appendingPathComponent("Page.md")
         session.receiveDroppedFile(file)
         XCTAssertTrue(FileManager.default.fileExists(atPath: file.path))
+    }
+
+    func testPodFilesStayLimitedInGroupsSoloWindowsAndOtherWorkspaces() throws {
+        let inside = books.appendingPathComponent("Fiction/Index.md")
+        try "x".write(to: inside, atomically: true, encoding: .utf8)
+        let secret = base.appendingPathComponent("Secret.md")
+        try "x".write(to: secret, atomically: true, encoding: .utf8)
+        session.setPodFolder(books)
+
+        let other = try addWorkspace(at: "Other")
+        let inGroup = WorkspaceSessionController(workspace: workspace, coordinator: coordinator)
+        inGroup.switchToGroup(coordinator.createGroup(name: "Reading", workspaceID: workspace.id, color: .ocean))
+        let solo = WorkspaceSessionController(workspace: Workspace(name: "Solo", rootPath: nil), coordinator: coordinator)
+        for window in [inGroup, solo, coordinator.session(for: other.id)] {
+            window.openFile(inside, inNewTab: true, allowOutsideWorkspacePrompt: false)
+            let tab = try XCTUnwrap(window.activeTab)
+            let count = window.tabs.count
+            window.openMarkdownLink(.init(target: "../../Secret.md", isWikilink: false, openInNewTab: true), from: tab)
+            XCTAssertEqual(window.tabs.count, count)
+            window.openMarkdownLink(.init(target: "Dune.pdf", isWikilink: false, openInNewTab: true), from: tab)
+            XCTAssertEqual(window.activeTab?.fileURL.resolvingSymlinksInPath(), book)
+        }
+
+        // A file that isn't in any Pod keeps working as before.
+        solo.openFile(secret, inNewTab: true, allowOutsideWorkspacePrompt: false)
+        let own = try XCTUnwrap(solo.activeTab)
+        XCTAssertNil(solo.contentRoot(for: own))
+        solo.openMarkdownLink(.init(target: "Notes/Note.md", isWikilink: false, openInNewTab: true), from: own)
+        XCTAssertEqual(solo.activeTab?.fileURL.resolvingSymlinksInPath(), note)
+    }
+
+    func testAPodNoteOnlyShowsEmbeddedPDFsFromItsPod() throws {
+        let inside = books.appendingPathComponent("Fiction/Index.md")
+        try "x".write(to: inside, atomically: true, encoding: .utf8)
+        try FileManager.default.copyItem(at: book, to: base.appendingPathComponent("Private.pdf"))
+        session.setPodFolder(books)
+        session.openFile(inside, inNewTab: true)
+        let tab = try XCTUnwrap(session.activeTab)
+        let resolver = MarkdownPDFResolver()
+        resolver.configure(base: tab.fileURL.deletingLastPathComponent(), workspace: session.contentRoot(for: tab), revision: 0)
+        XCTAssertNil(resolver.resolve(try XCTUnwrap(MarkdownPDFEmbed.parse("![x](../../Private.pdf)").first)))
+        let own = resolver.resolve(try XCTUnwrap(MarkdownPDFEmbed.parse("![x](Dune.pdf)").first))
+        XCTAssertEqual(own?.resolvingSymlinksInPath(), book)
+    }
+
+    func testDroppingAPodFileOnAnotherWorkspaceNeverMovesIt() async throws {
+        session.setPodFolder(books)
+        let other = coordinator.session(for: try addWorkspace(at: "Other").id)
+        for name in ["Page.md", "Page.txt", "Page.png"] {
+            let file = books.appendingPathComponent(name)
+            try Data("x".utf8).write(to: file)
+            other.receiveDroppedFile(file, openInTab: true)
+            other.receiveDroppedFile(file)
+            try await Task.sleep(for: .milliseconds(200))
+            XCTAssertTrue(FileManager.default.fileExists(atPath: file.path), name)
+        }
+    }
+
+    private func addWorkspace(at name: String) throws -> Workspace {
+        let folder = base.appendingPathComponent(name)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let other = Workspace(name: name, rootPath: folder.path)
+        coordinator.workspaces.append(other)
+        try coordinator.store.saveWorkspace(other)
+        return other
     }
 
     func testRenamingAPodFolderInAnotherWorkspaceUpdatesThePod() throws {

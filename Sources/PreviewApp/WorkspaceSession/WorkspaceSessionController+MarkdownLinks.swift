@@ -54,7 +54,7 @@ extension WorkspaceSessionController {
                 for: noteURL,
                 mode: coordinator.appSettings.imagePasteFolderMode,
                 customFolderName: coordinator.appSettings.customAttachmentFolderName,
-                workspaceRootURL: workspace.rootURL
+                workspaceRootURL: contentRoot(for: tab) ?? workspace.rootURL
             )
         )
         if isTabInsideWorkspace(tab), let snapshot = activeLinkIndex?.resolverSnapshot() {
@@ -99,7 +99,7 @@ extension WorkspaceSessionController {
             for: tab.fileURL,
             mode: coordinator.appSettings.imagePasteFolderMode,
             customFolderName: coordinator.appSettings.customAttachmentFolderName,
-            workspaceRootURL: workspace.rootURL
+            workspaceRootURL: contentRoot(for: tab) ?? workspace.rootURL
         )
         if isTabInsideWorkspace(tab), let rootURL = workspace.rootURL {
             return [rootURL, pasteFolder]
@@ -162,7 +162,7 @@ extension WorkspaceSessionController {
         }
 
         guard isTabInsideWorkspace(sourceTab), let resolver = activeLinkResolver else {
-            let pod = pod(containing: sourceTab.fileURL)
+            let pod = podLimitingLinks(from: sourceTab.fileURL)
             if click.isWikilink, pod != nil {
                 showStatus("Wikilinks don’t work in files from a Pod.")
                 return

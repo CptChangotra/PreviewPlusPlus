@@ -115,6 +115,7 @@ extension WorkspaceSessionController {
         }
         self.expandedFolderPaths = (try? coordinator.store.fetchExpandedFolders(for: workspace.id)) ?? []
         self.externalFilePaths = (try? coordinator.store.fetchExternalFilePaths(for: workspace.id)) ?? []
+        podFiles = []
         restoreTabSelection()
 
         // Save/flush happens before switching. Drop old tab resources that can otherwise
@@ -314,6 +315,7 @@ extension WorkspaceSessionController {
             permissionDeniedFolderURL = root
             fileTree = []
             workspaceFileNames = []
+            podFiles = []
             if let granted = LocationPermissionPrompter.shared.requestAccessIfNeeded(
                 for: root, isDirectory: true,
                 reason: "Preview++ needs access to display files in this workspace folder."
