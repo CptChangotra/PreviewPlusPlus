@@ -509,9 +509,20 @@ enum FileRowHoverPresentation: Equatable {
     case fileName
     case preview
 
-    init(isHovering: Bool, modifiers: NSEvent.ModifierFlags) {
-        self = isHovering ? (modifiers.contains(.command) ? .preview : .fileName) : .none
+    init(
+        isHovering: Bool, modifiers: NSEvent.ModifierFlags, isNameDismissed: Bool = false, isMenuOpen: Bool = false
+    ) {
+        if !isHovering || isMenuOpen {
+            self = .none
+        } else if modifiers.contains(.command) {
+            self = .preview
+        } else {
+            self = isNameDismissed ? .none : .fileName
+        }
     }
+
+    /// An open menu keeps the main run loop in this mode until it closes.
+    @MainActor static var isMenuOpen: Bool { RunLoop.main.currentMode == .eventTracking }
 }
 
 public struct CommandFileHoverPreview: ViewModifier {
@@ -523,6 +534,8 @@ public struct CommandFileHoverPreview: ViewModifier {
     @State private var monitor: Any?
     @State private var hover = false
     @State private var isAnchorMounted = false
+    /// A click or a menu puts the name away until the pointer comes back to the row.
+    @State private var isNameDismissed = false
 
     public init(url: URL) { self.url = url }
 
@@ -538,19 +551,29 @@ public struct CommandFileHoverPreview: ViewModifier {
                     .onReceive(NotificationCenter.default.publisher(for: NSApplication.didResignActiveNotification)) { _ in
                         stop()
                     }
+                    .onReceive(NotificationCenter.default.publisher(for: NSMenu.didBeginTrackingNotification)) { _ in
+                        dismissFileName()
+                    }
                 }
             }
             .onHover { inside in
                 hover = inside
                 if inside {
+                    isNameDismissed = false
                     isAnchorMounted = true
                     update(NSEvent.modifierFlags)
                     if let existing = monitor {
                         NSEvent.removeMonitor(existing)
                         monitor = nil
                     }
-                    monitor = NSEvent.addLocalMonitorForEvents(matching: .flagsChanged) { event in
-                        update(event.modifierFlags)
+                    monitor = NSEvent.addLocalMonitorForEvents(
+                        matching: [.flagsChanged, .leftMouseDown, .rightMouseDown, .otherMouseDown]
+                    ) { event in
+                        if event.type == .flagsChanged {
+                            update(event.modifierFlags)
+                        } else {
+                            dismissFileName()
+                        }
                         return event
                     }
                 } else {
@@ -567,6 +590,7 @@ public struct CommandFileHoverPreview: ViewModifier {
                 }
                 guard !Task.isCancelled,
                       presentation == .fileName,
+                      !FileRowHoverPresentation.isMenuOpen,
                       !NSEvent.modifierFlags.contains(.command),
                       let anchor, let window = anchor.window,
                       NSApplication.shared.isActive else { return }
@@ -578,7 +602,10 @@ public struct CommandFileHoverPreview: ViewModifier {
     }
 
     private func update(_ flags: NSEvent.ModifierFlags) {
-        let next = FileRowHoverPresentation(isHovering: hover, modifiers: flags)
+        let next = FileRowHoverPresentation(
+            isHovering: hover, modifiers: flags,
+            isNameDismissed: isNameDismissed, isMenuOpen: FileRowHoverPresentation.isMenuOpen
+        )
         if presentation != next {
             presentation = next
         }
@@ -642,6 +669,12 @@ public struct CommandFileHoverPreview: ViewModifier {
         let content = NSView(frame: CGRect(x: 0, y: 0, width: labelWidth + 20, height: contentHeight))
         content.addSubview(label)
         return content
+    }
+
+    private func dismissFileName() {
+        isNameDismissed = true
+        if presentation == .fileName { presentation = .none }
+        closeFileName()
     }
 
     private func closeFileName() {
