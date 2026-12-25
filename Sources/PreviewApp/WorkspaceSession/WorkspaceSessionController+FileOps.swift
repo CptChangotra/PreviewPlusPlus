@@ -204,6 +204,9 @@ extension WorkspaceSessionController {
             activeGroup = coordinator.groups.first(where: { $0.id == group.id }) ?? group
         }
         if let tag = tagsByPath.removeValue(forKey: source.path) { tagsByPath[destination.path] = tag }
+        if let width = markdownContentWidthOverridesByPath.removeValue(forKey: source.path) {
+            markdownContentWidthOverridesByPath[destination.path] = width
+        }
         if importedIntoCurrentWorkspace {
             externalFilePaths.removeAll { $0 == source.path || $0 == destination.path }
         } else if externalFilePaths.contains(source.path) {
@@ -245,6 +248,11 @@ extension WorkspaceSessionController {
             }
         }
         tagsByPath = updatedTags
+
+        for (path, width) in markdownContentWidthOverridesByPath where path.hasPrefix(oldPrefix) {
+            markdownContentWidthOverridesByPath.removeValue(forKey: path)
+            markdownContentWidthOverridesByPath[newPrefix + String(path.dropFirst(oldPrefix.count))] = width
+        }
 
         expandedFolderPaths = Set(expandedFolderPaths.map { path in
             if path == oldPath { return newPath }

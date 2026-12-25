@@ -1,7 +1,13 @@
 import Foundation
 
 extension WorkspaceStore {
-    /// Repoint saved tabs, groups, tags and external links after a file moves.
+    /// Tables that remember something about a file by its path. A new one belongs here, or a rename loses its rows.
+    private static let filePathTables = [
+        "document_tags", "group_document_tags", "group_files", "workspace_external_files",
+        "epub_annotations", "epub_book_preferences", "markdown_file_preferences"
+    ]
+
+    /// Repoint everything saved for a file after it moves: tabs, groups, tags, highlights, reading position and width.
     public func replaceFilePath(_ oldURL: URL, with newURL: URL, importedInto workspaceID: UUID? = nil) throws {
         let oldPath = oldURL.standardizedFileURL.path
         let newPath = newURL.standardizedFileURL.path
@@ -17,7 +23,7 @@ extension WorkspaceStore {
                 try db.execute("UPDATE \(table) SET file_path = ?, title = ? WHERE file_path = ?;",
                     bindings: [.text(newPath), .text(newURL.lastPathComponent), .text(oldPath)])
             }
-            for table in ["document_tags", "group_document_tags", "group_files", "workspace_external_files"] {
+            for table in Self.filePathTables {
                 try db.execute("UPDATE OR REPLACE \(table) SET file_path = ? WHERE file_path = ?;", bindings: bindings)
             }
         }
@@ -29,7 +35,8 @@ extension WorkspaceStore {
         guard oldPath != newPath else { return }
         let oldPrefix = oldPath.hasSuffix("/") ? oldPath : oldPath + "/"
         let newPrefix = newPath.hasSuffix("/") ? newPath : newPath + "/"
-        let prefixLen = Int64(oldPrefix.count)
+        // SQLite counts Unicode scalars, so a Swift character count is short for names like "Cafe\u{301}".
+        let prefixLen = Int64(oldPrefix.unicodeScalars.count)
 
         try db.inTransaction {
             for table in ["workspace_tabs", "group_tabs"] {
@@ -38,7 +45,7 @@ extension WorkspaceStore {
                     bindings: [.text(newPrefix), .integer(prefixLen), .integer(prefixLen), .text(oldPrefix)]
                 )
             }
-            for table in ["document_tags", "group_document_tags", "group_files", "workspace_external_files"] {
+            for table in Self.filePathTables {
                 try db.execute(
                     "UPDATE OR REPLACE \(table) SET file_path = ? || SUBSTR(file_path, ? + 1) WHERE SUBSTR(file_path, 1, ?) = ?;",
                     bindings: [.text(newPrefix), .integer(prefixLen), .integer(prefixLen), .text(oldPrefix)]

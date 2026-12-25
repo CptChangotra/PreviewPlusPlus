@@ -127,7 +127,8 @@ Finder's space-bar preview for Markdown and EPUB, a sandboxed app extension that
 - The only copy of the MathJax and Mermaid scripts ships inside the extension. `MarkdownResources` finds them there for the app too.
 
 ### `PreviewCLI` ([Sources/PreviewCLI/](Sources/PreviewCLI))
-- `main.swift` parses `CLICommand` invocations, runs headless JSON commands via `DocumentCommands` (`list`, `read`, `ocr`, `annotations`), forwards window/workspace commands to the running `Preview++.app` via `PreviewApplication` and `CLICommandQueue`, and emits Zsh completions (`ZshCompletion.swift`).
+- `main.swift` parses `CLICommand` invocations, runs headless JSON commands via `DocumentCommands` (`list`, `search`, `read`, `ocr`, `annotations`), forwards window/workspace commands to the running `Preview++.app` via `PreviewApplication` and `CLICommandQueue`, and emits Zsh completions (`ZshCompletion.swift`).
+- `DocumentCommands+Search.swift` searches files directly, without the app or an index. `DocumentCommands+Books.swift` opens the library read-only for EPUB highlights and never creates or migrates it.
 
 ---
 

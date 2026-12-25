@@ -14,6 +14,33 @@ final class FileHoverPreviewTests: XCTestCase {
         XCTAssertEqual(FileRowHoverPresentation(isHovering: false, modifiers: []), .none)
     }
 
+    func testClickOrMenuPutsTheNameAwayAndAnOpenMenuBlocksBothPreviews() {
+        XCTAssertEqual(FileRowHoverPresentation(isHovering: true, modifiers: [], isNameDismissed: true), .none)
+        XCTAssertEqual(FileRowHoverPresentation(isHovering: true, modifiers: [.command], isNameDismissed: true), .preview)
+        XCTAssertEqual(FileRowHoverPresentation(isHovering: true, modifiers: [], isMenuOpen: true), .none)
+        XCTAssertEqual(FileRowHoverPresentation(isHovering: true, modifiers: [.command], isMenuOpen: true), .none)
+    }
+
+    /// The name's delay can run out while a menu is open, because the menu's run loop still resumes tasks.
+    func testDelayThatEndsDuringMenuTrackingSeesTheOpenMenu() {
+        // The app object is what lets tasks resume in this mode.
+        _ = NSApplication.shared
+        XCTAssertFalse(FileRowHoverPresentation.isMenuOpen)
+        var seen: Bool?
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(20))
+            seen = FileRowHoverPresentation.isMenuOpen
+        }
+        let keepAlive = Timer(timeInterval: 0.01, repeats: true) { _ in }
+        RunLoop.main.add(keepAlive, forMode: .eventTracking)
+        defer { keepAlive.invalidate() }
+        let deadline = Date(timeIntervalSinceNow: 5)
+        while seen == nil, Date() < deadline {
+            _ = RunLoop.main.run(mode: .eventTracking, before: Date(timeIntervalSinceNow: 0.05))
+        }
+        XCTAssertEqual(seen, true)
+    }
+
     func testTrackingZoneDetectsAnchorBufferPreviewAndOutsideAcrossAllDirections() {
         let anchor = CGRect(x: 100, y: 500, width: 180, height: 26)
         let rightPreview = CGRect(x: 300, y: 350, width: 420, height: 330)

@@ -64,6 +64,7 @@ extension PDFCanvasView {
             crispSettleTask = nil
             clickMonitor = nil
             pdfView.dismissStickyNotePopover(commit: false)
+            pdfView.endLinkPeek()
             NotificationCenter.default.removeObserver(self)
             pdfView.delegate = nil
             pdfView.pageOverlayViewProvider = nil
@@ -149,6 +150,7 @@ extension PDFCanvasView {
                 CATransaction.setDisableActions(true)
                 pdfView.isHidden = true
                 CATransaction.commit()
+                pdfView.linkPeek.dismiss()
                 return
             }
 
@@ -166,6 +168,7 @@ extension PDFCanvasView {
             let previousMode = pdfView.interactionMode
             pdfView.interactionMode = configuration.interactionMode
             if previousMode != configuration.interactionMode {
+                pdfView.linkPeek.dismiss()
                 pdfView.handleInteractionModeTransition(from: previousMode, to: configuration.interactionMode)
             }
             pdfView.inkColor = configuration.inkColor
@@ -236,6 +239,7 @@ extension PDFCanvasView {
             let changedDocument = pdfView.document !== parent.document
             if changedDocument || lastRevision != parent.documentRevision {
                 lastRevision = parent.documentRevision
+                (pdfView as? InteractivePDFView)?.linkPeek.dismiss()
                 let savedPageIndex = parent.currentPageIndex
                 isApplyingAutoFit = true
                 pdfView.document = parent.document

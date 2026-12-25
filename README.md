@@ -105,7 +105,7 @@ Use the [Homebrew commands](#quick-install) above, or build from source:
 ### Workspace
 - **Solo windows or workspaces**: Open one file on its own, or keep each course in a numbered workspace with groups.
 - **Split panes**: Drag a tab to the side of a document, or press `⌘\`. Three or four fit on a wide screen.
-- **Find anything**: Quick Open (`⌘T`), search inside every file (`⌘⇧F`), hold `⌘` over a file to preview it.
+- **Find anything**: Quick Open (`⌘T`), search inside every file (`⌘⇧F`), hold `⌘` over a file to preview it, or over a link in a PDF to see where it leads.
 - **Pods**: Add a folder from outside a workspace, such as your book library, to search it and link to its files.
 - **Finder previews**: Press space on a Markdown file or an EPUB in Finder. Notes show formatted, with math and diagrams. Books show their cover, title, author and first chapter. Open Preview++ once after installing to turn this on.
 - **Terminal (`⌘J`)**: Your own shell below or beside the document, with `ppp` ready for coding agents.
@@ -139,9 +139,10 @@ Use the [Homebrew commands](#quick-install) above, or build from source:
 ppp                                      # Launch Preview++
 ppp <file> [<file2> ...]                 # Open one or more files in one Solo window
 ppp list [folder]                        # List supported files as JSON
+ppp search <text> [folder] [--ocr]       # Find text in a folder's files as JSON (--ocr reads scans)
 ppp read <file>                          # Read document text as JSON
 ppp ocr <file>                           # Recognize text in a PDF or image as JSON
-ppp annotations <file>                   # List PDF annotations as JSON
+ppp annotations <file>                   # List PDF annotations or book highlights as JSON
 ppp <file>... -g [-t] [-<workspace>]     # Open files as an (optionally temporary) group, standalone or in a workspace
 ppp [<dir>] -w [-t]                      # Open current or given directory as a persistent (-w) or temporary (-w -t) workspace
 ppp --workspace-id <uuid> [--new-window] # Open an existing saved workspace by ID
@@ -151,6 +152,24 @@ ppp -n md [name]                         # Create a new Markdown note here
 ppp --zsh-completion                     # Print the Zsh completion function
 ppp -h | --help                          # Show CLI help
 ```
+
+<details>
+<summary><strong>Search and highlights for scripts and agents</strong></summary>
+
+`ppp search "spaced repetition" ~/Notes` searches the files `ppp list` shows, up to 8 folder levels deep. Give it one file to search only that file. Letter case is ignored, and words match across a line break.
+
+```json
+{"matches":[{"chapter":3,"kind":"epub","path":"/Users/me/Notes/Learning.epub","snippet":"…"}],"needsOCR":{"images":2,"pdfPages":0},"truncated":false,"unreadable":[]}
+```
+
+- A match has a `page` in a PDF, a `chapter` in a book, or a `line` in a text file. They start at 1 and are the numbers in the app's `#page=`, `#chapter=`, and `#line=` links. A `chapter` counts the book's files in reading order, so it can differ from the printed chapter number. For rich text, a `line` is a paragraph. A match in an image has no number.
+- Up to 100 matches are listed. `truncated` is `true` when there are more, so search a smaller folder or a longer phrase.
+- `needsOCR` counts the images and the PDF pages without text that were skipped. Blank pages count too. `--ocr` reads them, which is slower.
+- `unreadable` lists the files and folders that couldn't be searched, with the reason. They are also reported on stderr, and the exit code stays 0.
+
+`ppp annotations <book.epub>` lists the highlights and notes you made in Preview++, each with its `chapter`, `type`, `text`, and `note`. They belong to the place where you opened the book, so a book moved in Finder has an empty list.
+
+</details>
 
 <details>
 <summary><strong>Zsh completion</strong></summary>
