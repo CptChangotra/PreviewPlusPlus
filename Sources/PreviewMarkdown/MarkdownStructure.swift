@@ -2,6 +2,15 @@ import Foundation
 import Markdown
 import Synchronization
 
+/// Inline patterns that the preview and the editor share, so that both draw the same text the same way.
+enum MarkdownInlinePattern {
+    /// A backslash that keeps the next character literal. `[[:punct:]]` would leave out symbols such as `$` and `<`.
+    static let escape = #"\\[!-/:-@\[-`{-~]"#
+    /// `$…$` with no space inside either dollar sign. A backslash and the character after it count as one,
+    /// so `\$` never ends a formula. The scan never backtracks, because no shorter run can end at a dollar sign.
+    static let math = #"\$(?!\s)(?:[^\\$\n]++|\\.)++(?<!\s)\$"#
+}
+
 /// cmark columns count UTF-8 bytes. TextKit, search and undo count UTF-16 code units.
 /// Retain only source coordinates and styles, never a mutable tree shared across actors.
 struct MarkdownStructure: Sendable {
