@@ -232,6 +232,87 @@ final class WorkspacePodSessionTests: XCTestCase {
         XCTAssertEqual(session.tabs.count, count)
     }
 
+    /// A real two-chapter book, so the reader has to load it through the symlink.
+    private func writeEPUB(to file: URL) throws {
+        let source = base.appendingPathComponent("epub-source")
+        let parts = [
+            "META-INF/container.xml": """
+            <container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles>
+            <rootfile full-path="book.opf" media-type="application/oebps-package+xml"/></rootfiles></container>
+            """,
+            "book.opf": """
+            <package xmlns="http://www.idpf.org/2007/opf" version="3.0"><manifest>
+            <item id="a" href="a.xhtml" media-type="application/xhtml+xml"/><item id="b" href="b.xhtml" media-type="application/xhtml+xml"/>
+            </manifest><spine><itemref idref="a"/><itemref idref="b"/></spine></package>
+            """,
+            "a.xhtml": "<html><body><p>One</p></body></html>", "b.xhtml": "<html><body><p>Two</p></body></html>"
+        ]
+        for (path, text) in parts {
+            let part = source.appendingPathComponent(path)
+            try FileManager.default.createDirectory(at: part.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try text.write(to: part, atomically: true, encoding: .utf8)
+        }
+        let zip = Process()
+        zip.executableURL = URL(fileURLWithPath: "/usr/bin/zip")
+        zip.currentDirectoryURL = source
+        zip.arguments = ["-qr", file.path, "."]
+        try zip.run()
+        zip.waitUntilExit()
+        XCTAssertEqual(zip.terminationStatus, 0)
+    }
+
+    func testLinksOpenABookThroughASymlinkButNothingElse() async throws {
+        let vault = base.appendingPathComponent("Vault")
+        let shelf = books.appendingPathComponent("Shelf")
+        for folder in [vault, shelf] { try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true) }
+        try FileManager.default.copyItem(at: book, to: vault.appendingPathComponent("A - B. C.pdf"))
+        try writeEPUB(to: vault.appendingPathComponent("A - B. C.epub"))
+        try "x".write(to: vault.appendingPathComponent("Private.md"), atomically: true, encoding: .utf8)
+        for name in ["A - B. C.pdf", "A - B. C.epub", "Private.md"] {
+            try FileManager.default.createSymbolicLink(atPath: shelf.appendingPathComponent(name).path, withDestinationPath: "../../Vault/" + name)
+        }
+        try FileManager.default.createSymbolicLink(at: shelf.appendingPathComponent("Folder"), withDestinationURL: vault)
+        let beside = shelf.appendingPathComponent("Notes #done.md")
+        try "x".write(to: beside, atomically: true, encoding: .utf8)
+        session.setPodFolder(books)
+
+        for (kind, anchor) in [("pdf", "#page=2"), ("epub", "#chapter=2")] {
+            let shortcut = shelf.appendingPathComponent("A - B. C." + kind)
+            let destination = try XCTUnwrap(session.citationSource(for: shortcut).destination)
+            XCTAssertEqual(destination, "/Books/Shelf/A%20-%20B.%20C." + kind)
+            // The same link from a note beside the book and one in the workspace, then a relative one.
+            for (source, target) in [(beside, destination), (note!, destination), (beside, "A%20-%20B.%20C." + kind)] {
+                session.openFile(source, inNewTab: true)
+                let tab = try XCTUnwrap(session.activeTab)
+                session.openMarkdownLink(.init(target: target + anchor, isWikilink: false, openInNewTab: true), from: tab)
+                let opened = try XCTUnwrap(session.activeTab)
+                // The tab keeps the symlink's path, so copying from it still gives the link.
+                XCTAssertEqual(opened.filePath, shortcut.path, target)
+                XCTAssertEqual(session.citationSource(for: opened.fileURL).destination, destination)
+                if kind == "epub" {
+                    session.loadDocumentIfNeeded(for: opened.id)
+                    for _ in 0..<250 where session.epubDocuments[opened.id] == nil { try await Task.sleep(for: .milliseconds(20)) }
+                    XCTAssertEqual(session.epubDocuments[opened.id]?.chapters.count, 2)
+                    XCTAssertEqual(session.epubChapterIndices[opened.id], 1)
+                } else {
+                    XCTAssertEqual(opened.pdfPageIndex, 1)
+                }
+
+                let count = session.tabs.count
+                for blocked in ["/Books/Shelf/Private.md", "/Books/Shelf/Folder/Private.md", "/Books/Shelf/Folder/A%20-%20B.%20C." + kind,
+                                "/Books/../Vault/A%20-%20B.%20C." + kind, "../../Vault/A%20-%20B.%20C." + kind, "Private.md"] {
+                    session.openMarkdownLink(.init(target: blocked, isWikilink: false, openInNewTab: true), from: tab)
+                    XCTAssertEqual(session.tabs.count, count, blocked)
+                    XCTAssertEqual(session.activeTab?.id, opened.id, blocked)
+                }
+                session.openMarkdownLink(.init(target: "/Books/Gone.pdf", isWikilink: false, openInNewTab: true), from: tab)
+                XCTAssertEqual(session.statusMessage, "No file named “/Books/Gone.pdf” was found.")
+                session.closeTab(opened.id)
+            }
+            XCTAssertNotNil(try? FileManager.default.destinationOfSymbolicLink(atPath: shortcut.path))
+        }
+    }
+
     func testASymlinkOutOfAPodKeepsItsRowAndOpensWhereItIs() throws {
         let elsewhere = base.appendingPathComponent("Elsewhere")
         try FileManager.default.createDirectory(at: elsewhere, withIntermediateDirectories: true)
@@ -265,7 +346,7 @@ final class WorkspacePodSessionTests: XCTestCase {
         let pasteboard = NSPasteboard(name: .init("PodSession-\(UUID().uuidString)"))
         defer { pasteboard.releaseGlobally() }
         session.copyMarkdown("x", from: shortcut, to: pasteboard)
-        XCTAssertEqual(session.statusMessage, "Copied without a link. This is a shortcut to a file outside the Pod.")
+        XCTAssertEqual(session.statusMessage, "Copied without a link. This workspace can’t link to the file.")
         session.copyMarkdown("x", from: book, to: pasteboard)
         XCTAssertEqual(session.statusMessage, "Copied as Markdown")
 

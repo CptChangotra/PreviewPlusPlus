@@ -17,12 +17,17 @@ final class WorkspacePodTests: XCTestCase {
                        base.appendingPathComponent("Books 2")] {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         }
-        for path in ["Books/Fiction/Dune #1 é.pdf", "Books/run.command", "Books 2/Other.pdf", "Private.pdf"] {
+        for path in ["Books/Fiction/Dune #1 é.pdf", "Books/run.command", "Books 2/Other.pdf", "Private.pdf", "Private.md"] {
             try Data("x".utf8).write(to: base.appendingPathComponent(path))
         }
         try FileManager.default.createSymbolicLink(
             at: books.appendingPathComponent("Alias.pdf"), withDestinationURL: base.appendingPathComponent("Private.pdf")
         )
+        for (link, target) in [("Alias.md", "Private.md"), ("Renamed.pdf", "Private.md"), ("Shelf", "Books 2")] {
+            try FileManager.default.createSymbolicLink(
+                at: books.appendingPathComponent(link), withDestinationURL: base.appendingPathComponent(target)
+            )
+        }
         pod = WorkspacePod(workspaceID: UUID(), name: "Books", folderPath: books.path)
     }
 
@@ -36,14 +41,21 @@ final class WorkspacePodTests: XCTestCase {
         for path in ["Books/Fiction/Dune #1 é.pdf", "books/Fiction/Dune #1 e\u{301}.pdf", "Books/Folder.epub"] {
             XCTAssertNotNil(WorkspacePod.file(at: path, in: [pod]), path)
         }
+        // A symlink to a book opens as the file in the Pod. Nothing else leads out.
+        let alias = books.appendingPathComponent("Alias.pdf")
+        try FileManager.default.createSymbolicLink(
+            at: books.appendingPathComponent("Broken.pdf"), withDestinationURL: base.appendingPathComponent("Gone.pdf")
+        )
+        XCTAssertEqual(pod.path(for: alias), "Books/Alias.pdf")
+        XCTAssertEqual(WorkspacePod.file(at: "Books/Alias.pdf", in: [pod])?.path, alias.path)
         for path in [
             "Books", "Books/", "Books/Fiction", "Books/Missing.pdf", "Books/Dune #1 é.pdf", "Books/run.command",
-            "Books/Alias.pdf", "Books/../Private.pdf", "Books/../Books 2/Other.pdf", "Books 2/Other.pdf",
+            "Books/Alias.md", "Books/Renamed.pdf", "Books/Broken.pdf", "Books/Shelf/Other.pdf", "Books/../Private.pdf", "Books/../Books 2/Other.pdf", "Books 2/Other.pdf",
             "Films/Fiction/Dune #1 é.pdf", ""
         ] {
             XCTAssertNil(WorkspacePod.file(at: path, in: [pod]), path)
         }
-        for outside in ["Books 2/Other.pdf", "Private.pdf", "Books/Alias.pdf"] {
+        for outside in ["Books 2/Other.pdf", "Private.pdf", "Books/Alias.md", "Books/Renamed.pdf", "Books/Shelf/Other.pdf"] {
             XCTAssertNil(pod.path(for: base.appendingPathComponent(outside)), outside)
         }
     }
@@ -76,7 +88,7 @@ final class WorkspacePodTests: XCTestCase {
         resolver.pods = [pod]
         XCTAssertEqual(resolve(target)?.lastPathComponent.precomposedStringWithCanonicalMapping, "Dune #1 é.pdf")
         XCTAssertEqual(resolver.relativePath(for: books.appendingPathComponent("Fiction/Dune #1 é.pdf")), "Books/Fiction/Dune #1 é.pdf")
-        for blocked in ["/Books/../Private.pdf", "/Books/%2E%2E/Private.pdf", "/Books/Alias.pdf", "../Books/Fiction/Dune%20%231%20%C3%A9.pdf",
+        for blocked in ["/Books/../Private.pdf", "/Books/%2E%2E/Private.pdf", "/Books/Alias.md", "/Books/Shelf/Other.pdf", "../Books/Fiction/Dune%20%231%20%C3%A9.pdf",
                         books.appendingPathComponent("Fiction/Dune #1 é.pdf").absoluteString] {
             XCTAssertNil(resolve(blocked), blocked)
         }

@@ -120,9 +120,7 @@ extension WorkspaceSessionController {
         pasteboard.clearContents()
         if pasteboard.setString(markdown, forType: .string) {
             if let file, citationSource(for: file).destination == nil {
-                let isShortcut = pod(listing: file) != nil && pod(containing: file) == nil
-                showStatus("Copied without a link. " + (isShortcut
-                    ? "This is a shortcut to a file outside the Pod." : "This workspace can’t link to the file."), duration: 6)
+                showStatus("Copied without a link. This workspace can’t link to the file.", duration: 6)
             } else {
                 showStatus("Copied as Markdown")
             }

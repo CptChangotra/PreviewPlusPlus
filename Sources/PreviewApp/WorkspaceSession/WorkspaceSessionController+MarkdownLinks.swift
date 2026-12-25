@@ -182,7 +182,13 @@ extension WorkspaceSessionController {
             let ownPodFile = pod.flatMap { decoded.hasPrefix("/") ? WorkspacePod.file(at: String(decoded.dropFirst()), in: [$0]) : nil }
             let candidate = ownPodFile
                 ?? URL(fileURLWithPath: decoded, relativeTo: sourceTab.fileURL.deletingLastPathComponent()).standardizedFileURL
-            if let pod, !pod.contains(candidate) {
+            if let pod, pod.path(for: candidate) == nil {
+                let prefix = "/\(pod.name)/"
+                if decoded.hasPrefix(prefix),
+                   !FileManager.default.fileExists(atPath: pod.folderURL.appendingPathComponent(String(decoded.dropFirst(prefix.count))).path) {
+                    showStatus("No file named “\(decoded)” was found.")
+                    return
+                }
                 showStatus("Files in the Pod “\(pod.name)” can only link to other files in it.")
                 return
             }
@@ -294,9 +300,13 @@ extension WorkspaceSessionController {
             return
         }
 
+        // A book that a Pod shows through a symlink opens from there, so copying from it still gives a link.
+        let isPodSymlink = coordinator.pod(containing: targetURL) == nil && coordinator.pod(listing: targetURL) != nil
+        let fileToOpen = isPodSymlink ? targetURL : canonical
+
         if openInNewTab {
             if panes.count > 1 {
-                openFile(canonical, inNewTab: true, allowOutsideWorkspacePrompt: false)
+                openFile(fileToOpen, inNewTab: true, allowOutsideWorkspacePrompt: false)
                 if let headingAnchor, let opened = activeTab,
                    WorkspaceScopeGate.resolveCanonicalURL(opened.fileURL).path == canonical.path {
                     revealLinkAnchor(for: opened.id, anchor: headingAnchor)
@@ -307,7 +317,7 @@ extension WorkspaceSessionController {
                     revealLinkAnchor(for: existing.id, anchor: headingAnchor)
                 }
             } else {
-                openFile(canonical, inNewTab: true, allowOutsideWorkspacePrompt: false)
+                openFile(fileToOpen, inNewTab: true, allowOutsideWorkspacePrompt: false)
                 if let headingAnchor,
                    let opened = tabs.first(where: { WorkspaceScopeGate.resolveCanonicalURL($0.fileURL).path == canonical.path }) {
                     revealLinkAnchor(for: opened.id, anchor: headingAnchor)
@@ -380,7 +390,7 @@ extension WorkspaceSessionController {
 
         let shouldOpenInNewTab = panes.count <= 1
         openFile(
-            canonical,
+            fileToOpen,
             inNewTab: shouldOpenInNewTab,
             allowOutsideWorkspacePrompt: false,
             targetPaneID: shouldOpenInNewTab ? nil : sourceTab.id

@@ -28,11 +28,25 @@ public struct WorkspacePod: Identifiable, Hashable, Sendable {
         contains(file) || contains(file.deletingLastPathComponent())
     }
 
+    /// True for a PDF or EPUB in the Pod's folder that is a symlink to one elsewhere. Links may open it, because the
+    /// sidebar already does. Symlinks to notes and folders stay blocked, since they would open up more than one file.
+    private func hasBookSymlink(at file: URL) -> Bool {
+        let kind = DocumentKind.detect(for: file)
+        return (kind == .pdf || kind == .epub) && !contains(file) && lists(file)
+            && DocumentKind.detect(for: WorkspaceScopeGate.resolveCanonicalURL(file)) == kind
+    }
+
     /// `Books/Fiction/Dune.epub`, or nil for a file outside the Pod.
     public func path(for file: URL) -> String? {
-        guard contains(file) else { return nil }
         let base = WorkspaceScopeGate.resolveCanonicalURL(folderURL).pathComponents
-        let full = WorkspaceScopeGate.resolveCanonicalURL(file).pathComponents
+        let full: [String]
+        if contains(file) {
+            full = WorkspaceScopeGate.resolveCanonicalURL(file).pathComponents
+        } else if hasBookSymlink(at: file) {
+            full = WorkspaceScopeGate.resolveCanonicalURL(file.deletingLastPathComponent()).pathComponents + [file.lastPathComponent]
+        } else {
+            return nil
+        }
         return ([name] + full.dropFirst(base.count)).joined(separator: "/")
     }
 
@@ -40,7 +54,9 @@ public struct WorkspacePod: Identifiable, Hashable, Sendable {
     public static func file(at path: String, in pods: [WorkspacePod]) -> URL? {
         let parts = path.split(separator: "/", maxSplits: 1)
         guard parts.count == 2, let pod = pods.first(where: { key($0.name) == key(String(parts[0])) }) else { return nil }
-        let file = WorkspaceScopeGate.resolveCanonicalURL(pod.folderURL.appendingPathComponent(String(parts[1])))
+        let shown = pod.folderURL.appendingPathComponent(String(parts[1])).standardizedFileURL
+        if pod.hasBookSymlink(at: shown), FileManager.default.fileExists(atPath: shown.path) { return shown }
+        let file = WorkspaceScopeGate.resolveCanonicalURL(shown)
         let kind = DocumentKind.detect(for: file)
         guard kind != .unsupported, kind != .graph, pod.contains(file),
               FileManager.default.fileExists(atPath: file.path) else { return nil }
