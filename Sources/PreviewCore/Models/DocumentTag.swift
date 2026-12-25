@@ -28,4 +28,16 @@ public enum DocumentTag: String, CaseIterable, Codable, Sendable, Identifiable {
         case .done: "checkmark.circle.fill"
         }
     }
+
+    /// Tagging a file adds ` #todo` to its name. Returns the name without it.
+    static func removingSuffix(fromFileName name: String) -> String {
+        let ext = (name as NSString).pathExtension
+        let stem = (name as NSString).deletingPathExtension
+        for tag in allCases where tag != .none {
+            let suffix = " #" + tag.rawValue
+            guard stem.hasSuffix(suffix), stem.count > suffix.count else { continue }
+            return stem.dropLast(suffix.count) + (ext.isEmpty ? "" : "." + ext)
+        }
+        return name
+    }
 }

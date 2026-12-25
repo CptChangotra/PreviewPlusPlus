@@ -48,6 +48,16 @@ public struct IndexedFileEntry: Codable, Equatable, Sendable {
     public let headings: [MarkdownHeadingInfo]
     public let tags: [MarkdownParsedTag]
 
+    /// The same file at another path. Its links and headings are kept.
+    func moved(to path: String, relativePath: String) -> IndexedFileEntry {
+        let url = URL(fileURLWithPath: path)
+        return IndexedFileEntry(
+            path: path, relativePath: relativePath, fileName: url.lastPathComponent,
+            stem: url.deletingPathExtension().lastPathComponent, kind: DocumentKind.detect(for: url), mtime: mtime,
+            outgoingLinks: outgoingLinks, embeddedImageDestinations: embeddedImageDestinations, headings: headings, tags: tags
+        )
+    }
+
     /// Every use of `tag` in this file. Case is ignored, and `#project` also finds `#project/app`.
     public func mentions(ofTag tag: String) -> [BacklinkMention] {
         Self.mentions(ofTag: tag, in: tags, path: path, relativePath: relativePath)
@@ -78,14 +88,25 @@ public struct WorkspaceLinkResolverSnapshot: Sendable {
 
     private let entriesByFilename: [String: [IndexedFileEntry]]
     private let entriesByExtensionlessTarget: [String: [IndexedFileEntry]]
+    private let entriesByUntaggedFilename: [String: [IndexedFileEntry]]
+    private let entriesByUntaggedStem: [String: [IndexedFileEntry]]
     private let entriesByFoldedPath: [String: IndexedFileEntry]
+    /// Files are looked up as if these moves had not happened. Empty except while links are updated.
+    private let undoneMoves: WorkspaceMoveHistory
 
     public init(rootURL: URL, entriesByPath: [String: IndexedFileEntry]) {
+        self.init(rootURL: rootURL, entriesByPath: entriesByPath, undoneMoves: WorkspaceMoveHistory())
+    }
+
+    private init(rootURL: URL, entriesByPath: [String: IndexedFileEntry], undoneMoves: WorkspaceMoveHistory) {
+        self.undoneMoves = undoneMoves
         self.rootURL = WorkspaceScopeGate.resolveCanonicalURL(rootURL)
         self.entriesByPath = entriesByPath
 
         var filenames: [String: [IndexedFileEntry]] = [:]
         var extensionlessTargets: [String: [IndexedFileEntry]] = [:]
+        var untaggedFilenames: [String: [IndexedFileEntry]] = [:]
+        var untaggedStems: [String: [IndexedFileEntry]] = [:]
         var foldedPaths: [String: IndexedFileEntry] = [:]
         for entry in entriesByPath.values {
             let pathKey = Self.lookupKey(entry.path)
@@ -96,14 +117,60 @@ public struct WorkspaceLinkResolverSnapshot: Sendable {
             filenames[filenameKey, default: []].append(entry)
             let extensionlessKey = entry.kind == .markdown ? Self.lookupKey(entry.stem) : filenameKey
             extensionlessTargets[extensionlessKey, default: []].append(entry)
+
+            let untagged = DocumentTag.removingSuffix(fromFileName: entry.fileName)
+            guard untagged != entry.fileName else { continue }
+            untaggedFilenames[Self.lookupKey(untagged), default: []].append(entry)
+            if entry.kind == .markdown {
+                untaggedStems[Self.lookupKey((untagged as NSString).deletingPathExtension), default: []].append(entry)
+            }
         }
         entriesByFilename = filenames
         entriesByExtensionlessTarget = extensionlessTargets
+        entriesByUntaggedFilename = untaggedFilenames
+        entriesByUntaggedStem = untaggedStems
         entriesByFoldedPath = foldedPaths
     }
 
     private static func lookupKey(_ value: String) -> String {
         value.precomposedStringWithCanonicalMapping.lowercased()
+    }
+
+    /// The workspace as it was before `history`, for finding what a link used to open.
+    func undoing(_ history: WorkspaceMoveHistory) -> WorkspaceLinkResolverSnapshot {
+        var entries: [String: IndexedFileEntry] = [:]
+        for (path, entry) in entriesByPath {
+            let original = history.original(path)
+            entries[original] = original == path ? entry : entry.moved(to: original, relativePath: Self.relativePath(original, in: rootURL))
+        }
+        return WorkspaceLinkResolverSnapshot(rootURL: rootURL, entriesByPath: entries, undoneMoves: history)
+    }
+
+    /// Whether another file could be meant by a link that gives only this file's name.
+    func sharesName(_ entry: IndexedFileEntry) -> Bool {
+        let name = DocumentTag.removingSuffix(fromFileName: entry.fileName)
+        let short = entry.kind == .markdown ? (name as NSString).deletingPathExtension : name
+        return [entry.fileName, name].contains { matches($0, hasExtension: true).count > 1 }
+            || [entry.stem, short].contains { matches($0, hasExtension: false).count > 1 }
+    }
+
+    /// An exact name wins. Otherwise `[[Note]]` also finds `Note #todo.md`, because tagging renames the file.
+    private func matches(_ name: String, hasExtension: Bool) -> [IndexedFileEntry] {
+        let key = Self.lookupKey(name)
+        if let exact = hasExtension ? entriesByFilename[key] : entriesByExtensionlessTarget[key] { return exact }
+        return (hasExtension ? entriesByUntaggedFilename[key] : entriesByUntaggedStem[key]) ?? []
+    }
+
+    private func fileExists(_ path: String) -> Bool {
+        guard !undoneMoves.isEmpty else { return FileManager.default.fileExists(atPath: path) }
+        let current = undoneMoves.current(path)
+        if current == path, undoneMoves.original(path) != path { return false }
+        return FileManager.default.fileExists(atPath: current)
+    }
+
+    static func relativePath(_ path: String, in root: URL) -> String {
+        let prefix = root.path.hasSuffix("/") ? root.path : root.path + "/"
+        return path.hasPrefix(prefix) ? String(path.dropFirst(prefix.count)) : (path as NSString).lastPathComponent
     }
 
     public func relativePath(for fileURL: URL) -> String {
@@ -152,11 +219,9 @@ public struct WorkspaceLinkResolverSnapshot: Sendable {
             return .resolved(url: exact, headingAnchor: heading, isAmbiguous: false, ambiguousCandidates: [])
         }
 
-        let targetKey = Self.lookupKey(normalizedQuery)
         let hasExtension = !(normalizedQuery as NSString).pathExtension.isEmpty
-        let candidatesByName = hasExtension ? entriesByFilename[targetKey] : entriesByExtensionlessTarget[targetKey]
         // A cached target may have been replaced by a symlink since the previous scan.
-        let matches = (candidatesByName ?? []).filter {
+        let matches = matches(normalizedQuery, hasExtension: hasExtension).filter {
             WorkspaceScopeGate.isInsideWorkspace(fileURL: URL(fileURLWithPath: $0.path), workspaceRootURL: rootURL)
         }
 
@@ -191,7 +256,7 @@ public struct WorkspaceLinkResolverSnapshot: Sendable {
             let sourceDir = WorkspaceScopeGate.resolveCanonicalURL(sourceURL.deletingLastPathComponent())
             let candidate = WorkspaceScopeGate.resolveCanonicalURL(URL(fileURLWithPath: decoded, relativeTo: sourceDir))
             guard WorkspaceScopeGate.isInsideWorkspace(fileURL: candidate, workspaceRootURL: rootURL),
-                  FileManager.default.fileExists(atPath: candidate.path) else {
+                  fileExists(candidate.path) else {
                 return caseInsensitiveMatch(at: candidate)
             }
             return candidate
@@ -200,7 +265,7 @@ public struct WorkspaceLinkResolverSnapshot: Sendable {
         switch resolveLink(rawTarget: decoded, isWikilink: true, from: sourceURL) {
         case .resolved(let url, _, _, _):
             guard WorkspaceScopeGate.isInsideWorkspace(fileURL: url, workspaceRootURL: rootURL),
-                  FileManager.default.fileExists(atPath: url.path) else { return nil }
+                  fileExists(url.path) else { return nil }
             return url
         case .unresolved:
             return nil
@@ -216,7 +281,7 @@ public struct WorkspaceLinkResolverSnapshot: Sendable {
             for candidateQuery in queries {
                 let direct = WorkspaceScopeGate.resolveCanonicalURL(base.appendingPathComponent(candidateQuery))
                 guard WorkspaceScopeGate.isInsideWorkspace(fileURL: direct, workspaceRootURL: rootURL) else { continue }
-                if FileManager.default.fileExists(atPath: direct.path) {
+                if fileExists(direct.path) {
                     return direct
                 }
                 if let ci = caseInsensitiveMatch(at: direct) {
@@ -230,7 +295,7 @@ public struct WorkspaceLinkResolverSnapshot: Sendable {
     private func caseInsensitiveMatch(at candidate: URL) -> URL? {
         let normalizedTarget = Self.lookupKey(candidate.path)
         if let entry = entriesByFoldedPath[normalizedTarget],
-           FileManager.default.fileExists(atPath: entry.path),
+           fileExists(entry.path),
            WorkspaceScopeGate.isInsideWorkspace(fileURL: URL(fileURLWithPath: entry.path), workspaceRootURL: rootURL) {
             return URL(fileURLWithPath: entry.path)
         }

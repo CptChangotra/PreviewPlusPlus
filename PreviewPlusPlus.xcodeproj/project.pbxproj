@@ -91,6 +91,7 @@
 		AB4EEB50CF1DAD07F9DA1BC7 /* AppCoordinator+Settings.swift in Sources */ = {isa = PBXBuildFile; fileRef = 689360C6A8230F94207C0208 /* AppCoordinator+Settings.swift */; };
 		02A226F837A24A2AAFEB155B /* AppCoordinator+SaveFailures.swift in Sources */ = {isa = PBXBuildFile; fileRef = FA7ADCEF4EE743B8B512F22E /* AppCoordinator+SaveFailures.swift */; };
 		713F3AEDAD9F0348AE3B6C73 /* AppCoordinator+Windows.swift in Sources */ = {isa = PBXBuildFile; fileRef = C4423F0116E56FAD8D9079FE /* AppCoordinator+Windows.swift */; };
+		A7C1E05B9D3F4268B1E07A11 /* AppCoordinator+LinkUpdates.swift in Sources */ = {isa = PBXBuildFile; fileRef = A7C1E05B9D3F4268B1E07A12 /* AppCoordinator+LinkUpdates.swift */; };
 		DEAC294441847A36C2B4EDDC /* AppCoordinator+Workspaces.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB42D40BD679EF56C057FCF9 /* AppCoordinator+Workspaces.swift */; };
 		15CD325E68625389BD9D07A6 /* WorkspaceWindow.swift in Sources */ = {isa = PBXBuildFile; fileRef = D5271C0D8F007E2DAEE1157B /* WorkspaceWindow.swift */; };
 		4440B6457B3E8BB10C808174 /* NotesAndHighlightsSpaceView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5FBDBAD1C1F6C6B1CF9EDB5E /* NotesAndHighlightsSpaceView.swift */; };
@@ -226,6 +227,7 @@
 		689360C6A8230F94207C0208 /* AppCoordinator+Settings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AppCoordinator+Settings.swift"; sourceTree = "<group>"; };
 		FA7ADCEF4EE743B8B512F22E /* AppCoordinator+SaveFailures.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AppCoordinator+SaveFailures.swift"; sourceTree = "<group>"; };
 		C4423F0116E56FAD8D9079FE /* AppCoordinator+Windows.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AppCoordinator+Windows.swift"; sourceTree = "<group>"; };
+		A7C1E05B9D3F4268B1E07A12 /* AppCoordinator+LinkUpdates.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AppCoordinator+LinkUpdates.swift"; sourceTree = "<group>"; };
 		BB42D40BD679EF56C057FCF9 /* AppCoordinator+Workspaces.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AppCoordinator+Workspaces.swift"; sourceTree = "<group>"; };
 		D5271C0D8F007E2DAEE1157B /* WorkspaceWindow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "WorkspaceWindow.swift"; sourceTree = "<group>"; };
 		5FBDBAD1C1F6C6B1CF9EDB5E /* NotesAndHighlightsSpaceView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "NotesAndHighlightsSpaceView.swift"; sourceTree = "<group>"; };
@@ -426,6 +428,7 @@
 				689360C6A8230F94207C0208 /* AppCoordinator+Settings.swift */,
 				FA7ADCEF4EE743B8B512F22E /* AppCoordinator+SaveFailures.swift */,
 				C4423F0116E56FAD8D9079FE /* AppCoordinator+Windows.swift */,
+				A7C1E05B9D3F4268B1E07A12 /* AppCoordinator+LinkUpdates.swift */,
 				BB42D40BD679EF56C057FCF9 /* AppCoordinator+Workspaces.swift */,
 				D5271C0D8F007E2DAEE1157B /* WorkspaceWindow.swift */,
 			);
@@ -672,6 +675,7 @@
 				AB4EEB50CF1DAD07F9DA1BC7 /* AppCoordinator+Settings.swift in Sources */,
 				02A226F837A24A2AAFEB155B /* AppCoordinator+SaveFailures.swift in Sources */,
 				713F3AEDAD9F0348AE3B6C73 /* AppCoordinator+Windows.swift in Sources */,
+				A7C1E05B9D3F4268B1E07A11 /* AppCoordinator+LinkUpdates.swift in Sources */,
 				DEAC294441847A36C2B4EDDC /* AppCoordinator+Workspaces.swift in Sources */,
 				15CD325E68625389BD9D07A6 /* WorkspaceWindow.swift in Sources */,
 				4440B6457B3E8BB10C808174 /* NotesAndHighlightsSpaceView.swift in Sources */,

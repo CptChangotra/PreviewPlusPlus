@@ -60,6 +60,7 @@ extension AppCoordinator {
                 importedIntoCurrentWorkspace: session.workspace.id == workspaceID
             )
         }
+        updateLinks(afterMoving: source, to: destination)
         return destination
     }
 
@@ -105,6 +106,7 @@ extension AppCoordinator {
                 session.didMoveWorkspaceFile(from: stdSource, to: destination, sourceVersion: sourceVersion)
             }
         }
+        updateLinks(afterMoving: stdSource, to: destination)
         return destination
     }
 

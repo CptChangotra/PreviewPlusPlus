@@ -38,6 +38,10 @@ public final class AppCoordinator {
     var openWindowsBySessionID: [UUID: WeakWindowBox] = [:]
     // Sessions own their active index. Share it across windows without retaining closed workspaces.
     private let linkIndicesByRootPath = NSMapTable<NSString, WorkspaceLinkIndex>.strongToWeakObjects()
+    /// Renames whose links are still being updated. See `AppCoordinator+LinkUpdates.swift`.
+    @ObservationIgnored var pendingMoves = WorkspaceMoveHistory()
+    @ObservationIgnored var pendingMoveIndices: [WorkspaceLinkIndex] = []
+    @ObservationIgnored var linkUpdateTask: Task<Void, Never>?
     weak var aboutWindow: NSWindow?
     @ObservationIgnored var shortcutGuideWindow: NSPanel?
     /// The Picture in Picture window that has the keyboard, if one does.
