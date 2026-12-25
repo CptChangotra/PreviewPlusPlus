@@ -295,7 +295,7 @@ extension WorkspaceSessionController {
 
         if activeGroup?.isIndependent != true,
            let root = workspace.rootURL,
-           isURLInsideWorkspaceFolder(file, rootURL: root) {
+           isURLInsideWorkspaceFolder(file, rootURL: root) || pod(containing: file) != nil {
             openFile(
                 file,
                 inNewTab: targetPaneID == nil,

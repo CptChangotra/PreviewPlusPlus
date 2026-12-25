@@ -276,13 +276,14 @@ extension WorkspaceSessionController {
             let (podNodes, unavailable) = Self.podNodes(
                 pods, fileSystem: fileSystem, tagMap: tagMap, filterTag: filterTag
             )
+            let podFiles = pods.isEmpty ? [] : fileSystem.searchWorkspaceFiles(query: "", in: nil, pods: pods, limit: .max)
             // A file added on its own before its folder became a Pod is listed once, in the Pod.
             let external = externalPaths.filter { path in
                 !pods.contains { $0.contains(URL(fileURLWithPath: path)) }
             }
             return TreeScan(nodes: Self.appendExternalNodes(
                 to: tree, externalFilePaths: external, tagMap: tagMap, filterTag: filterTag
-            ) + podNodes, names: names, unavailablePodPaths: unavailable)
+            ) + podNodes, names: names, unavailablePodPaths: unavailable, podFiles: podFiles)
         }
 
         guard coordinator.usesPersistentAppServices else {
@@ -305,6 +306,7 @@ extension WorkspaceSessionController {
         var nodes: [FileTreeNode] = []
         var names: [String] = []
         var unavailablePodPaths: Set<String> = []
+        var podFiles: [WorkspaceSearchResult] = []
     }
 
     private func applyTreeScan(_ result: TreeScan) {
@@ -327,6 +329,7 @@ extension WorkspaceSessionController {
         }
         if workspaceFileNames != result.names { workspaceFileNames = result.names }
         if unavailablePodPaths != result.unavailablePodPaths { unavailablePodPaths = result.unavailablePodPaths }
+        podFiles = result.podFiles
         if fileTree != result.nodes { fileTree = result.nodes }
     }
 

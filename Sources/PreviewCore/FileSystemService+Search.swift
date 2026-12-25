@@ -30,6 +30,7 @@ extension FileSystemService {
         in rootURL: URL?,
         additionalURLs: [URL] = [],
         pods: [WorkspacePod] = [],
+        indexedFiles: [WorkspaceSearchResult] = [],
         kinds: Set<DocumentKind> = Set(DocumentKind.searchableKinds),
         limit: Int = 24
     ) -> [WorkspaceSearchResult] {
@@ -49,6 +50,9 @@ extension FileSystemService {
         }
         if let rootURL { addFiles(in: rootURL, labeled: "") }
         for pod in pods { addFiles(in: pod.folderURL, labeled: pod.name + "/") }
+        for file in indexedFiles where kinds.contains(file.kind) && seenPaths.insert(file.url.standardizedFileURL.path).inserted {
+            candidates.append(file)
+        }
 
         for url in additionalURLs {
             let standardized = url.standardizedFileURL

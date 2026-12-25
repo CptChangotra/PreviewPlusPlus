@@ -162,6 +162,11 @@ extension WorkspaceSessionController {
         }
 
         guard isTabInsideWorkspace(sourceTab), let resolver = activeLinkResolver else {
+            let pod = pod(containing: sourceTab.fileURL)
+            if click.isWikilink, pod != nil {
+                showStatus("Wikilinks don’t work in files from a Pod.")
+                return
+            }
             if click.isWikilink {
                 let key = WorkspaceScopeGate.resolveCanonicalURL(sourceTab.fileURL).path
                 if !shownWikilinkNoticePaths.contains(key) {
@@ -174,6 +179,10 @@ extension WorkspaceSessionController {
             }
             let (decoded, anchor) = WorkspaceLinkParser.splitMarkdownDestination(trimmed)
             let candidate = URL(fileURLWithPath: decoded, relativeTo: sourceTab.fileURL.deletingLastPathComponent()).standardizedFileURL
+            if let pod, !pod.contains(candidate) {
+                showStatus("Files in the Pod “\(pod.name)” can only link to other files in it.")
+                return
+            }
             if FileManager.default.fileExists(atPath: candidate.path), DocumentKind.detect(for: candidate) != .unsupported {
                 navigateFromMarkdownLink(to: candidate, headingAnchor: anchor, openInNewTab: click.openInNewTab, from: sourceTab)
             } else {

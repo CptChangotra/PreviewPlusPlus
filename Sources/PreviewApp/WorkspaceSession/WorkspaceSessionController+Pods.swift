@@ -108,7 +108,12 @@ extension WorkspaceSessionController {
             guard workspace.id == pod.workspaceID else { return }
         }
         setFolderExpanded(true, at: pod.folderURL)
-        revealInSidebar(pod.folderURL)
+        // A new Pod has no row to scroll to until the tree has loaded.
+        let refresh = fileTreeRefreshTask
+        Task {
+            await refresh?.value
+            if self.pod(atFolder: pod.folderURL) != nil { revealInSidebar(pod.folderURL) }
+        }
     }
 
     // MARK: - Sidebar

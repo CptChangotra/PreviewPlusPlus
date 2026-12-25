@@ -67,6 +67,17 @@ extension WorkspaceSessionController {
             showStatus("This file type cannot be added to the workspace.")
             return
         }
+        // A Pod's files stay where they are. Dropping one opens it, adds it to the group, or copies it.
+        if kind != .pdf, coordinator.pods(in: workspace.id).contains(where: { $0.contains(file) }) {
+            if openInTab || targetPaneID != nil {
+                openFile(file, inNewTab: targetPaneID == nil, allowOutsideWorkspacePrompt: false, targetPaneID: targetPaneID)
+            } else if activeGroup != nil {
+                addFileToActiveGroup(file)
+            } else {
+                Task { await receiveDirectoryDrop(file, into: folder) }
+            }
+            return
+        }
         if kind == .unsupported || kind == .rtf {
             let shouldOpen = kind == .rtf && (openInTab || targetPaneID != nil)
             func openDroppedDocument(_ url: URL) {

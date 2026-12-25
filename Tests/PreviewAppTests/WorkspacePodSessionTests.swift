@@ -111,6 +111,57 @@ final class WorkspacePodSessionTests: XCTestCase {
         XCTAssertEqual(coordinator.workspaces.first { $0.id == workspace.id }?.rootPath, root.path)
     }
 
+    func testFilesInAPodCanOnlyLinkInsideIt() throws {
+        let inside = books.appendingPathComponent("Fiction/Index.md")
+        try "x".write(to: inside, atomically: true, encoding: .utf8)
+        let secret = base.appendingPathComponent("Secret.md")
+        try "x".write(to: secret, atomically: true, encoding: .utf8)
+        try FileManager.default.createSymbolicLink(at: books.appendingPathComponent("Alias.md"), withDestinationURL: secret)
+        session.setPodFolder(books)
+        session.openFile(inside, inNewTab: true)
+        let tab = try XCTUnwrap(session.activeTab)
+        for blocked in ["../../Secret.md", secret.path, "../Alias.md", "../../Notes/Note.md", note.path, "/Books/../Notes/Note.md"] {
+            session.openMarkdownLink(.init(target: blocked, isWikilink: false, openInNewTab: true), from: tab)
+            XCTAssertEqual(session.tabs.count, 1, blocked)
+        }
+        session.openMarkdownLink(.init(target: "Note", isWikilink: true, openInNewTab: true), from: tab)
+        XCTAssertEqual(session.tabs.count, 1)
+        session.openMarkdownLink(.init(target: "Dune.pdf", isWikilink: false, openInNewTab: true), from: tab)
+        XCTAssertEqual(session.activeTab?.fileURL.resolvingSymlinksInPath(), book)
+    }
+
+    func testDroppingAPodFileNeverMovesIt() async throws {
+        session.setPodFolder(books)
+        for name in ["Page.md", "Page.txt", "Page.rtf", "Page.png", "Page.zip"] {
+            let file = books.appendingPathComponent(name)
+            try Data("{\\rtf1 x}".utf8).write(to: file)
+            session.receiveDroppedFile(file, openInTab: true)
+            session.receiveDroppedFile(file)
+            try await Task.sleep(for: .milliseconds(200))
+            XCTAssertTrue(FileManager.default.fileExists(atPath: file.path), name)
+        }
+        session.receiveDroppedFile(book, openInTab: true)
+        XCTAssertEqual(session.activeTab?.fileURL.resolvingSymlinksInPath(), book)
+        XCTAssertEqual(session.activeTab?.isForeignFile, false)
+
+        session.switchToGroup(coordinator.createGroup(name: "Reading", workspaceID: workspace.id, color: .ocean))
+        let file = books.appendingPathComponent("Page.md")
+        session.receiveDroppedFile(file)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: file.path))
+    }
+
+    func testRenamingAPodFolderInAnotherWorkspaceUpdatesThePod() throws {
+        session.setPodFolder(books)
+        XCTAssertTrue(session.searchCurrentWorkspaceFiles(query: "dune").contains { $0.relativePath == "Books/Fiction/Dune.pdf" })
+        let revision = session.markdownAssetRevision
+        let renamed = try coordinator.renameWorkspaceItem(books, to: "Shelf")
+        XCTAssertEqual(session.pods.map(\.name), ["Books"])
+        XCTAssertEqual(session.pods.map(\.folderURL.path), [renamed.path])
+        XCTAssertGreaterThan(session.markdownAssetRevision, revision)
+        XCTAssertEqual(try followLink().0, renamed.appendingPathComponent("Fiction/Dune.pdf"))
+        XCTAssertTrue(session.searchCurrentWorkspaceFiles(query: "dune").contains { $0.url.path.contains("/Shelf/") })
+    }
+
     func testPodCanBeRepairedAfterTheWorkspaceFolderIsUnlinked() throws {
         session.setPodFolder(books)
         var unlinked = session.workspace

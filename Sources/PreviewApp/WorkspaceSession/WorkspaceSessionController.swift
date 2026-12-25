@@ -70,6 +70,8 @@ public final class WorkspaceSessionController {
     public var externalFilePaths: [String] = []
     /// Pods whose folder is missing or can't be read, by path.
     var unavailablePodPaths: Set<String> = []
+    /// Listed with the file tree, so Quick Open doesn't read every Pod from disk on each keystroke.
+    var podFiles: [WorkspaceSearchResult] = []
 
     public var sidebarSpace: SidebarSpace = .directory
 

@@ -93,6 +93,7 @@ extension AppCoordinator {
         }
 
         groups = (try? store.fetchGroups()) ?? groups
+        let oldPods = Set(pods)
         pods = (try? store.fetchPods()) ?? pods
         if !isDir.boolValue {
             rememberWorkspaceFile(destination)
@@ -104,6 +105,7 @@ extension AppCoordinator {
                 session.didMoveWorkspaceFile(from: stdSource, to: destination, sourceVersion: sourceVersion)
             }
         }
+        for id in Set(pods.filter { !oldPods.contains($0) }.map(\.workspaceID)) { reloadPods(in: id) }
         return destination
     }
 
