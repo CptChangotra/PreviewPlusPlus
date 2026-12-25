@@ -149,6 +149,7 @@ const actions = [
   ["watch the demo", go("demo")],
   ["take the tour", go("tour")],
   ["merge, reorder and tag", go("sort")],
+  ["every feature", go("features")],
   ["memory use", go("ram")],
   ["compare with Preview and Obsidian", go("compare")],
   ["ppp command line", go("cli")],

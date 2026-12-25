@@ -232,6 +232,11 @@ dialog li button:hover, dialog li button.on { background: rgba(229, 56, 59, 0.14
 .bars .ours i { background: var(--accent); box-shadow: 0 0 40px rgb(var(--rgb) / .5); }
 .bars.rise:not(.seen) i { transform: scaleX(0); }
 
+.all { columns: 3 300px; column-gap: 40px; margin-top: 32px; }
+.all > div { break-inside: avoid; margin-bottom: 40px; }
+.all h3 { font-size: 25px; margin-bottom: 12px; }
+.all li { padding: 10px 0; border-top: 1px solid var(--line); color: var(--muted); }
+
 #compare { max-width: 980px; text-align: center; }
 .scroll { overflow-x: auto; margin-top: 32px; }
 table { width: 100%; border-collapse: collapse; text-align: left; }

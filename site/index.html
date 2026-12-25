@@ -41,6 +41,7 @@
       <a class="wordmark" href="#hero"><img src="assets/apple-touch-icon.png" width="31" height="31" alt="" aria-hidden="true"><span>Preview<b>++</b></span></a>
       <a class="extra" href="#tour">tour</a>
       <a class="extra" href="#sort">sort</a>
+      <a class="extra" href="#features">features</a>
       <a class="extra" href="#ram">ram</a>
       <a class="extra" href="#compare">compare</a>
       <a class="extra" href="#faq">faq</a>
@@ -107,9 +108,9 @@ brew install --cask cptchangotra/tap/previewplusplus</code></pre><button type="b
           <article class="step" data-step="agent"><h3>Your agent, right beside the page.</h3><p>Ask Claude Code to turn your PDF highlights into three exam questions. Read the questions and answers in a Markdown note beside the terminal.</p><p class="keys"><kbd>⌥</kbd><kbd>⌘</kbd><kbd>J</kbd></p></article>
           <article class="step" data-step="latex"><h3>Type maths in plain English.</h3><p>Forgot the LaTeX command? Type words like <em>fraction</em>, <em>belongs to</em> or <em>multiply</em> and pick the symbol from autocomplete.</p></article>
           <article class="step" data-step="search"><h3>Remember just one word?</h3><p>Use Quick Open to find a file by name. If you only remember a phrase, search inside your notes, PDFs and EPUBs together.</p><p class="keys"><kbd>⌘</kbd><kbd>T</kbd><span></span><kbd>⌘</kbd><kbd>⇧</kbd><kbd>F</kbd></p></article>
+          <article class="step" data-step="markup"><h3>Switch colors as you draw.</h3><p>Highlight a claim, then circle the tricky part. Hold Option and tap ↑ or ↓ to cycle colors. The cursor shows the active color.</p><p class="keys"><kbd>⌥</kbd><kbd>↑</kbd><span></span><kbd>⌥</kbd><kbd>↓</kbd></p></article>
           <article class="step" data-step="keys"><h3>Forgot the shortcut?</h3><p>Press ⌘K and type what you want to do. Every shortcut, one searchable list.</p><p class="keys"><kbd>⌘</kbd><kbd>K</kbd></p></article>
           <article class="step" data-step="switcher"><h3>Twelve tabs? Zero panic.</h3><p>Hold Control, tap Tab, and see what you are about to land on. Or stand your tabs up vertically.</p><p class="keys"><kbd>⌃</kbd><kbd>Tab</kbd><span></span><kbd>⌥</kbd><kbd>5</kbd></p></article>
-          <article class="step" data-step="markup"><h3>Switch colors as you draw.</h3><p>Highlight a claim, then circle the tricky part. Hold Option and tap ↑ or ↓ to cycle colors. The cursor shows the active color.</p><p class="keys"><kbd>⌥</kbd><kbd>↑</kbd><span></span><kbd>⌥</kbd><kbd>↓</kbd></p></article>
           <article class="step" data-step="markdown"><h3>Keep the slide in your notes.</h3><p>Embed a PDF page directly in a Markdown note. Check off tasks, link a lecture and watch LaTeX turn into an equation as you write.</p></article>
           <article class="step" data-step="pages">
             <h3>Dark mode and quick layout switches.</h3>
@@ -161,6 +162,12 @@ brew install --cask cptchangotra/tap/previewplusplus</code></pre><button type="b
                 <button type="button" class="play" hidden>play</button>
               </div>
             </figure>
+            <figure class="shot" data-shot="markup">
+              <div class="video">
+                <video muted loop playsinline preload="none" poster="assets/markup-poster.webp" width="1600" height="1000" aria-label="Command Shift H highlights text. Command Shift D switches to freehand drawing. Each press of Option Down changes the cursor color." src="assets/markup.mp4"></video>
+                <button type="button" class="play" hidden>play</button>
+              </div>
+            </figure>
             <figure class="shot" data-shot="keys">
               <div class="video">
                 <video muted loop playsinline preload="none" poster="assets/keys-poster.webp" width="1600" height="1000" aria-label="Searching for terminal shortcuts in the command palette." src="assets/keys.mp4"></video>
@@ -170,12 +177,6 @@ brew install --cask cptchangotra/tap/previewplusplus</code></pre><button type="b
             <figure class="shot" data-shot="switcher">
               <div class="video">
                 <video muted loop playsinline preload="none" poster="assets/switcher-poster.webp" width="1600" height="1000" aria-label="The tab switcher previews open files, then the tabs appear in the sidebar." src="assets/switcher.mp4"></video>
-                <button type="button" class="play" hidden>play</button>
-              </div>
-            </figure>
-            <figure class="shot" data-shot="markup">
-              <div class="video">
-                <video muted loop playsinline preload="none" poster="assets/markup-poster.webp" width="1600" height="1000" aria-label="Command Shift H highlights text. Command Shift D switches to freehand drawing. Each press of Option Down changes the cursor color." src="assets/markup.mp4"></video>
                 <button type="button" class="play" hidden>play</button>
               </div>
             </figure>
@@ -289,6 +290,18 @@ ppp annotations Algorithms.pdf | jq -r '.[].text'</code></pre>
       <p class="pick">Every workspace gets a colour. Try one on this page. <span class="dots"><button type="button" class="dot" style="--c:214 143 77" data-colour="214 143 77" aria-label="Orange workspace colour" aria-pressed="false"></button><button type="button" class="dot" style="--c:209 122 148" data-colour="209 122 148" aria-label="Pink workspace colour" aria-pressed="false"></button><button type="button" class="dot" style="--c:148 122 199" data-colour="148 122 199" aria-label="Purple workspace colour" aria-pressed="false"></button><button type="button" class="dot" style="--c:77 143 204" data-colour="77 143 204" aria-label="Blue workspace colour" aria-pressed="false"></button><button type="button" class="dot" style="--c:87 166 168" data-colour="87 166 168" aria-label="Teal workspace colour" aria-pressed="false"></button><button type="button" class="dot" style="--c:97 166 122" data-colour="97 166 122" aria-label="Green workspace colour" aria-pressed="true"></button><button type="button" class="dot" style="--c:209 184 87" data-colour="209 184 87" aria-label="Yellow workspace colour" aria-pressed="false"></button></span></p>
     </section>
 
+    <section id="features" aria-labelledby="features-title">
+      <h2 id="features-title">Every feature.</h2>
+      <div class="all">
+        <div><h3>Workspace</h3><ul><li>Solo windows, or a numbered workspace per course, with groups</li><li>Split panes: drag a tab to the side, or press ⌘\</li><li>Tab switcher on ⌃Tab and vertical tabs on ⌥5</li><li>Picture in Picture for any document (⌃⌘P)</li><li>⌘⇧T reopens closed tabs and windows, even after a restart</li><li>A colour for every workspace</li></ul></div>
+        <div><h3>Find</h3><ul><li>Quick Open (⌘T)</li><li>Search inside every file (⌘⇧F)</li><li>Hold ⌘ over a file or [[link]] to preview it</li><li>⌘K lists every shortcut</li><li>On-device OCR for scans and images</li><li>Status tags: todo, doing, done</li></ul></div>
+        <div><h3>PDF</h3><ul><li>Highlight, underline, strikethrough and sticky notes</li><li>Text boxes, ink, shapes, images and signatures, with undo</li><li>Merge, reorder, rotate and delete pages</li><li>Add blank, ruled and grid pages</li><li>True redaction into a copy; the original stays untouched</li><li>Dark pages per tab, single or two-page layouts</li></ul></div>
+        <div><h3>Notes</h3><ul><li>Live Markdown editor with slash commands</li><li>LaTeX maths and Mermaid diagrams, offline</li><li>Maths autocomplete, also from plain English</li><li>[[wikilinks]], backlinks, #tags and a knowledge graph</li><li>Embedded PDF pages</li><li>Copy with Source (⌃⌘C) links a quote to its page</li><li>Vim motions and line numbers, off by default</li></ul></div>
+        <div><h3>Files</h3><ul><li>PDF, EPUB, Markdown, images, JSON, TXT and RTF</li><li>Books cannot run scripts or go online</li><li>Finder previews: press space on a note or an EPUB</li><li>Autosave across documents</li></ul></div>
+        <div><h3>Terminal and agents</h3><ul><li>Your shell below or beside the document (⌘J)</li><li>Coding agents work on the files you have open</li><li>ppp lists, reads and OCRs files as JSON</li><li>Ask ChatGPT, Claude or Gemini: no API key, nothing sent until you paste</li><li>Raycast extension for workspaces and groups</li></ul></div>
+      </div>
+    </section>
+
     <section id="compare" aria-labelledby="compare-title">
       <h2 id="compare-title">Why keep two<br>half-answers?</h2>
       <div class="scroll">
@@ -305,7 +318,7 @@ ppp annotations Algorithms.pdf | jq -r '.[].text'</code></pre>
       <div class="code"><pre><span class="brew-comment">// requires <a href="https://brew.sh/">Homebrew</a></span>
 <code id="install-brew">brew trust --cask cptchangotra/tap/previewplusplus
 brew install --cask cptchangotra/tap/previewplusplus</code></pre><button type="button" class="copy" data-copy="install-brew" aria-label="copy the install commands">copy</button></div>
-      <p><a href="https://github.com/CptChangotra/PreviewPlusPlus/releases/download/v2.0.0/PreviewPlusPlus-v2.0.0-macos.zip">download the .zip</a> / <a href="https://github.com/CptChangotra/PreviewPlusPlus/releases/tag/v2.0.0">release 2.0.0</a></p>
+      <p><a href="https://github.com/CptChangotra/PreviewPlusPlus/releases/download/v2.1.0/PreviewPlusPlus-v2.1.0-macos.zip">download the .zip</a> / <a href="https://github.com/CptChangotra/PreviewPlusPlus/releases/tag/v2.1.0">release 2.1.0</a></p>
       <p class="fine">Requires macOS 26.0 (Tahoe) or newer (Universal Apple Silicon + Intel) and <a href="https://brew.sh/">Homebrew</a>.</p>
       <p class="fine">Community builds are ad-hoc signed rather than Apple Developer notarized; the Homebrew cask automatically clears the macOS Gatekeeper quarantine attribute (<code>com.apple.quarantine</code>) during installation.</p>
     </section>
