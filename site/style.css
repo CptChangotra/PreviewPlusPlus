@@ -407,3 +407,5 @@ header.dock.folded nav > :not(.wordmark), header.dock.folded .wordmark span { op
 .card .page-shortcuts .keys { margin-top: 0; flex-wrap: nowrap; }
 /* The layout shortcuts are muted like the key caps on the other cards. */
 .card .page-shortcuts, .card .page-shortcuts kbd { color: var(--muted); }
+#install .code { border: 1px solid var(--red-d); }
+#install .code.arrived { border-color: rgba(212, 169, 55, .6); }
