@@ -1,5 +1,6 @@
 import AppKit
 import PDFKit
+import PreviewCore
 import Synchronization
 
 public final class InteractivePDFView: PDFView, NSMenuItemValidation {
@@ -52,6 +53,11 @@ public final class InteractivePDFView: PDFView, NSMenuItemValidation {
     var activeEraseSession: InkEraseSession?
     var isOptionHeldForEraser = false
     var isPencilEraserActive = false
+    let linkPeek = FileHoverPreview()
+    var linkPeekLastScroll: TimeInterval = 0
+    weak var linkPeekScrolledView: NSClipView?
+    var linkPeekScrollObserver: PDFLinkPeekObservation?
+    var linkPeekMonitor: PDFLinkPeekObservation?
 
     // PDFKit honors its scroll view's insets when it fits, centers and jumps to pages, but it
     // can replace that scroll view when the document or the display mode changes.
@@ -154,6 +160,7 @@ public final class InteractivePDFView: PDFView, NSMenuItemValidation {
 
     public override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
+        if window == nil { endLinkPeek() }
         focusForReading()
     }
 
@@ -266,6 +273,7 @@ public final class InteractivePDFView: PDFView, NSMenuItemValidation {
     public override func mouseMoved(with event: NSEvent) {
         let viewPoint = convert(event.locationInWindow, from: nil)
         updatePointerPreview(at: viewPoint)
+        updateLinkPeek(at: viewPoint, modifiers: event.modifierFlags)
         if interactionMode == .eraseInk || isPencilEraserActive {
             isOptionHeldForEraser = event.modifierFlags.contains(.option)
             updateEraserVisuals(at: viewPoint)
@@ -315,6 +323,7 @@ public final class InteractivePDFView: PDFView, NSMenuItemValidation {
         cursorBadgeLayer?.isHidden = true
         hideLiveImagePreview()
         hideEraserVisuals()
+        linkPeek.dismissIfOutsideTrackingZone(modifiers: event.modifierFlags)
         super.mouseExited(with: event)
     }
 
