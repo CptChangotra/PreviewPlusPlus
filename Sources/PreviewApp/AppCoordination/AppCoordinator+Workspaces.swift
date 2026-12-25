@@ -52,6 +52,7 @@ extension AppCoordinator {
             throw error
         }
         groups = (try? store.fetchGroups()) ?? groups
+        refreshRecentWelcomeLists()
         rememberWorkspaceFile(destination)
         for session in sessions.values {
             session.didMoveWorkspaceFile(
@@ -93,6 +94,7 @@ extension AppCoordinator {
         }
 
         groups = (try? store.fetchGroups()) ?? groups
+        refreshRecentWelcomeLists()
         if !isDir.boolValue {
             rememberWorkspaceFile(destination)
         }
