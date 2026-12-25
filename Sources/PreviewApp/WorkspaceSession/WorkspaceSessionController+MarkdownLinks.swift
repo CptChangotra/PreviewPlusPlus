@@ -178,7 +178,10 @@ extension WorkspaceSessionController {
                 return
             }
             let (decoded, anchor) = WorkspaceLinkParser.splitMarkdownDestination(trimmed)
-            let candidate = URL(fileURLWithPath: decoded, relativeTo: sourceTab.fileURL.deletingLastPathComponent()).standardizedFileURL
+            // Copy with Source writes `/Books/Dune.epub`, which also has to work in a note kept in Books.
+            let ownPodFile = pod.flatMap { decoded.hasPrefix("/") ? WorkspacePod.file(at: String(decoded.dropFirst()), in: [$0]) : nil }
+            let candidate = ownPodFile
+                ?? URL(fileURLWithPath: decoded, relativeTo: sourceTab.fileURL.deletingLastPathComponent()).standardizedFileURL
             if let pod, !pod.contains(candidate) {
                 showStatus("Files in the Pod “\(pod.name)” can only link to other files in it.")
                 return

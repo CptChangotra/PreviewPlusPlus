@@ -114,11 +114,18 @@ extension WorkspaceSessionController {
         }
     }
 
-    func copyMarkdown(_ markdown: String, to pasteboard: NSPasteboard = .general) {
+    /// With `file`, says when the copied text has no link back to it.
+    func copyMarkdown(_ markdown: String, from file: URL? = nil, to pasteboard: NSPasteboard = .general) {
         guard !markdown.isEmpty else { return }
         pasteboard.clearContents()
         if pasteboard.setString(markdown, forType: .string) {
-            showStatus("Copied as Markdown")
+            if let file, citationSource(for: file).destination == nil {
+                let isShortcut = pod(listing: file) != nil && pod(containing: file) == nil
+                showStatus("Copied without a link. " + (isShortcut
+                    ? "This is a shortcut to a file outside the Pod." : "This workspace can’t link to the file."), duration: 6)
+            } else {
+                showStatus("Copied as Markdown")
+            }
         }
     }
 
@@ -132,7 +139,7 @@ extension WorkspaceSessionController {
     }
 
     func copyPDFSelection(_ selection: PDFSelection, in tab: TabState) {
-        if let markdown = selectionMarkdown(selection, in: tab) { copyMarkdown(markdown) }
+        if let markdown = selectionMarkdown(selection, in: tab) { copyMarkdown(markdown, from: tab.fileURL) }
     }
 
     func epubSelectionReader(for tabID: UUID) -> EPUBSelectionReader {
@@ -161,6 +168,6 @@ extension WorkspaceSessionController {
         }
         let location = document.chapterIndex(at: selection.pageURL, current: chapter)
             .map { SourceLocation.chapter($0, passage: selection.opening) } ?? .file
-        copyMarkdown(location.markdown(selection.text, source: citationSource(for: tab.fileURL)), to: pasteboard)
+        copyMarkdown(location.markdown(selection.text, source: citationSource(for: tab.fileURL)), from: tab.fileURL, to: pasteboard)
     }
 }

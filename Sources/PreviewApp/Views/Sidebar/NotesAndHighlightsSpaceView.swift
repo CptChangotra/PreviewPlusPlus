@@ -69,7 +69,7 @@ struct NotesAndHighlightsSpaceView: View {
                         let source = session.citationSource(for: tab.fileURL)
                         let quotes = pdf.filter(isTextEntry).map { SourceLocation.page($0.pageIndex).markdown($0.excerpt, source: source) }
                             + epub.map { SourceLocation.chapter($0.chapterIndex).markdown($0.displayExcerpt, source: source) }
-                        session.copyMarkdown(quotes.joined(separator: "\n\n"))
+                        session.copyMarkdown(quotes.joined(separator: "\n\n"), from: tab.fileURL)
                     } label: {
                         Label("Copy Visible Highlights and Notes as Markdown", systemImage: "doc.on.doc")
                             .labelStyle(.iconOnly)
@@ -309,7 +309,7 @@ struct NotesAndHighlightsSpaceView: View {
         .buttonStyle(.plain)
         .contextMenu {
             if let tab = session.activeTab, isTextEntry(entry), session.pdfDocuments[tab.id]?.allowsCopying == true {
-                Button("Copy with Source") { session.copyMarkdown(markdown(entry, tab: tab)) }
+                Button("Copy with Source") { session.copyMarkdown(markdown(entry, tab: tab), from: tab.fileURL) }
             }
             Button("Jump to Page \(entry.pageIndex + 1)") {
                 session.goToPDFPage(entry.pageIndex)
@@ -365,7 +365,7 @@ struct NotesAndHighlightsSpaceView: View {
         .buttonStyle(.plain)
         .contextMenu {
             if let tab = session.activeTab {
-                Button("Copy with Source") { session.copyMarkdown(markdown(entry, tab: tab)) }
+                Button("Copy with Source") { session.copyMarkdown(markdown(entry, tab: tab), from: tab.fileURL) }
             }
             Button("Jump to Chapter \(entry.chapterIndex + 1)") {
                 session.jumpToEPUBAnnotation(entry, openEditor: false)

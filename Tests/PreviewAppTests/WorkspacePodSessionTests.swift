@@ -208,6 +208,30 @@ final class WorkspacePodSessionTests: XCTestCase {
         }
     }
 
+    func testCopyWithSourceLinkWorksInANoteKeptBesideTheBook() throws {
+        let copy = books.appendingPathComponent("Fiction/Dune - Frank Herbert.pdf")
+        try FileManager.default.copyItem(at: book, to: copy)
+        let beside = books.appendingPathComponent("Fiction/My notes.md")
+        try "x".write(to: beside, atomically: true, encoding: .utf8)
+        let papers = base.appendingPathComponent("Papers")
+        try FileManager.default.createDirectory(at: papers, withIntermediateDirectories: true)
+        try FileManager.default.copyItem(at: book, to: papers.appendingPathComponent("Paper.pdf"))
+        session.setPodFolder(books)
+        session.setPodFolder(papers)
+
+        session.openFile(beside, inNewTab: true)
+        let tab = try XCTUnwrap(session.activeTab)
+        let destination = try XCTUnwrap(session.citationSource(for: copy).destination)
+        session.openMarkdownLink(.init(target: destination + "#page=2", isWikilink: false, openInNewTab: true), from: tab)
+        XCTAssertEqual(session.activeTab?.fileURL.resolvingSymlinksInPath(), copy)
+        XCTAssertEqual(session.activeTab?.pdfPageIndex, 1)
+
+        // Another Pod is still out of reach.
+        let count = session.tabs.count
+        session.openMarkdownLink(.init(target: "/Papers/Paper.pdf", isWikilink: false, openInNewTab: true), from: tab)
+        XCTAssertEqual(session.tabs.count, count)
+    }
+
     func testASymlinkOutOfAPodKeepsItsRowAndOpensWhereItIs() throws {
         let elsewhere = base.appendingPathComponent("Elsewhere")
         try FileManager.default.createDirectory(at: elsewhere, withIntermediateDirectories: true)
@@ -238,6 +262,12 @@ final class WorkspacePodSessionTests: XCTestCase {
         session.openMarkdownLink(.init(target: "Secret.md", isWikilink: false, openInNewTab: true), from: tab)
         XCTAssertEqual(session.tabs.count, count)
         XCTAssertNil(session.citationSource(for: shortcut).destination)
+        let pasteboard = NSPasteboard(name: .init("PodSession-\(UUID().uuidString)"))
+        defer { pasteboard.releaseGlobally() }
+        session.copyMarkdown("x", from: shortcut, to: pasteboard)
+        XCTAssertEqual(session.statusMessage, "Copied without a link. This is a shortcut to a file outside the Pod.")
+        session.copyMarkdown("x", from: book, to: pasteboard)
+        XCTAssertEqual(session.statusMessage, "Copied as Markdown")
 
         // Once the real file's folder is a Pod too, its link works.
         session.setPodFolder(elsewhere)
