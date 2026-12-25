@@ -404,17 +404,6 @@ addEventListener("scroll", scheduleMerge, { passive: true });
 addEventListener("resize", scheduleMerge);
 onMerge();
 
-// The closing terminal types its two commands once it is in view.
-const terminal = $("#install .code");
-if (!still && "IntersectionObserver" in window && terminal.getBoundingClientRect().top > innerHeight) {
-  terminal.classList.add("wait");
-  new IntersectionObserver((entries, observer) => {
-    if (!entries[0].isIntersecting) return;
-    terminal.classList.replace("wait", "run");
-    observer.disconnect();
-  }, { threshold: 0.6 }).observe(terminal);
-}
-
 // Comparison rows slide in one after another.
 const table = $("table");
 if (!still && "IntersectionObserver" in window && table.getBoundingClientRect().top > innerHeight) {
