@@ -35,7 +35,8 @@ brew trust --cask cptchangotra/tap/previewplusplus
 brew install --cask cptchangotra/tap/previewplusplus
 ```
 
-See [Install](#install) for requirements, updates and building from source.
+See [Install](#install) for requirements, updates and building from source.  
+Not on macOS? Check out the [Rust version 🦀](https://github.com/M-Akram-H/PreviewPlusPlus-Rust) maintained by my friend.
 
 ## Why
 
