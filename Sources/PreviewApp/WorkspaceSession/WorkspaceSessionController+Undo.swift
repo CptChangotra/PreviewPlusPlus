@@ -104,11 +104,11 @@ extension WorkspaceSessionController {
         }
     }
 
-    func undoManager(for tabID: UUID) -> UndoManager {
+    func undoManager(for tabID: UUID) -> TabUndoManager {
         if let existing = pdfUndoManagers[tabID] {
             return existing
         }
-        let created = UndoManager()
+        let created = TabUndoManager(session: self)
         created.groupsByEvent = false
         created.levelsOfUndo = 0 // Keep every group until the document closes.
         pdfUndoManagers[tabID] = created
@@ -120,31 +120,45 @@ extension WorkspaceSessionController {
     func recordPDFReload(for tabID: UUID, replacing previous: PDFDocument) {
         guard let manager = pdfUndoManagers[tabID],
               manager.canUndo || manager.canRedo || manager.isUndoing || manager.isRedoing else { return }
-        registerUndoStep(in: tabID, actionName: "Reload PDF") { manager in
-            manager.registerUndo(withTarget: self) { session in
-                guard let current = session.pdfDocuments[tabID] else { return }
-                session.cancelFreeTextEditing(for: tabID)
-                session.cancelImageObjectEditing(for: tabID)
-                session.textBoxController.select(nil, in: tabID)
-                session.pdfDocuments[tabID] = previous
-                session.pdfRevisions[tabID, default: 0] += 1
-                session.pdfOCRRevisions[tabID, default: 0] += 1
-                session.recordPDFReload(for: tabID, replacing: current)
-            }
+        registerUndoStep(in: tabID, actionName: "Reload PDF") { session in
+            guard let current = session.pdfDocuments[tabID] else { return }
+            session.cancelFreeTextEditing(for: tabID)
+            session.cancelImageObjectEditing(for: tabID)
+            session.textBoxController.select(nil, in: tabID)
+            session.pdfDocuments[tabID] = previous
+            session.pdfRevisions[tabID, default: 0] += 1
+            session.pdfOCRRevisions[tabID, default: 0] += 1
+            session.recordPDFReload(for: tabID, replacing: current)
         }
     }
 
+    /// The step targets the tab's owner, not this session, so it follows a tab to another window.
     func registerUndoStep(
         in tabID: UUID,
         actionName: String,
-        _ block: (UndoManager) -> Void
+        _ step: @escaping @MainActor (WorkspaceSessionController) -> Void
     ) {
         let manager = undoManager(for: tabID)
         manager.beginUndoGrouping()
         manager.setActionName(actionName)
-        block(manager)
+        manager.registerUndo(withTarget: manager.owner) { owner in
+            MainActor.assumeIsolated {
+                if let session = owner.session { step(session) }
+            }
+        }
         manager.endUndoGrouping()
         undoStateVersion += 1
+    }
+
+    /// Change callbacks that undo steps keep, resolved through the same owner.
+    func textBoxChange(in tabID: UUID) -> () -> Void {
+        let owner = undoManager(for: tabID).owner
+        return { owner.session?.textBoxDidChange(in: tabID) }
+    }
+
+    func imageObjectChange(in tabID: UUID) -> () -> Void {
+        let owner = undoManager(for: tabID).owner
+        return { owner.session?.imageObjectDidChange(in: tabID) }
     }
 
     func registerAnnotationsUndo(_ annotations: [PDFAnnotation], actionName: String, tabID: UUID) {
@@ -153,33 +167,27 @@ extension WorkspaceSessionController {
             return (page, ann)
         }
         guard !entries.isEmpty else { return }
-        registerUndoStep(in: tabID, actionName: actionName) { manager in
-            manager.registerUndo(withTarget: self) { target in
-                for (page, ann) in entries {
-                    page.removeAnnotation(ann)
-                }
-                target.registerAnnotationsRedo(entries, actionName: actionName, tabID: tabID)
+        registerUndoStep(in: tabID, actionName: actionName) { target in
+            for (page, ann) in entries {
+                page.removeAnnotation(ann)
             }
+            target.registerAnnotationsRedo(entries, actionName: actionName, tabID: tabID)
         }
     }
 
     func registerAnnotationsRedo(_ entries: [(PDFPage, PDFAnnotation)], actionName: String, tabID: UUID) {
-        registerUndoStep(in: tabID, actionName: actionName) { manager in
-            manager.registerUndo(withTarget: self) { target in
-                for (page, ann) in entries {
-                    page.addAnnotation(ann)
-                }
-                target.registerAnnotationsUndo(entries.map(\.1), actionName: actionName, tabID: tabID)
+        registerUndoStep(in: tabID, actionName: actionName) { target in
+            for (page, ann) in entries {
+                page.addAnnotation(ann)
             }
+            target.registerAnnotationsUndo(entries.map(\.1), actionName: actionName, tabID: tabID)
         }
     }
 
     func registerAnnotationRemovalUndo(_ annotation: PDFAnnotation, on page: PDFPage, actionName: String, tabID: UUID) {
-        registerUndoStep(in: tabID, actionName: actionName) { manager in
-            manager.registerUndo(withTarget: self) { target in
-                page.addAnnotation(annotation)
-                target.registerAnnotationsUndo([annotation], actionName: actionName, tabID: tabID)
-            }
+        registerUndoStep(in: tabID, actionName: actionName) { target in
+            page.addAnnotation(annotation)
+            target.registerAnnotationsUndo([annotation], actionName: actionName, tabID: tabID)
         }
     }
 
@@ -190,18 +198,16 @@ extension WorkspaceSessionController {
         actionName: String,
         tabID: UUID
     ) {
-        registerUndoStep(in: tabID, actionName: actionName) { manager in
-            manager.registerUndo(withTarget: self) { target in
-                PDFInkEraser.setAnnotationsPreservingZOrder(before, on: page)
-                target.registerInkEraseUndo(
-                    on: page,
-                    before: after,
-                    after: before,
-                    actionName: actionName,
-                    tabID: tabID
-                )
-                target.markPDFDirty(tabID)
-            }
+        registerUndoStep(in: tabID, actionName: actionName) { target in
+            PDFInkEraser.setAnnotationsPreservingZOrder(before, on: page)
+            target.registerInkEraseUndo(
+                on: page,
+                before: after,
+                after: before,
+                actionName: actionName,
+                tabID: tabID
+            )
+            target.markPDFDirty(tabID)
         }
     }
 
@@ -213,19 +219,17 @@ extension WorkspaceSessionController {
         finalBounds: CGRect,
         tabID: UUID
     ) {
-        registerUndoStep(in: tabID, actionName: "Move Annotation") { manager in
-            manager.registerUndo(withTarget: self) { target in
-                target.coordinator.pdfEngine.moveAnnotation(annotation, from: targetPage, to: sourcePage, newBounds: originalBounds)
-                target.registerAnnotationMoveUndo(
-                    annotation,
-                    from: targetPage,
-                    originalBounds: finalBounds,
-                    to: sourcePage,
-                    finalBounds: originalBounds,
-                    tabID: tabID
-                )
-                target.markPDFDirty(tabID)
-            }
+        registerUndoStep(in: tabID, actionName: "Move Annotation") { target in
+            target.coordinator.pdfEngine.moveAnnotation(annotation, from: targetPage, to: sourcePage, newBounds: originalBounds)
+            target.registerAnnotationMoveUndo(
+                annotation,
+                from: targetPage,
+                originalBounds: finalBounds,
+                to: sourcePage,
+                finalBounds: originalBounds,
+                tabID: tabID
+            )
+            target.markPDFDirty(tabID)
         }
     }
 }

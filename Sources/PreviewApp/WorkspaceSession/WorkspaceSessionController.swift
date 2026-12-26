@@ -181,7 +181,7 @@ public final class WorkspaceSessionController {
     public internal(set) var tabHistories: [UUID: NavigationHistoryStack] = [:]
     @ObservationIgnored var isNavigatingHistory = false
 
-    var pdfUndoManagers: [UUID: UndoManager] = [:]
+    var pdfUndoManagers: [UUID: TabUndoManager] = [:]
     public var undoStateVersion = 0
     @ObservationIgnored private var livePDFViewsByTabID: [UUID: WeakInteractivePDFView] = [:]
 
@@ -410,6 +410,10 @@ public final class WorkspaceSessionController {
             } else {
                 startWorkspaceAutoOpenCountdown()
             }
+        }
+        imageObjectController.undoRouting = { [weak self] tabID in
+            let owner = self?.undoManager(for: tabID).owner
+            return { owner?.session?.imageObjectController }
         }
     }
 

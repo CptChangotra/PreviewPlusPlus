@@ -72,6 +72,7 @@ extension AppCoordinator {
            let snapshot = makeClosedSessionSnapshot(for: closingSession, sessionID: sessionID) {
             pushClosedRestoreEntry(.session(snapshot))
         }
+        sessions[sessionID]?.tabDragController.abandonDrag()
         sessions[sessionID]?.cancelAsk()
         sessions[sessionID]?.closeAllTerminals()
         sessions[sessionID]?.closeAllPictures()
@@ -215,7 +216,7 @@ extension AppCoordinator {
                 preferredSize: preferredSize
             )
         }
-        window.setFrame(targetFrame, display: false)
+        window.setFrame(pendingWindowFrames.removeValue(forKey: sessionID) ?? targetFrame, display: false)
 
         let shouldRestoreFullScreen = usesPersistentAppServices
             && !winSession.isTemporaryWindow

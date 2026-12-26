@@ -304,6 +304,24 @@ struct FocusedPaneLine: View {
 /// Shows where a dragged tab would open, and carries its name beside the pointer.
 ///
 /// It alone reads the pointer position, so moving the pointer never redraws the documents.
+/// The tab's name under the pointer. Solid like the tab it stands for. Glass here melts into the pills it passes over.
+struct TabDragCapsule: View {
+    let title: String
+    let symbol: String
+
+    var body: some View {
+        Label(title, systemImage: symbol)
+            .font(.system(size: 11.5, weight: .medium))
+            .lineLimit(1)
+            .fixedSize()
+            .padding(.horizontal, 11)
+            .padding(.vertical, 6)
+            .background(Color(nsColor: AppSurfaceColors.contentIslandBackground), in: Capsule())
+            .overlay(Capsule().strokeBorder(AppSurfaceColors.tabOutlineStroke, lineWidth: 1))
+            .shadow(color: .black.opacity(0.22), radius: 8, y: 3)
+    }
+}
+
 struct TabDropPreview: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let controller: TabStripDragController
@@ -323,16 +341,7 @@ struct TabDropPreview: View {
                             .offset(x: rect.minX - origin.x, y: rect.minY - origin.y)
                             .transition(.opacity)
                     }
-                    // Solid like the tab it stands for. Glass here melts into the pills it passes over.
-                    Label(drop.label, systemImage: drop.symbol)
-                        .font(.system(size: 11.5, weight: .medium))
-                        .lineLimit(1)
-                        .fixedSize()
-                        .padding(.horizontal, 11)
-                        .padding(.vertical, 6)
-                        .background(Color(nsColor: AppSurfaceColors.contentIslandBackground), in: Capsule())
-                        .overlay(Capsule().strokeBorder(AppSurfaceColors.tabOutlineStroke, lineWidth: 1))
-                        .shadow(color: .black.opacity(0.22), radius: 8, y: 3)
+                    TabDragCapsule(title: drop.label, symbol: drop.symbol)
                     .position(
                         x: min(max(drop.point.x - origin.x, 90), max(90, geometry.size.width - 90)),
                         y: min(drop.point.y - origin.y + 30, geometry.size.height - 24)
