@@ -307,10 +307,13 @@ extension PDFCanvasView.Coordinator {
         let mode = parent.$zoomMode
         let applied = parent.onOpenZoomApplied
         let actualScale = Double(pdfView.scaleFactor)
-        DispatchQueue.main.async {
+        DispatchQueue.main.async { [weak pdfView] in
             mode.wrappedValue = resolvedMode
             zoom.wrappedValue = actualScale
             applied?()
+            // A new view of a document that was shown before, as on every return to a tab, can wait a quarter
+            // of a second for PDFKit's own timer to ask for its pages. Laying them out here draws them at once.
+            pdfView?.layoutDocumentView()
         }
     }
 
@@ -347,6 +350,14 @@ extension PDFCanvasView.Coordinator {
                 self.parent.currentPageIndex = index
             }
         }
+    }
+
+    /// PDFKit's context menu changes the layout on the view itself. Without passing it on, the
+    /// next update would put the tab's old layout back.
+    @objc func handleDisplayModeChange(_ notification: Notification) {
+        guard !isApplyingAutoFit, let pdfView = notification.object as? PDFView else { return }
+        lastFittedViewportSize = .zero
+        parent.onDisplayModeChanged?(pdfView.displayMode)
     }
 
     @objc func handleLiveResizeWillStart(_ notification: Notification) {

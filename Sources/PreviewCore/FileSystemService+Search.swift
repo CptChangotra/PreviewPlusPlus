@@ -24,11 +24,13 @@ public struct WorkspaceSearchResult: Identifiable, Hashable, Sendable {
 }
 
 extension FileSystemService {
-    /// Searches only files within the current workspace (its folder tree + any open workspace tabs).
+    /// Searches only files within the current workspace (its folder tree, its Pods, and any open workspace tabs).
     public func searchWorkspaceFiles(
         query: String,
         in rootURL: URL?,
         additionalURLs: [URL] = [],
+        pods: [WorkspacePod] = [],
+        indexedFiles: [WorkspaceSearchResult] = [],
         kinds: Set<DocumentKind> = Set(DocumentKind.searchableKinds),
         limit: Int = 24
     ) -> [WorkspaceSearchResult] {
@@ -36,15 +38,20 @@ extension FileSystemService {
         var seenPaths = Set<String>()
         var candidates: [WorkspaceSearchResult] = []
 
-        if let rootURL {
-            let root = rootURL.standardizedFileURL
+        func addFiles(in folder: URL, labeled label: String) {
+            let root = folder.standardizedFileURL
             let prefix = root.path + "/"
             visitSupportedFiles(in: root, remainingDepth: 8) { url, kind in
                 let path = url.standardizedFileURL.path
                 guard kinds.contains(kind), seenPaths.insert(path).inserted else { return }
                 let relativePath = path.hasPrefix(prefix) ? String(path.dropFirst(prefix.count)) : url.lastPathComponent
-                candidates.append(WorkspaceSearchResult(url: url, relativePath: relativePath, kind: kind))
+                candidates.append(WorkspaceSearchResult(url: url, relativePath: label + relativePath, kind: kind))
             }
+        }
+        if let rootURL { addFiles(in: rootURL, labeled: "") }
+        for pod in pods { addFiles(in: pod.folderURL, labeled: pod.name + "/") }
+        for file in indexedFiles where kinds.contains(file.kind) && seenPaths.insert(file.url.standardizedFileURL.path).inserted {
+            candidates.append(file)
         }
 
         for url in additionalURLs {

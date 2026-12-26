@@ -5,6 +5,92 @@ import WebKit
 import XCTest
 
 final class MarkdownHTMLRenderingTests: XCTestCase {
+    /// Renders with raw HTML on and off, which take separate paths to the same result.
+    private func checkInline(_ markdown: String, _ expected: String, line: UInt = #line) {
+        for renderHTML in [true, false] {
+            let renderer = MarkdownHTMLRenderer(context: MarkdownHTMLRenderContext(isInsideWorkspace: false, renderHTML: renderHTML))
+            XCTAssertEqual(renderer.renderInline(markdown), expected, "raw HTML \(renderHTML ? "on" : "off")", line: line)
+        }
+    }
+
+    private func math(_ tex: String) -> String { #"<span class="math-inline" data-preview-tex>\(\#(tex)\)</span>"# }
+
+    func testEscapedDollarSignsArePlainText() {
+        checkInline(#"Tickets cost \$5 to 10\$"#, "Tickets cost $5 to 10$")
+        checkInline(#"\$5"#, "$5")
+        checkInline(#"**\$5** and [\$6](https://example.com)"#, #"<strong>$5</strong> and <a href="https://example.com">$6</a>"#)
+        checkInline("$5 and $10", "$5 and $10")
+        checkInline(#"\$5 is $x$"#, "$5 is " + math("x"))
+    }
+
+    func testEveryEscapedSymbolLosesItsBackslash() {
+        checkInline(#"\$ \< \> \= \+ \~ \^ \| \`"#, "$ &lt; &gt; = + ~ ^ | `")
+        // The rest of the ASCII punctuation, which already worked.
+        checkInline(##"\! \" \# \% \& \' \( \) \* \, \- \. \/ \: \; \? \@ \[ \\ \] \_ \{ \}"##,
+                    #"! &quot; # % &amp; ' ( ) * , - . / : ; ? @ [ \ ] _ { }"#)
+        checkInline(#"\a \1 \é"#, #"\a \1 \é"#)
+        checkInline(#"\~\~kept\~\~ \=\=kept\=\= \`kept\`"#, "~~kept~~ ==kept== `kept`")
+        checkInline(#"\<b>"#, "&lt;b&gt;")
+    }
+
+    func testMathReadsABackslashAndTheNextCharacterTogether() {
+        checkInline("$x+1$", math("x+1"))
+        checkInline(#"$\$5$"#, math(#"\$5"#))
+        checkInline(#"$5\$$"#, math(#"5\$"#))
+        checkInline(#"$\{a \| b\}$ and $c$"#, math(#"\{a \| b\}"#) + " and " + math("c"))
+        checkInline(#"$a < b$"#, math("a &lt; b"))
+        // An escaped backslash leaves the dollar sign after it alone.
+        checkInline(#"\\$x$"#, #"\"# + math("x"))
+        checkInline(#"$x\\$"#, math(#"x\\"#))
+        checkInline(#"$x\$"#, "$x$")
+    }
+
+    func testBackslashesInCodeStayAsTyped() {
+        checkInline(#"`\$5 \< \|` and `C:\`"#, #"<code>\$5 \&lt; \|</code> and <code>C:\</code>"#)
+        let block = MarkdownHTMLRenderer().renderBodyHTML("```\n\\$a to b\\$\n```")
+        XCTAssertTrue(block.contains(#"\$a to b\$"#), block)
+    }
+
+    func testEscapesInATableCell() {
+        for renderHTML in [true, false] {
+            let html = MarkdownHTMLRenderer(context: MarkdownHTMLRenderContext(isInsideWorkspace: false, renderHTML: renderHTML))
+                .renderBodyHTML("| Name | Price |\n|---|---|\n| a \\| b | \\$5 to 10\\$ |")
+            XCTAssertTrue(html.contains("<tr><td>a | b</td><td>$5 to 10$</td></tr>"), html)
+        }
+        // In a cell, the bar between a note and its label has to be escaped.
+        let link = MarkdownHTMLRenderer().renderBodyHTML("| Note |\n|---|\n| [[Fair\\|Summer fair]] |")
+        XCTAssertTrue(link.contains(#"href="previewpp-note:Fair""#) && link.contains(">Summer fair</a>"), link)
+    }
+
+    func testAnImageDescriptionKeepsItsEscapedSymbols() {
+        for renderHTML in [true, false] {
+            let html = MarkdownHTMLRenderer(context: MarkdownHTMLRenderContext(isInsideWorkspace: true, renderHTML: renderHTML))
+                .renderInline(#"![Costs \$5 \<net\>|200](price.png)"#)
+            XCTAssertTrue(html.contains(#"alt="Costs $5 &lt;net&gt;""#), html)
+            XCTAssertTrue(html.contains("200px"), html)
+        }
+    }
+
+    /// The editor draws formulas and code from its own tokens, so it has to agree with the preview.
+    func testEditorAgreesOnWhatIsEscaped() {
+        func tokens(_ kind: MarkdownTokenKind, _ source: String) -> [String] {
+            MarkdownSyntaxHighlighter().tokenize(source).filter { $0.kind == kind }.map { (source as NSString).substring(with: $0.range) }
+        }
+        XCTAssertEqual(tokens(.math, #"Tickets cost \$5 to 10\$"#), [])
+        XCTAssertEqual(tokens(.escape, #"Tickets cost \$5 to 10\$"#), [#"\$"#, #"\$"#])
+        XCTAssertEqual(tokens(.math, #"$\$5$, \$6, $x+1$, \\$y$"#), [#"$\$5$"#, "$x+1$", "$y$"])
+        XCTAssertEqual(tokens(.math, "$5 and $10"), [])
+        XCTAssertEqual(tokens(.math, "$$\na\n$$ and $b$"), ["$$\na\n$$", "$b$"])
+        XCTAssertEqual(tokens(.inlineCode, #"\`plain\` and `code\`"#), [#"`code\`"#])
+    }
+
+    @MainActor
+    func testEditorTableCellHidesTheBackslash() {
+        let cell = MarkdownTableCellFormatter.attributedCell(#"\$5 to 10\$, `\$`"#, isHeader: false, alignment: .left, isDark: false)
+        XCTAssertEqual(cell.string, #"$5 to 10$, \$"#)
+        XCTAssertEqual(MarkdownTableCellFormatter.attributedCell(#"a \< b"#, isHeader: false, alignment: .left, isDark: false).string, "a < b")
+    }
+
     func testDetailsSummaryAndBlankLineCommonMarkMarkdownInsideDetails() {
         let md = """
         <details><summary>Title</summary>content</details>

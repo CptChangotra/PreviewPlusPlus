@@ -3,7 +3,8 @@ import Observation
 
 private struct PersistedLinkIndexSnapshot: Codable, Sendable {
     // 1 held decoded destinations and could include out-of-root symlinks. 2 had no tags.
-    static let currentFormat = 3
+    // 3 missed links in nested lists and tables, and PDFs shown in notes.
+    static let currentFormat = 4
     var formatVersion = currentFormat
     let rootPath: String
     let entriesByPath: [String: IndexedFileEntry]
@@ -172,8 +173,46 @@ public final class WorkspaceLinkIndex {
     }
 
     public func renameFile(from oldURL: URL, to newURL: URL) {
+        var isDirectory: ObjCBool = false
+        if FileManager.default.fileExists(atPath: newURL.path, isDirectory: &isDirectory), isDirectory.boolValue,
+           DocumentKind.detect(for: newURL) != .epub {
+            renameFolder(from: oldURL, to: newURL)
+            return
+        }
         removeFile(at: oldURL)
         updateFile(at: newURL)
+    }
+
+    /// The files inside are unchanged, so only their paths need updating.
+    private func renameFolder(from oldURL: URL, to newURL: URL) {
+        let old = WorkspaceScopeGate.resolveCanonicalURL(oldURL).path
+        let new = WorkspaceScopeGate.resolveCanonicalURL(newURL).path
+        var entries: [String: IndexedFileEntry] = [:]
+        var moved = false
+        for (path, entry) in entriesByPath {
+            let current = WorkspaceMoveHistory.replacing(old, with: new, in: path)
+            guard current != path else { entries[path] = entry; continue }
+            moved = true
+            entries[current] = entry.moved(
+                to: current, relativePath: WorkspaceLinkResolverSnapshot.relativePath(current, in: rootURL)
+            )
+        }
+        if moved {
+            entriesByPath = entries
+            recomputeAmbiguityLog()
+            indexRevision += 1
+            saveCacheAsync()
+        }
+        // A scan that is still running may have listed the old folder.
+        if isIndexing { scheduleRebuild() }
+    }
+
+    /// Returns once no scan is running.
+    public func waitUntilIndexed() async {
+        while isIndexing, let task = buildTask {
+            await task.value
+            if buildTask == task { return }
+        }
     }
 
     public func resolverSnapshot() -> WorkspaceLinkResolverSnapshot {

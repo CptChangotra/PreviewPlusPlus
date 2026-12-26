@@ -83,6 +83,38 @@ final class WorkspaceHighlightsTests: XCTestCase {
         return url
     }
 
+    /// A real book. Its contents list names only the second chapter.
+    @discardableResult
+    private func makeTitledBook(_ name: String, quotes: [(Int, String)]) throws -> URL {
+        let url = try makeBook(name, quotes: quotes)
+        try FileManager.default.removeItem(at: url)
+        let source = outside.appendingPathComponent("source")
+        let page = "<html><body><p>Text</p></body></html>"
+        for (path, text) in [
+            "META-INF/container.xml": #"<container><rootfiles><rootfile full-path="content.opf"/></rootfiles></container>"#,
+            "content.opf": """
+            <package><manifest><item id="a" href="a.xhtml"/><item id="b" href="b.xhtml"/>\
+            <item id="nav" href="nav.xhtml" properties="nav"/></manifest>\
+            <spine><itemref idref="a"/><itemref idref="b"/></spine></package>
+            """,
+            "nav.xhtml": #"<html><body><nav epub:type="toc"><ol><li><a href="b.xhtml">The Heron</a></li></ol></nav></body></html>"#,
+            "a.xhtml": page, "b.xhtml": page,
+        ] {
+            let file = source.appendingPathComponent(path)
+            try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try text.write(to: file, atomically: true, encoding: .utf8)
+        }
+        let zip = Process()
+        zip.executableURL = URL(fileURLWithPath: "/usr/bin/zip")
+        zip.arguments = ["-qr", url.path, "."]
+        zip.currentDirectoryURL = source
+        try zip.run()
+        zip.waitUntilExit()
+        XCTAssertEqual(zip.terminationStatus, 0)
+        try FileManager.default.removeItem(at: source)
+        return url
+    }
+
     private func refresh(
         query: String = "", showing categories: Set<WorkspaceHighlight.Category> = [.markup, .note, .textBox]
     ) async {
@@ -485,17 +517,66 @@ final class WorkspaceHighlightsTests: XCTestCase {
         let two = "> Two\n\n[Herons.pdf · p. 2](/Herons.pdf#page=2)"
         let three = "> Three\n\n[Atlas.epub · ch. 2](/Atlas.epub#chapter=2)"
 
-        session.copyWorkspaceHighlights([try entry("Two").0.id], to: pasteboard)
+        await session.copyWorkspaceHighlights([try entry("Two").0.id], to: pasteboard)
         XCTAssertEqual(copied, two)
-        session.copyWorkspaceHighlights([try entry("One").0.id, try entry("Three").0.id], to: pasteboard)
+        await session.copyWorkspaceHighlights([try entry("One").0.id, try entry("Three").0.id], to: pasteboard)
         XCTAssertEqual(copied, [three, one].joined(separator: "\n\n"))
-        session.copyWorkspaceHighlights(to: pasteboard)
+        await session.copyWorkspaceHighlights(to: pasteboard)
         XCTAssertEqual(copied, [three, one, two].joined(separator: "\n\n"))
         XCTAssertEqual(session.statusMessage, "Copied as Markdown")
 
         await filter("two")
-        session.copyWorkspaceHighlights(to: pasteboard)
+        await session.copyWorkspaceHighlights(to: pasteboard)
         XCTAssertEqual(copied, two)
+    }
+
+    func testCopiesNameTheChapterAndLinkIntoAPod() async throws {
+        let atlas = try makeTitledBook("Atlas.epub", quotes: [(0, "Zero"), (1, "One")])
+        await refresh()
+        await session.copyWorkspaceHighlights(to: pasteboard)
+        XCTAssertEqual(copied, """
+        > Zero
+
+        [Atlas.epub · ch. 1](/Atlas.epub#chapter=1)
+
+        > One
+
+        [Atlas.epub · The Heron](/Atlas.epub#chapter=2)
+        """)
+
+        // Opening a book that isn't on this Mac would download it.
+        model.isOffloaded = { _ in true }
+        await session.copyWorkspaceHighlights([try entry("One").0.id], to: pasteboard)
+        XCTAssertEqual(copied, "> One\n\n[Atlas.epub · ch. 2](/Atlas.epub#chapter=2)")
+        model.isOffloaded = { _ in false }
+        try FileManager.default.removeItem(at: atlas)
+        await session.copyWorkspaceHighlights([try entry("One").0.id], to: pasteboard)
+        XCTAssertEqual(copied, "> One\n\n[Atlas.epub · ch. 2](/Atlas.epub#chapter=2)")
+
+        session.setPodFolder(outside)
+        session.openFile(try makePDF("Herons.pdf", in: outside, notes: [0: [note("In a Pod")]]), inNewTab: true)
+        await refresh()
+        await session.copyWorkspaceHighlights([try entry("In a Pod").0.id], to: pasteboard)
+        XCTAssertEqual(copied, "> In a Pod\n\n[Herons.pdf · p. 1](/Elsewhere/Herons.pdf#page=1)")
+    }
+
+    func testTheNewestCopyStaysOnThePasteboard() async throws {
+        try makeTitledBook("Atlas.epub", quotes: [(1, "One")])
+        try makePDF("Herons.pdf", notes: [0: [note("Two")]])
+        await refresh()
+        let one = try entry("One").0.id, two = try entry("Two").0.id
+        let book = Task { await session.copyWorkspaceHighlights([one], to: pasteboard) }
+        await Task.yield()
+        await session.copyWorkspaceHighlights([two], to: pasteboard)
+        await book.value
+        XCTAssertEqual(copied, "> Two\n\n[Herons.pdf · p. 1](/Herons.pdf#page=1)")
+
+        let late = Task { await session.copyWorkspaceHighlights([one], to: pasteboard) }
+        await Task.yield()
+        pasteboard.clearContents()
+        pasteboard.setString("from another app", forType: .string)
+        await late.value
+        XCTAssertEqual(copied, "from another app")
     }
 
     func testTextFromACopyProtectedPDFNeverReachesThePasteboard() async throws {
@@ -511,10 +592,10 @@ final class WorkspaceHighlightsTests: XCTestCase {
             if pass == 2 { session.openFile(protected, inNewTab: true) }
             await refresh()
             XCTAssertEqual(excerpts, ["Fine to copy", "Do not copy"])
-            session.copyWorkspaceHighlights([try entry("Do not copy").0.id], to: pasteboard)
+            await session.copyWorkspaceHighlights([try entry("Do not copy").0.id], to: pasteboard)
             XCTAssertEqual(copied, pass == 0 ? "untouched" : "> Fine to copy\n\n[Open.pdf · p. 1](/Open.pdf#page=1)")
             XCTAssertTrue(try XCTUnwrap(session.statusMessage).hasPrefix("Nothing copied"))
-            session.copyWorkspaceHighlights(to: pasteboard)
+            await session.copyWorkspaceHighlights(to: pasteboard)
             XCTAssertEqual(copied, "> Fine to copy\n\n[Open.pdf · p. 1](/Open.pdf#page=1)")
             XCTAssertTrue(try XCTUnwrap(session.statusMessage).contains("Left out 1"))
         }

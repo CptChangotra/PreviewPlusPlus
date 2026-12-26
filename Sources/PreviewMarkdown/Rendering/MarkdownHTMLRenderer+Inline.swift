@@ -43,13 +43,10 @@ extension MarkdownHTMLRenderer {
 
         var result: String
         if context.renderHTML {
-            let protectedFirst = replacingRegex(
-                #"(\\[[:punct:]])|(?<!`)(`+)(?!`)(.+?)(?<!`)\2(?!`)|\$([^\s\$][^$\n]*?[^\s\$]|[^\s\$])\$"#,
-                in: withEmbedPlaceholders as String
-            ) { groups in
+            let protectedFirst = replacingRegex(Self.literalPattern, in: withEmbedPlaceholders as String) { groups in
                 if !groups[1].isEmpty { return protect(escapeHTML(String(groups[1].dropFirst()))) }
                 if !groups[4].isEmpty {
-                    return protect(renderMath(groups[4], display: false))
+                    return protect(renderMath(String(groups[4].dropFirst().dropLast()), display: false))
                 }
                 var code = groups[3]
                 if code.hasPrefix(" "), code.hasSuffix(" "), !code.allSatisfy(\.isWhitespace) {
@@ -66,10 +63,10 @@ extension MarkdownHTMLRenderer {
             )
         } else {
             let escaped = escapeHTML(withEmbedPlaceholders as String)
-            result = replacingRegex(#"(\\[[:punct:]])|(?<!`)(`+)(?!`)(.+?)(?<!`)\2(?!`)|\$([^\s\$][^$\n]*?[^\s\$]|[^\s\$])\$"#, in: escaped) { groups in
+            result = replacingRegex(Self.literalPattern, in: escaped) { groups in
                 if !groups[1].isEmpty { return protect(String(groups[1].dropFirst())) }
                 if !groups[4].isEmpty {
-                    let tex = unescapeHTML(groups[4])
+                    let tex = unescapeHTML(String(groups[4].dropFirst().dropLast()))
                     return protect(renderMath(tex, display: false))
                 }
                 var code = groups[3]
@@ -104,7 +101,10 @@ extension MarkdownHTMLRenderer {
                     context.onExternalDependency?()
                     return protect(groups[0])
                 }
-                let rawAlt = replacingRegex("\u{0007}[0-9]+\u{0007}", in: groups[2]) { _ in "" }
+                // An escaped character belongs to the description. Code, math and other markup can't be shown there.
+                let rawAlt = replacingRegex("\u{0007}([0-9]+)\u{0007}", in: groups[2]) { token in
+                    Int(token[1]).map { protected[$0] }.flatMap { $0.hasPrefix("<") ? nil : $0 } ?? ""
+                }
                 let (altText, widthPt) = splitAltWidth(unescapeHTML(rawAlt))
                 return protect(renderImageElement(destination: unescapeHTML(url), alt: escapeHTML(altText), widthPt: widthPt, isWikilink: false, rawSyntax: unescapeHTML(groups[0])))
             }
@@ -243,6 +243,10 @@ extension MarkdownHTMLRenderer {
         let encodedPath = anchorToken(resolvedFile.standardizedFileURL.path)
         return "<a class=\"image-click\" href=\"previewpp-image-click:\(encodedPath)\"><img src=\"\(src)\" alt=\"\(alt)\"\(sizeAttrs)\(styleAttr)></a>"
     }
+
+    /// What Markdown must leave alone: an escaped character (1), code (2 and 3) or math (4).
+    private static let literalPattern =
+        #"(\#(MarkdownInlinePattern.escape))|(?<!`)(`+)(?!`)(.+?)(?<!`)\2(?!`)|(\#(MarkdownInlinePattern.math))"#
 
     private static let inlineMarkers: Set<UInt8> = [33, 35, 36, 42, 60, 61, 91, 92, 95, 96, 126]
 

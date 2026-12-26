@@ -261,6 +261,69 @@ final class PreviewPDFTests: XCTestCase {
         XCTAssertTrue(pdfView.currentPage === tallPage)
     }
 
+    @MainActor
+    func testLayoutPickedInTheContextMenuSurvivesLaterUpdates() throws {
+        let document = PDFDocument()
+        for index in 0..<6 {
+            let page = PDFPage()
+            page.setBounds(CGRect(x: 0, y: 0, width: 612, height: 792), for: .mediaBox)
+            document.insert(page, at: index)
+        }
+        var pageIndex = 0
+        var scale = 1.0
+        var reported: [PDFDisplayMode] = []
+        var canvas = PDFCanvasView(
+            document: document,
+            currentPageIndex: Binding(get: { pageIndex }, set: { pageIndex = $0 }),
+            zoomScale: Binding(get: { scale }, set: { scale = $0 }),
+            zoomMode: .constant(.fitWidth),
+            displayMode: .singlePageContinuous,
+            onDisplayModeChanged: { reported.append($0) }
+        )
+        let coordinator = canvas.makeCoordinator()
+        let view = coordinator.makePDFView()
+        defer { coordinator.tearDown(view) }
+        view.frame = CGRect(x: 0, y: 0, width: 800, height: 600)
+        let window = NSWindow(contentRect: view.frame, styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = view
+        defer { window.contentView = nil }
+        coordinator.update(view, from: canvas)
+
+        // A layout the app sets itself, as the shortcuts do, is not reported back.
+        canvas.displayMode = .singlePage
+        coordinator.update(view, from: canvas)
+        XCTAssertEqual(view.displayMode, .singlePage)
+        XCTAssertTrue(reported.isEmpty)
+
+        let click = try XCTUnwrap(NSEvent.mouseEvent(
+            with: .rightMouseDown, location: NSPoint(x: 400, y: 300), modifierFlags: [], timestamp: 0,
+            windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1
+        ))
+        // PDFKit translates the titles, so the items are found by their actions.
+        let layouts: [(action: String, mode: PDFDisplayMode)] = [
+            ("_setDoublePage:", .twoUp),
+            ("_setSinglePageScrolling:", .singlePageContinuous),
+            ("_setDoublePageScrolling:", .twoUpContinuous),
+            ("_setSinglePage:", .singlePage)
+        ]
+        for (index, layout) in layouts.enumerated() {
+            let item = try XCTUnwrap(view.menu(for: click)?.items.first { $0.action == Selector(layout.action) })
+            XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(item.action), to: item.target, from: item))
+            XCTAssertEqual(reported.last, layout.mode)
+            canvas.displayMode = try XCTUnwrap(reported.last)
+            coordinator.update(view, from: canvas)
+
+            // Moving to another page updates the canvas again, which used to restore the old layout.
+            pageIndex = index + 1
+            coordinator.update(view, from: canvas)
+            XCTAssertEqual(view.displayMode, layout.mode)
+            let metrics = try XCTUnwrap(coordinator.computeFitMetrics(for: view))
+            XCTAssertEqual(Double(view.scaleFactor), metrics.fitWidthScale, accuracy: 0.002, "\(layout.action) is refitted")
+        }
+        XCTAssertEqual(reported, layouts.map(\.mode))
+    }
+
     func testNativeShapesRoundTripAndFlattenedCopyLeavesOriginalAlone() throws {
         let doc = PDFDocument()
         try engine.addPage(style: .blank, in: doc)

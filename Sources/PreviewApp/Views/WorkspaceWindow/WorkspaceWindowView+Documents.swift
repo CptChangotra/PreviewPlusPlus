@@ -99,7 +99,7 @@ extension WorkspaceWindowView {
                 title: tab.title,
                 fileURL: tab.isUntitled ? nil : tab.fileURL,
                 baseDirectoryURL: tab.isUntitled ? nil : tab.fileURL.deletingLastPathComponent(),
-                workspaceRootURL: isInsideWS ? session.workspace.rootURL : nil,
+                workspaceRootURL: session.contentRoot(for: tab),
                 allowedImageRoots: session.allowedMarkdownImageRoots(for: tab.id),
                 workspaceFileNames: session.workspaceFileNames,
                 viewMode: Binding(
@@ -436,6 +436,10 @@ extension WorkspaceWindowView {
                         session.focusPane(pane.id)
                         if zoom == .fitWidth { session.zoomToFitWidth() }
                         else { session.zoomToFitHeight() }
+                    },
+                    onDisplayModeChanged: { mode in
+                        session.focusPane(pane.id)
+                        session.setPDFDisplayMode(mode)
                     },
                     textBoxEditing: session.activeFreeTextSession?.tabID == tab.id ? session.activeFreeTextSession : nil,
                     selectedTextBoxes: session.selectedTextBoxes(in: tab.id),

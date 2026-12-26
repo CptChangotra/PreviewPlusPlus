@@ -153,6 +153,10 @@ public final class InteractivePDFView: PDFView, NSMenuItemValidation {
     /// and resets it to white on `annotationsChanged(on:)` / layout, which briefly flashes light paper
     /// while a tile re-renders. Keeping a dark shield layer at `zPosition = -850` (between the -900
     /// backing and -801 tile layer) prevents the white flash in dark mode.
+    ///
+    /// This reaches only page layers that already exist. PDFKit creates them some run loop turns after
+    /// the document is set, and again as pages scroll into view, so each new one is shielded by
+    /// `shieldPageLayer(holding:)` when its page overlay is about to draw.
     func syncDarkPaperBackingLayers() {
         let isDark = usesDarkPages.withLock { $0 }
         guard let rootLayer = layer else { return }
@@ -162,46 +166,67 @@ public final class InteractivePDFView: PDFView, NSMenuItemValidation {
         CATransaction.commit()
     }
 
+    /// Shields the one page layer that holds `overlay`, without walking the rest of the layer tree.
+    func shieldPageLayer(holding overlay: NSView) {
+        let isDark = usesDarkPages.withLock { $0 }
+        var ancestor = overlay.layer?.superlayer
+        while let layer = ancestor, !Self.isPageLayer(layer) { ancestor = layer.superlayer }
+        guard let pageLayer = ancestor else { return }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        // Light: this only hides a shield left on a layer that was out of the tree at the switch.
+        Self.shield(pageLayer, isDark: isDark)
+        CATransaction.commit()
+    }
+
     private static let darkBackingLayerName = "PreviewPlusPlusDarkPaperBacking"
 
-    private static func applyDarkPaperBacking(in layer: CALayer, isDark: Bool) {
+    private static func isPageLayer(_ layer: CALayer) -> Bool {
+        if NSStringFromClass(type(of: layer)) == "PDFPageLayer" { return true }
         let sublayers = layer.sublayers ?? []
-        let isPageLayer = NSStringFromClass(type(of: layer)) == "PDFPageLayer"
-            || (sublayers.contains { $0.zPosition == -900 } && sublayers.contains { $0.zPosition == -801 })
-        if isPageLayer {
-            let existing = sublayers.first { $0.name == darkBackingLayerName }
-            if isDark {
-                let shield: CALayer
-                if let existing {
-                    shield = existing
-                } else {
-                    let created = CALayer()
-                    created.name = darkBackingLayerName
-                    created.zPosition = -850
-                    created.autoresizingMask = [.layerWidthSizable, .layerHeightSizable]
-                    created.actions = [
-                        "bounds": NSNull(),
-                        "position": NSNull(),
-                        "frame": NSNull(),
-                        "hidden": NSNull(),
-                        "backgroundColor": NSNull()
-                    ]
-                    layer.addSublayer(created)
-                    shield = created
-                }
-                if shield.frame != layer.bounds { shield.frame = layer.bounds }
-                shield.backgroundColor = PDFPageRendering.darkPaperColor
-                shield.isHidden = false
-                for sub in sublayers where sub.zPosition == -900 {
-                    sub.backgroundColor = PDFPageRendering.darkPaperColor
-                }
-            } else {
-                existing?.isHidden = true
+        return sublayers.contains { $0.zPosition == -900 } && sublayers.contains { $0.zPosition == -801 }
+    }
+
+    private static func applyDarkPaperBacking(in layer: CALayer, isDark: Bool) {
+        guard isPageLayer(layer) else {
+            for sub in layer.sublayers ?? [] {
+                applyDarkPaperBacking(in: sub, isDark: isDark)
             }
             return
         }
-        for sub in sublayers {
-            applyDarkPaperBacking(in: sub, isDark: isDark)
+        shield(layer, isDark: isDark)
+    }
+
+    private static func shield(_ pageLayer: CALayer, isDark: Bool) {
+        let sublayers = pageLayer.sublayers ?? []
+        let existing = sublayers.first { $0.name == darkBackingLayerName }
+        guard isDark else {
+            existing?.isHidden = true
+            return
+        }
+        let shield: CALayer
+        if let existing {
+            shield = existing
+        } else {
+            let created = CALayer()
+            created.name = darkBackingLayerName
+            created.zPosition = -850
+            created.autoresizingMask = [.layerWidthSizable, .layerHeightSizable]
+            created.actions = [
+                "bounds": NSNull(),
+                "position": NSNull(),
+                "frame": NSNull(),
+                "hidden": NSNull(),
+                "backgroundColor": NSNull()
+            ]
+            pageLayer.addSublayer(created)
+            shield = created
+        }
+        if shield.frame != pageLayer.bounds { shield.frame = pageLayer.bounds }
+        shield.backgroundColor = PDFPageRendering.darkPaperColor
+        shield.isHidden = false
+        for sub in sublayers where sub.zPosition == -900 {
+            sub.backgroundColor = PDFPageRendering.darkPaperColor
         }
     }
 

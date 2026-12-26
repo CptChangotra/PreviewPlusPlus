@@ -106,6 +106,7 @@ Use the [Homebrew commands](#quick-install) above, or build from source:
 - **Solo windows or workspaces**: Open one file on its own, or keep each course in a numbered workspace with groups.
 - **Split panes**: Drag a tab to the side of a document, or press `⌘\`. Three or four fit on a wide screen.
 - **Find anything**: Quick Open (`⌘T`), search inside every file (`⌘⇧F`), hold `⌘` over a file to preview it, or over a link in a PDF to see where it leads.
+- **Pods**: Add a folder from outside a workspace, such as your book library, to search it and link to its files.
 - **Finder previews**: Press space on a Markdown file or an EPUB in Finder. Notes show formatted, with math and diagrams. Books show their cover, title, author and first chapter. Open Preview++ once after installing to turn this on.
 - **Terminal (`⌘J`)**: Your own shell below or beside the document, with `ppp` ready for coding agents.
 - **All your highlights in one list (`⌥3`)**: Search the highlights and notes from every PDF and EPUB in a workspace, and copy them with links back to the source.
@@ -123,7 +124,7 @@ Use the [Homebrew commands](#quick-install) above, or build from source:
 - **Math autocomplete**: Type `\frac`, or plain English such as `/belongs to`, and pick from the list. `Tab` jumps from blank to blank, and the finished equation appears below.
 - **Vim motions**: Modes, counts, text objects and `.` in notes, text, RTF and JSON files, with a cursor in your workspace's colour. Off by default, like line numbers: **Settings → Markdown**.
 - **Works offline**: [MathJax](https://www.mathjax.org/) ([Apache-2.0](Sources/PreviewMarkdown/Resources/MathJax-LICENSE.txt)) math, [Mermaid](https://mermaid.js.org/) ([MIT](Sources/PreviewMarkdown/Resources/Mermaid-LICENSE.txt)) diagrams and embedded PDFs.
-- **Linked notes**: `[[wikilinks]]` with file suggestions at the cursor, backlinks, `#tags` and a knowledge graph (`⌘⌥⇧G`).
+- **Linked notes**: `[[wikilinks]]` with file suggestions at the cursor, backlinks, `#tags` and a knowledge graph (`⌘⌥⇧G`). Links keep working after you rename, move or tag a file in the app.
 - **Copy with Source (`⌃⌘C`)**: Paste a quote into a note with a link back to its page, or to the passage in a book.
 
 ### And more

@@ -272,7 +272,7 @@ enum MarkdownTableCellFormatter {
             let tokens = highlighter.tokenize(raw).filter {
                 switch $0.kind {
                 case .bold, .italic, .boldItalic, .strikethrough, .highlight, .link, .wikilink,
-                     .inlineCode, .math, .footnote: true
+                     .inlineCode, .math, .footnote, .escape: true
                 default: false
                 }
             }
@@ -318,7 +318,7 @@ enum MarkdownTableCellFormatter {
         return fitted
     }
 
-    private static let inlineMarkers = CharacterSet(charactersIn: "*_~=[$`")
+    private static let inlineMarkers = CharacterSet(charactersIn: "*_~=[$`\\")
 }
 
 private extension NSAttributedString.Key {
