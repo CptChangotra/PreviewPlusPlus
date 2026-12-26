@@ -105,6 +105,7 @@ Use the [Homebrew commands](#quick-install) above, or build from source:
 ### Workspace
 - **Solo windows or workspaces**: Open one file on its own, or keep each course in a numbered workspace with groups.
 - **Split panes**: Drag a tab to the side of a document, or press `⌘\`. Three or four fit on a wide screen.
+- **Focus Mode (`⌃⌘B`)**: Hides everything but the document. Point at the top edge for your tabs and controls.
 - **Find anything**: Quick Open (`⌘T`), search inside every file (`⌘⇧F`), hold `⌘` over a file to preview it, or over a link in a PDF to see where it leads.
 - **Pods**: Add a folder from outside a workspace, such as your book library, to search it and link to its files.
 - **Finder previews**: Press space on a Markdown file or an EPUB in Finder. Notes show formatted, with math and diagrams. Books show their cover, title, author and first chapter. Open Preview++ once after installing to turn this on.
@@ -216,6 +217,7 @@ Edits autosave automatically across documents.
 | `⌃⌘G` | New Group from Current Context |
 | `⌘⇧1` / `⌘⇧2` / `⌘⇧3` | Tag Active Document as `todo` / `doing` / `done` |
 | `⌘B` / `⌘⌥B` | Toggle Left Island / Right Island (tools or terminal) |
+| `⌃⌘B` | Focus Mode (tabs and controls return at the top edge) |
 | `⌥1`–`⌥5` | Switch Left Island Space (Files, Pages Grid, Highlights & Notes, Table of Sections, Vertical Tabs) |
 | `⌘⌥⇧G` | Open Workspace Knowledge Graph |
 | `⌘J` / `⌥⌘J` / `⌥⌘T` | Terminal at the Bottom / Terminal on the Right / New Terminal Tab |

@@ -317,6 +317,8 @@ final class TabStripDragController {
         window: NSWindow,
         session: WorkspaceSessionController
     ) -> Bool {
+        // With nothing docked, the strip's last known place is empty air unless the bar is open.
+        guard !session.hidesChrome || (!session.isFullScreen && session.showsFocusBar) else { return false }
         guard isStripInteractive,
               !liveEntries.isEmpty,
               !isOverCloseButton(point) else {
@@ -425,8 +427,10 @@ final class TabStripDragController {
         guard let current = dragSession, let dropFrames,
               let pressed = session.tabs.first(where: { $0.id == current.pressedTabID }) else { return false }
         var area = dropFrames.canvasFrame
-        area.origin.y += Self.canvasMargin
-        area.size.height -= Self.canvasMargin
+        // In Focus Mode the canvas starts at the top of the window, under the strip.
+        let top = max(area.minY, viewportFrameInTitleBar.maxY) + Self.canvasMargin
+        area.size.height = area.maxY - top
+        area.origin.y = top
         let isMember = pressed.splitGroupID != nil
         guard area.contains(point) else {
             if canvasDrop != nil {

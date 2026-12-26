@@ -12,25 +12,29 @@ final class FullScreenNavigationModel {
     private(set) var isOpen = false
 
     @ObservationIgnored private var region: CGRect?
+    /// The smaller part that opens a closed bar. Without one, all of `region` does.
+    @ObservationIgnored private var trigger: CGRect?
     @ObservationIgnored private var isPointerAtTop = false
     @ObservationIgnored private var hovered: Set<String> = []
     @ObservationIgnored private var closing: Task<Void, Never>?
     @ObservationIgnored private var removeMonitors: (() -> Void)?
 
     /// `region` is the part of the screen the open bar covers, menu bar included.
-    func track(_ window: NSWindow, region: CGRect) {
+    func track(_ window: NSWindow, region: CGRect, trigger: CGRect? = nil) {
         self.region = region
+        self.trigger = trigger
         if removeMonitors == nil {
             let acceptedMouseMoves = window.acceptsMouseMovedEvents
             window.acceptsMouseMovedEvents = true
             let movement: NSEvent.EventTypeMask = [.mouseMoved, .leftMouseDragged, .rightMouseDragged, .otherMouseDragged]
             let local = NSEvent.addLocalMonitorForEvents(matching: movement) { [weak self] event in
-                self?.pointerMoved(to: NSEvent.mouseLocation)
+                self?.pointerMoved(to: NSEvent.mouseLocation, isPressed: event.type != .mouseMoved)
                 return event
             }
             // The native menu bar can receive pointer events outside the hosting window.
-            let global = NSEvent.addGlobalMonitorForEvents(matching: movement) { [weak self] _ in
-                Task { @MainActor in self?.pointerMoved(to: NSEvent.mouseLocation) }
+            let global = NSEvent.addGlobalMonitorForEvents(matching: movement) { [weak self] event in
+                let isPressed = event.type != .mouseMoved
+                Task { @MainActor in self?.pointerMoved(to: NSEvent.mouseLocation, isPressed: isPressed) }
             }
             removeMonitors = { [weak window] in
                 if let local { NSEvent.removeMonitor(local) }
@@ -43,19 +47,34 @@ final class FullScreenNavigationModel {
 
     func stop() {
         region = nil
+        trigger = nil
         removeMonitors?()
         removeMonitors = nil
         isPointerAtTop = false
         update()
     }
 
-    func pointerMoved(to point: CGPoint) {
+    func pointerMoved(to point: CGPoint, isPressed: Bool = false) {
         guard let region else { return }
-        let atTop = point.x >= region.minX && point.x < region.maxX
-            && point.y >= region.minY && point.y <= region.maxY
+        let zone = isOpen ? region : trigger ?? region
+        let atTop = point.x >= zone.minX && point.x < zone.maxX
+            && point.y >= zone.minY && point.y <= zone.maxY
+        // Selecting or drawing up to the edge must not cover the page.
+        if atTop, !isOpen, isPressed, trigger != nil { return }
         guard atTop != isPointerAtTop else { return }
         isPointerAtTop = atTop
         update()
+    }
+
+    /// Where the pointer opens Focus Mode's strip, and where it keeps it open. A window touching
+    /// the menu bar takes the space above it too, so overshooting still counts.
+    static func focusZones(window: CGRect, screen: CGRect, visible: CGRect, barBottom: CGFloat)
+        -> (trigger: CGRect, region: CGRect) {
+        let top = abs(visible.maxY - window.maxY) < 1 ? screen.maxY : window.maxY
+        func zone(_ height: CGFloat) -> CGRect {
+            CGRect(x: window.minX, y: window.maxY - height, width: window.width, height: top - window.maxY + height)
+        }
+        return (zone(14), zone(barBottom))
     }
 
     func setHovering(_ hovering: Bool, over part: String) {
@@ -165,5 +184,86 @@ struct FullScreenNavigationView: View {
         }
         model.track(window, region: CGRect(x: screen.frame.minX, y: screen.frame.maxY - toolbarBottom,
                                            width: screen.frame.width, height: toolbarBottom))
+    }
+}
+
+/// The tab strip and pills that slide in from the top of a window in Focus Mode. They lie on the
+/// document, which is never resized or moved for them.
+struct FocusBarView<NavigationBar: View>: View {
+    @Environment(AppCoordinator.self) private var coordinator
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let session: WorkspaceSessionController
+    let barBottom: CGFloat
+    /// The pills of the normal window, built only while the bar is shown.
+    let navigationBar: (CGFloat) -> NavigationBar
+    let onRequestNewWorkspace: () -> Void
+
+    var body: some View {
+        let show = session.showsFocusBar
+        VStack(spacing: 0) {
+            if show {
+                VStack(spacing: 0) {
+                    TopTabBarView(session: session, floatsOverDocument: true, onRequestNewWorkspace: onRequestNewWorkspace)
+                        .shadow(color: .black.opacity(0.22), radius: 10, y: 4)
+                    GeometryReader { geo in navigationBar(geo.size.width) }
+                        .frame(height: AppGlassLayout.toolbarInset)
+                }
+                // Where it sits in a normal window with the sidebar hidden, so the window buttons line up.
+                .padding([.top, .horizontal], AppGlassLayout.windowPadding)
+                .transition(reduceMotion ? .opacity : .offset(y: -8).combined(with: .opacity))
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .top)
+        .animation(.easeInOut(duration: 0.22), value: show)
+        .onAppear {
+            refreshTracking()
+            syncWindowButtons()
+        }
+        .onDisappear {
+            session.focusBar.stop()
+            workspaceWindow?.hidesWindowButtons = false
+        }
+        .onChange(of: show) { syncWindowButtons() }
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)
+            .merge(with: NotificationCenter.default.publisher(for: NSWindow.didResignKeyNotification),
+                   NotificationCenter.default.publisher(for: NSWindow.didChangeScreenNotification),
+                   NotificationCenter.default.publisher(for: NSWindow.didMoveNotification))) { refresh(after: $0) }
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didResizeNotification)
+            .merge(with: NotificationCenter.default.publisher(for: NSWindow.didExitFullScreenNotification))) {
+            refresh(after: $0)
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)
+            .merge(with: NotificationCenter.default.publisher(for: NSApplication.didResignActiveNotification),
+                   NotificationCenter.default.publisher(for: NSApplication.didChangeScreenParametersNotification))) { _ in
+            refreshTracking()
+        }
+        .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.activeSpaceDidChangeNotification)) { _ in
+            refreshTracking()
+        }
+    }
+
+    private var workspaceWindow: WorkspaceWindow? { coordinator.window(forSession: session) as? WorkspaceWindow }
+
+    private func syncWindowButtons() {
+        workspaceWindow?.hidesWindowButtons = !session.showsFocusBar
+    }
+
+    private func refresh(after notification: Notification) {
+        guard let window = notification.object as? NSWindow,
+              window === coordinator.window(forSession: session) else { return }
+        refreshTracking()
+        syncWindowButtons()
+    }
+
+    private func refreshTracking() {
+        guard session.isFocusMode, !session.isFullScreen, NSApp != nil && NSApp.isActive,
+              let window = coordinator.window(forSession: session),
+              window.isKeyWindow, window.isOnActiveSpace, let screen = window.screen else {
+            session.focusBar.stop()
+            return
+        }
+        let zones = FullScreenNavigationModel.focusZones(
+            window: window.frame, screen: screen.frame, visible: screen.visibleFrame, barBottom: barBottom)
+        session.focusBar.track(window, region: zones.region, trigger: zones.trigger)
     }
 }

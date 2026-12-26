@@ -141,6 +141,7 @@ enum TutorialFiles {
 extension WorkspaceSessionController {
     /// Makes the practice workspace, or returns to it, and moves to the first step.
     func startTutorial(in folder: URL = TutorialFiles.defaultFolder) {
+        setFocusMode(false)   // The first step is about the sidebar.
         do {
             try TutorialFiles.write(to: folder)
         } catch {

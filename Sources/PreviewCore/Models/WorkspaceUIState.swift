@@ -20,6 +20,7 @@ public struct WorkspaceUIState: Codable, Hashable, Sendable {
     public var isFullScreen: Bool
     public var leftSidebarWidth: Double
     public var rightInspectorWidth: Double
+    public var isFocusMode: Bool
 
     public init(
         workspaceID: UUID,
@@ -33,7 +34,8 @@ public struct WorkspaceUIState: Codable, Hashable, Sendable {
         windowFrame: CGRect? = nil,
         isFullScreen: Bool = false,
         leftSidebarWidth: Double = WorkspaceUIState.defaultLeftSidebarWidth,
-        rightInspectorWidth: Double = WorkspaceUIState.defaultRightInspectorWidth
+        rightInspectorWidth: Double = WorkspaceUIState.defaultRightInspectorWidth,
+        isFocusMode: Bool = false
     ) {
         self.workspaceID = workspaceID
         self.activeTabID = activeTabID
@@ -47,6 +49,7 @@ public struct WorkspaceUIState: Codable, Hashable, Sendable {
         self.isFullScreen = isFullScreen
         self.leftSidebarWidth = leftSidebarWidth
         self.rightInspectorWidth = rightInspectorWidth
+        self.isFocusMode = isFocusMode
     }
 
     public func hash(into hasher: inout Hasher) {
@@ -70,6 +73,7 @@ public struct WorkspaceUIState: Codable, Hashable, Sendable {
         hasher.combine(isFullScreen)
         hasher.combine(leftSidebarWidth)
         hasher.combine(rightInspectorWidth)
+        hasher.combine(isFocusMode)
     }
 }
 

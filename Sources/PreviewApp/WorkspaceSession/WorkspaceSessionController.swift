@@ -103,6 +103,23 @@ public final class WorkspaceSessionController {
         }
     }
     public var fullScreenTopInset: CGFloat = 0
+    /// The window shows only its document. Tabs, side panes and window buttons slide in from the edges.
+    private(set) var isFocusMode = false {
+        didSet {
+            guard isFocusMode != oldValue else { return }
+            leftSidebarOverlay = .hidden
+            rightInspectorOverlay = .hidden
+        }
+    }
+    /// Nothing but the document is docked: full screen or Focus Mode.
+    var hidesChrome: Bool { isFullScreen || isFocusMode }
+    /// When Focus Mode's tab strip is open. Only `FocusBarView` and event handlers read it,
+    /// so opening the strip does not redraw the document.
+    let focusBar = FullScreenNavigationModel()
+    var showsFocusBar: Bool {
+        focusBar.isOpen || isWorkspaceSwitcherPresented
+            || tabDragController.isDragging || tabDragController.isSettling
+    }
     var leftSidebarOverlay: SideIslandOverlay = .hidden
     var rightInspectorOverlay: SideIslandOverlay = .hidden
     public var permissionDeniedFolderURL: URL?
@@ -403,6 +420,9 @@ public final class WorkspaceSessionController {
             }
         }
 
+        // Read once: switching workspace or group keeps the window's mode.
+        self.isFocusMode = windowState.isFocusMode
+
         if startWorkspaceCountdown {
             // A first launch offers the tour instead of counting down to an empty workspace.
             if coordinator.isOnboardingPending {
@@ -449,6 +469,20 @@ public final class WorkspaceSessionController {
             ? settings.defaultIndependentSidebarSpace
             : settings.defaultWorkspaceSidebarSpace
         saveUIState()
+    }
+
+    static let focusModeMessage = "Focus Mode is on. Point at the top edge for your tabs, or press ⌃⌘B to leave."
+
+    func setFocusMode(_ isOn: Bool) {
+        guard isOn != isFocusMode, !(isOn && isWorkspaceAutoOpenActive) else { return }
+        NSScrollView.holdScrollPositionThroughInsetChanges()
+        isFocusMode = isOn
+        saveUIState()
+        if isOn {
+            showStatus(Self.focusModeMessage, duration: 4)
+        } else if statusMessage == Self.focusModeMessage {
+            statusMessage = nil
+        }
     }
 
     public func showStatus(_ message: String, duration: TimeInterval = 2.8) {
