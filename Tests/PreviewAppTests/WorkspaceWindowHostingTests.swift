@@ -26,7 +26,8 @@ final class WorkspaceWindowHostingTests: XCTestCase {
         minimum.height += window.frame.height - window.contentLayoutRect.height
         XCTAssertGreaterThan(minimum.height, WindowPlacementCalculator.defaultMinimumSize.height)
         XCTAssertEqual(window.minSize, minimum)
-        for size in [NSSize(width: 1000, height: 700), minimum] {
+        // Only a little above the minimum: macOS shrinks a taller window to fit a small screen, like the one in CI.
+        for size in [NSSize(width: minimum.width + 60, height: minimum.height + 40), minimum] {
             window.setFrame(NSRect(origin: window.frame.origin, size: size), display: true)
             window.layoutIfNeeded()
             XCTAssertEqual(window.frame.size, size)
