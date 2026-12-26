@@ -31,6 +31,8 @@ public struct PDFCanvasView: NSViewRepresentable {
     public var cursorColor: NSColor
     public var canvasBackgroundColor: NSColor?
     public var usesDarkPages: Bool
+    /// Goes up when the reader switches dark pages, which is the only switch that gets a wave.
+    public var darkPagesRevision: Int
     public var recognizedPages: [Int: [RecognizedTextLine]]
     public var searchOptions: DocumentFindOptions
     public var searchQuery: String
@@ -113,6 +115,7 @@ public struct PDFCanvasView: NSViewRepresentable {
         eraserSize: CGFloat = CGFloat(PDFEraserPreferences.defaultSize),
         canvasBackgroundColor: NSColor? = nil,
         usesDarkPages: Bool = false,
+        darkPagesRevision: Int = 0,
         searchQuery: String = "",
         searchOptions: DocumentFindOptions = DocumentFindOptions(),
         recognizedPages: [Int: [RecognizedTextLine]] = [:],
@@ -190,6 +193,7 @@ public struct PDFCanvasView: NSViewRepresentable {
         self.eraserSize = eraserSize
         self.canvasBackgroundColor = canvasBackgroundColor
         self.usesDarkPages = usesDarkPages
+        self.darkPagesRevision = darkPagesRevision
         self.searchQuery = searchQuery
         self.searchOptions = searchOptions
         self.recognizedPages = recognizedPages

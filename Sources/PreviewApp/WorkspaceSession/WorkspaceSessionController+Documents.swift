@@ -391,6 +391,7 @@ extension WorkspaceSessionController {
         pdfRevisions.removeValue(forKey: tabID)
         pdfAnnotationRevisions.removeValue(forKey: tabID)
         pdfZoomRevisions.removeValue(forKey: tabID)
+        pdfDarkPagesRevisions.removeValue(forKey: tabID)
         pdfFitRevisions.removeValue(forKey: tabID)
         pdfFitWidthRevisions.removeValue(forKey: tabID)
         pdfFitHeightRevisions.removeValue(forKey: tabID)
