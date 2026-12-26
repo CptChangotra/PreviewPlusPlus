@@ -13,6 +13,11 @@ struct TopTabBarView: View {
     static let tabSpacing: CGFloat = 1
     static let splitSlotInnerPadding: CGFloat = 8
     static let splitSlotInnerGap: CGFloat = 3
+    static let splitSubTabHeight: CGFloat = 22
+    /// How far tab contents sit above the middle of the strip.
+    static let contentLift: CGFloat = 1
+    static let closeButton = (size: CGFloat(16), trailing: CGFloat(12))
+    static let splitCloseButton = (size: CGFloat(13), trailing: CGFloat(6))
 
     /// Only the focused tab is drawn as a tab. The rest are faint labels on the strip until the pointer is over them.
     static func contentOpacity(isActive: Bool, isHovered: Bool, highContrast: Bool = false) -> Double {
@@ -158,11 +163,6 @@ struct TopTabBarView: View {
                                         }
                                     }
                                     .registerTitleBarRegion(.tabItem)
-                                    .onGeometryChange(for: CGRect.self) { proxy in
-                                        proxy.frame(in: .named("previewTitleBar"))
-                                    } action: { frame in
-                                        dragController.entryFramesInTitleBar[entry.id] = frame
-                                    }
                                     .overlay(alignment: .trailing) {
                                         if !isDraggingOrSettling, dividedEntryIDs.contains(entry.id) {
                                             Rectangle()
@@ -337,11 +337,6 @@ struct TopTabBarView: View {
                     )
                     let disableSubAnimation = dragController.isDragging && isDraggedSub
                     splitSubTab(tab, width: subWidth, isDragged: isDraggedSub)
-                        .onGeometryChange(for: CGRect.self) { proxy in
-                            proxy.frame(in: .named("previewTitleBar"))
-                        } action: { frame in
-                            dragController.subTabFramesInTitleBar[tab.id] = frame
-                        }
                         .scaleEffect(isDraggedSub ? 1.03 : 1.0)
                         .shadow(color: isDraggedSub ? .black.opacity(0.24) : .clear, radius: 5, y: 2)
                         .offset(x: subOffsetX)
@@ -351,7 +346,7 @@ struct TopTabBarView: View {
                 }
             }
             .padding(.horizontal, Self.splitSlotInnerPadding)
-            .offset(y: -1)
+            .offset(y: -Self.contentLift)
             .environment(\.colorScheme, palette?.colorScheme ?? colorScheme)
         }
         .frame(width: width, height: Self.tabHeight)
@@ -385,7 +380,7 @@ struct TopTabBarView: View {
                 .padding(.leading, 7)
                 .padding(.trailing, 6)
                 .opacity(Self.contentOpacity(isActive: isFocused, isHovered: isHovered, highContrast: contrast == .increased))
-                .frame(width: width, height: 22)
+                .frame(width: width, height: Self.splitSubTabHeight)
                 .background(
                     RoundedRectangle(cornerRadius: 6)
                         .fill(
@@ -420,18 +415,13 @@ struct TopTabBarView: View {
                 Image(systemName: "xmark")
                     .font(.system(size: 8, weight: .semibold))
                     .foregroundStyle(.secondary)
-                    .frame(width: 13, height: 13)
+                    .frame(width: Self.splitCloseButton.size, height: Self.splitCloseButton.size)
                     .contentShape(Circle())
             }
             .buttonStyle(.plain)
-            .padding(.trailing, 6)
+            .padding(.trailing, Self.splitCloseButton.trailing)
             .opacity(isFocused || isHovered ? 0.85 : 0)
             .help("Close Pane from Split")
-            .onGeometryChange(for: CGRect.self) { proxy in
-                proxy.frame(in: .named("previewTitleBar"))
-            } action: { frame in
-                session.tabDragController.closeButtonFramesInTitleBar[tab.id] = frame
-            }
         }
         .onHover { hovering in
             hoveredPaneID = hovering ? tab.id : (hoveredPaneID == tab.id ? nil : hoveredPaneID)
@@ -536,7 +526,7 @@ struct TopTabBarView: View {
                 Image(systemName: "xmark")
                     .font(.system(size: 9, weight: .semibold))
                     .foregroundStyle(.secondary)
-                    .frame(width: 16, height: 16)
+                    .frame(width: Self.closeButton.size, height: Self.closeButton.size)
                     .background(
                         Circle().fill(isHovered ? Color.primary.opacity(0.08) : Color.clear)
                     )
@@ -545,13 +535,8 @@ struct TopTabBarView: View {
             .buttonStyle(.plain)
             .environment(\.colorScheme, contentScheme)
             .opacity(isActive || isHovered ? 0.85 : 0)
-            .offset(y: -1)
-            .padding(.trailing, 12)
-            .onGeometryChange(for: CGRect.self) { proxy in
-                proxy.frame(in: .named("previewTitleBar"))
-            } action: { frame in
-                session.tabDragController.closeButtonFramesInTitleBar[tab.id] = frame
-            }
+            .offset(y: -Self.contentLift)
+            .padding(.trailing, Self.closeButton.trailing)
         }
         .background(MiddleClickAction { session.requestCloseTab(tab.id) })
         .onHover { hovering in

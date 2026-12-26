@@ -388,14 +388,12 @@ final class PaneNavigationTests: XCTestCase {
         let controller = session.tabDragController
         let entries = TabBarEntry.build(from: session.tabs)
         controller.updateLayout(entries: entries, tabWidth: 100, isInteractive: true)
-        for (index, entry) in entries.enumerated() {
-            controller.entryFramesInTitleBar[entry.id] = CGRect(x: CGFloat(index) * 103, y: 4, width: 100, height: 30)
-        }
+        controller.stripFrameInTitleBar = CGRect(x: 0, y: 4, width: 101 * CGFloat(entries.count) - 1, height: 30)
         boxes.canvasFrame = CGRect(x: 0, y: 40, width: 400, height: 260)
         controller.dropFrames = boxes
         let window = window!
         let height = window.frame.height
-        let frame = controller.entryFramesInTitleBar["tab-\(tab.uuidString)"]!
+        let frame = controller.restingEntryFrames().first { $0.id == "tab-\(tab.uuidString)" }!.frame
         func screen(_ point: CGPoint) -> NSPoint { window.convertPoint(toScreen: NSPoint(x: point.x, y: height - point.y)) }
         let start = CGPoint(x: frame.midX, y: frame.midY)
         XCTAssertTrue(controller.handleMouseDown(atTitleBarPoint: start, screenPoint: screen(start), window: window, session: session))

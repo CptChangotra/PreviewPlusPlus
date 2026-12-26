@@ -126,8 +126,18 @@ final class TabDragTests: XCTestCase {
 
         let controller = session.tabDragController
         // Where the tabs rest does not change when their order does.
-        let places = try session.tabs.map { try XCTUnwrap(controller.entryFramesInTitleBar["tab-\($0.id.uuidString)"]) }
-        XCTAssertEqual(places.map(\.minX), places.map(\.minX).sorted())
+        let places = controller.restingEntryFrames().map(\.frame)
+        XCTAssertEqual(places.count, 3)
+        /// The views themselves must sit where the controller expects them.
+        func assertTabsRest(at frames: [CGRect], _ message: String) {
+            let shown = session.titleBarRegionsBox.allRegions.filter { $0.kind == .tabItem }.map(\.frame)
+            for frame in frames {
+                XCTAssertTrue(shown.contains {
+                    abs($0.minX - frame.minX) < 0.5 && abs($0.width - frame.width) < 0.5 && abs($0.midY - frame.midY) < 0.5
+                }, "\(message): nothing at \(frame), but at \(shown)")
+            }
+        }
+        assertTabsRest(at: places, "At first")
 
         func screenPoint(_ point: CGPoint) -> NSPoint {
             window.convertPoint(toScreen: NSPoint(x: point.x, y: window.frame.height - point.y))
@@ -157,13 +167,33 @@ final class TabDragTests: XCTestCase {
 
         for (source, target) in [(0, 1), (0, 2), (1, 0), (2, 1), (1, 2), (0, 1)] {
             try await drag(from: source, to: target)
-            for (index, tab) in session.tabs.enumerated() {
-                let frame = try XCTUnwrap(controller.entryFramesInTitleBar["tab-\(tab.id.uuidString)"])
-                XCTAssertEqual(frame.minX, places[index].minX, accuracy: 0.5, "\(tab.title) after \(source) → \(target)")
-                let close = try XCTUnwrap(controller.closeButtonFramesInTitleBar[tab.id])
-                XCTAssertTrue(places[index].contains(close), "\(tab.title)'s close button after \(source) → \(target)")
-            }
+            assertTabsRest(at: places, "After \(source) → \(target)")
         }
+
+        // Grab the next tab at once, while the tabs of the last drag are still sliding.
+        for (round, pause) in [0, 30, 90, 150, 210, 0, 60, 120].enumerated() {
+            let source = round % 3
+            let pressed = session.tabs[source].id
+            let start = CGPoint(x: places[source].midX, y: places[source].midY)
+            XCTAssertTrue(controller.handleMouseDown(
+                atTitleBarPoint: start, screenPoint: screenPoint(start), window: window, session: session
+            ), "Round \(round)")
+            XCTAssertEqual(session.activeTab?.id, pressed, "Round \(round)")
+            let end = CGPoint(x: places[(source + 1) % 3].midX, y: start.y)
+            controller.handleMouseDragged(screenPoint: screenPoint(end), window: window, session: session)
+            host.layoutSubtreeIfNeeded()
+            controller.handleMouseUp(session: session)
+            XCTAssertEqual(session.tabs[(source + 1) % 3].id, pressed, "Round \(round)")
+            try await Task.sleep(for: .milliseconds(pause))
+        }
+        try await settle()
+        assertTabsRest(at: places, "After quick drags")
+
+        // The close button is left to its own click.
+        let close = CGPoint(x: places[0].maxX - TopTabBarView.closeButton.trailing - 8, y: places[0].midY - 1)
+        XCTAssertFalse(controller.handleMouseDown(
+            atTitleBarPoint: close, screenPoint: screenPoint(close), window: window, session: session
+        ))
 
         // Tabs inside a split slide aside in the same way.
         session.splitFocusedPane(withTabID: try XCTUnwrap(session.tabs.first { $0.id != session.activeTab?.id }).id)
@@ -171,7 +201,9 @@ final class TabDragTests: XCTestCase {
         let groupID = try XCTUnwrap(session.activeTab?.splitGroupID)
         let members = session.splitTabs(in: groupID)
         XCTAssertEqual(members.count, 2)
-        let halves = try members.map { try XCTUnwrap(controller.subTabFramesInTitleBar[$0.id]) }
+        let split = try XCTUnwrap(controller.restingEntryFrames().first { $0.id == "split-\(groupID.uuidString)" }).frame
+        assertTabsRest(at: [split], "The split")
+        let halves = controller.restingSubTabFrames(of: members, in: split).map(\.frame)
         for _ in 0..<2 {
             let pressed = session.splitTabs(in: groupID)[0].id
             let start = CGPoint(x: halves[0].minX + 20, y: halves[0].midY)
@@ -181,14 +213,8 @@ final class TabDragTests: XCTestCase {
             XCTAssertEqual(session.activeTab?.id, pressed)
             let end = CGPoint(x: start.x + halves[1].minX - halves[0].minX, y: start.y)
             controller.handleMouseDragged(screenPoint: screenPoint(end), window: window, session: session)
-            try await settle()
             controller.handleMouseUp(session: session)
-            try await settle()
-            let order = session.splitTabs(in: groupID).map(\.id)
-            XCTAssertEqual(order.last, pressed)
-            for (id, half) in zip(order, halves) {
-                XCTAssertEqual(try XCTUnwrap(controller.subTabFramesInTitleBar[id]).minX, half.minX, accuracy: 0.5)
-            }
+            XCTAssertEqual(session.splitTabs(in: groupID).last?.id, pressed)
         }
     }
 

@@ -203,12 +203,8 @@ final class TabStripDragController {
     @ObservationIgnored var liveEntries: [TabBarEntry] = []
     @ObservationIgnored var liveTabWidth: CGFloat = TopTabBarView.standardTabWidth
     @ObservationIgnored var viewportFrameInTitleBar: CGRect = .zero
-    // Record every change of these frames, also during a drag. A tab that slides aside reports its new
-    // place only then: nothing moves on screen when the drag ends, so a skipped report never comes again.
+    /// The strip stays put while its tabs slide, so this is the only frame the view has to report.
     @ObservationIgnored var stripFrameInTitleBar: CGRect = .zero
-    @ObservationIgnored var entryFramesInTitleBar: [String: CGRect] = [:]
-    @ObservationIgnored var subTabFramesInTitleBar: [UUID: CGRect] = [:]
-    @ObservationIgnored var closeButtonFramesInTitleBar: [UUID: CGRect] = [:]
     @ObservationIgnored weak var scrollView: NSScrollView?
     @ObservationIgnored weak var dropFrames: DropTargetFramesBox?
 
@@ -236,11 +232,30 @@ final class TabStripDragController {
         self.liveEntries = entries
         self.liveTabWidth = tabWidth
         self.isStripInteractive = isInteractive
-        let validEntryIDs = Set(entries.map(\.id))
-        let validTabIDs = Set(entries.flatMap(\.tabIDs))
-        entryFramesInTitleBar = entryFramesInTitleBar.filter { validEntryIDs.contains($0.key) }
-        subTabFramesInTitleBar = subTabFramesInTitleBar.filter { validTabIDs.contains($0.key) }
-        closeButtonFramesInTitleBar = closeButtonFramesInTitleBar.filter { validTabIDs.contains($0.key) }
+    }
+
+    /// Where the entries rest in the title bar. Worked out from their order and widths, because the frames
+    /// the tabs report are wrong while they slide, and can stay wrong after a slide is cut short.
+    func restingEntryFrames() -> [(id: String, frame: CGRect)] {
+        let slots = slots(for: liveEntries, tabWidth: liveTabWidth)
+        let originX = stripOriginXInTitleBar()
+        return slots.map { slot in
+            (slot.id, CGRect(x: originX + slot.minX, y: stripFrameInTitleBar.minY,
+                             width: slot.width, height: stripFrameInTitleBar.height))
+        }
+    }
+
+    /// Where the tabs of a split rest inside its entry.
+    func restingSubTabFrames(of members: [TabState], in entryFrame: CGRect) -> [(id: UUID, frame: CGRect)] {
+        let width = TopTabBarView.splitSubTabWidth(forPaneCount: members.count, slotWidth: entryFrame.width)
+        let height = TopTabBarView.splitSubTabHeight
+        return members.enumerated().map { index, member in
+            (member.id, CGRect(
+                x: entryFrame.minX + TopTabBarView.splitSlotInnerPadding + CGFloat(index) * (width + TopTabBarView.splitSlotInnerGap),
+                y: entryFrame.midY - TopTabBarView.contentLift - height / 2,
+                width: width, height: height
+            ))
+        }
     }
 
     func isDraggedEntry(_ entryID: String) -> Bool {
@@ -329,7 +344,7 @@ final class TabStripDragController {
 
         let frozenSlots = slots(for: liveEntries, tabWidth: liveTabWidth)
         let currentScrollX = scrollView?.contentView.bounds.origin.x ?? 0
-        let stripOriginX = stripOriginXInTitleBar(frozenSlots: frozenSlots)
+        let stripOriginX = stripOriginXInTitleBar()
 
         let pointerOffset: CGFloat
         switch target {
@@ -341,10 +356,10 @@ final class TabStripDragController {
                 pointerOffset = liveTabWidth * 0.5
             }
         case .subTab(let tabID, let groupID):
-            if let subFrame = subTabFramesInTitleBar[tabID] {
+            if let entryFrame = restingEntryFrames().first(where: { $0.id == "split-\(groupID.uuidString)" })?.frame,
+               let subFrame = restingSubTabFrames(of: session.splitTabs(in: groupID), in: entryFrame)
+                   .first(where: { $0.id == tabID })?.frame {
                 pointerOffset = min(max(0, point.x - subFrame.minX), subFrame.width)
-            } else if let entryFrame = entryFramesInTitleBar["split-\(groupID.uuidString)"] {
-                pointerOffset = min(max(0, point.x - entryFrame.minX), entryFrame.width)
             } else {
                 pointerOffset = 44
             }
@@ -671,33 +686,41 @@ final class TabStripDragController {
     }
 
     private func isOverCloseButton(_ point: CGPoint) -> Bool {
-        closeButtonFramesInTitleBar.values.contains { $0.insetBy(dx: -2, dy: -2).contains(point) }
+        func hits(_ button: (size: CGFloat, trailing: CGFloat), in tab: CGRect, lift: CGFloat) -> Bool {
+            CGRect(
+                x: tab.maxX - button.trailing - button.size, y: tab.midY - lift - button.size / 2,
+                width: button.size, height: button.size
+            ).insetBy(dx: -2, dy: -2).contains(point)
+        }
+        return zip(liveEntries, restingEntryFrames()).contains { entry, resting in
+            switch entry {
+            case .singleTab:
+                hits(TopTabBarView.closeButton, in: resting.frame, lift: TopTabBarView.contentLift)
+            case .splitCluster(_, let members):
+                restingSubTabFrames(of: members, in: resting.frame).contains {
+                    hits(TopTabBarView.splitCloseButton, in: $0.frame, lift: 0)
+                }
+            }
+        }
     }
 
     private func resolveHitTarget(at point: CGPoint) -> (DragTarget, UUID)? {
+        let entryFrames = restingEntryFrames()
         // Check sub-tabs inside split clusters first.
-        for entry in liveEntries {
+        for (entry, resting) in zip(liveEntries, entryFrames) {
             guard case .splitCluster(let groupID, let members) = entry else { continue }
-            let subFrames = members.compactMap { member -> (id: String, frame: CGRect)? in
-                guard let frame = subTabFramesInTitleBar[member.id] else { return nil }
-                return (member.id.uuidString, frame)
-            }
             if let hitSubID = TabStripDragMath.hitEntryID(
                 at: point,
-                entryFrames: subFrames,
+                entryFrames: restingSubTabFrames(of: members, in: resting.frame).map { ($0.id.uuidString, $0.frame) },
                 maxGap: TopTabBarView.splitSlotInnerGap
             ), let uuid = UUID(uuidString: hitSubID) {
                 return (.subTab(tabID: uuid, groupID: groupID), uuid)
             }
         }
 
-        let orderedEntryFrames = liveEntries.compactMap { entry -> (id: String, frame: CGRect)? in
-            guard let frame = entryFramesInTitleBar[entry.id] else { return nil }
-            return (entry.id, frame)
-        }
         if let hitEntryID = TabStripDragMath.hitEntryID(
             at: point,
-            entryFrames: orderedEntryFrames,
+            entryFrames: entryFrames,
             maxGap: TopTabBarView.tabSpacing
         ), let entry = liveEntries.first(where: { $0.id == hitEntryID }) {
             return (.entry(entryID: entry.id), entry.primaryTabID)
@@ -712,13 +735,9 @@ final class TabStripDragController {
         )
     }
 
-    private func stripOriginXInTitleBar(frozenSlots: [TabStripDragMath.Slot]) -> CGFloat {
-        // The strip stays put while its tabs are still sliding into place.
+    private func stripOriginXInTitleBar() -> CGFloat {
         if stripFrameInTitleBar != .zero {
             return stripFrameInTitleBar.minX
-        }
-        if let firstSlot = frozenSlots.first, let frame = entryFramesInTitleBar[firstSlot.id] {
-            return frame.minX - firstSlot.minX
         }
         let scrollX = scrollView?.contentView.bounds.origin.x ?? 0
         return viewportFrameInTitleBar.minX + 4 - scrollX
