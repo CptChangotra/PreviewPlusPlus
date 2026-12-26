@@ -14,8 +14,10 @@ on:
 
 jobs:
   claude-review:
-    # Only people with write access, or with a commit already merged into this repo.
-    if: contains(fromJSON('["OWNER","MEMBER","COLLABORATOR","CONTRIBUTOR"]'), github.event.pull_request.author_association)
+    # Named people, anyone with write access, or anyone with a commit already merged here.
+    if: >-
+      contains(fromJSON('["wushugene","M-Akram-H"]'), github.event.pull_request.user.login) ||
+      contains(fromJSON('["OWNER","MEMBER","COLLABORATOR","CONTRIBUTOR"]'), github.event.pull_request.author_association)
 
     runs-on: ubuntu-latest
     permissions:
