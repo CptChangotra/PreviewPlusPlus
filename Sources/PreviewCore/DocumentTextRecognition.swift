@@ -1,6 +1,7 @@
 import AppKit
 import ImageIO
 import PDFKit
+import Synchronization
 import Vision
 
 public struct RecognizedTextLine: Equatable, Sendable {
@@ -10,24 +11,57 @@ public struct RecognizedTextLine: Equatable, Sendable {
 }
 
 public enum DocumentTextRecognition {
-    private final class CachedScan {
-        let pages: [Int: [RecognizedTextLine]]
-        init(_ pages: [Int: [RecognizedTextLine]]) { self.pages = pages }
+    /// Everything read from one file so far. A search that is stopped keeps the pages it finished.
+    private final class CachedText: Sendable {
+        struct Pages {
+            var text: [Int: String] = [:]
+            /// Pages without text of their own. Empty when recognition found nothing.
+            var scans: [Int: [RecognizedTextLine]] = [:]
+        }
+        let pages = Mutex(Pages())
+
+        var cost: Int {
+            pages.withLock { pages in
+                pages.text.values.reduce(0) { $0 + $1.utf8.count + 40 }
+                    + pages.scans.values.joined().reduce(0) { $0 + $1.text.utf8.count + 80 }
+            }
+        }
     }
 
     // NSCache synchronizes concurrent access across workspace and tab search workers.
-    nonisolated(unsafe) private static let scannedDocuments: NSCache<NSString, CachedScan> = {
-        let cache = NSCache<NSString, CachedScan>()
-        cache.countLimit = 32
-        cache.totalCostLimit = 2_000_000
+    nonisolated(unsafe) private static let readDocuments: NSCache<NSString, CachedText> = {
+        let cache = NSCache<NSString, CachedText>()
+        cache.totalCostLimit = 64_000_000
         return cache
     }()
 
     public static func clearScanCache() {
-        scannedDocuments.removeAllObjects()
+        readDocuments.removeAllObjects()
+    }
+
+    /// Hands `body` what is already known about the file, and keeps what it adds, also when it throws.
+    private static func withCachedText<Result>(at url: URL, _ body: (CachedText) throws -> Result) rethrows -> Result {
+        let path = url.resolvingSymlinksInPath().path
+        guard let attributes = try? FileManager.default.attributesOfItem(atPath: path),
+              let date = attributes[.modificationDate] as? Date else { return try body(CachedText()) }
+        let key = "\(path):\(date.timeIntervalSinceReferenceDate):\(attributes[.size] ?? 0)" as NSString
+        let cached = readDocuments.object(forKey: key) ?? CachedText()
+        // Stored before reading, so that two readers of one file share their pages.
+        readDocuments.setObject(cached, forKey: key, cost: cached.cost)
+        defer { readDocuments.setObject(cached, forKey: key, cost: cached.cost) }
+        return try body(cached)
     }
 
     public static func imageLines(at url: URL) throws -> [RecognizedTextLine] {
+        try withCachedText(at: url) { cached in
+            if let lines = cached.pages.withLock({ $0.scans[0] }) { return lines }
+            let lines = try recognizeImage(at: url)
+            cached.pages.withLock { $0.scans[0] = lines }
+            return lines
+        }
+    }
+
+    private static func recognizeImage(at url: URL) throws -> [RecognizedTextLine] {
         let request = VNRecognizeTextRequest()
         request.recognitionLevel = .accurate
         if url.pathExtension.lowercased() == "svg" {
@@ -79,56 +113,64 @@ public enum DocumentTextRecognition {
 
     /// Visit pages in Find order. Returning false stops before the next page, including its OCR.
     public static func visitPDFText(
-        at url: URL, recognizeScanned: Bool = true,
+        at url: URL, from firstPage: Int = 0, recognizeScanned: Bool = true,
         visit: (Int, String, Bool) -> Bool
     ) throws {
-        guard let document = PDFDocument(url: url), !document.isLocked else {
-            throw CocoaError(.fileReadCorruptFile)
+        try visitPages(at: url, from: firstPage) { index, page, allowsCopying in
+            if let text = page.text { return visit(index, text, allowsCopying) }
+            return visit(index, recognizeScanned ? try page.recognize().map(\.text).joined(separator: "\n") : "", allowsCopying)
         }
-        _ = try scan(document, at: url, recognizeScanned: recognizeScanned, visit: visit)
+    }
+
+    /// Like `visitPDFText`, but a scanned page that nobody has recognized yet comes back as nil instead of being recognized.
+    public static func visitReadyPDFText(at url: URL, visit: (Int, String?, Bool) -> Bool) throws {
+        try visitPages(at: url) { index, page, allowsCopying in
+            visit(index, page.text ?? page.recognized?.map(\.text).joined(separator: "\n"), allowsCopying)
+        }
     }
 
     public static func scannedPDFPages(at url: URL) throws -> [Int: [RecognizedTextLine]] {
-        guard let document = PDFDocument(url: url), !document.isLocked else {
-            throw CocoaError(.fileReadCorruptFile)
-        }
-        return try scan(document, at: url, recognizeScanned: true, scansOnly: true) { _, _, _ in true }
-    }
-
-    private static func scan(
-        _ document: PDFDocument, at url: URL, recognizeScanned: Bool,
-        scansOnly: Bool = false, visit: (Int, String, Bool) -> Bool
-    ) throws -> [Int: [RecognizedTextLine]] {
-        let metadata = try? url.resourceValues(forKeys: [.contentModificationDateKey, .fileSizeKey])
-        let key = metadata?.contentModificationDate.map { date in
-            "\(url.standardizedFileURL.path):\(date.timeIntervalSinceReferenceDate):\(metadata?.fileSize ?? 0)" as NSString
-        }
-        let cached = recognizeScanned ? key.flatMap { scannedDocuments.object(forKey: $0) } : nil
-        if let cached, scansOnly { return cached.pages }
-        let allowsCopying = document.allowsCopying
-        var result = cached?.pages ?? [:]
-        for index in 0..<document.pageCount {
-            try Task.checkCancellation()
-            let keepGoing = try autoreleasepool {
-                guard let page = document.page(at: index) else { return visit(index, "", allowsCopying) }
-                let text = page.string ?? ""
-                if !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                    return visit(index, text, allowsCopying)
-                }
-                if recognizeScanned, cached == nil {
-                    let lines = try pdfLines(on: page)
-                    if !lines.isEmpty { result[index] = lines }
-                }
-                return scansOnly || visit(index, result[index]?.map(\.text).joined(separator: "\n") ?? "", allowsCopying)
-            }
-            // Never cache partial OCR as a complete scan.
-            if !keepGoing { return result }
-        }
-        if recognizeScanned, cached == nil, let key {
-            let cost = result.values.joined().reduce(0) { $0 + $1.text.utf8.count + 40 }
-            scannedDocuments.setObject(CachedScan(result), forKey: key, cost: cost)
+        var result: [Int: [RecognizedTextLine]] = [:]
+        try visitPages(at: url) { index, page, _ in
+            guard page.text == nil else { return true }
+            let lines = try page.recognize()
+            if !lines.isEmpty { result[index] = lines }
+            return true
         }
         return result
+    }
+
+    private struct PageReader {
+        /// Nil when the page has no text of its own.
+        let text: String?
+        let recognized: [RecognizedTextLine]?
+        let recognize: () throws -> [RecognizedTextLine]
+    }
+
+    private static func visitPages(at url: URL, from firstPage: Int = 0, visit: (Int, PageReader, Bool) throws -> Bool) throws {
+        try withCachedText(at: url) { cached in
+            // Opened after the file's date is noted, so a file replaced meanwhile never keeps its old text.
+            guard let document = PDFDocument(url: url), !document.isLocked else {
+                throw CocoaError(.fileReadCorruptFile)
+            }
+            let allowsCopying = document.allowsCopying
+            for index in firstPage..<max(firstPage, document.pageCount) {
+                try Task.checkCancellation()
+                let keepGoing = try autoreleasepool {
+                    let (known, recognized) = cached.pages.withLock { ($0.text[index], $0.scans[index]) }
+                    let text = known ?? document.page(at: index)?.string ?? ""
+                    if known == nil { cached.pages.withLock { $0.text[index] = text } }
+                    let isScan = text.allSatisfy(\.isWhitespace)
+                    return try visit(index, PageReader(text: isScan ? nil : text, recognized: recognized) {
+                        if let recognized { return recognized }
+                        let lines = try document.page(at: index).map(pdfLines) ?? []
+                        cached.pages.withLock { $0.scans[index] = lines }
+                        return lines
+                    }, allowsCopying)
+                }
+                if !keepGoing { return }
+            }
+        }
     }
 
     public static func pdfLines(on page: PDFPage) throws -> [RecognizedTextLine] {

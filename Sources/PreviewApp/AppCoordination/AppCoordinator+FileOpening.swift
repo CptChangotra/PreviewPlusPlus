@@ -111,6 +111,7 @@ extension AppCoordinator {
             let external = Set((try? store.fetchExternalFilePaths(for: workspace.id)) ?? [])
             return urls.allSatisfy { url in
                 if external.contains(url.standardizedFileURL.path) { return true }
+                if pods.contains(where: { $0.workspaceID == workspace.id && $0.contains(url) }) { return true }
                 guard let root = workspace.rootURL else { return false }
                 return WorkspaceScopeGate.isInsideWorkspace(fileURL: url, workspaceRootURL: root)
             }

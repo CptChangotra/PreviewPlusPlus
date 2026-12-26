@@ -240,10 +240,11 @@ struct LeftSidebarView: View {
                         session.isSidebarInteractionActive = true
                         session.selectedSidebarPaths.removeAll()
                     }
-                    .contextMenu {
-                        WorkspaceContextMenu(session: session)
-                    }
             )
+            // On the scroll view itself: it covers its background, which never gets the right-click.
+            .contextMenu {
+                WorkspaceContextMenu(session: session)
+            }
             .task(id: session.pendingSidebarDraft?.id) {
                 guard let id = session.pendingSidebarDraft?.id else { return }
                 await Task.yield()
@@ -308,6 +309,21 @@ struct LeftSidebarView: View {
                 .buttonStyle(.plain)
                 .accessibilityLabel("Graph View")
                 .hoverLabel("Graph View", shortcut: "⌘⌥⇧G")
+            }
+
+            if session.canAddPod {
+                Button {
+                    session.choosePodFolder()
+                } label: {
+                    Image(systemName: "circle.hexagongrid")
+                        .font(.system(size: 12))
+                        .foregroundStyle(AppSurfaceColors.headerIcon)
+                        .frame(width: 20, height: 20, alignment: .center)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Add Pod")
+                .hoverLabel("Add Pod")
             }
 
             if session.activeGroup == nil {

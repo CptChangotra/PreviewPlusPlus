@@ -546,6 +546,7 @@ final class WorkspaceGraphController {
 
     func rebuild(
         index: WorkspaceLinkIndex?,
+        pods: [WorkspacePod] = [],
         workspaceID: UUID,
         filters: GraphFilterOptions,
         localCenterURL: URL?,
@@ -593,6 +594,7 @@ final class WorkspaceGraphController {
         let saved = GraphLayoutEngine.loadSavedPositions(for: workspaceID)
         let built = GraphLayoutEngine.buildSnapshot(
             index: index,
+            pods: pods,
             filters: filters,
             localCenterURL: localCenterURL,
             savedPositions: saved

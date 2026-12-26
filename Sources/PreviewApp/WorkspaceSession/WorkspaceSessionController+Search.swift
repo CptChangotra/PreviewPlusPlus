@@ -46,6 +46,7 @@ extension WorkspaceSessionController {
             query: query,
             in: workspace.rootURL,
             additionalURLs: tabs.map(\.fileURL) + externalFilePaths.map { URL(fileURLWithPath: $0) },
+            indexedFiles: podFiles,
             kinds: coordinator.appSettings.searchKinds
         )
     }

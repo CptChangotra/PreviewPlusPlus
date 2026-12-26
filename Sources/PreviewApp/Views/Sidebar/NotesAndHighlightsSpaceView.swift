@@ -78,10 +78,10 @@ struct NotesAndHighlightsSpaceView: View {
                 if let tab = session.activeTab, !epub.isEmpty ||
                     (session.pdfDocuments[tab.id]?.allowsCopying == true && pdf.contains(where: isTextEntry)) {
                     Button {
-                        let source = CitationSource(file: tab.fileURL, root: session.citationRoot)
+                        let source = session.citationSource(for: tab.fileURL)
                         let quotes = pdf.filter(isTextEntry).map { SourceLocation.page($0.pageIndex).markdown($0.excerpt, source: source) }
                             + epub.map { SourceLocation.chapter($0.chapterIndex).markdown($0.displayExcerpt, source: source) }
-                        session.copyMarkdown(quotes.joined(separator: "\n\n"))
+                        session.copyMarkdown(quotes.joined(separator: "\n\n"), from: tab.fileURL)
                     } label: {
                         Label("Copy Visible Highlights and Notes as Markdown", systemImage: "doc.on.doc")
                             .labelStyle(.iconOnly)
@@ -276,11 +276,11 @@ struct NotesAndHighlightsSpaceView: View {
     }
 
     private func markdown(_ entry: PDFAnnotationEntry, tab: TabState) -> String {
-        SourceLocation.page(entry.pageIndex).markdown(entry.excerpt, file: tab.fileURL, root: session.citationRoot)
+        SourceLocation.page(entry.pageIndex).markdown(entry.excerpt, source: session.citationSource(for: tab.fileURL))
     }
 
     private func markdown(_ entry: EPUBAnnotation, tab: TabState) -> String {
-        SourceLocation.chapter(entry.chapterIndex).markdown(entry.displayExcerpt, file: tab.fileURL, root: session.citationRoot)
+        SourceLocation.chapter(entry.chapterIndex).markdown(entry.displayExcerpt, source: session.citationSource(for: tab.fileURL))
     }
 
     private func pdfAnnotationRow(_ entry: PDFAnnotationEntry) -> some View {
@@ -321,7 +321,7 @@ struct NotesAndHighlightsSpaceView: View {
         .buttonStyle(.plain)
         .contextMenu {
             if let tab = session.activeTab, isTextEntry(entry), session.pdfDocuments[tab.id]?.allowsCopying == true {
-                Button("Copy with Source") { session.copyMarkdown(markdown(entry, tab: tab)) }
+                Button("Copy with Source") { session.copyMarkdown(markdown(entry, tab: tab), from: tab.fileURL) }
             }
             Button("Jump to Page \(entry.pageIndex + 1)") {
                 session.goToPDFPage(entry.pageIndex)
@@ -377,7 +377,7 @@ struct NotesAndHighlightsSpaceView: View {
         .buttonStyle(.plain)
         .contextMenu {
             if let tab = session.activeTab {
-                Button("Copy with Source") { session.copyMarkdown(markdown(entry, tab: tab)) }
+                Button("Copy with Source") { session.copyMarkdown(markdown(entry, tab: tab), from: tab.fileURL) }
             }
             Button("Jump to Chapter \(entry.chapterIndex + 1)") {
                 session.jumpToEPUBAnnotation(entry, openEditor: false)
