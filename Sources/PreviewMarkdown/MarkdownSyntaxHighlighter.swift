@@ -126,12 +126,12 @@ public final class MarkdownSyntaxHighlighter: @unchecked Sendable {
             (.tag, WorkspaceLinkParser.tagPattern, [], false),
             (.link, #"(?<!\!)\[[^\]\n]+\]\([^\)\n]+\)"#, [], false),
             (.footnote, #"\[\^[^\]\n]+\]"#, [], false),
-            (.math, #"\$\$[\s\S]*?\$\$|\$(?:[^\s$\n][^$\n]*?[^\s$\n]|[^\s$\n])\$"#, [], false),
+            (.math, #"\#(MarkdownInlinePattern.escape)|\$\$[\s\S]*?\$\$|\#(MarkdownInlinePattern.math)"#, [], false),
             (.htmlTag, #"</?[A-Za-z][A-Za-z0-9:-]*(?:\s+[^>\n]*)?>"#, [], false),
             (.htmlComment, #"<!--[\s\S]*?-->"#, [], false)
         ]
 
-        self.inlineCodeRegex = try? NSRegularExpression(pattern: #"(?<!`)(`+)(?!`)(.+?)(?<!`)\1(?!`)"#, options: [])
+        self.inlineCodeRegex = try? NSRegularExpression(pattern: #"\#(MarkdownInlinePattern.escape)|(?<!`)(`+)(?!`)(.+?)(?<!`)\1(?!`)"#, options: [])
         self.rules = specs.compactMap { kind, pattern, options, isLineLevel in
             guard let regex = try? NSRegularExpression(pattern: pattern, options: options) else { return nil }
             return CompiledRule(kind: kind, regex: regex, isLineLevel: isLineLevel)
@@ -139,7 +139,7 @@ public final class MarkdownSyntaxHighlighter: @unchecked Sendable {
     }
 
     private static let latexCommandRegex = try? NSRegularExpression(pattern: #"\\[A-Za-z@]+"#, options: [])
-    private static let escapeRegex = try? NSRegularExpression(pattern: #"\\[!-/:-@\[-`{-~]"#)
+    private static let escapeRegex = try? NSRegularExpression(pattern: MarkdownInlinePattern.escape)
     private static let identifiers = try? NSRegularExpression(
         pattern: #"[\p{L}\p{N}_]+(?:[./_-][\p{L}\p{N}_]+)+|[\p{L}]*\d[\p{L}\p{N}]*|\p{L}*\p{Ll}\p{Lu}\p{L}*"#
     )
@@ -286,8 +286,11 @@ public final class MarkdownSyntaxHighlighter: @unchecked Sendable {
         var tokens = codeBlockRanges.map { MarkdownToken(kind: .fencedCodeBlock, range: $0) }
 
         var inlineCodeRanges: [NSRange] = []
+        // The code and math patterns also match an escaped character, only to step over it: `\$` opens nothing.
+        let source = text as NSString
+        func isEscape(_ range: NSRange) -> Bool { source.character(at: range.location) == 92 }
         inlineCodeRegex?.enumerateMatches(in: text, options: [], range: fullRange) { match, _, _ in
-            guard let match else { return }
+            guard let match, !isEscape(match.range) else { return }
             let range = match.range
             if !codeBlockRanges.contains(where: { NSIntersectionRange($0, range).length > 0 }) {
                 inlineCodeRanges.append(range)
@@ -309,6 +312,7 @@ public final class MarkdownSyntaxHighlighter: @unchecked Sendable {
                         return
                     }
                 }
+                if rule.kind == .math && isEscape(range) { return }
                 if rule.kind == .math || rule.kind == .htmlComment {
                     if inlineCodeRanges.contains(where: { NSIntersectionRange($0, range).length > 0 }) {
                         return
