@@ -191,7 +191,7 @@ struct NotesAndHighlightsSpaceView: View {
                         }
                     }
 
-                case .text, .rtf, .json, .image, .graph, .unsupported:
+                case .text, .rtf, .json, .image, .graph, .translation, .unsupported:
                     ContentUnavailableView(
                         "No Notes Available",
                         systemImage: "brain",

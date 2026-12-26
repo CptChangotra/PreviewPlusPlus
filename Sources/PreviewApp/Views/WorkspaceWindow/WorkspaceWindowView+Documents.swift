@@ -18,7 +18,7 @@ extension WorkspaceWindowView {
             let tab = session.tabs[tabIndex]
             let isFocusedPane = session.uiState.focusedPaneID == pane.id
 
-            FloatingBarsLayout(topInset: toolbarInset) {
+            FloatingBarsLayout(topInset: toolbarInset, leastDocumentInset: session.leastTopInset(for: tab)) {
                 if isFocusedPane && session.isFindPresented && tab.kind.supportsDocumentFind {
                     documentFindBar
                 }
@@ -36,6 +36,10 @@ extension WorkspaceWindowView {
                             .disabled(marks.isEmpty || session.isExportingRedactedCopy)
                     }
                     .modifier(FloatingBarSurface())
+                }
+                if tab.kind == .translation {
+                    TranslationBar(session: session, tab: tab, translation: session.translation(for: tab))
+                        .modifier(FloatingBarSurface())
                 }
                 if let error = session.documentSaveErrors[tab.id] {
                     HStack(spacing: 10) {
@@ -355,6 +359,9 @@ extension WorkspaceWindowView {
 
         case .graph:
             WorkspaceGraphView(session: session)
+
+        case .translation:
+            TranslationView(session: session, tab: tab, translation: session.translation(for: tab)).id(tab.id)
 
         case .unsupported:
             ContentUnavailableView("Unsupported File", systemImage: "doc", description: Text(tab.title))
@@ -704,13 +711,14 @@ extension WorkspaceWindowView {
 /// A document filling its pane, with its find bar and notices floating below the toolbar pills.
 private struct FloatingBarsLayout<Bars: View, Document: View>: View {
     let topInset: CGFloat
+    let leastDocumentInset: CGFloat
     @ViewBuilder let bars: Bars
     @ViewBuilder let document: Document
     @State private var barsHeight: CGFloat = 0
 
     var body: some View {
         document
-            .environment(\.documentTopInset, topInset + barsHeight)
+            .environment(\.documentTopInset, max(topInset + barsHeight, leastDocumentInset))
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .overlay(alignment: .top) {
                 VStack(spacing: 6) { bars }

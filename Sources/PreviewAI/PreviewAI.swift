@@ -61,6 +61,7 @@ public final class AIGatekeeper: Sendable {
         var isEnabled: Bool
         var markitdownProvider: MarkitdownConversionProvider?
         var llmProvider: LLMAssistanceProvider?
+        var translator: TextTranslator
     }
 
     private let state: OSAllocatedUnfairLock<State>
@@ -68,12 +69,14 @@ public final class AIGatekeeper: Sendable {
     public init(
         isAIEnabled: Bool = false,
         markitdownProvider: MarkitdownConversionProvider? = nil,
-        llmProvider: LLMAssistanceProvider? = nil
+        llmProvider: LLMAssistanceProvider? = nil,
+        translator: TextTranslator = AppleTranslator()
     ) {
         state = OSAllocatedUnfairLock(initialState: State(
             isEnabled: isAIEnabled,
             markitdownProvider: markitdownProvider,
-            llmProvider: llmProvider
+            llmProvider: llmProvider,
+            translator: translator
         ))
     }
 
@@ -91,6 +94,23 @@ public final class AIGatekeeper: Sendable {
 
     public func registerLLMProvider(_ provider: LLMAssistanceProvider?) {
         state.withLock { $0.llmProvider = provider }
+    }
+
+    public func registerTranslator(_ translator: TextTranslator) {
+        state.withLock { $0.translator = translator }
+    }
+
+    public var translator: TextTranslator {
+        state.withLock { $0.translator }
+    }
+
+    public func translate(_ texts: [String], from source: Locale.Language, to target: Locale.Language) async throws -> [String] {
+        let (enabled, translator) = state.withLock { ($0.isEnabled, $0.translator) }
+        guard enabled else { throw AIServiceError.aiDisabledByUser }
+        let result = try await translator.translate(texts, from: source, to: target)
+        // The switch may have been turned off meanwhile.
+        guard isAIEnabled else { throw AIServiceError.aiDisabledByUser }
+        return result
     }
 
     public func convertToMarkdown(at url: URL) async throws -> String {

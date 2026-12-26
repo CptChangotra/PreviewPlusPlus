@@ -525,8 +525,10 @@ struct TabContextMenu: View {
         }
         .disabled(!inPiP && !session.canShowPictureInPicture(for: tab.id))
 
-        Button("Open in New Window (Solo)", systemImage: "macwindow.badge.plus") {
-            coordinator.openInNewIndependentWindow(tab.fileURL, from: session)
+        if tab.kind.isFile {
+            Button("Open in New Window (Solo)", systemImage: "macwindow.badge.plus") {
+                coordinator.openInNewIndependentWindow(tab.fileURL, from: session)
+            }
         }
 
         Divider()
@@ -558,38 +560,40 @@ struct TabContextMenu: View {
             }
         }
 
-        Divider()
+        if tab.kind.isFile {
+            Divider()
 
-        Menu("Tag", systemImage: "tag") {
-            ForEach(DocumentTag.allCases) { option in
-                Button {
-                    session.setTag(option, for: tab.fileURL)
-                } label: {
-                    Label(option.displayName, systemImage: option.symbolName)
+            Menu("Tag", systemImage: "tag") {
+                ForEach(DocumentTag.allCases) { option in
+                    Button {
+                        session.setTag(option, for: tab.fileURL)
+                    } label: {
+                        Label(option.displayName, systemImage: option.symbolName)
+                    }
                 }
             }
-        }
 
-        Button("Copy Path", systemImage: "link") {
-            FilePasteboardHelper.copyStrings([tab.fileURL.standardizedFileURL.path])
-        }
+            Button("Copy Path", systemImage: "link") {
+                FilePasteboardHelper.copyStrings([tab.fileURL.standardizedFileURL.path])
+            }
 
-        Button("Copy Relative Path", systemImage: "link.badge.plus") {
-            FilePasteboardHelper.copyStrings([session.relativePath(for: tab.fileURL)])
-        }
+            Button("Copy Relative Path", systemImage: "link.badge.plus") {
+                FilePasteboardHelper.copyStrings([session.relativePath(for: tab.fileURL)])
+            }
 
-        Button("Reveal in Sidebar", systemImage: "sidebar.leading") {
-            session.revealInSidebar(tab.fileURL)
-        }
+            Button("Reveal in Sidebar", systemImage: "sidebar.leading") {
+                session.revealInSidebar(tab.fileURL)
+            }
 
-        Button("Reveal in Finder", systemImage: "finder") {
-            NSWorkspace.shared.activateFileViewerSelecting([tab.fileURL])
-        }
+            Button("Reveal in Finder", systemImage: "finder") {
+                NSWorkspace.shared.activateFileViewerSelecting([tab.fileURL])
+            }
 
-        Button("Rename…", systemImage: "pencil") {
-            session.renamingTab = tab
+            Button("Rename…", systemImage: "pencil") {
+                session.renamingTab = tab
+            }
+            .disabled(session.isReadOnly(at: tab.fileURL.deletingLastPathComponent()))
         }
-        .disabled(session.isReadOnly(at: tab.fileURL.deletingLastPathComponent()))
     }
 }
 

@@ -168,7 +168,7 @@ extension DocumentCommands {
             _ = addMatches(in: lines.map(\.text).joined(separator: "\n"))
         case .image:
             report.needsOCR.images += 1
-        case .graph, .unsupported:
+        case .graph, .translation, .unsupported:
             break
         }
     }

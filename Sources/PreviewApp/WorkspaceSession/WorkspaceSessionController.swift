@@ -264,6 +264,8 @@ public final class WorkspaceSessionController {
     /// Ask is reading the document, which takes a moment for a scan.
     var isReadingForAsk = false
     @ObservationIgnored var askTask: Task<Void, Never>?
+    /// Kept for each translation tab until it closes.
+    @ObservationIgnored var translations: [UUID: PDFTranslation] = [:]
     public var pdfInteractionMode: PDFInteractionMode = .browse
     public var previousPDFInteractionMode: PDFInteractionMode = .browse
     public var pdfHighlightColor: PDFHighlightColor = .yellow

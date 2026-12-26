@@ -140,7 +140,7 @@ extension WorkspaceSessionController {
             return workspace.name
         }
 
-        let filename = tab.kind == .graph ? tab.title : tab.fileURL.lastPathComponent
+        let filename = tab.kind.isFile ? tab.fileURL.lastPathComponent : tab.title
         if tab.splitGroupID != nil { return filename }
         if let activeGroup {
             return activeGroup.workspaceID == nil
@@ -231,7 +231,7 @@ extension WorkspaceSessionController {
     ) {
         leaveWorkspaceAutoOpen()
 
-        let targetOriginalURL = (resolvedOriginalURL ?? snapshot.fileURL).standardizedFileURL
+        let targetOriginalURL = (resolvedOriginalURL ?? snapshot.requiredFileURL).standardizedFileURL
         let fromCache = openedFromCacheURL != nil
         if fromCache {
             guard let openedFromCacheURL, FileManager.default.fileExists(atPath: openedFromCacheURL.path) else {
@@ -244,7 +244,7 @@ extension WorkspaceSessionController {
                 return
             }
         }
-        let standardized = targetOriginalURL
+        let tabPath = snapshot.tabPath(for: targetOriginalURL)
 
         if let groupSnapshot, activeGroup == nil {
             if let existingGroup = coordinator.groups.first(where: { $0.id == groupSnapshot.id }) {
@@ -260,11 +260,11 @@ extension WorkspaceSessionController {
             }
         }
 
-        if activeGroup != nil {
-            addFileToActiveGroup(standardized)
+        if activeGroup != nil, snapshot.kind.isFile {
+            addFileToActiveGroup(targetOriginalURL)
         }
 
-        if let existing = tabs.first(where: { $0.filePath == standardized.path }) {
+        if let existing = tabs.first(where: { $0.filePath == tabPath }) {
             selectTab(existing.id)
             showStatus("Reopened “\(existing.title)”")
             return
@@ -278,7 +278,7 @@ extension WorkspaceSessionController {
         }
         let restored = TabState(
             workspaceID: workspace.id,
-            filePath: standardized.path,
+            filePath: tabPath,
             title: snapshot.title,
             kind: snapshot.kind,
             pdfPageIndex: snapshot.pdfPageIndex,
@@ -311,15 +311,16 @@ extension WorkspaceSessionController {
         guard !snapshots.isEmpty else { return }
         var restoredTabsBySnapshotIndex: [Int: UUID] = [:]
         for (idx, snapshot) in snapshots.enumerated() {
-            let standardized = snapshot.fileURL.standardizedFileURL
-            guard FileManager.default.fileExists(atPath: standardized.path) else { continue }
-            if let existing = tabs.first(where: { $0.filePath == standardized.path }) {
+            let file = snapshot.requiredFileURL.standardizedFileURL
+            guard FileManager.default.fileExists(atPath: file.path) else { continue }
+            let tabPath = snapshot.tabPath(for: file)
+            if let existing = tabs.first(where: { $0.filePath == tabPath }) {
                 restoredTabsBySnapshotIndex[idx] = existing.id
                 continue
             }
             let tab = TabState(
                 workspaceID: workspace.id,
-                filePath: standardized.path,
+                filePath: tabPath,
                 title: snapshot.title,
                 kind: snapshot.kind,
                 pdfPageIndex: snapshot.pdfPageIndex,
@@ -351,11 +352,12 @@ extension WorkspaceSessionController {
         markdownControllers.removeAll()
         var restoredActiveID: UUID?
         for (index, snapshot) in snapshots.enumerated() {
-            let standardized = snapshot.fileURL.standardizedFileURL
-            guard FileManager.default.fileExists(atPath: standardized.path) else { continue }
+            let file = snapshot.requiredFileURL.standardizedFileURL
+            guard FileManager.default.fileExists(atPath: file.path) else { continue }
+            let tabPath = snapshot.tabPath(for: file)
             let tab = TabState(
                 workspaceID: workspace.id,
-                filePath: standardized.path,
+                filePath: tabPath,
                 title: snapshot.title,
                 kind: snapshot.kind,
                 pdfPageIndex: snapshot.pdfPageIndex,

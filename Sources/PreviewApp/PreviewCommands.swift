@@ -141,6 +141,11 @@ struct PreviewCommands: Commands {
                 .disabled(activeKind != .pdf)
             }
 
+            if coordinator.appSettings.isAIEnabled {
+                Button("Translate PDF") { activeSession?.translateActivePDF() }
+                    .disabled(activeKind != .pdf)
+            }
+
             Button("Convert PDF to Markdown…") {
                 activeSession?.convertActivePDFToMarkdown()
             }

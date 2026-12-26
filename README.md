@@ -131,6 +131,7 @@ Use the [Homebrew commands](#quick-install) above, or build from source:
 - **EPUBs and images**: Read and view them in the same window. Books can't run scripts or go online.
 - **Status tags**: Mark files `todo`, `doing` or `done`.
 - **Ask ChatGPT, Claude or Gemini**: Copies your document's text and opens the site. No API key, and nothing is sent until you paste. Can be turned off in **Settings**.
+- **Translate a PDF**: Opens the translation in its own tab, made on your Mac by Apple's translator. Put it beside the PDF and the two scroll together. Nothing is saved as a file unless you choose **Save…**. Turn on AI features in **Settings** to see it.
 
 ## `ppp` CLI
 
