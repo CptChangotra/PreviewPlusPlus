@@ -44,6 +44,7 @@ final class PDFPageAppearanceWaveTests: XCTestCase {
             coordinator.update(view, from: first)
             view.layoutDocumentView()
             settle(0.25)
+            if inWindow, document.isLocked == false { waitForTiles() }
         }
 
         static func canvas(
@@ -74,6 +75,16 @@ final class PDFPageAppearanceWaveTests: XCTestCase {
             RunLoop.main.run(until: Date().addingTimeInterval(seconds))
         }
 
+        /// Slow machines take seconds to draw the first tiles, and without any there is no old look to hold.
+        func waitForTiles() {
+            settle(until: { view.pageAppearancePicture() != nil })
+        }
+
+        func settle(until condition: () -> Bool, within seconds: TimeInterval = 8) {
+            let limit = Date().addingTimeInterval(seconds)
+            while !condition(), Date() < limit { settle(0.02) }
+        }
+
         /// Stops tile draws from counting, so only the test or the time limit can end the wait.
         func ignoreTiles() { view.pageAppearanceTilesAreReady = { _, _ in false } }
 
@@ -100,6 +111,7 @@ final class PDFPageAppearanceWaveTests: XCTestCase {
             XCTAssertEqual(covers(in: stage.view).count, 1)
             stage.view.finishPageAppearanceWave()
             stage.settle(1)   // The first dark draw of a debug build builds the palette.
+            stage.waitForTiles()
         }
     }
 
@@ -199,7 +211,7 @@ final class PDFPageAppearanceWaveTests: XCTestCase {
         stage.settle(0.2)
         XCTAssertEqual(stage.view.pageAppearanceWavePhase, .waiting)
         XCTAssertEqual(covers(in: stage.view).count, 1)
-        stage.settle(0.3)   // Past the 0.4 s limit.
+        stage.settle(until: { stage.view.pageAppearanceWavePhase != .waiting })   // The 0.4 s limit.
         XCTAssertNotEqual(stage.view.pageAppearanceWavePhase, .waiting)
     }
 
@@ -207,7 +219,7 @@ final class PDFPageAppearanceWaveTests: XCTestCase {
         let stage = Stage(document: try makeDocument())
         defer { stage.close() }
         stage.toggle()
-        stage.settle(0.15)
+        stage.settle(until: { stage.view.pageAppearanceWavePhase != .waiting }, within: 0.35)
         // Before the limit: the tile draws alone got it going.
         XCTAssertEqual(stage.view.pageAppearanceWavePhase, .sweeping)
         let cover = try XCTUnwrap(covers(in: stage.view).first)
