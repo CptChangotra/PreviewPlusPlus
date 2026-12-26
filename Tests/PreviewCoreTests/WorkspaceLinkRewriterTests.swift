@@ -131,6 +131,13 @@ final class WorkspaceLinkRewriterTests: XCTestCase {
         XCTAssertEqual([parsed.links.count, parsed.headings.count, parsed.tags.count, parsed.tasks.count], [1, 1, 1, 1])
     }
 
+    func testLinkIntoAPodIsNotMistakenForAWorkspaceFile() throws {
+        XCTAssertEqual(
+            try rewritten("[a](/Books/Dune.epub) [b](/Dune.epub)", files: ["Dune.epub"], moves: [("Dune.epub", "Dune 2.epub")]),
+            "[a](/Books/Dune.epub) [b](/Dune%202.epub)"
+        )
+    }
+
     func testPDFsShownInANote() throws {
         XCTAssertEqual(
             try rewritten(

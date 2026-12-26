@@ -54,7 +54,7 @@ extension WorkspaceSessionController {
                 for: noteURL,
                 mode: coordinator.appSettings.imagePasteFolderMode,
                 customFolderName: coordinator.appSettings.customAttachmentFolderName,
-                workspaceRootURL: workspace.rootURL
+                workspaceRootURL: contentRoot(for: tab) ?? workspace.rootURL
             )
         )
         if isTabInsideWorkspace(tab), let snapshot = activeLinkIndex?.resolverSnapshot() {
@@ -99,7 +99,7 @@ extension WorkspaceSessionController {
             for: tab.fileURL,
             mode: coordinator.appSettings.imagePasteFolderMode,
             customFolderName: coordinator.appSettings.customAttachmentFolderName,
-            workspaceRootURL: workspace.rootURL
+            workspaceRootURL: contentRoot(for: tab) ?? workspace.rootURL
         )
         if isTabInsideWorkspace(tab), let rootURL = workspace.rootURL {
             return [rootURL, pasteFolder]
@@ -111,7 +111,7 @@ extension WorkspaceSessionController {
         guard let tab = tabs.first(where: { $0.id == tabID }) else {
             return nil
         }
-        guard isTabInsideWorkspace(tab), let snapshot = activeLinkIndex?.resolverSnapshot() else {
+        guard isTabInsideWorkspace(tab), let snapshot = activeLinkResolver else {
             return { _, isWikilink in
                 MarkdownResolvedLinkMeta(isResolved: !isWikilink, tooltipPath: nil)
             }
@@ -135,10 +135,10 @@ extension WorkspaceSessionController {
         guard let tab = tabs.first(where: { $0.id == tabID }) else {
             return MarkdownResolvedLinkMeta(isResolved: false, tooltipPath: nil)
         }
-        guard isTabInsideWorkspace(tab), let index = activeLinkIndex else {
+        guard isTabInsideWorkspace(tab), let resolver = activeLinkResolver else {
             return MarkdownResolvedLinkMeta(isResolved: !isWikilink, tooltipPath: nil)
         }
-        switch index.resolveLink(rawTarget: target, isWikilink: isWikilink, from: tab.fileURL) {
+        switch resolver.resolveLink(rawTarget: target, isWikilink: isWikilink, from: tab.fileURL) {
         case .resolved(let url, _, let isAmbiguous, let candidates):
             if isAmbiguous && candidates.count > 1 {
                 let rels = candidates.prefix(3).map { relativePath(for: $0) }.joined(separator: ", ")
@@ -161,7 +161,12 @@ extension WorkspaceSessionController {
             return
         }
 
-        guard isTabInsideWorkspace(sourceTab), let index = activeLinkIndex else {
+        guard isTabInsideWorkspace(sourceTab), let resolver = activeLinkResolver else {
+            let pod = podLimitingLinks(from: sourceTab.fileURL)
+            if click.isWikilink, pod != nil {
+                showStatus("Wikilinks don’t work in files from a Pod.")
+                return
+            }
             if click.isWikilink {
                 let key = WorkspaceScopeGate.resolveCanonicalURL(sourceTab.fileURL).path
                 if !shownWikilinkNoticePaths.contains(key) {
@@ -173,7 +178,20 @@ extension WorkspaceSessionController {
                 return
             }
             let (decoded, anchor) = WorkspaceLinkParser.splitMarkdownDestination(trimmed)
-            let candidate = URL(fileURLWithPath: decoded, relativeTo: sourceTab.fileURL.deletingLastPathComponent()).standardizedFileURL
+            // Copy with Source writes `/Books/Dune.epub`, which also has to work in a note kept in Books.
+            let ownPodFile = pod.flatMap { decoded.hasPrefix("/") ? WorkspacePod.file(at: String(decoded.dropFirst()), in: [$0]) : nil }
+            let candidate = ownPodFile
+                ?? URL(fileURLWithPath: decoded, relativeTo: sourceTab.fileURL.deletingLastPathComponent()).standardizedFileURL
+            if let pod, pod.path(for: candidate) == nil {
+                let prefix = "/\(pod.name)/"
+                if decoded.hasPrefix(prefix),
+                   !FileManager.default.fileExists(atPath: pod.folderURL.appendingPathComponent(String(decoded.dropFirst(prefix.count))).path) {
+                    showStatus("No file named “\(decoded)” was found.")
+                    return
+                }
+                showStatus("Files in the Pod “\(pod.name)” can only link to other files in it.")
+                return
+            }
             if FileManager.default.fileExists(atPath: candidate.path), DocumentKind.detect(for: candidate) != .unsupported {
                 navigateFromMarkdownLink(to: candidate, headingAnchor: anchor, openInNewTab: click.openInNewTab, from: sourceTab)
             } else {
@@ -182,7 +200,7 @@ extension WorkspaceSessionController {
             return
         }
 
-        switch index.resolveLink(rawTarget: trimmed, isWikilink: click.isWikilink, from: sourceTab.fileURL) {
+        switch resolver.resolveLink(rawTarget: trimmed, isWikilink: click.isWikilink, from: sourceTab.fileURL) {
         case .resolved(let targetURL, let headingAnchor, let isAmbiguous, let candidates):
             let chosenURL: URL
             if isAmbiguous && candidates.count > 1 && canPresentAlerts {
@@ -282,9 +300,13 @@ extension WorkspaceSessionController {
             return
         }
 
+        // A book that a Pod shows through a symlink opens from there, so copying from it still gives a link.
+        let isPodSymlink = coordinator.pod(containing: targetURL) == nil && coordinator.pod(listing: targetURL) != nil
+        let fileToOpen = isPodSymlink ? targetURL : canonical
+
         if openInNewTab {
             if panes.count > 1 {
-                openFile(canonical, inNewTab: true, allowOutsideWorkspacePrompt: false)
+                openFile(fileToOpen, inNewTab: true, allowOutsideWorkspacePrompt: false)
                 if let headingAnchor, let opened = activeTab,
                    WorkspaceScopeGate.resolveCanonicalURL(opened.fileURL).path == canonical.path {
                     revealLinkAnchor(for: opened.id, anchor: headingAnchor)
@@ -295,7 +317,7 @@ extension WorkspaceSessionController {
                     revealLinkAnchor(for: existing.id, anchor: headingAnchor)
                 }
             } else {
-                openFile(canonical, inNewTab: true, allowOutsideWorkspacePrompt: false)
+                openFile(fileToOpen, inNewTab: true, allowOutsideWorkspacePrompt: false)
                 if let headingAnchor,
                    let opened = tabs.first(where: { WorkspaceScopeGate.resolveCanonicalURL($0.fileURL).path == canonical.path }) {
                     revealLinkAnchor(for: opened.id, anchor: headingAnchor)
@@ -368,7 +390,7 @@ extension WorkspaceSessionController {
 
         let shouldOpenInNewTab = panes.count <= 1
         openFile(
-            canonical,
+            fileToOpen,
             inNewTab: shouldOpenInNewTab,
             allowOutsideWorkspacePrompt: false,
             targetPaneID: shouldOpenInNewTab ? nil : sourceTab.id

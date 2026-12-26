@@ -288,7 +288,7 @@ struct WorkspaceWindowView: View {
                     markdown: rawMarkdown,
                     fileName: tab.fileURL.lastPathComponent,
                     baseDirectoryURL: tab.isUntitled ? nil : tab.fileURL.deletingLastPathComponent(),
-                    workspaceRootURL: isInsideWS ? session.workspace.rootURL : nil,
+                    workspaceRootURL: session.contentRoot(for: tab),
                     allowedImageRoots: session.allowedMarkdownImageRoots(for: tab.id),
                     isInsideWorkspace: isInsideWS,
                     loadRemoteImages: session.shouldLoadRemoteMarkdownContent(for: tab.id),

@@ -152,7 +152,7 @@ struct PictureInPictureView: View {
             title: tab.title,
             fileURL: tab.isUntitled ? nil : tab.fileURL,
             baseDirectoryURL: tab.isUntitled ? nil : tab.fileURL.deletingLastPathComponent(),
-            workspaceRootURL: session.isTabInsideWorkspace(tab) ? session.workspace.rootURL : nil,
+            workspaceRootURL: session.contentRoot(for: tab),
             allowedImageRoots: picture.imageRoots,
             workspaceFileNames: session.workspaceFileNames,
             viewMode: .constant(.readOnly),

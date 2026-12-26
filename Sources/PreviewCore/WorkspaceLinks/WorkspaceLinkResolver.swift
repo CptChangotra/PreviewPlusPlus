@@ -85,6 +85,8 @@ public struct IndexedFileEntry: Codable, Equatable, Sendable {
 public struct WorkspaceLinkResolverSnapshot: Sendable {
     public let rootURL: URL
     public let entriesByPath: [String: IndexedFileEntry]
+    /// Added by the session, because workspaces that share a folder share an index but not their Pods.
+    public var pods: [WorkspacePod] = []
 
     private let entriesByFilename: [String: [IndexedFileEntry]]
     private let entriesByExtensionlessTarget: [String: [IndexedFileEntry]]
@@ -182,7 +184,7 @@ public struct WorkspaceLinkResolverSnapshot: Sendable {
         if canonical.hasPrefix(prefix) {
             return String(canonical.dropFirst(prefix.count))
         }
-        return fileURL.lastPathComponent
+        return pods.lazy.compactMap { $0.path(for: fileURL) }.first ?? fileURL.lastPathComponent
     }
 
     public func resolveLink(rawTarget: String, isWikilink: Bool, from sourceURL: URL) -> LinkResolutionOutcome {
@@ -209,7 +211,10 @@ public struct WorkspaceLinkResolverSnapshot: Sendable {
 
         // A root-relative citation must never fall back to a different file with the same name.
         if !isWikilink, normalizedQuery.hasPrefix("/") {
-            guard let exact = resolveExactRelative(String(normalizedQuery.dropFirst()), sourceDir: rootURL, allowWorkspaceRoot: false) else {
+            let path = String(normalizedQuery.dropFirst())
+            // The workspace's own file wins, so adding a Pod never changes where an existing link goes.
+            guard let exact = resolveExactRelative(path, sourceDir: rootURL, allowWorkspaceRoot: false)
+                ?? WorkspacePod.file(at: path, in: pods) else {
                 return .unresolved(targetName: pathPart, headingAnchor: heading)
             }
             return .resolved(url: exact, headingAnchor: heading, isAmbiguous: false, ambiguousCandidates: [])

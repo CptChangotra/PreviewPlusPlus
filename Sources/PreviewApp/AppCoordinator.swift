@@ -24,6 +24,8 @@ public final class AppCoordinator {
 
     public var workspaces: [Workspace] = []
     public var groups: [WorkspaceGroup] = []
+    /// Every workspace's Pods, so all windows showing a workspace agree on which folders it trusts.
+    var pods: [WorkspacePod] = []
     public var appSettings: AppSettings
     public var savedSignatures: [SavedSignature] = []
     public var defaultWorkspaceID: UUID
@@ -119,6 +121,7 @@ public final class AppCoordinator {
             self.aiGatekeeper = AIGatekeeper(isAIEnabled: settings.isAIEnabled)
             self.workspaces = loadedWorkspaces
             self.groups = loadedGroups
+            self.pods = (try? loadedStore.fetchPods()) ?? []
             self.savedSignatures = signatures
             self.defaultWorkspaceID = resolvedDefaultID
             self.closedRestoreHistory = (try? loadedStore.fetchClosedRestoreHistory()) ?? []

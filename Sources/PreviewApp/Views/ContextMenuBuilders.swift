@@ -33,6 +33,14 @@ struct WorkspaceContextMenu: View {
             Divider()
         }
 
+        if session.canAddPod {
+            Button("Add Pod…", systemImage: "circle.hexagongrid") {
+                session.choosePodFolder()
+            }
+            .help("Search and link to a folder outside this workspace")
+            Divider()
+        }
+
         Button("Find in Workspace…", systemImage: "magnifyingglass") {
             session.openSearch(inFolder: nil)
         }
@@ -99,7 +107,9 @@ struct FolderContextMenu: View {
     }
 
     var body: some View {
-        if isMultiSelect {
+        if let pod = session.pod(atFolder: folderURL) {
+            PodContextMenu(session: session, pod: pod)
+        } else if isMultiSelect {
             MultiSelectSidebarMenuItems(session: session, targets: targets, anchorWindowRect: anchorWindowRect)
         } else {
             Button("New File…", systemImage: "doc.badge.plus") {
@@ -184,6 +194,50 @@ struct FolderContextMenu: View {
                 session.trashSidebarItems([folderURL])
             }
             .disabled(isParentReadOnly)
+        }
+    }
+}
+
+/// A Pod's folder belongs to the user, so nothing here renames, moves, or deletes it.
+private struct PodContextMenu: View {
+    @Bindable var session: WorkspaceSessionController
+    let pod: WorkspacePod
+
+    var body: some View {
+        let isAvailable = !session.unavailablePodPaths.contains(pod.folderURL.path)
+
+        Button("Find in Pod…", systemImage: "magnifyingglass") {
+            session.openSearch(inFolder: pod.folderURL)
+        }
+        .disabled(!isAvailable)
+
+        Button("Reveal in Finder", systemImage: "finder") {
+            NSWorkspace.shared.activateFileViewerSelecting([pod.folderURL])
+        }
+        .disabled(!isAvailable)
+
+        Button("Copy Path", systemImage: "link") {
+            FilePasteboardHelper.copyStrings([pod.folderURL.path])
+        }
+
+        Divider()
+
+        Button("Expand All Children", systemImage: "chevron.down.square") {
+            session.expandAllChildren(of: pod.folderURL)
+        }
+
+        Button("Collapse All Children", systemImage: "chevron.up.square") {
+            session.collapseAllChildren(of: pod.folderURL)
+        }
+
+        Divider()
+
+        Button("Change Folder…", systemImage: "folder.badge.gearshape") {
+            session.choosePodFolder(for: pod)
+        }
+
+        Button("Remove Pod", systemImage: "minus.circle") {
+            session.removePod(pod)
         }
     }
 }
