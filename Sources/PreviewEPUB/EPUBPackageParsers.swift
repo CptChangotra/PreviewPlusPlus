@@ -74,24 +74,18 @@ final class OPFPackageParser: NSObject, XMLParserDelegate {
         parser.delegate = delegate
         parser.parse()
 
-        var tocTitles: [String: String] = [:]
+        var contents = EPUBContentsTitles()
         if let navHref = delegate.navHref {
             let navURL = opfDirectory.appendingPathComponent(navHref.removingPercentEncoding ?? navHref)
             if isInBook(navURL), let navData = try? Data(contentsOf: navURL) {
-                let navBase = navURL.deletingLastPathComponent()
-                for (path, label) in NavHTMLTOCParser.parse(data: navData, baseDirectory: navBase) {
-                    tocTitles[path] = label
-                }
+                contents = NavHTMLTOCParser.parse(data: navData, baseDirectory: navURL.deletingLastPathComponent())
             }
         }
         let resolvedNcxHref = delegate.ncxHref ?? delegate.spineTocID.flatMap { delegate.manifest[$0] }
-        if tocTitles.isEmpty, let ncxHref = resolvedNcxHref {
+        if contents.titles.isEmpty, let ncxHref = resolvedNcxHref {
             let ncxURL = opfDirectory.appendingPathComponent(ncxHref.removingPercentEncoding ?? ncxHref)
             if isInBook(ncxURL), let ncxData = try? Data(contentsOf: ncxURL) {
-                let ncxBase = ncxURL.deletingLastPathComponent()
-                for (path, label) in NCXTOCParser.parse(data: ncxData, baseDirectory: ncxBase) {
-                    tocTitles[path] = label
-                }
+                contents = NCXTOCParser.parse(data: ncxData, baseDirectory: ncxURL.deletingLastPathComponent())
             }
         }
 
@@ -112,8 +106,10 @@ final class OPFPackageParser: NSObject, XMLParserDelegate {
                 .replacingOccurrences(of: "_", with: " ")
                 .replacingOccurrences(of: "-", with: " ")
             let fallbackTitle = stem.isEmpty ? "Chapter \(idx + 1)" : stem.capitalized
-            let chapterTitle = tocTitles[fileURL.path] ?? fallbackTitle
-            chapters.append(EPUBChapter(id: item.idref, title: chapterTitle, fileURL: fileURL, properties: item.properties))
+            chapters.append(EPUBChapter(
+                id: item.idref, title: contents.titles[fileURL.path] ?? fallbackTitle,
+                contentsTitle: contents.chapterTitle(for: fileURL.path), fileURL: fileURL, properties: item.properties
+            ))
         }
         return ParsedPackage(
             title: delegate.title,

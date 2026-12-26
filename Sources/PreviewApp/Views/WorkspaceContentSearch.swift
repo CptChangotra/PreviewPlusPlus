@@ -19,6 +19,7 @@ struct WorkspaceContentMatch: Identifiable, Sendable {
     let line: Int?
     let snippet: String
     let highlight: NSRange
+    var chapterTitle: String?
 
     var sourceLocation: SourceLocation {
         switch location {
@@ -37,7 +38,7 @@ struct WorkspaceContentMatch: Identifiable, Sendable {
     func markdown(root: URL?, pods: [WorkspacePod] = []) -> String {
         let source = CitationSource(file: file.url, root: root, pods: pods)
         if case .filename = location { return sourceLocation.markdown("", source: source) }
-        return sourceLocation.markdown(snippet, source: source)
+        return sourceLocation.markdown(snippet, source: source, chapterTitle: chapterTitle)
     }
 
     var highlightedSnippet: Text {
@@ -144,7 +145,9 @@ enum WorkspaceContentSearch {
                         try Task.checkCancellation()
                         guard results.count < limit else { break }
                         guard let text = try? EPUBChapterText.read(from: chapter.fileURL) else { continue }
-                        appendMatches(in: text, file: file, pattern: pattern, results: &results) { range in
+                        appendMatches(
+                            in: text, file: file, pattern: pattern, results: &results, chapterTitle: chapter.contentsTitle
+                        ) { range in
                             .epub(chapter: index, request: EPUBChapterText.revealRequest(for: range, in: text))
                         }
                         publish()
@@ -223,6 +226,7 @@ enum WorkspaceContentSearch {
         file: WorkspaceSearchResult,
         pattern: DocumentSearchPattern,
         results: inout [WorkspaceContentMatch],
+        chapterTitle: String? = nil,
         location: (NSRange) -> WorkspaceContentMatch.Location
     ) {
         let source = text as NSString
@@ -250,7 +254,8 @@ enum WorkspaceContentSearch {
             let highlightLength = min(max(0, match.length), max(0, snippetLength - highlightLocation))
             results.append(.init(
                 file: file, location: location(match), line: lineNumber,
-                snippet: snippet, highlight: NSRange(location: highlightLocation, length: highlightLength)
+                snippet: snippet, highlight: NSRange(location: highlightLocation, length: highlightLength),
+                chapterTitle: chapterTitle
             ))
         }
     }

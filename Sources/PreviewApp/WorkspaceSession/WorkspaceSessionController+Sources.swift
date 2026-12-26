@@ -52,12 +52,42 @@ enum SourceLocation: Sendable {
         return source.lineRange(for: NSRange(location: offset, length: 0))
     }
 
-    func markdown(_ excerpt: String, file: URL, root: URL?) -> String {
-        markdown(excerpt, source: CitationSource(file: file, root: root))
+    /// The book's own title for a chapter, ready for a link's text. `nil` when it says nothing.
+    private static func chapterLabel(_ title: String) -> String? {
+        let words = title.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        guard words.contains(where: { $0.isLetter || $0.isNumber }) else { return nil }
+        var short = words
+        if words.count > 120 {
+            let start = words.prefix(119)
+            // Chinese and Japanese titles have no spaces to end on.
+            let end = start.lastIndex(of: " ").flatMap { start.distance(from: start.startIndex, to: $0) > 60 ? $0 : nil }
+            short = start[..<(end ?? start.endIndex)] + "…"
+        }
+        var label = words.contains(where: \.isLetter) ? "" : "ch. "
+        for character in short {
+            switch character {
+            case "[": label.append("(")
+            case "]": label.append(")")
+            // Two of them make code out of the link, even with a backslash.
+            case "`": label.append("'")
+            // The preview shows the backslash before other symbols, such as `$`.
+            case "\\", "*", "_", "#": label += "\\\(character)"
+            default: label.append(character)
+            }
+        }
+        return label
     }
 
-    func markdown(_ excerpt: String, source: CitationSource) -> String {
-        let label = source.name + reference.label
+    func markdown(_ excerpt: String, file: URL, root: URL?, chapterTitle: String? = nil) -> String {
+        markdown(excerpt, source: CitationSource(file: file, root: root), chapterTitle: chapterTitle)
+    }
+
+    /// `chapterTitle` replaces the chapter's number, because books count from their first chapter and not from the cover.
+    func markdown(_ excerpt: String, source: CitationSource, chapterTitle: String? = nil) -> String {
+        var label = source.name + reference.label
+        if case .chapter = self, let title = chapterTitle.flatMap(Self.chapterLabel) {
+            label = "\(source.name) · \(title)"
+        }
         let citation = source.destination.map { "[\(label)](\($0)\(reference.fragment))" } ?? label
         let text = excerpt.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return citation }
@@ -152,6 +182,11 @@ extension WorkspaceSessionController {
         epubSelectedTexts.removeValue(forKey: tabID)
     }
 
+    func epubChapterTitle(_ index: Int, in tabID: UUID) -> String? {
+        guard let chapters = epubDocuments[tabID]?.chapters, chapters.indices.contains(index) else { return nil }
+        return chapters[index].contentsTitle
+    }
+
     /// The clipboard is a parameter so tests never touch the real one.
     func copyEPUBSelection(in tab: TabState, pasteboard: NSPasteboard = .general) async {
         guard tab.kind == .epub else { return }
@@ -164,8 +199,11 @@ extension WorkspaceSessionController {
             showStatus("Select text to copy it with its source")
             return
         }
-        let location = document.chapterIndex(at: selection.pageURL, current: chapter)
-            .map { SourceLocation.chapter($0, passage: selection.opening) } ?? .file
-        copyMarkdown(location.markdown(selection.text, source: citationSource(for: tab.fileURL)), from: tab.fileURL, to: pasteboard)
+        let index = document.chapterIndex(at: selection.pageURL, current: chapter)
+        let title = index.flatMap { epubChapterTitle($0, in: tab.id) }
+        let location = index.map { SourceLocation.chapter($0, passage: selection.opening) } ?? .file
+        copyMarkdown(
+            location.markdown(selection.text, source: citationSource(for: tab.fileURL), chapterTitle: title), from: tab.fileURL, to: pasteboard
+        )
     }
 }

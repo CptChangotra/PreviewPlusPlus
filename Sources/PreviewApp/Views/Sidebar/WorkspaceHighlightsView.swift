@@ -101,7 +101,8 @@ struct WorkspaceHighlightsView: View {
             .font(.caption2.monospacedDigit())
             .foregroundStyle(AppSurfaceColors.sidebarMetadata)
             Button {
-                session.copyWorkspaceHighlights(model.selection.isEmpty ? nil : model.selection)
+                let selection = model.selection
+                Task { await session.copyWorkspaceHighlights(selection.isEmpty ? nil : selection) }
             } label: {
                 Label(model.selection.isEmpty
                     ? "Copy Visible Highlights and Notes as Markdown"
@@ -252,10 +253,11 @@ struct WorkspaceHighlightsView: View {
             Button(isSelected ? "Deselect" : "Select") { toggle(highlight) }
             if file.canCopy {
                 Divider()
-                Button("Copy with Source") { session.copyWorkspaceHighlights([highlight.id]) }
+                Button("Copy with Source") { Task { await session.copyWorkspaceHighlights([highlight.id]) } }
                 if isSelected, model.selection.count > 1 {
                     Button("Copy \(model.selection.count) Selected with Sources") {
-                        session.copyWorkspaceHighlights(model.selection)
+                        let selection = model.selection
+                        Task { await session.copyWorkspaceHighlights(selection) }
                     }
                 }
             }

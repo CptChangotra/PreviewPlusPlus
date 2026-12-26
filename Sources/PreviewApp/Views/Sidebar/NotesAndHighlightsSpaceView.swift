@@ -80,7 +80,11 @@ struct NotesAndHighlightsSpaceView: View {
                     Button {
                         let source = session.citationSource(for: tab.fileURL)
                         let quotes = pdf.filter(isTextEntry).map { SourceLocation.page($0.pageIndex).markdown($0.excerpt, source: source) }
-                            + epub.map { SourceLocation.chapter($0.chapterIndex).markdown($0.displayExcerpt, source: source) }
+                            + epub.map {
+                                SourceLocation.chapter($0.chapterIndex).markdown(
+                                    $0.displayExcerpt, source: source, chapterTitle: session.epubChapterTitle($0.chapterIndex, in: tab.id)
+                                )
+                            }
                         session.copyMarkdown(quotes.joined(separator: "\n\n"), from: tab.fileURL)
                     } label: {
                         Label("Copy Visible Highlights and Notes as Markdown", systemImage: "doc.on.doc")
@@ -280,7 +284,10 @@ struct NotesAndHighlightsSpaceView: View {
     }
 
     private func markdown(_ entry: EPUBAnnotation, tab: TabState) -> String {
-        SourceLocation.chapter(entry.chapterIndex).markdown(entry.displayExcerpt, source: session.citationSource(for: tab.fileURL))
+        SourceLocation.chapter(entry.chapterIndex).markdown(
+            entry.displayExcerpt, source: session.citationSource(for: tab.fileURL),
+            chapterTitle: session.epubChapterTitle(entry.chapterIndex, in: tab.id)
+        )
     }
 
     private func pdfAnnotationRow(_ entry: PDFAnnotationEntry) -> some View {

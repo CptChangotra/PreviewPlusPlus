@@ -95,6 +95,23 @@ final class EPUBCopyWithSourceTests: XCTestCase {
         XCTAssertEqual(session.statusMessage, "Copied as Markdown")
     }
 
+    func testNamesTheChapterByItsTitleInTheBook() async throws {
+        let old = try XCTUnwrap(session.epubDocuments[book.id])
+        session.epubDocuments[book.id] = EPUBDocument(
+            sourceURL: old.sourceURL, title: old.title, author: nil, rootDirectoryURL: folder,
+            chapters: old.chapters.enumerated().map {
+                EPUBChapter(id: $0.element.id, title: $0.element.title, contentsTitle: $0.offset == 1 ? "Chapter 1: Start" : nil, fileURL: $0.element.fileURL)
+            }
+        )
+        try await show("two é")
+        try await select("a")
+        await copy()
+        XCTAssertEqual(copied, "> Second page\n\n[A Book.epub · Chapter 1: Start](/A%20Book.epub#chapter=2&text=Second%20page)")
+        XCTAssertEqual(session.epubChapterTitle(1, in: book.id), "Chapter 1: Start")
+        // A saved highlight can outlive the chapter it was made in.
+        for missing in [-1, 0, 4] { XCTAssertNil(session.epubChapterTitle(missing, in: book.id)) }
+    }
+
     /// A drawing can be a chapter of its own, and it has no body.
     func testCopiesFromADrawing() async throws {
         let drawing = folder.appendingPathComponent("map.svg")
