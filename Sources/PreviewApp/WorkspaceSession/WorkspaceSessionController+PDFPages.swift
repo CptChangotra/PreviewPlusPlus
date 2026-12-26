@@ -354,43 +354,39 @@ extension WorkspaceSessionController {
     // MARK: - Identity-Based Undo Helpers
 
     private func registerPageRotationUndo(pages: [PDFPage], deltaDegrees: Int, doc: PDFDocument, tabID: UUID) {
-        registerUndoStep(in: tabID, actionName: pages.count > 1 ? "Rotate Pages" : "Rotate Page") { manager in
-            manager.registerUndo(withTarget: self) { target in
-                let reverted = target.coordinator.pdfEngine.rotatePages(pages, by: -deltaDegrees, in: doc)
-                target.coordinator.pdfEngine.clearThumbnailCache()
-                target.registerPageRotationUndo(pages: reverted, deltaDegrees: -deltaDegrees, doc: doc, tabID: tabID)
-                target.refreshPDFDirtyBySnapshot(tabID, reloadView: true)
-            }
+        registerUndoStep(in: tabID, actionName: pages.count > 1 ? "Rotate Pages" : "Rotate Page") { target in
+            let reverted = target.coordinator.pdfEngine.rotatePages(pages, by: -deltaDegrees, in: doc)
+            target.coordinator.pdfEngine.clearThumbnailCache()
+            target.registerPageRotationUndo(pages: reverted, deltaDegrees: -deltaDegrees, doc: doc, tabID: tabID)
+            target.refreshPDFDirtyBySnapshot(tabID, reloadView: true)
         }
     }
 
     private func registerPageInsertionUndo(pages: [PDFPage], fallbackIndex: Int, actionName: String, doc: PDFDocument, tabID: UUID) {
-        registerUndoStep(in: tabID, actionName: actionName) { manager in
-            manager.registerUndo(withTarget: self) { target in
-                var resolved: [(index: Int, page: PDFPage)] = []
-                for page in pages {
-                    let idx = doc.index(for: page)
-                    if idx != NSNotFound {
-                        resolved.append((idx, page))
-                    }
+        registerUndoStep(in: tabID, actionName: actionName) { target in
+            var resolved: [(index: Int, page: PDFPage)] = []
+            for page in pages {
+                let idx = doc.index(for: page)
+                if idx != NSNotFound {
+                    resolved.append((idx, page))
                 }
-                resolved.sort { $0.index < $1.index }
-                for item in resolved.reversed() {
-                    doc.removePage(at: item.index)
-                }
-                if !resolved.isEmpty {
-                    target.registerPageDeletionUndo(removed: resolved, actionName: actionName, doc: doc, tabID: tabID)
-                }
-                if let idx = target.tabs.firstIndex(where: { $0.id == tabID }), doc.pageCount > 0 {
-                    let nextIdx = max(0, min(fallbackIndex, doc.pageCount - 1))
-                    target.tabs[idx].pdfPageIndex = nextIdx
-                    if let page = doc.page(at: nextIdx) {
-                        target.selectedGalleryPageIDs[tabID] = [ObjectIdentifier(page)]
-                    }
-                }
-                target.coordinator.pdfEngine.clearThumbnailCache()
-                target.refreshPDFDirtyBySnapshot(tabID, reloadView: true)
             }
+            resolved.sort { $0.index < $1.index }
+            for item in resolved.reversed() {
+                doc.removePage(at: item.index)
+            }
+            if !resolved.isEmpty {
+                target.registerPageDeletionUndo(removed: resolved, actionName: actionName, doc: doc, tabID: tabID)
+            }
+            if let idx = target.tabs.firstIndex(where: { $0.id == tabID }), doc.pageCount > 0 {
+                let nextIdx = max(0, min(fallbackIndex, doc.pageCount - 1))
+                target.tabs[idx].pdfPageIndex = nextIdx
+                if let page = doc.page(at: nextIdx) {
+                    target.selectedGalleryPageIDs[tabID] = [ObjectIdentifier(page)]
+                }
+            }
+            target.coordinator.pdfEngine.clearThumbnailCache()
+            target.refreshPDFDirtyBySnapshot(tabID, reloadView: true)
         }
     }
 
@@ -401,58 +397,52 @@ extension WorkspaceSessionController {
         tabID: UUID
     ) {
         let sorted = removed.sorted { $0.index < $1.index }
-        registerUndoStep(in: tabID, actionName: actionName) { manager in
-            manager.registerUndo(withTarget: self) { target in
-                for item in sorted {
-                    doc.insert(item.page, at: min(item.index, doc.pageCount))
-                }
-                target.registerPageInsertionUndo(
-                    pages: sorted.map(\.page),
-                    fallbackIndex: sorted.first?.index ?? 0,
-                    actionName: actionName,
-                    doc: doc,
-                    tabID: tabID
-                )
-                target.selectedGalleryPageIDs[tabID] = Set(sorted.map { ObjectIdentifier($0.page) })
-                if let first = sorted.first, let idx = target.tabs.firstIndex(where: { $0.id == tabID }) {
-                    target.tabs[idx].pdfPageIndex = min(first.index, max(0, doc.pageCount - 1))
-                }
-                target.coordinator.pdfEngine.clearThumbnailCache()
-                target.refreshPDFDirtyBySnapshot(tabID, reloadView: true)
+        registerUndoStep(in: tabID, actionName: actionName) { target in
+            for item in sorted {
+                doc.insert(item.page, at: min(item.index, doc.pageCount))
             }
+            target.registerPageInsertionUndo(
+                pages: sorted.map(\.page),
+                fallbackIndex: sorted.first?.index ?? 0,
+                actionName: actionName,
+                doc: doc,
+                tabID: tabID
+            )
+            target.selectedGalleryPageIDs[tabID] = Set(sorted.map { ObjectIdentifier($0.page) })
+            if let first = sorted.first, let idx = target.tabs.firstIndex(where: { $0.id == tabID }) {
+                target.tabs[idx].pdfPageIndex = min(first.index, max(0, doc.pageCount - 1))
+            }
+            target.coordinator.pdfEngine.clearThumbnailCache()
+            target.refreshPDFDirtyBySnapshot(tabID, reloadView: true)
         }
     }
 
     func registerPageReplacementUndo(oldPage: PDFPage, newPage: PDFPage, at fallbackIndex: Int, actionName: String, doc: PDFDocument, tabID: UUID) {
-        registerUndoStep(in: tabID, actionName: actionName) { manager in
-            manager.registerUndo(withTarget: self) { target in
-                let currentIdx = doc.index(for: newPage)
-                let idx = currentIdx != NSNotFound ? currentIdx : min(fallbackIndex, max(0, doc.pageCount - 1))
-                if idx < doc.pageCount {
-                    doc.removePage(at: idx)
-                }
-                doc.insert(oldPage, at: min(idx, doc.pageCount))
-                target.registerPageReplacementUndo(oldPage: newPage, newPage: oldPage, at: idx, actionName: actionName, doc: doc, tabID: tabID)
-                target.coordinator.pdfEngine.clearThumbnailCache()
-                target.refreshPDFDirtyBySnapshot(tabID, reloadView: true)
+        registerUndoStep(in: tabID, actionName: actionName) { target in
+            let currentIdx = doc.index(for: newPage)
+            let idx = currentIdx != NSNotFound ? currentIdx : min(fallbackIndex, max(0, doc.pageCount - 1))
+            if idx < doc.pageCount {
+                doc.removePage(at: idx)
             }
+            doc.insert(oldPage, at: min(idx, doc.pageCount))
+            target.registerPageReplacementUndo(oldPage: newPage, newPage: oldPage, at: idx, actionName: actionName, doc: doc, tabID: tabID)
+            target.coordinator.pdfEngine.clearThumbnailCache()
+            target.refreshPDFDirtyBySnapshot(tabID, reloadView: true)
         }
     }
 
     private func registerPageMoveUndo(page: PDFPage, previousIndex: Int, doc: PDFDocument, tabID: UUID) {
-        registerUndoStep(in: tabID, actionName: "Reorder Page") { manager in
-            manager.registerUndo(withTarget: self) { target in
-                let currentIndex = doc.index(for: page)
-                guard currentIndex != NSNotFound else { return }
-                let clampedPrevious = min(max(0, previousIndex), max(0, doc.pageCount - 1))
-                try? target.coordinator.pdfEngine.movePage(page, to: clampedPrevious, in: doc)
-                target.coordinator.pdfEngine.clearThumbnailCache()
-                target.registerPageMoveUndo(page: page, previousIndex: currentIndex, doc: doc, tabID: tabID)
-                if let idx = target.tabs.firstIndex(where: { $0.id == tabID }) {
-                    target.tabs[idx].pdfPageIndex = doc.index(for: page)
-                }
-                target.refreshPDFDirtyBySnapshot(tabID, reloadView: true)
+        registerUndoStep(in: tabID, actionName: "Reorder Page") { target in
+            let currentIndex = doc.index(for: page)
+            guard currentIndex != NSNotFound else { return }
+            let clampedPrevious = min(max(0, previousIndex), max(0, doc.pageCount - 1))
+            try? target.coordinator.pdfEngine.movePage(page, to: clampedPrevious, in: doc)
+            target.coordinator.pdfEngine.clearThumbnailCache()
+            target.registerPageMoveUndo(page: page, previousIndex: currentIndex, doc: doc, tabID: tabID)
+            if let idx = target.tabs.firstIndex(where: { $0.id == tabID }) {
+                target.tabs[idx].pdfPageIndex = doc.index(for: page)
             }
+            target.refreshPDFDirtyBySnapshot(tabID, reloadView: true)
         }
     }
 }

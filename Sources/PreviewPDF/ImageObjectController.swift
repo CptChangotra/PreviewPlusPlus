@@ -638,6 +638,10 @@ public final class ImageObjectController {
     public private(set) var selection: Selection?
     public private(set) var activeSession: ActiveSession?
 
+    /// Where an undo step finds the controller that shows its tab now, since the document can move
+    /// to another window. Without it, steps come back to this controller.
+    @ObservationIgnored public var undoRouting: ((UUID) -> () -> ImageObjectController?)?
+
     public init() {}
 
     public func selectedAnnotation(in tabID: UUID, document: PDFDocument?) -> PDFAnnotation? {
@@ -966,10 +970,11 @@ public final class ImageObjectController {
 
         let ownsGroup = undoManager.groupingLevel == 0 && !undoManager.isUndoing && !undoManager.isRedoing
         if ownsGroup { undoManager.beginUndoGrouping() }
-        undoManager.registerUndo(withTarget: self) { [weak undoManager, weak document] controller in
-            guard let undoManager, let document else { return }
+        let controller = undoRouting?(tabID) ?? { [weak self] in self }
+        undoManager.registerUndo(withTarget: undoManager) { [weak document] undoManager in
+            guard let document else { return }
             MainActor.assumeIsolated {
-                controller.perform(
+                controller()?.perform(
                     current: next,
                     from: page,
                     next: current,

@@ -119,9 +119,7 @@ final class EditorHistoryTests: XCTestCase {
         let manager = session.undoManager(for: id)
         var undone: [Int] = []
         for i in 1...100 {
-            session.registerUndoStep(in: id, actionName: "Edit") { manager in
-                manager.registerUndo(withTarget: self) { _ in undone.append(i) }
-            }
+            session.registerUndoStep(in: id, actionName: "Edit") { _ in undone.append(i) }
         }
         XCTAssertFalse(session.undoManager(for: UUID()).canUndo)
         while manager.canUndo { manager.undo() }
