@@ -204,6 +204,13 @@ struct TopTabBarView: View {
                             } action: { frame in
                                 dragController.stripFrameInTitleBar = frame
                             }
+                        } else if dragController.incomingEntry != nil {
+                            // No tabs to sit between, but the reader still needs to see where it lands.
+                            Capsule()
+                                .fill(Color.accentColor)
+                                .frame(width: 2, height: 20)
+                                .frame(height: Self.barHeight)
+                                .allowsHitTesting(false)
                         }
 
                         HStack(alignment: .center, spacing: 5) {

@@ -276,6 +276,35 @@ final class TabTransferTests: XCTestCase {
 // MARK: - Drag
 
 extension TabTransferTests {
+    /// The line used to be drawn only between tabs, so a window without any showed nothing.
+    func testAnEmptyStripShowsWhereADroppedTabWillLand() async throws {
+        let session = destination
+        let view = NSHostingView(
+            rootView: TopTabBarView(session: session, onRequestNewWorkspace: {}).environment(coordinator)
+        )
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 420, height: 44), styleMask: [.borderless], backing: .buffered, defer: false
+        )
+        window.isReleasedWhenClosed = false
+        window.contentView = view
+        defer { window.close() }
+        func picture() async throws -> Data {
+            try await Task.sleep(for: .milliseconds(200))
+            view.layoutSubtreeIfNeeded()
+            let bitmap = try XCTUnwrap(view.bitmapImageRepForCachingDisplay(in: view.bounds))
+            view.cacheDisplay(in: view.bounds, to: bitmap)
+            return try XCTUnwrap(bitmap.tiffRepresentation)
+        }
+        XCTAssertTrue(session.tabs.isEmpty)
+        let plain = try await picture()
+        session.tabDragController.setIncomingEntry(0)
+        let marked = try await picture()
+        XCTAssertNotEqual(marked, plain)
+        session.tabDragController.setIncomingEntry(nil)
+        let cleared = try await picture()
+        XCTAssertEqual(cleared, plain)
+    }
+
     func testATabIsPulledOutOnlyPastTheMargin() {
         let frame = CGRect(x: 100, y: 100, width: 800, height: 600)
         func destination(_ x: CGFloat, _ y: CGFloat, under: Int?) -> TabDragDestination {
