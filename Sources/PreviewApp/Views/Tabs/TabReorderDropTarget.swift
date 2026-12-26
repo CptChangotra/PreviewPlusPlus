@@ -87,8 +87,13 @@ private struct TabReorderDropDelegate: DropDelegate {
         provider.loadDataRepresentation(forTypeIdentifier: TabReorderDrag.contentType.identifier) { [weak session] data, _ in
             guard let data, let drag = try? JSONDecoder().decode(TabReorderDrag.self, from: data) else { return }
             Task { @MainActor in
-                guard let session, drag.sessionID == session.tabDragSessionID else { return }
-                session.reorderTab(drag.tabID, relativeTo: targetID, after: after)
+                guard let session else { return }
+                if drag.sessionID == session.tabDragSessionID {
+                    session.reorderTab(drag.tabID, relativeTo: targetID, after: after)
+                } else if let source = session.coordinator.sessions.values.first(where: { $0.tabDragSessionID == drag.sessionID }),
+                          let index = session.tabs.firstIndex(where: { $0.id == targetID }) {
+                    session.coordinator.moveTab(drag.tabID, from: source, to: .window(session, index: index + (after ? 1 : 0)))
+                }
             }
         }
         return true

@@ -230,7 +230,7 @@ public final class TextBoxController {
         for item in items {
             let current = TextBoxDraft(annotation: item.annotation)
             guard current != item.initial else { continue }
-            perform(
+            Self.perform(
                 item.annotation,
                 from: Snapshot(page: item.page, draft: item.initial),
                 to: Snapshot(page: item.page, draft: current),
@@ -290,7 +290,7 @@ public final class TextBoxController {
             if draft.style.font != initial.style.font {
                 draft.bounds = draft.fitted(to: page.bounds(for: displayBox))
             }
-            perform(annotation, from: Snapshot(page: page, draft: initial), to: Snapshot(page: page, draft: draft),
+            Self.perform(annotation, from: Snapshot(page: page, draft: initial), to: Snapshot(page: page, draft: draft),
                     in: document, undoManager: undoManager, action: "Format Text Boxes", onChange: onChange)
         }
     }
@@ -371,7 +371,7 @@ public final class TextBoxController {
             action = session.annotation == nil ? "Add Text Box" : "Edit Text Box"
         }
 
-        perform(annotation, from: before, to: after, in: document, undoManager: undoManager, action: action, onChange: onChange)
+        Self.perform(annotation, from: before, to: after, in: document, undoManager: undoManager, action: action, onChange: onChange)
         return after == nil ? nil : annotation
     }
 
@@ -392,7 +392,7 @@ public final class TextBoxController {
         guard before != after else { return }
         let name = bounds == nil ? "Delete Text Box"
             : targetPage !== sourcePage || initial.bounds.size == after?.draft.bounds.size ? "Move Text Box" : "Resize Text Box"
-        perform(annotation, from: before, to: after, in: document, undoManager: undoManager, action: name, onChange: onChange)
+        Self.perform(annotation, from: before, to: after, in: document, undoManager: undoManager, action: name, onChange: onChange)
     }
 
     private struct Snapshot: Equatable {
@@ -400,7 +400,7 @@ public final class TextBoxController {
         let draft: TextBoxDraft
     }
 
-    private func perform(
+    private static func perform(
         _ annotation: PDFAnnotation, from source: Snapshot?, to destination: Snapshot?,
         in document: PDFDocument, undoManager: UndoManager, action: String,
         onChange: @escaping () -> Void
@@ -419,10 +419,11 @@ public final class TextBoxController {
 
         let ownsGroup = undoManager.groupingLevel == 0 && !undoManager.isUndoing && !undoManager.isRedoing
         if ownsGroup { undoManager.beginUndoGrouping() }
-        undoManager.registerUndo(withTarget: self) { [weak undoManager, weak document] controller in
-            guard let undoManager, let document else { return }
+        // Nothing here depends on the controller, so the step outlives the window that made it.
+        undoManager.registerUndo(withTarget: undoManager) { [weak document] undoManager in
+            guard let document else { return }
             MainActor.assumeIsolated {
-                controller.perform(annotation, from: destination, to: source, in: document,
+                perform(annotation, from: destination, to: source, in: document,
                                    undoManager: undoManager, action: action, onChange: onChange)
             }
         }

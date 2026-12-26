@@ -51,6 +51,13 @@ extension MarkdownEditorController {
         return parkedEditor
     }
 
+    /// Lets go of the mounted and parked views, which call back into the window they were made in.
+    /// Undo history and the selection stay, for the next view.
+    public func releaseViews() {
+        if let textView { detachEditor(textView) }
+        discardParkedEditor()
+    }
+
     func discardParkedEditor() {
         guard let editor = parkedEditor else { return }
         parkedEditor = nil
