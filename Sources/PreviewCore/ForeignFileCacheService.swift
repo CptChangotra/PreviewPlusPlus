@@ -145,6 +145,42 @@ public final class ForeignFileCacheService: @unchecked Sendable {
         }
     }
 
+    /// Copies a snapshot into another session's folder, for a tab that moves there.
+    /// `ignoringCap` is for a tab whose snapshot is the only copy left.
+    public func copy(_ entry: ForeignFileCacheEntry, toSession sessionID: UUID, ignoringCap: Bool) -> ForeignFileCacheEntry? {
+        guard let source = cacheFileURL(for: entry) else { return nil }
+        return lock.withLock {
+            var sessionEntries = entriesBySession[sessionID] ?? []
+            let usedBytes = sessionEntries.reduce(Int64(0)) { $0 + $1.byteCount }
+            guard ignoringCap || usedBytes + entry.byteCount <= capBytes else { return nil }
+
+            let sessionDir = baseDirectoryURL.appendingPathComponent(sessionID.uuidString, isDirectory: true)
+            ensureExcludedDirectory(sessionDir)
+            let cacheID = UUID()
+            var destination = sessionDir.appendingPathComponent("\(cacheID.uuidString).pdf")
+            do {
+                try FileManager.default.copyItem(at: source, to: destination)
+                var values = URLResourceValues()
+                values.isExcludedFromBackup = true
+                try? destination.setResourceValues(values)
+            } catch {
+                return nil
+            }
+            let copy = ForeignFileCacheEntry(
+                cacheID: cacheID,
+                sessionID: sessionID,
+                originalPath: entry.originalPath,
+                bookmarkData: entry.bookmarkData,
+                contentSHA256: entry.contentSHA256,
+                byteCount: entry.byteCount,
+                relativeCachePath: "\(sessionID.uuidString)/\(cacheID.uuidString).pdf"
+            )
+            sessionEntries.append(copy)
+            entriesBySession[sessionID] = sessionEntries
+            return copy
+        }
+    }
+
     public func cacheFileURL(for entry: ForeignFileCacheEntry?) -> URL? {
         guard let entry else { return nil }
         let candidate = baseDirectoryURL.appendingPathComponent(entry.relativeCachePath).standardizedFileURL

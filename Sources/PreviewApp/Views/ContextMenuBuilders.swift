@@ -529,6 +529,21 @@ struct TabContextMenu: View {
             coordinator.openInNewIndependentWindow(tab.fileURL, from: session)
         }
 
+        Menu("Move to Window", systemImage: "macwindow.and.cursorarrow") {
+            Button("New Window") {
+                coordinator.moveTab(tab.id, from: session, to: .newWindow())
+            }
+            .disabled(session.isTemporaryWindow && session.tabs.count == 1)
+            let others = coordinator.otherWindowSessions(than: session)
+            if !others.isEmpty { Divider() }
+            ForEach(others, id: \.tabDragSessionID) { other in
+                Button(other.dockWindowTitle) {
+                    coordinator.moveTab(tab.id, from: session, to: .window(other))
+                }
+            }
+        }
+        .disabled(tab.kind == .graph)
+
         Divider()
 
         Button("Move Tab Left", systemImage: "arrow.left") {

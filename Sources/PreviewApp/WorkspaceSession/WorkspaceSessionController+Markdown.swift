@@ -36,6 +36,13 @@ extension WorkspaceSessionController {
     public func markdownController(for tabID: UUID) -> MarkdownEditorController {
         if let controller = markdownControllers[tabID] { return controller }
         let controller = MarkdownEditorController()
+        wireMarkdownController(controller, for: tabID)
+        markdownControllers[tabID] = controller
+        return controller
+    }
+
+    /// Run again when a tab arrives from another window, to point the callbacks here.
+    func wireMarkdownController(_ controller: MarkdownEditorController, for tabID: UUID) {
         controller.onDetachedEdit = { [weak self] text in
             guard let self else { return }
             if let document = self.rtfDocuments[tabID] {
@@ -59,8 +66,6 @@ extension WorkspaceSessionController {
         controller.onTagClick = { [weak self] name, view, rect in
             self?.showNotes(tagged: name, from: view, at: rect, in: tabID)
         }
-        markdownControllers[tabID] = controller
-        return controller
     }
 
     public func handleInlineImageContextAction(_ action: InlineImageContextAction, for tabID: UUID) {
