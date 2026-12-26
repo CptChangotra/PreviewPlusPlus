@@ -219,42 +219,13 @@ extension InteractivePDFView {
         // A tile that still comes late then shows dark paper, never white.
         syncDarkPaperBackingLayers()
 
-        let cover = wave.cover
-        let height = cover.bounds.height
-        let band = height * PageAppearanceWaveTiming.edge
-        let length = height + band
-        // The screen's top is at y = 0 in flipped layer geometry and at y = height otherwise.
-        let flipped = cover.contentsAreFlipped()
-        let mask = CAGradientLayer()
-        mask.colors = [CGColor(gray: 0, alpha: 1), CGColor(gray: 0, alpha: 1), CGColor(gray: 0, alpha: 0)]
-        mask.locations = [0, NSNumber(value: height / length), 1]
-        mask.startPoint = CGPoint(x: 0.5, y: flipped ? 1 : 0)   // Opaque, at the bottom of the screen.
-        mask.endPoint = CGPoint(x: 0.5, y: flipped ? 0 : 1)     // Clear, at its top.
-        mask.bounds = CGRect(x: 0, y: 0, width: cover.bounds.width, height: length)
-        let start = flipped ? (height - band) / 2 : length / 2
-        let end = flipped ? height + length / 2 : -length / 2
-
         let generation = wave.generation
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        CATransaction.setCompletionBlock { [weak self] in
-            MainActor.assumeIsolated {
-                guard self?.pageAppearanceWave?.generation == generation else { return }
-                self?.finishPageAppearanceWave()
-            }
+        AppearanceSweep.wipe(
+            wave.cover, duration: PageAppearanceWaveTiming.sweepDuration, edge: PageAppearanceWaveTiming.edge
+        ) { [weak self] in
+            guard self?.pageAppearanceWave?.generation == generation else { return }
+            self?.finishPageAppearanceWave()
         }
-        // The end position is set on the mask too, or the old look returns for a frame.
-        mask.position = CGPoint(x: cover.bounds.midX, y: end)
-        cover.mask = mask
-        let animation = CABasicAnimation(keyPath: "position.y")
-        animation.fromValue = start
-        animation.toValue = end
-        animation.duration = PageAppearanceWaveTiming.sweepDuration
-        animation.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
-        // Or the end position shows for the frame before the animation takes over.
-        animation.fillMode = .backwards
-        mask.add(animation, forKey: "wave")
-        CATransaction.commit()
     }
 
     private func pageAppearanceViewport() -> PageAppearanceWave.Viewport {
