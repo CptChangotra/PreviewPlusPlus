@@ -112,7 +112,7 @@ struct TranslationView: View {
                 }
                 .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width in
                     sheetWidth = width
-                    places.pageHeight = { width * translation.heightToWidth(ofPage: $0) }
+                    places.pageHeight = { translation.pageHeight($0, width: width) }
                 }
                 .frame(maxWidth: 736)
                 .padding(.horizontal, 12)
@@ -122,7 +122,10 @@ struct TranslationView: View {
                 .background(ScrollAnchor(view: places.anchor))
             }
             .contentMargins(.top, topInset + 12, for: .automatic)
-            .onChange(of: topInset, initial: true) { places.topLine = topInset + 12 }
+            .onChange(of: topInset, initial: true) {
+                places.topLine = topInset + 12
+                translation.topLine = topInset + 12
+            }
             // Keys move the list too, without counting as live scrolling.
             .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y } action: { _, _ in places.reportOnce(reportPlace) }
             .onChange(of: translation.scrollTarget, initial: true) { _, target in
@@ -136,7 +139,9 @@ struct TranslationView: View {
     /// A page at least as tall as the PDF's own, so both sides break in the same places. Longer text makes it taller.
     private func sheet(_ index: Int) -> some View {
         let page = translation.pages[index]
-        return VStack(alignment: .leading, spacing: 14) {
+        let height = translation.pageHeight(index, width: sheetWidth)
+        let starts = Dictionary(uniqueKeysWithValues: translation.paragraphStarts(onPage: index).map { ($0.paragraph, $0.start) })
+        return SheetLayout {
             VStack(alignment: .leading, spacing: 8) {
                 Text("Page \(index + 1)")
                     .font(.caption.weight(.semibold))
@@ -144,6 +149,7 @@ struct TranslationView: View {
                     .accessibilityAddTraits(.isHeader)
                 status(of: page)
             }
+            .padding(.top, 8)
             ForEach(Array((page?.paragraphs ?? []).enumerated()), id: \.offset) { number, paragraph in
                 paragraphView(paragraph)
                     .font(.system(size: 15))
@@ -153,10 +159,15 @@ struct TranslationView: View {
                         places.set(top, forParagraph: number, onPage: index)
                         places.reportOnce(reportPlace)
                     }
+                    .layoutValue(key: SheetLayout.Place.self, value: .init(
+                        top: starts[number].map { $0 * height },
+                        // The PDF's own spacing counts where it is known, so this only keeps larger text apart.
+                        space: starts[number] != nil ? 8 : paragraph.style.isHeading ? 20 : 14
+                    ))
             }
         }
-        .padding(EdgeInsets(top: 28, leading: 32, bottom: 36, trailing: 32))
-        .frame(maxWidth: .infinity, minHeight: sheetWidth * translation.heightToWidth(ofPage: index), alignment: .topLeading)
+        .padding(EdgeInsets(top: 0, leading: 32, bottom: 36, trailing: 32))
+        .frame(maxWidth: .infinity, minHeight: height, alignment: .topLeading)
         .background {
             // A shadow alone doesn't show on a dark background, so the page is lighter there.
             Rectangle().fill(Color(nsColor: .textBackgroundColor))
@@ -191,7 +202,6 @@ struct TranslationView: View {
         case .heading(let level):
             Text(paragraph.text)
                 .font(.system(size: level == 1 ? 22 : 17, weight: .semibold))
-                .padding(.top, 6)
                 .accessibilityAddTraits(.isHeader)
         case .listItem(let marker):
             HStack(alignment: .firstTextBaseline, spacing: 8) {
@@ -241,6 +251,40 @@ struct TranslationView: View {
         case .copyingNotAllowed: ("Copying is not allowed", "The author of \(name) does not allow copying its text, so it can't be translated.")
         }
         return ContentUnavailableView(text.title, systemImage: "translate", description: Text(verbatim: text.detail))
+    }
+}
+
+/// Puts each paragraph as far down the page as the PDF has it, or right below the one before when that takes more room.
+private struct SheetLayout: Layout {
+    struct Place: LayoutValueKey {
+        static let defaultValue = Place()
+        /// How far down the page the paragraph should start, if that is known.
+        var top: CGFloat?
+        /// The least space above it.
+        var space: CGFloat = 0
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let sizes = subviews.map { $0.sizeThatFits(.init(width: proposal.width, height: nil)) }
+        let end = zip(tops(subviews, sizes), sizes).map { $0 + $1.height }.max() ?? 0
+        return CGSize(width: proposal.width ?? sizes.map(\.width).max() ?? 0, height: end)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let sizes = subviews.map { $0.sizeThatFits(.init(width: bounds.width, height: nil)) }
+        for ((subview, top), size) in zip(zip(subviews, tops(subviews, sizes)), sizes) {
+            subview.place(at: CGPoint(x: bounds.minX, y: bounds.minY + top), proposal: .init(width: bounds.width, height: size.height))
+        }
+    }
+
+    private func tops(_ subviews: Subviews, _ sizes: [CGSize]) -> [CGFloat] {
+        var end: CGFloat = 0
+        return zip(subviews, sizes).map { subview, size in
+            let place = subview[Place.self]
+            let top = max(end + place.space, place.top ?? 0)
+            end = top + size.height
+            return top
+        }
     }
 }
 

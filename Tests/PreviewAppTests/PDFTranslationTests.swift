@@ -447,6 +447,15 @@ final class PDFTranslationTests: XCTestCase {
         XCTAssertNil(PDFTranslation.distance(for: pdf, toMatch: [0, 100]))
     }
 
+    func testOnlyParagraphsFarFromTheirOriginalShiftThePage() {
+        let near = PDFTranslation.placesToMatch(pdf: [-100, 50, 200, 700], list: [-90, 90, 240, 710])
+        XCTAssertEqual(near.pdf, [-100, 700])
+        XCTAssertEqual(near.list, [-90, 710])
+        let far = PDFTranslation.placesToMatch(pdf: [-100, 50, 200, 700], list: [-100, 60, 400, 1200])
+        XCTAssertEqual(far.pdf, [-100, 200, 700])
+        XCTAssertEqual(far.list, [-100, 400, 1200])
+    }
+
     func testBothSidesScrollSmoothlyTogether() async throws {
         let (window, pdf, tab, translation) = try await showSideBySide(pages: 8)
         defer { window.close() }
@@ -454,7 +463,7 @@ final class PDFTranslationTests: XCTestCase {
         let pdfScroll = try XCTUnwrap(view.documentView?.enclosingScrollView)
         let listScroll = try XCTUnwrap(scrollViews(in: window).first { $0 !== pdfScroll && $0.frame.height > 300 })
         let listStart = listScroll.contentView.bounds.origin.y
-        let sheet = min(listScroll.contentView.bounds.width - 24, 736) * 792 / 612 + 12
+        let sheet = view.span(ofPage: 0).end - view.span(ofPage: 0).top
         func listDepth() -> CGFloat { listScroll.contentView.bounds.origin.y - listStart }
         func pdfDepth() -> CGFloat { -view.span(ofPage: 0).top }
         func settle() async throws { try await Task.sleep(for: .milliseconds(600)) }
@@ -525,6 +534,78 @@ final class PDFTranslationTests: XCTestCase {
         _ = try await scroll(pdfScroll, by: 40, times: 20, other: listDepth)
         try await settle()
         XCTAssertEqual(listDepth(), list, accuracy: 0.5)
+    }
+
+    /// Text that fits stays beside its original everywhere on screen, not only at the top line.
+    func testEveryParagraphOnScreenStaysBesideItsOriginal() async throws {
+        let (window, pdf, tab, translation) = try await showSideBySide(pages: 6)
+        defer { window.close() }
+        let view = try XCTUnwrap(session.visiblePDFView(for: tab))
+        let pdfScroll = try XCTUnwrap(view.documentView?.enclosingScrollView)
+        func anchors(in view: NSView) -> [TranslationPlaces.Anchor] {
+            ((view as? TranslationPlaces.Anchor).map { [$0] } ?? []) + view.subviews.flatMap(anchors)
+        }
+        let places = try XCTUnwrap(anchors(in: try XCTUnwrap(window.contentView)).first?.places)
+        XCTAssertEqual(view.topInset, places.topLine, "the PDF rests higher than its translation")
+
+        func checkWhileScrolling(_ message: String, line: UInt = #line) async throws {
+            var compared = 0
+            for _ in 0..<12 {
+                pdfScroll.scrollDown(by: 130)
+                try await Task.sleep(for: .milliseconds(150))
+                for page in places.visiblePages {
+                    let starts = translation.paragraphStarts(onPage: page), span = view.span(ofPage: page)
+                    guard let height = span.height, let list = places.distances(ofPage: page, paragraphs: starts.map(\.paragraph)),
+                          list.count == starts.count + 2 else { continue }
+                    let originals = [span.top] + starts.map { span.top + $0.start * height } + [span.end]
+                    for (original, translated) in zip(originals, list) where original > -40 && original < view.bounds.height - view.topInset {
+                        compared += 1
+                        XCTAssertEqual(translated, original, accuracy: 10, "\(message), page \(page + 1)", line: line)
+                    }
+                }
+            }
+            XCTAssertGreaterThan(compared, 30, message, line: line)
+        }
+        try await checkWhileScrolling("side by side")
+
+        // The PDF grows with the pane. A translated page stops at a width that is easy to read.
+        window.setContentSize(CGSize(width: 2100, height: 860))
+        session.goToPDFPage(0)
+        try await Task.sleep(for: .milliseconds(900))
+        XCTAssertGreaterThan(view.bounds.width, 800)
+        try await checkWhileScrolling("in a wide window")
+
+        // Without the translation the PDF rests below its own controls again.
+        session.closeSplitPane(try XCTUnwrap(session.panes.first { $0.tabID == tab.id }).id)
+        session.selectTab(pdf.id)
+        try await Task.sleep(for: .milliseconds(400))
+        XCTAssertLessThan(try XCTUnwrap(session.registeredPDFView(for: pdf.id)).topInset, places.topLine)
+    }
+
+    /// Larger text can't fit beside a crowded page, so the list runs ahead there without jumping.
+    func testACrowdedPageScrollsSmoothlyAndItsNextPageStartsLevel() async throws {
+        let (window, _, tab, translation) = try await showSideBySide(pages: 4, paragraphs: 16)
+        defer { window.close() }
+        let view = try XCTUnwrap(session.visiblePDFView(for: tab))
+        let pdfScroll = try XCTUnwrap(view.documentView?.enclosingScrollView)
+        let listScroll = try XCTUnwrap(scrollViews(in: window).first { $0 !== pdfScroll && $0.frame.height > 300 })
+        let page = view.span(ofPage: 0).end - view.span(ofPage: 0).top
+        let start = listScroll.contentView.bounds.minY
+        var moves: [CGFloat] = []
+        for _ in 0..<Int(page / 10) {
+            let before = listScroll.contentView.bounds.minY
+            pdfScroll.scrollDown(by: 10)
+            NotificationCenter.default.post(name: NSScrollView.didLiveScrollNotification, object: pdfScroll)
+            moves.append(listScroll.contentView.bounds.minY - before)
+            try await Task.sleep(for: .milliseconds(16))
+        }
+        XCTAssertGreaterThan(listScroll.contentView.bounds.minY - start, page + 50, "this page was meant to be too crowded")
+        XCTAssertGreaterThanOrEqual(try XCTUnwrap(moves.min()), -0.6)
+        XCTAssertLessThan(try XCTUnwrap(moves.max()), 45)
+        pdfScroll.scrollDown(by: view.span(ofPage: 1).top)
+        try await Task.sleep(for: .milliseconds(400))
+        XCTAssertEqual(translation.topPage, 1)
+        XCTAssertEqual(try XCTUnwrap(translation.gap), 0, accuracy: 1)
     }
 
     func testAPDFOpenedBesideATranslationComesToItsPlace() async throws {

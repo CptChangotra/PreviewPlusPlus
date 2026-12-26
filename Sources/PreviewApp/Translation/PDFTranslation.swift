@@ -65,6 +65,10 @@ final class PDFTranslation {
     @ObservationIgnored var lag: CGFloat = 0
     /// The link itself is moving the PDF, so that isn't the reader.
     @ObservationIgnored var isMovingPDF = false
+    /// Where a page's top rests in the translation's pane. The PDF beside it rests its pages there too.
+    var topLine: CGFloat = 0
+    /// How large the PDF beside the list draws a point, and the space it leaves between two pages.
+    private(set) var pdfLayout: (scale: CGFloat, gap: CGFloat)?
     /// The page the list should go to next.
     var scrollTarget: Int?
     @ObservationIgnored private(set) var topPage: Int
@@ -94,6 +98,30 @@ final class PDFTranslation {
         guard let page = document?.page(at: index) else { return 0 }
         let size = page.bounds(for: .cropBox).applying(page.transform(for: .cropBox)).size
         return size.width > 0 ? min(size.height / size.width, 2) : 0
+    }
+
+    /// The least height of a translated page. Beside the PDF, with `TranslationPlaces.gap` added, it takes as much
+    /// room as the PDF's page does there, so both sides stay level from one page to the next. A PDF zoomed far in or
+    /// out is only followed part of the way.
+    func pageHeight(_ index: Int, width: CGFloat) -> CGFloat {
+        let usual = width * heightToWidth(ofPage: index)
+        guard let pdfLayout, let page = document?.page(at: index) else { return usual }
+        let height = page.bounds(for: .cropBox).applying(page.transform(for: .cropBox)).height * pdfLayout.scale
+        return min(max(height + pdfLayout.gap - TranslationPlaces.gap, usual / 2), usual * 1.5)
+    }
+
+    /// Takes the measures of a page the PDF shows, or `nil` once the PDF isn't beside the list.
+    func measure(_ span: (top: CGFloat, height: CGFloat?, end: CGFloat)?, ofPage index: Int) {
+        guard let span, let height = span.height, let page = document?.page(at: index) else {
+            if pdfLayout != nil { pdfLayout = nil }
+            return
+        }
+        let points = page.bounds(for: .cropBox).applying(page.transform(for: .cropBox)).height
+        guard points > 0 else { return }
+        // Nothing follows the last page.
+        let gap = index + 1 < pageCount ? span.end - span.top - height : pdfLayout?.gap ?? TranslationPlaces.gap
+        if let pdfLayout, abs(pdfLayout.scale * points - height) < 0.5, abs(pdfLayout.gap - gap) < 0.5 { return }
+        pdfLayout = (height / points, gap)
     }
 
     // MARK: - Source
@@ -303,6 +331,16 @@ final class PDFTranslation {
             if start > last + least, start < 1 - least { found.append((paragraph, start)) }
         }
         return found
+    }
+
+    /// The page's two ends, and only those paragraphs that sit far from their original. Matching the others too would
+    /// shift the whole page a little up and down while it scrolls.
+    static func placesToMatch(pdf: [CGFloat], list: [CGFloat]) -> (pdf: [CGFloat], list: [CGFloat]) {
+        guard pdf.count == list.count, pdf.count > 2 else { return (pdf, list) }
+        let kept = pdf.indices.filter {
+            $0 == 0 || $0 == pdf.count - 1 || abs((list[$0] - list[0]) - (pdf[$0] - pdf[0])) > 48
+        }
+        return (kept.map { pdf[$0] }, kept.map { list[$0] })
     }
 
     /// How far one side has to scroll to show what the other has at its top line. Both lists give the distances

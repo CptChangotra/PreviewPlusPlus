@@ -8,7 +8,7 @@ final class TranslationPlaces {
     static let gap: CGFloat = 12
 
     /// Lies behind the whole list, so it turns a place in the list into a place on screen.
-    let anchor: NSView = FlippedView()
+    let anchor = Anchor()
     /// Where a page's top rests, below the floating controls.
     var topLine: CGFloat = 0
     /// The least height of a page. Only pages near the visible ones are drawn, so others have to be guessed.
@@ -20,6 +20,8 @@ final class TranslationPlaces {
     private var sheets: [Int: ClosedRange<CGFloat>] { frames.filter { drawn.contains($0.key) } }
     private var paragraphs: [Int: [Int: CGFloat]] = [:]
     private var isReporting = false
+
+    init() { anchor.places = self }
 
     var scrollView: NSScrollView? { anchor.enclosingScrollView }
 
@@ -78,7 +80,8 @@ final class TranslationPlaces {
         scrollView.map { $0.convert(CGPoint.zero, from: anchor).y - topLine }
     }
 
-    private final class FlippedView: NSView {
+    final class Anchor: NSView {
+        weak var places: TranslationPlaces?
         override var isFlipped: Bool { true }
     }
 }

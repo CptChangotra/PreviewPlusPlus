@@ -95,8 +95,9 @@ extension WorkspaceSessionController {
     /// Lines up the side that follows. `scrolled` is the side the reader is moving right now, or `nil` when the
     /// list changed in another way, such as a page's translation arriving.
     func scrollTogether(_ tabID: UUID, places: TranslationPlaces, scrolled: PDFTranslation.Side? = nil) {
-        guard let tab = tabs.first(where: { $0.id == tabID }), let translation = translations[tabID],
-              translation.isLinked, !translation.isMovingPDF, let leader = scrolled ?? translation.leader else { return }
+        guard let tab = tabs.first(where: { $0.id == tabID }), let translation = translations[tabID] else { return }
+        if visiblePDFView(for: tab) == nil { translation.measure(nil, ofPage: 0) }
+        guard translation.isLinked, !translation.isMovingPDF, let leader = scrolled ?? translation.leader else { return }
         let isNewLeader = translation.leader != leader
         // A PDF that opens beside a translation being read comes to its place, not the other way around.
         if scrolled == .pdf, translation.leader == .translation, translation.gap == nil { return }
@@ -107,6 +108,7 @@ extension WorkspaceSessionController {
         }
         guard let document = view.document, document === translation.document,
               let index = leader == .pdf ? view.pageIndexAtTop : places.pageAtTop, let page = document.page(at: index) else { return }
+        translation.measure(view.span(ofPage: index), ofPage: index)
         translation.isMovingPDF = leader == .translation
         defer { translation.isMovingPDF = false }
         if leader == .translation { view.bringIntoLayout(page) }
@@ -141,10 +143,18 @@ extension WorkspaceSessionController {
         let starts = span.height == nil ? [] : translation.paragraphStarts(onPage: index)
         guard let list = places.distances(ofPage: index, paragraphs: starts.map(\.paragraph)) else { return nil }
         let paragraphs = list.count == 2 ? [] : starts.map { span.top + $0.start * (span.height ?? 0) }
-        let pdf = [span.top] + paragraphs + [span.end]
+        let places = PDFTranslation.placesToMatch(pdf: [span.top] + paragraphs + [span.end], list: list)
         return leader == .pdf
-            ? PDFTranslation.distance(for: list, toMatch: pdf)
-            : PDFTranslation.distance(for: pdf, toMatch: list)
+            ? PDFTranslation.distance(for: places.list, toMatch: places.pdf)
+            : PDFTranslation.distance(for: places.pdf, toMatch: places.list)
+    }
+
+    /// How far down a PDF's pages rest at least, so they start level with the translation beside them.
+    func leastTopInset(for tab: TabState) -> CGFloat {
+        guard tab.kind == .pdf,
+              let translated = tabs.first(where: { $0.kind == .translation && $0.translatedPDFPath == tab.filePath }),
+              isBesidePDF(translated) else { return 0 }
+        return translation(for: translated).topLine
     }
 
     func isBesidePDF(_ translation: TabState) -> Bool {

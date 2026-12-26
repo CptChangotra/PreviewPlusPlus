@@ -9,6 +9,8 @@ public struct PDFParagraph: Equatable, Sendable {
         case heading(level: Int)
         /// The marker is "•", or a number as the PDF writes it.
         case listItem(marker: String)
+
+        public var isHeading: Bool { if case .heading = self { true } else { false } }
     }
 
     /// Without a list item's marker.
