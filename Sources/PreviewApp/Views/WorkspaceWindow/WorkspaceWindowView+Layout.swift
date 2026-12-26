@@ -111,8 +111,15 @@ extension WorkspaceWindowView {
     /// How far documents rest below the top of the canvas so the floating pills never cover their start.
     var toolbarInset: CGFloat { session.hidesChrome ? 0 : AppGlassLayout.toolbarInset }
 
-    /// The least a bar sits below the top in Focus Mode, clear of the edge that opens the strip.
-    var focusModeBarInset: CGFloat { session.isFocusMode && !session.isFullScreen ? 16 : 0 }
+    /// The least a bar sits below the top in Focus Mode, clear of the zone that opens the strip.
+    var focusModeBarInset: CGFloat {
+        session.isFocusMode && !session.isFullScreen ? FullScreenNavigationModel.focusTriggerHeight + 2 : 0
+    }
+
+    /// The graph has its filter bar at the top of its own canvas, so that keeps clear of the zone too.
+    func documentInset(for kind: DocumentKind) -> CGFloat {
+        kind == .graph ? max(toolbarInset, focusModeBarInset) : toolbarInset
+    }
 
     /// The pills float straight over the document: there is no bar behind them.
     ///

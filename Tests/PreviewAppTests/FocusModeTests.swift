@@ -135,12 +135,12 @@ final class FocusModeTests: XCTestCase {
             visible: CGRect(x: 49_000, y: 0, width: 3000, height: 1170), barBottom: 80)
         model.track(window, region: zones.region, trigger: zones.trigger)
         defer { model.stop() }
-        model.pointerMoved(to: CGPoint(x: 50_500, y: frame.maxY - 15))
+        model.pointerMoved(to: CGPoint(x: 50_500, y: frame.maxY - 26))
         XCTAssertFalse(model.isOpen)
         model.pointerMoved(to: CGPoint(x: 50_500, y: frame.maxY - 5), isPressed: true)
         XCTAssertFalse(model.isOpen, "selecting up to the edge leaves it hidden")
         model.pointerMoved(to: CGPoint(x: 50_500, y: 500))
-        model.pointerMoved(to: CGPoint(x: 50_500, y: frame.maxY - 14))
+        model.pointerMoved(to: CGPoint(x: 50_500, y: frame.maxY - 25))
         XCTAssertTrue(model.isOpen)
         model.pointerMoved(to: CGPoint(x: 50_500, y: frame.maxY - 79), isPressed: true)
         try await Task.sleep(for: .milliseconds(250))
@@ -155,13 +155,23 @@ final class FocusModeTests: XCTestCase {
         let visible = CGRect(x: -1920, y: -200, width: 1920, height: 1055)
         let middle = FullScreenNavigationModel.focusZones(
             window: CGRect(x: -1500, y: 0, width: 800, height: 600), screen: screen, visible: visible, barBottom: 80)
-        XCTAssertEqual(middle.trigger, CGRect(x: -1500, y: 586, width: 800, height: 14))
+        XCTAssertEqual(middle.trigger, CGRect(x: -1500, y: 575, width: 800, height: 25))
         XCTAssertEqual(middle.region, CGRect(x: -1500, y: 520, width: 800, height: 80))
         let top = FullScreenNavigationModel.focusZones(
             window: CGRect(x: -1500, y: 255, width: 800, height: 600), screen: screen, visible: visible, barBottom: 80)
         XCTAssertEqual(top.trigger.maxY, screen.maxY)
         XCTAssertEqual(top.region.maxY, screen.maxY)
-        XCTAssertEqual(top.trigger.minY, 855 - 14)
+        XCTAssertEqual(top.trigger.minY, 855 - 25)
+    }
+
+    func testFloatingControlsSitBelowTheZoneThatOpensTheStrip() {
+        let view = WorkspaceWindowView(session: session)
+        XCTAssertEqual(view.documentInset(for: .graph), AppGlassLayout.toolbarInset)
+        session.setFocusMode(true)
+        let zone = FullScreenNavigationModel.focusTriggerHeight
+        XCTAssertGreaterThan(view.focusModeBarInset, zone)
+        XCTAssertGreaterThan(view.documentInset(for: .graph), zone)
+        XCTAssertEqual(view.documentInset(for: .markdown), 0)
     }
 
     // MARK: - Hosted window

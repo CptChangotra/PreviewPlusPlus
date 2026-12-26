@@ -66,6 +66,9 @@ final class FullScreenNavigationModel {
         update()
     }
 
+    /// How far below a window's top the pointer opens Focus Mode's strip.
+    static let focusTriggerHeight: CGFloat = 25
+
     /// Where the pointer opens Focus Mode's strip, and where it keeps it open. A window touching
     /// the menu bar takes the space above it too, so overshooting still counts.
     static func focusZones(window: CGRect, screen: CGRect, visible: CGRect, barBottom: CGFloat)
@@ -74,7 +77,7 @@ final class FullScreenNavigationModel {
         func zone(_ height: CGFloat) -> CGRect {
             CGRect(x: window.minX, y: window.maxY - height, width: window.width, height: top - window.maxY + height)
         }
-        return (zone(14), zone(barBottom))
+        return (zone(focusTriggerHeight), zone(barBottom))
     }
 
     func setHovering(_ hovering: Bool, over part: String) {

@@ -18,9 +18,11 @@ extension WorkspaceWindowView {
             let tab = session.tabs[tabIndex]
             let isFocusedPane = session.uiState.focusedPaneID == pane.id
 
+            let inset = documentInset(for: tab.kind)
+
             FloatingBarsLayout(
-                topInset: toolbarInset,
-                restingInset: toolbarInset,
+                topInset: inset,
+                restingInset: inset,
                 // An EPUB runs its whole page layout again on every change of inset.
                 animatesInset: tab.kind != .epub,
                 minimumBarsInset: focusModeBarInset
