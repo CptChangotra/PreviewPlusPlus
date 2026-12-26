@@ -649,9 +649,9 @@ final class PDFTranslationTests: XCTestCase {
         XCTAssertEqual(translation.topPage, 0)
         XCTAssertEqual(view.pageIndexAtTop, 0)
 
-        // The next page starts one page height and a gap further down.
-        let width = min(listScroll.contentView.bounds.width - 24, 736)
-        try await scrollList(to: width * 792 / 612 + 14)
+        // The next page starts as far down as in the PDF.
+        let page = view.span(ofPage: 0)
+        try await scrollList(to: page.end - page.top + 2)
         XCTAssertEqual(translation.topPage, 1)
     }
 
