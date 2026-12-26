@@ -110,10 +110,8 @@ extension WorkspaceSessionController {
               annotation.contents != text else { return }
         let oldText = annotation.contents ?? ""
         annotation.contents = text
-        registerUndoStep(in: tab.id, actionName: "Edit Sticky Note") { manager in
-            manager.registerUndo(withTarget: self) { target in
-                target.editStickyNote(annotation, text: oldText)
-            }
+        registerUndoStep(in: tab.id, actionName: "Edit Sticky Note") { target in
+            target.editStickyNote(annotation, text: oldText)
         }
         markPDFDirty(tab.id)
     }
@@ -189,9 +187,7 @@ extension WorkspaceSessionController {
             textBoxController.cancelEditing()
             return
         }
-        let annotation = textBoxController.commit(document: document, undoManager: undoManager(for: tabID)) { [weak self] in
-            self?.textBoxDidChange(in: tabID)
-        }
+        let annotation = textBoxController.commit(document: document, undoManager: undoManager(for: tabID), onChange: textBoxChange(in: tabID))
         if keepSelection { textBoxController.select(annotation, in: tabID) }
         textBoxController.setArmed(pdfInteractionMode == .freeText)
     }
@@ -213,9 +209,7 @@ extension WorkspaceSessionController {
             textBoxController.cancelEditing()
         }
         textBoxController.change(annotation, bounds: bounds, on: page, displayBox: displayBox,
-                                 undoManager: undoManager(for: tabID)) { [weak self] in
-            self?.textBoxDidChange(in: tabID)
-        }
+                                 undoManager: undoManager(for: tabID), onChange: textBoxChange(in: tabID))
     }
 
     public func addFreeText(_ text: String, at point: CGPoint, onPageAt pageIndex: Int) {
@@ -349,9 +343,7 @@ extension WorkspaceSessionController {
         }
         if let (tab, document) = editablePDFDocument(), textBoxController.selection?.tabID == tab.id {
             textBoxController.updateSelectionStyle(style, in: document, displayBox: .cropBox,
-                                                  undoManager: undoManager(for: tab.id)) { [weak self] in
-                self?.textBoxDidChange(in: tab.id)
-            }
+                                                  undoManager: undoManager(for: tab.id), onChange: textBoxChange(in: tab.id))
             return
         }
         if pdfInteractionMode == .freeText {
@@ -367,9 +359,7 @@ extension WorkspaceSessionController {
         }
         if let (tab, document) = editablePDFDocument(), textBoxController.selection?.tabID == tab.id {
             textBoxController.formatSelection(in: document, displayBox: .cropBox, undoManager: undoManager(for: tab.id),
-                                              apply: format) { [weak self] in
-                self?.textBoxDidChange(in: tab.id)
-            }
+                                              apply: format, onChange: textBoxChange(in: tab.id))
             return
         }
         if pdfInteractionMode == .freeText {
@@ -514,13 +504,11 @@ extension WorkspaceSessionController {
 
     public func endTextBoxHoldFormat(actionName: String = "Format Text Boxes") {
         if let (tab, document) = editablePDFDocument(), textBoxController.selection?.tabID == tab.id {
-            textBoxController.endCoalescedFormatHold(in: document, undoManager: undoManager(for: tab.id), actionName: actionName) { [weak self] in
-                self?.textBoxDidChange(in: tab.id)
-            }
+            textBoxController.endCoalescedFormatHold(in: document, undoManager: undoManager(for: tab.id), actionName: actionName, onChange: textBoxChange(in: tab.id))
         }
     }
 
-    private func textBoxDidChange(in tabID: UUID) {
+    func textBoxDidChange(in tabID: UUID) {
         undoStateVersion += 1
         refreshPDFDirtyBySnapshot(tabID)
     }

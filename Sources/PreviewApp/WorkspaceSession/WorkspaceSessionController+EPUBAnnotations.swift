@@ -136,52 +136,44 @@ extension WorkspaceSessionController {
     }
 
     private func registerEPUBInsertUndo(_ annotation: EPUBAnnotation, actionName: String, tabID: UUID) {
-        registerUndoStep(in: tabID, actionName: actionName) { manager in
-            manager.registerUndo(withTarget: self) { target in
-                var list = target.epubAnnotationsByTab[tabID] ?? []
-                list.removeAll { $0.id == annotation.id }
-                target.epubAnnotationsByTab[tabID] = list
-                target.removeStoredEPUBAnnotation(annotation)
-                target.registerEPUBInsertRedo(annotation, actionName: actionName, tabID: tabID)
-            }
+        registerUndoStep(in: tabID, actionName: actionName) { target in
+            var list = target.epubAnnotationsByTab[tabID] ?? []
+            list.removeAll { $0.id == annotation.id }
+            target.epubAnnotationsByTab[tabID] = list
+            target.removeStoredEPUBAnnotation(annotation)
+            target.registerEPUBInsertRedo(annotation, actionName: actionName, tabID: tabID)
         }
     }
 
     private func registerEPUBInsertRedo(_ annotation: EPUBAnnotation, actionName: String, tabID: UUID) {
-        registerUndoStep(in: tabID, actionName: actionName) { manager in
-            manager.registerUndo(withTarget: self) { target in
-                var restored = target.epubAnnotationsByTab[tabID] ?? []
-                restored.append(annotation)
-                target.epubAnnotationsByTab[tabID] = target.sortedEPUBAnnotations(restored)
-                target.storeEPUBAnnotation(annotation, for: tabID)
-                target.registerEPUBInsertUndo(annotation, actionName: actionName, tabID: tabID)
-            }
+        registerUndoStep(in: tabID, actionName: actionName) { target in
+            var restored = target.epubAnnotationsByTab[tabID] ?? []
+            restored.append(annotation)
+            target.epubAnnotationsByTab[tabID] = target.sortedEPUBAnnotations(restored)
+            target.storeEPUBAnnotation(annotation, for: tabID)
+            target.registerEPUBInsertUndo(annotation, actionName: actionName, tabID: tabID)
         }
     }
 
     private func registerEPUBUpdateUndo(from previous: EPUBAnnotation, to updated: EPUBAnnotation, actionName: String, tabID: UUID) {
-        registerUndoStep(in: tabID, actionName: actionName) { manager in
-            manager.registerUndo(withTarget: self) { target in
-                var list = target.epubAnnotationsByTab[tabID] ?? []
-                if let idx = list.firstIndex(where: { $0.id == previous.id }) {
-                    list[idx] = previous
-                    target.epubAnnotationsByTab[tabID] = list
-                    target.storeEPUBAnnotation(previous, for: tabID)
-                }
-                target.registerEPUBUpdateUndo(from: updated, to: previous, actionName: actionName, tabID: tabID)
+        registerUndoStep(in: tabID, actionName: actionName) { target in
+            var list = target.epubAnnotationsByTab[tabID] ?? []
+            if let idx = list.firstIndex(where: { $0.id == previous.id }) {
+                list[idx] = previous
+                target.epubAnnotationsByTab[tabID] = list
+                target.storeEPUBAnnotation(previous, for: tabID)
             }
+            target.registerEPUBUpdateUndo(from: updated, to: previous, actionName: actionName, tabID: tabID)
         }
     }
 
     private func registerEPUBDeleteUndo(_ annotation: EPUBAnnotation, actionName: String, tabID: UUID) {
-        registerUndoStep(in: tabID, actionName: actionName) { manager in
-            manager.registerUndo(withTarget: self) { target in
-                var list = target.epubAnnotationsByTab[tabID] ?? []
-                list.append(annotation)
-                target.epubAnnotationsByTab[tabID] = target.sortedEPUBAnnotations(list)
-                target.storeEPUBAnnotation(annotation, for: tabID)
-                target.registerEPUBInsertUndo(annotation, actionName: actionName, tabID: tabID)
-            }
+        registerUndoStep(in: tabID, actionName: actionName) { target in
+            var list = target.epubAnnotationsByTab[tabID] ?? []
+            list.append(annotation)
+            target.epubAnnotationsByTab[tabID] = target.sortedEPUBAnnotations(list)
+            target.storeEPUBAnnotation(annotation, for: tabID)
+            target.registerEPUBInsertUndo(annotation, actionName: actionName, tabID: tabID)
         }
     }
 }

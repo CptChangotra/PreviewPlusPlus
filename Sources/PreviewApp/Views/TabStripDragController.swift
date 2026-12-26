@@ -198,7 +198,13 @@ final class TabStripDragController {
     private(set) var frozenEntries: [TabBarEntry]?
     private(set) var canvasDrop: TabCanvasDrop?
     private(set) var frozenTabWidth: CGFloat = TopTabBarView.standardTabWidth
+    /// The dragged tab is held outside its window. Its slot fades.
+    private(set) var isOutsideWindow = false
+    /// Where a tab from another window would arrive, as a position among this strip's entries.
+    private(set) var incomingEntry: Int?
 
+    @ObservationIgnored var outsideDrag: OutsideTabDrag?
+    @ObservationIgnored var dragLabel: NSPanel?
     @ObservationIgnored var isStripInteractive = false
     @ObservationIgnored var liveEntries: [TabBarEntry] = []
     @ObservationIgnored var liveTabWidth: CGFloat = TopTabBarView.standardTabWidth
@@ -415,9 +421,44 @@ final class TabStripDragController {
             dragSession = current
         }
 
+        if let tab = session.tabs.first(where: { $0.id == current.pressedTabID }),
+           updateOutsideDrag(screenPoint: screenPoint, window: window, session: session, tab: tab) {
+            leaveStrip(for: tab, session: session)
+            return
+        }
+        if isOutsideWindow {
+            isOutsideWindow = false
+            startAutoScrollTimer()
+        }
+
         let point = CGPoint(x: windowPoint.x, y: window.frame.height - windowPoint.y)
         if updateCanvasDrop(at: point, session: session) { return }
         updateDragPosition(windowPointX: windowPoint.x, session: session)
+    }
+
+    /// The tab waits in its slot while it is held outside the window.
+    private func leaveStrip(for tab: TabState, session: WorkspaceSessionController) {
+        guard !isOutsideWindow, let current = dragSession else { return }
+        isOutsideWindow = true
+        stopAutoScrollTimer()
+        if canvasDrop != nil {
+            canvasDrop = nil
+            if tab.splitGroupID == nil { session.activateTab(tab.id) }
+        }
+        withAnimation(.snappy(duration: Self.settleDuration)) {
+            draggedOffsetX = restingOffsetX(of: current)
+        }
+    }
+
+    func setIncomingEntry(_ entry: Int?) {
+        if incomingEntry != entry { incomingEntry = entry }
+    }
+
+    /// Cancels a drag whose window is going away.
+    func abandonDrag() {
+        stopAutoScrollTimer()
+        endOutsideDrag()
+        dragSession = nil
     }
 
     /// Returns true while the tab is held over the documents, where it no longer moves along the strip.
@@ -463,6 +504,21 @@ final class TabStripDragController {
             return
         }
 
+        if let outside = outsideDrag {
+            endOutsideDrag()
+            isOutsideWindow = false
+            // The strip shows the live tabs again before one of them leaves.
+            finishSettleImmediately()
+            let destination: TabMoveDestination? = switch outside.destination {
+            case .source: nil
+            case .window: outside.target.map { .window($0, index: outside.index) }
+            case .newWindow: .newWindow(at: outside.point)
+            }
+            if let destination, session.coordinator.moveTab(current.pressedTabID, from: session, to: destination) { return }
+            session.persistTabsAndUI()
+            return
+        }
+
         if let drop = canvasDrop {
             canvasDrop = nil
             let pressedID = current.pressedTabID
@@ -473,49 +529,17 @@ final class TabStripDragController {
             session.activateTab(pressedID)
         }
 
-        // Animate dragged item smoothly into its live resting slot.
-        let targetOffsetX: CGFloat
-        switch current.target {
-        case .entry(let entryID):
-            let liveSlots = slots(for: liveEntries, tabWidth: liveTabWidth)
-            if let frozenIdx = current.frozenEntries.firstIndex(where: { $0.id == entryID }),
-               let liveIdx = liveEntries.firstIndex(where: { $0.id == entryID }),
-               current.frozenSlots.indices.contains(frozenIdx),
-               liveSlots.indices.contains(liveIdx) {
-                targetOffsetX = liveSlots[liveIdx].minX - current.frozenSlots[frozenIdx].minX
-            } else {
-                targetOffsetX = 0
-            }
-        case .subTab(let tabID, let groupID):
-            if let frozenCluster = current.frozenEntries.first(where: {
-                if case .splitCluster(let gid, _) = $0 { return gid == groupID }
-                return false
-            }),
-               case .splitCluster(_, let frozenMembers) = frozenCluster,
-               let liveCluster = liveEntries.first(where: {
-                   if case .splitCluster(let gid, _) = $0 { return gid == groupID }
-                   return false
-               }),
-               case .splitCluster(_, let liveMembers) = liveCluster,
-               let frozenIdx = frozenMembers.firstIndex(where: { $0.id == tabID }),
-               let liveIdx = liveMembers.firstIndex(where: { $0.id == tabID }) {
-                let clusterWidth = liveCluster.width(tabWidth: liveTabWidth)
-                let subWidth = TopTabBarView.splitSubTabWidth(forPaneCount: liveMembers.count, slotWidth: clusterWidth)
-                let step = subWidth + TopTabBarView.splitSlotInnerGap
-                targetOffsetX = CGFloat(liveIdx - frozenIdx) * step
-            } else {
-                targetOffsetX = 0
-            }
-        }
-
         session.persistTabsAndUI()
-        beginSettle(to: targetOffsetX)
+        // Animate dragged item smoothly into its live resting slot.
+        beginSettle(to: restingOffsetX(of: current))
     }
 
     @discardableResult
     func cancelDrag(session: WorkspaceSessionController) -> Bool {
         guard var current = dragSession else { return false }
         stopAutoScrollTimer()
+        endOutsideDrag()
+        isOutsideWindow = false
         if canvasDrop != nil {
             canvasDrop = nil
             session.activateTab(current.pressedTabID)
@@ -646,6 +670,44 @@ final class TabStripDragController {
                 )
             }
         }
+    }
+
+    /// How far the dragged item is from where it started to where it now rests.
+    private func restingOffsetX(of current: ActiveDragSession) -> CGFloat {
+        let targetOffsetX: CGFloat
+        switch current.target {
+        case .entry(let entryID):
+            let liveSlots = slots(for: liveEntries, tabWidth: liveTabWidth)
+            if let frozenIdx = current.frozenEntries.firstIndex(where: { $0.id == entryID }),
+               let liveIdx = liveEntries.firstIndex(where: { $0.id == entryID }),
+               current.frozenSlots.indices.contains(frozenIdx),
+               liveSlots.indices.contains(liveIdx) {
+                targetOffsetX = liveSlots[liveIdx].minX - current.frozenSlots[frozenIdx].minX
+            } else {
+                targetOffsetX = 0
+            }
+        case .subTab(let tabID, let groupID):
+            if let frozenCluster = current.frozenEntries.first(where: {
+                if case .splitCluster(let gid, _) = $0 { return gid == groupID }
+                return false
+            }),
+               case .splitCluster(_, let frozenMembers) = frozenCluster,
+               let liveCluster = liveEntries.first(where: {
+                   if case .splitCluster(let gid, _) = $0 { return gid == groupID }
+                   return false
+               }),
+               case .splitCluster(_, let liveMembers) = liveCluster,
+               let frozenIdx = frozenMembers.firstIndex(where: { $0.id == tabID }),
+               let liveIdx = liveMembers.firstIndex(where: { $0.id == tabID }) {
+                let clusterWidth = liveCluster.width(tabWidth: liveTabWidth)
+                let subWidth = TopTabBarView.splitSubTabWidth(forPaneCount: liveMembers.count, slotWidth: clusterWidth)
+                let step = subWidth + TopTabBarView.splitSlotInnerGap
+                targetOffsetX = CGFloat(liveIdx - frozenIdx) * step
+            } else {
+                targetOffsetX = 0
+            }
+        }
+        return targetOffsetX
     }
 
     private func beginSettle(to targetOffsetX: CGFloat) {

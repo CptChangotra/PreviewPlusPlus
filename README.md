@@ -105,6 +105,7 @@ Use the [Homebrew commands](#quick-install) above, or build from source:
 ### Workspace
 - **Solo windows or workspaces**: Open one file on its own, or keep each course in a numbered workspace with groups.
 - **Split panes**: Drag a tab to the side of a document, or press `⌘\`. Three or four fit on a wide screen.
+- **Move tabs between windows**: Drag a tab onto another window, or pull it out into its own. Unsaved edits and undo history go with it. Also in the tab's right-click menu under **Move to Window**.
 - **Find anything**: Quick Open (`⌘T`), search inside every file (`⌘⇧F`), hold `⌘` over a file to preview it, or over a link in a PDF to see where it leads.
 - **Pods**: Add a folder from outside a workspace, such as your book library, to search it and link to its files.
 - **Finder previews**: Press space on a Markdown file or an EPUB in Finder. Notes show formatted, with math and diagrams. Books show their cover, title, author and first chapter. Open Preview++ once after installing to turn this on.

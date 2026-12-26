@@ -37,6 +37,8 @@ public final class AppCoordinator {
     public var onCLICommandHandled: (() -> Void)?
 
     var sessions: [UUID: WorkspaceSessionController] = [:]
+    /// Where a window that is about to open should go, for a tab pulled out of another one.
+    @ObservationIgnored var pendingWindowFrames: [UUID: CGRect] = [:]
     var openWindowsBySessionID: [UUID: WeakWindowBox] = [:]
     // Sessions own their active index. Share it across windows without retaining closed workspaces.
     private let linkIndicesByRootPath = NSMapTable<NSString, WorkspaceLinkIndex>.strongToWeakObjects()

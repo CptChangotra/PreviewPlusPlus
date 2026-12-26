@@ -385,9 +385,7 @@ extension WorkspaceSessionController {
             centerInPage: centerInPage,
             displayBox: displayBox,
             undoManager: undoManager(for: tabID)
-        ) { [weak self] in
-            self?.imageObjectDidChange(in: tabID)
-        }
+        , onChange: imageObjectChange(in: tabID))
     }
 
     public func selectedPDFImageAnnotation(in tabID: UUID) -> PDFAnnotation? {
@@ -411,7 +409,7 @@ extension WorkspaceSessionController {
             document: document,
             actionName: clockwise ? "Rotate Image Right" : "Rotate Image Left",
             undoManager: undoManager(for: tabID),
-            onChange: { [weak self] in self?.imageObjectDidChange(in: tabID) }
+            onChange: imageObjectChange(in: tabID)
         ) { draft, _ in
             var next = (draft.rotation + delta).truncatingRemainder(dividingBy: 360.0)
             if next < 0 { next += 360.0 }
@@ -427,7 +425,7 @@ extension WorkspaceSessionController {
             document: doc,
             actionName: "Reset Crop",
             undoManager: undoManager(for: tabID),
-            onChange: { [weak self] in self?.imageObjectDidChange(in: tabID) }
+            onChange: imageObjectChange(in: tabID)
         ) { draft, pageBounds in
             draft.resetCrop(clampedTo: pageBounds)
         }
@@ -441,7 +439,7 @@ extension WorkspaceSessionController {
             document: doc,
             actionName: "Move Image",
             undoManager: undoManager(for: tabID),
-            onChange: { [weak self] in self?.imageObjectDidChange(in: tabID) }
+            onChange: imageObjectChange(in: tabID)
         ) { draft, _ in
             draft.center = CGPoint(x: draft.center.x + pageDelta.x, y: draft.center.y + pageDelta.y)
         }
@@ -454,9 +452,7 @@ extension WorkspaceSessionController {
             tabID: tabID,
             document: doc,
             undoManager: undoManager(for: tabID)
-        ) { [weak self] in
-            self?.imageObjectDidChange(in: tabID)
-        }
+        , onChange: imageObjectChange(in: tabID))
     }
 
     public func commitImageObjectEditing(for tabID: UUID) {
@@ -465,9 +461,7 @@ extension WorkspaceSessionController {
             imageObjectController.cancel()
             return
         }
-        _ = imageObjectController.commit(document: doc, undoManager: undoManager(for: tabID)) { [weak self] in
-            self?.imageObjectDidChange(in: tabID)
-        }
+        _ = imageObjectController.commit(document: doc, undoManager: undoManager(for: tabID), onChange: imageObjectChange(in: tabID))
     }
 
     public func cancelImageObjectEditing(for tabID: UUID) {
@@ -479,7 +473,7 @@ extension WorkspaceSessionController {
         }
     }
 
-    private func imageObjectDidChange(in tabID: UUID) {
+    func imageObjectDidChange(in tabID: UUID) {
         undoStateVersion += 1
         refreshPDFDirtyBySnapshot(tabID)
     }

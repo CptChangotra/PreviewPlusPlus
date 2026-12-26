@@ -172,6 +172,7 @@ struct TopTabBarView: View {
                                                 .allowsHitTesting(false)
                                         }
                                     }
+                                    .opacity(isDraggedEntry && dragController.isOutsideWindow ? 0.45 : 1)
                                     .scaleEffect(isDraggedEntry ? 1.02 : 1.0)
                                     .shadow(color: isDraggedEntry ? .black.opacity(0.28) : .clear, radius: 8, y: 3)
                                     .offset(x: entryOffsetX)
@@ -188,6 +189,15 @@ struct TopTabBarView: View {
                             }
                             .animation((isDraggingOrSettling || reduceMotion) ? nil : .snappy(duration: 0.22), value: displayedEntries.map(\.id))
                             .animation((isDraggingOrSettling || reduceMotion) ? nil : .snappy(duration: 0.22), value: tabWidth)
+                            .overlay(alignment: .leading) {
+                                if let entry = dragController.incomingEntry {
+                                    Capsule()
+                                        .fill(Color.accentColor)
+                                        .frame(width: 2, height: 20)
+                                        .offset(x: displayedEntries.prefix(entry).reduce(-2) { $0 + $1.width(tabWidth: tabWidth) + Self.tabSpacing })
+                                        .allowsHitTesting(false)
+                                }
+                            }
                             .registerTitleBarRegion(.tabStrip)
                             .onGeometryChange(for: CGRect.self) { proxy in
                                 proxy.frame(in: .named("previewTitleBar"))
