@@ -329,4 +329,54 @@ extension TabTransferTests {
         XCTAssertEqual(source.tabs.map(\.id), [b])
         XCTAssertEqual(coordinator.session(for: try XCTUnwrap(opened.first)).tabs.map(\.id), [a])
     }
+
+    func testDroppingOnAnotherWindowsStripPlacesTheTabThereAndElsewherePutsItLast() async throws {
+        let a = try open("A.md", in: source)
+        try open("B.md", in: source)
+        let c = try open("C.md", in: destination)
+        var windows: [WorkspaceWindow] = []
+        defer {
+            for window in windows {
+                window.contentView = nil
+                window.close()
+            }
+        }
+        for (session, x) in [(source, 0.0), (destination, 700.0)] {
+            let window = WorkspaceWindow(
+                contentRect: NSRect(x: x, y: 80, width: 640, height: 500),
+                styleMask: [.titled, .closable, .fullSizeContentView], backing: .buffered, defer: false
+            )
+            window.isReleasedWhenClosed = false
+            window.contentView = NSHostingView(rootView: WorkspaceWindowView(session: session).environment(coordinator))
+            coordinator.registerWindow(window, forSession: session)
+            window.orderFrontRegardless()
+            windows.append(window)
+        }
+        try await Task.sleep(for: .milliseconds(800))
+        let (from, to) = (windows[0], windows[1])
+        try XCTSkipUnless(to.frame.minX - from.frame.maxX > TabStripDragMath.windowExitMargin, "the windows overlap here")
+        let controller = source.tabDragController
+        let tab = controller.restingEntryFrames()[0].frame
+        func screen(_ point: CGPoint, in window: NSWindow) -> NSPoint {
+            window.convertPoint(toScreen: NSPoint(x: point.x, y: window.frame.height - point.y))
+        }
+        let start = CGPoint(x: tab.midX - 20, y: tab.midY)
+        XCTAssertTrue(controller.handleMouseDown(
+            atTitleBarPoint: start, screenPoint: screen(start, in: from), window: from, session: source
+        ))
+        let there = destination.tabDragController.restingEntryFrames()[0].frame
+        let onStrip = screen(CGPoint(x: there.minX + 10, y: there.midY), in: to)
+        controller.handleMouseDragged(screenPoint: onStrip, window: from, session: source)
+        try XCTSkipUnless(controller.outsideDrag?.target === destination, "another app's window is in the way")
+        XCTAssertEqual(controller.outsideDrag?.index, 0)
+        XCTAssertEqual(destination.tabDragController.incomingEntry, 0)
+        let inDocument = screen(CGPoint(x: there.minX + 10, y: 300), in: to)
+        controller.handleMouseDragged(screenPoint: inDocument, window: from, session: source)
+        XCTAssertNil(controller.outsideDrag?.index)
+        XCTAssertEqual(destination.tabDragController.incomingEntry, 1)
+        controller.handleMouseDragged(screenPoint: onStrip, window: from, session: source)
+        controller.handleMouseUp(session: source)
+        XCTAssertNil(destination.tabDragController.incomingEntry)
+        XCTAssertEqual(destination.tabs.map(\.id), [a, c])
+    }
 }

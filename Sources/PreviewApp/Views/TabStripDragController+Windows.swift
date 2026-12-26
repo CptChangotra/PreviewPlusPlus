@@ -56,8 +56,13 @@ extension TabStripDragController {
             let point = targetWindow.convertPoint(fromScreen: screenPoint)
             let entries = controller.liveEntries
             var entry = entries.count
-            // On the strip the tab goes where it points. Anywhere else in the window it goes last.
-            if controller.isStripInteractive, targetWindow.frame.height - point.y <= controller.viewportFrameInTitleBar.maxY {
+            // On the strip the tab goes where it points. Anywhere else in the window it goes last, as it
+            // does while the strip is not on screen, whatever it last reported.
+            let inTitleBar = CGPoint(x: point.x, y: targetWindow.frame.height - point.y)
+            let isOnStrip = target.titleBarRegionsBox.allRegions.contains {
+                $0.kind == .tabViewport && $0.frame.contains(inTitleBar)
+            }
+            if controller.isStripInteractive, isOnStrip {
                 entry = TabStripDragMath.insertionIndex(at: point.x, entryFrames: controller.restingEntryFrames().map(\.frame))
                 index = entries.prefix(entry).reduce(0) { $0 + $1.tabIDs.count }
             }
