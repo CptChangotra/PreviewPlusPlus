@@ -203,6 +203,8 @@ final class TabStripDragController {
     @ObservationIgnored var liveEntries: [TabBarEntry] = []
     @ObservationIgnored var liveTabWidth: CGFloat = TopTabBarView.standardTabWidth
     @ObservationIgnored var viewportFrameInTitleBar: CGRect = .zero
+    // Record every change of these frames, also during a drag. A tab that slides aside reports its new
+    // place only then: nothing moves on screen when the drag ends, so a skipped report never comes again.
     @ObservationIgnored var stripFrameInTitleBar: CGRect = .zero
     @ObservationIgnored var entryFramesInTitleBar: [String: CGRect] = [:]
     @ObservationIgnored var subTabFramesInTitleBar: [UUID: CGRect] = [:]
@@ -711,11 +713,12 @@ final class TabStripDragController {
     }
 
     private func stripOriginXInTitleBar(frozenSlots: [TabStripDragMath.Slot]) -> CGFloat {
-        if let firstSlot = frozenSlots.first, let frame = entryFramesInTitleBar[firstSlot.id] {
-            return frame.minX - firstSlot.minX
-        }
+        // The strip stays put while its tabs are still sliding into place.
         if stripFrameInTitleBar != .zero {
             return stripFrameInTitleBar.minX
+        }
+        if let firstSlot = frozenSlots.first, let frame = entryFramesInTitleBar[firstSlot.id] {
+            return frame.minX - firstSlot.minX
         }
         let scrollX = scrollView?.contentView.bounds.origin.x ?? 0
         return viewportFrameInTitleBar.minX + 4 - scrollX

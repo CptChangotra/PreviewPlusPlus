@@ -161,9 +161,7 @@ struct TopTabBarView: View {
                                     .onGeometryChange(for: CGRect.self) { proxy in
                                         proxy.frame(in: .named("previewTitleBar"))
                                     } action: { frame in
-                                        if !dragController.isDragging && !dragController.isSettling {
-                                            dragController.entryFramesInTitleBar[entry.id] = frame
-                                        }
+                                        dragController.entryFramesInTitleBar[entry.id] = frame
                                     }
                                     .overlay(alignment: .trailing) {
                                         if !isDraggingOrSettling, dividedEntryIDs.contains(entry.id) {
@@ -194,9 +192,7 @@ struct TopTabBarView: View {
                             .onGeometryChange(for: CGRect.self) { proxy in
                                 proxy.frame(in: .named("previewTitleBar"))
                             } action: { frame in
-                                if !dragController.isDragging && !dragController.isSettling {
-                                    dragController.stripFrameInTitleBar = frame
-                                }
+                                dragController.stripFrameInTitleBar = frame
                             }
                         }
 
@@ -344,9 +340,7 @@ struct TopTabBarView: View {
                         .onGeometryChange(for: CGRect.self) { proxy in
                             proxy.frame(in: .named("previewTitleBar"))
                         } action: { frame in
-                            if !dragController.isDragging && !dragController.isSettling {
-                                dragController.subTabFramesInTitleBar[tab.id] = frame
-                            }
+                            dragController.subTabFramesInTitleBar[tab.id] = frame
                         }
                         .scaleEffect(isDraggedSub ? 1.03 : 1.0)
                         .shadow(color: isDraggedSub ? .black.opacity(0.24) : .clear, radius: 5, y: 2)
@@ -436,9 +430,7 @@ struct TopTabBarView: View {
             .onGeometryChange(for: CGRect.self) { proxy in
                 proxy.frame(in: .named("previewTitleBar"))
             } action: { frame in
-                if !session.tabDragController.isDragging && !session.tabDragController.isSettling {
-                    session.tabDragController.closeButtonFramesInTitleBar[tab.id] = frame
-                }
+                session.tabDragController.closeButtonFramesInTitleBar[tab.id] = frame
             }
         }
         .onHover { hovering in
@@ -558,9 +550,7 @@ struct TopTabBarView: View {
             .onGeometryChange(for: CGRect.self) { proxy in
                 proxy.frame(in: .named("previewTitleBar"))
             } action: { frame in
-                if !session.tabDragController.isDragging && !session.tabDragController.isSettling {
-                    session.tabDragController.closeButtonFramesInTitleBar[tab.id] = frame
-                }
+                session.tabDragController.closeButtonFramesInTitleBar[tab.id] = frame
             }
         }
         .background(MiddleClickAction { session.requestCloseTab(tab.id) })
