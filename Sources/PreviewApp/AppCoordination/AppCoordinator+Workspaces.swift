@@ -60,6 +60,7 @@ extension AppCoordinator {
                 importedIntoCurrentWorkspace: session.workspace.id == workspaceID
             )
         }
+        updateLinks(afterMoving: source, to: destination)
         return destination
     }
 
@@ -108,6 +109,7 @@ extension AppCoordinator {
             }
         }
         for id in Set(pods.filter { !oldPods.contains($0) }.map(\.workspaceID)) { reloadPods(in: id) }
+        updateLinks(afterMoving: stdSource, to: destination)
         return destination
     }
 

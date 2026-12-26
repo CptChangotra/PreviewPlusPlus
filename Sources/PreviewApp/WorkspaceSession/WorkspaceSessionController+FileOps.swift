@@ -465,7 +465,6 @@ extension WorkspaceSessionController {
                 : stem + suffix + (fileExtension.isEmpty ? "" : "." + fileExtension)
             let destination = try coordinator.renameWorkspaceItem(sourceURL, to: name)
             renamingSidebarPath = nil
-            activeLinkIndex?.renameFile(from: sourceURL, to: destination)
             return .success(destination)
         } catch {
             return .failure(error)

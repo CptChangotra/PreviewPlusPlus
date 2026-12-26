@@ -111,6 +111,70 @@ public struct MarkdownDocumentParseResult: Sendable {
     public let codeBlockRanges: [NSRange]
 }
 
+/// What comes before the text of a line and decides whether the line is code.
+private struct MarkdownLineStart {
+    /// How many `>` marks the line starts with.
+    let quoteDepth: Int
+    /// The column the text starts in, counted from the end of the quote marks.
+    let column: Int
+    /// The column the text of a list item starts in, or `nil` when the line is not one.
+    let itemColumn: Int?
+    /// Without quote marks and indentation.
+    let text: Substring
+    /// `text` without the list marker.
+    let content: Substring
+    /// A line across the page, such as `---` or `* * *`.
+    let isRule: Bool
+
+    init(_ line: String, maxQuoteDepth: Int) {
+        var rest = line[...]
+        var depth = 0
+        while depth < maxQuoteDepth {
+            let spaces = rest.prefix { $0 == " " }.count
+            guard spaces < 4, rest.dropFirst(spaces).first == ">" else { break }
+            rest = rest.dropFirst(spaces + 1)
+            if rest.first == " " { rest.removeFirst() }
+            depth += 1
+        }
+        quoteDepth = depth
+        column = Self.skipSpaces(&rest, from: 0)
+        text = rest
+        let marks = rest.filter { $0 != " " && $0 != "\t" }
+        isRule = marks.count >= 3 && "-*_".contains(marks.first ?? " ") && marks.allSatisfy { $0 == marks.first }
+        guard !isRule else {
+            (itemColumn, content) = (nil, rest)
+            return
+        }
+
+        var marker = rest.prefix { $0.isASCII && $0.isNumber }.count
+        let delimiter = rest.dropFirst(marker).first
+        guard marker <= 9, delimiter.map({ marker == 0 ? "-*+".contains($0) : ".)".contains($0) }) == true else {
+            (itemColumn, content) = (nil, rest)
+            return
+        }
+        marker += 1
+        rest = rest.dropFirst(marker)
+        guard rest.first == " " || rest.first == "\t" else {
+            (itemColumn, content) = (nil, text)
+            return
+        }
+        let markerEnd = column + marker
+        let textColumn = Self.skipSpaces(&rest, from: markerEnd)
+        // With more space than this, the item starts with indented code.
+        itemColumn = textColumn - markerEnd > 4 ? markerEnd + 1 : textColumn
+        content = rest
+    }
+
+    private static func skipSpaces(_ rest: inout Substring, from column: Int) -> Int {
+        var column = column
+        while let first = rest.first, first == " " || first == "\t" {
+            column += first == "\t" ? 4 - column % 4 : 1
+            rest.removeFirst()
+        }
+        return column
+    }
+}
+
 // MARK: - Link & Image Parser (Fenced/Indented/Inline Code Excluded)
 
 public enum WorkspaceLinkParser {
@@ -127,6 +191,16 @@ public enum WorkspaceLinkParser {
     private static let imageExtensions: Set<String> = [
         "png", "jpg", "jpeg", "gif", "webp", "heic", "heif", "svg", "tiff", "tif", "bmp"
     ]
+
+    /// Splits `Note|label`. In a table the bar is written `\|`.
+    private static func splitLabel(_ inner: String) -> (target: String, label: String?) {
+        guard let bar = inner.firstIndex(of: "|") else { return (inner.trimmingCharacters(in: .whitespacesAndNewlines), nil) }
+        let target = inner[..<bar]
+        return (
+            (target.last == "\\" ? target.dropLast() : target).trimmingCharacters(in: .whitespacesAndNewlines),
+            inner[inner.index(after: bar)...].trimmingCharacters(in: .whitespacesAndNewlines)
+        )
+    }
 
     public static func isImageExtension(_ ext: String) -> Bool {
         imageExtensions.contains(ext.lowercased())
@@ -159,6 +233,13 @@ public enum WorkspaceLinkParser {
         var fenceMarker: Character?
         var fenceLength = 0
         var fenceStartLocation: Int?
+        var fenceQuoteDepth = 0
+        var fenceItemColumn = 0
+
+        var quoteDepth = 0
+        // Where the text of each open list item starts, outermost first.
+        var itemColumns: [Int] = []
+        var followsText = false
 
         var offset = 0
         var lineNumber = 1
@@ -170,7 +251,33 @@ public enum WorkspaceLinkParser {
                 if last == 10 || last == 13 { contentRange.length -= 1 } else { break }
             }
             let line = ns.substring(with: contentRange)
-            let trimmed = line.trimmingCharacters(in: .whitespaces)
+            var lineStart = MarkdownLineStart(line, maxQuoteDepth: fenceMarker == nil ? .max : fenceQuoteDepth)
+            if fenceMarker != nil,
+               lineStart.quoteDepth < fenceQuoteDepth || (!lineStart.text.isEmpty && lineStart.column < fenceItemColumn) {
+                // A quote or list item that ends also ends the code block in it.
+                if let start = fenceStartLocation {
+                    codeRanges.append(NSRange(location: start, length: lineRange.location - start))
+                }
+                fenceMarker = nil
+                fenceStartLocation = nil
+                lineStart = MarkdownLineStart(line, maxQuoteDepth: .max)
+            }
+            if lineStart.quoteDepth != quoteDepth {
+                quoteDepth = lineStart.quoteDepth
+                itemColumns = []
+                followsText = false
+            }
+            let trimmed = (fenceMarker == nil ? lineStart.content : lineStart.text).trimmingCharacters(in: .whitespaces)
+            defer { if trimmed.isEmpty || fenceMarker != nil { followsText = false } }
+
+            // A heading or rule ends the text before it, unless it is indented enough to continue that text.
+            let isHeadingOrRule = lineStart.column < (itemColumns.last ?? 0) + 4
+                && (lineStart.isRule || parseHeading(line: trimmed, lineNumber: lineNumber, location: 0) != nil)
+            let isFence = trimmed.hasPrefix("```") || trimmed.hasPrefix("~~~")
+            if fenceMarker == nil, !lineStart.text.isEmpty,
+               !followsText || isHeadingOrRule || isFence || lineStart.itemColumn != nil {
+                while let column = itemColumns.last, lineStart.column < column { itemColumns.removeLast() }
+            }
 
             if let activeFence = fenceMarker {
                 let runLength = trimmed.prefix { $0 == activeFence }.count
@@ -182,22 +289,30 @@ public enum WorkspaceLinkParser {
                     fenceLength = 0
                     fenceStartLocation = nil
                 }
-            } else if trimmed.hasPrefix("```") || trimmed.hasPrefix("~~~"),
-                      let first = trimmed.first {
+            } else if lineStart.column >= (itemColumns.last ?? 0) + 4, !followsText {
+                codeRanges.append(contentRange)
+            } else if isFence, let first = trimmed.first {
                 let runLength = trimmed.prefix { $0 == first }.count
                 let rest = trimmed.dropFirst(runLength)
                 if runLength >= 3 && (first != "`" || !rest.contains("`")) {
                     fenceMarker = first
                     fenceLength = runLength
                     fenceStartLocation = lineRange.location
+                    fenceQuoteDepth = lineStart.quoteDepth
+                    // The preview lets the code of a fence on its own line start further left than the list.
+                    fenceItemColumn = lineStart.itemColumn ?? 0
                 } else {
                     if !outlineOnly { candidateLines.append((lineNumber, contentRange.location, line)) }
+                    followsText = true
                 }
-            } else if line.hasPrefix("    ") || line.hasPrefix("\t") {
-                codeRanges.append(contentRange)
+                if let column = lineStart.itemColumn { itemColumns.append(column) }
             } else {
                 if !outlineOnly { candidateLines.append((lineNumber, contentRange.location, line)) }
-                if let heading = parseHeading(line: line, lineNumber: lineNumber, location: contentRange.location) {
+                if let column = lineStart.itemColumn { itemColumns.append(column) }
+                followsText = !isHeadingOrRule
+                if lineStart.column >= 4 {
+                    // Nested list items and wrapped lines have links, but are not part of the outline.
+                } else if let heading = parseHeading(line: line, lineNumber: lineNumber, location: contentRange.location) {
                     // Match the duplicate IDs emitted by the Markdown preview.
                     let occurrence = headingCounts[heading.slug, default: 0]
                     headingCounts[heading.slug] = occurrence + 1
@@ -249,7 +364,9 @@ public enum WorkspaceLinkParser {
             let fullLineRange = NSRange(location: 0, length: lineLen)
             let snippet = item.text.trimmingCharacters(in: .whitespacesAndNewlines)
 
-            for match in tagRegex.matches(in: item.text, range: fullLineRange) {
+            // A `#word` on an indented line is not a tag, also in a nested list.
+            let isIndented = item.text.hasPrefix("    ") || item.text.hasPrefix("\t")
+            for match in isIndented ? [] : tagRegex.matches(in: item.text, range: fullLineRange) {
                 let globalRange = NSRange(location: item.location + match.range.location, length: match.range.length)
                 guard !isInsideCode(globalRange) else { continue }
                 tags.append(MarkdownParsedTag(
@@ -263,14 +380,23 @@ public enum WorkspaceLinkParser {
                 let globalRange = NSRange(location: item.location + match.range.location, length: match.range.length)
                 guard !isInsideCode(globalRange) else { continue }
                 let inner = lineNS.substring(with: match.range(at: 1))
-                let parts = inner.split(separator: "|", maxSplits: 1, omittingEmptySubsequences: false)
-                let rawTarget = String(parts[0]).trimmingCharacters(in: .whitespacesAndNewlines)
+                let (rawTarget, label) = splitLabel(inner)
                 guard !rawTarget.isEmpty else { continue }
+                let (pathPart, anchor) = splitTargetAndHeading(rawTarget)
+                if (pathPart as NSString).pathExtension.lowercased() == "pdf" {
+                    // A PDF shown in a note is a link to it. The editor finds and draws these separately.
+                    links.append(MarkdownParsedLink(
+                        rawTarget: rawTarget, targetPathPart: pathPart, headingAnchor: anchor, displayLabel: label ?? rawTarget,
+                        isWikilink: true, lineNumber: item.lineNumber, snippet: snippet,
+                        rangeLocation: globalRange.location, rangeLength: globalRange.length
+                    ))
+                    continue
+                }
                 let ext = (rawTarget as NSString).pathExtension.lowercased()
                 guard isImageExtension(ext) else { continue }
-                let widthPt = parts.count > 1 ? parseWidth(String(parts[1])) : nil
-                let alt = parts.count > 1 && widthPt == nil
-                    ? String(parts[1]).trimmingCharacters(in: .whitespacesAndNewlines)
+                let widthPt = label.flatMap(parseWidth)
+                let alt = widthPt == nil
+                    ? label ?? URL(fileURLWithPath: rawTarget).deletingPathExtension().lastPathComponent
                     : URL(fileURLWithPath: rawTarget).deletingPathExtension().lastPathComponent
                 images.append(MarkdownParsedImage(
                     rawSyntax: lineNS.substring(with: match.range),
@@ -316,20 +442,16 @@ public enum WorkspaceLinkParser {
                 let globalRange = NSRange(location: item.location + match.range.location, length: match.range.length)
                 guard !isInsideCode(globalRange) else { continue }
                 let inner = lineNS.substring(with: match.range(at: 1))
-                let parts = inner.split(separator: "|", maxSplits: 1, omittingEmptySubsequences: false)
-                let rawTarget = String(parts[0]).trimmingCharacters(in: .whitespacesAndNewlines)
+                let (rawTarget, label) = splitLabel(inner)
                 guard !rawTarget.isEmpty else { continue }
                 let (pathPart, heading) = splitTargetAndHeading(rawTarget)
                 if let heading, heading.hasPrefix("^") { continue } // Block ref non-goal
                 guard !pathPart.isEmpty || heading != nil else { continue }
-                let label = parts.count > 1
-                    ? String(parts[1]).trimmingCharacters(in: .whitespacesAndNewlines)
-                    : rawTarget
                 links.append(MarkdownParsedLink(
                     rawTarget: rawTarget,
                     targetPathPart: pathPart,
                     headingAnchor: heading,
-                    displayLabel: label,
+                    displayLabel: label ?? rawTarget,
                     isWikilink: true,
                     lineNumber: item.lineNumber,
                     snippet: snippet,
