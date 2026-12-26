@@ -35,12 +35,15 @@ final class SystemAppearanceWave {
 
     private func takePicture() {
         remove()
-        guard !reducesMotion(), let view, view.window != nil, !view.isHiddenOrHasHiddenAncestor,
-              !view.bounds.isEmpty, let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return }
-        view.cacheDisplay(in: view.bounds, to: rep)
-        let image = NSImage(size: view.bounds.size)
+        guard !reducesMotion(), let view, view.window != nil, !view.isHiddenOrHasHiddenAncestor else { return }
+        // Picture the clip view, not the scroll view: once the page runs under the title bar, as in Focus
+        // Mode, AppKit adds a scroll edge view and caching the whole scroll view gives an empty picture.
+        let page = (view as? NSScrollView)?.contentView ?? view
+        guard !page.bounds.isEmpty, let rep = page.bitmapImageRepForCachingDisplay(in: page.bounds) else { return }
+        page.cacheDisplay(in: page.bounds, to: rep)
+        let image = NSImage(size: page.bounds.size)
         image.addRepresentation(rep)
-        let cover = Cover(frame: view.bounds)
+        let cover = Cover(frame: page === view ? view.bounds : page.frame)
         cover.autoresizingMask = [.width, .height]
         cover.imageScaling = .scaleAxesIndependently
         cover.image = image

@@ -41,6 +41,25 @@ final class SystemAppearanceWaveTests: XCTestCase {
         XCTAssertNil(cover.superview)
     }
 
+    /// In Focus Mode the page runs under the title bar. AppKit then adds an edge effect to the scroll view,
+    /// and a picture of the whole scroll view came out blank, so nothing seemed to be wiped.
+    func testThePictureShowsThePageUnderATitleBar() async throws {
+        window.styleMask.insert(.fullSizeContentView)
+        window.titlebarAppearsTransparent = true
+        window.setFrame(NSRect(x: 60, y: 60, width: 300, height: 300), display: true)
+        let text = NSTextView(frame: view.bounds)
+        text.string = Array(repeating: "A line of the note.", count: 80).joined(separator: "\n")
+        view.hasVerticalScroller = true
+        view.documentView = text
+        try await Task.sleep(for: .milliseconds(300))
+        let wave = makeWave()
+        NSApp.appearance = NSAppearance(named: .darkAqua)
+        let cover = try XCTUnwrap(wave.cover as? NSImageView)
+        let picture = try XCTUnwrap(cover.image?.representations.first as? NSBitmapImageRep)
+        let middle = try XCTUnwrap(picture.colorAt(x: picture.pixelsWide - 20, y: picture.pixelsHigh / 2))
+        XCTAssertEqual(middle.alphaComponent, 1, "the old page, not a hole")
+    }
+
     func testAChangeThatStaysLightShowsAtOnce() {
         let wave = makeWave()
         NSApp.appearance = NSAppearance(named: .accessibilityHighContrastAqua)
