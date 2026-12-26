@@ -6,9 +6,9 @@ import PreviewCore
 extension PDFDocumentEngine {
     // MARK: - Annotation Inspection
 
-    public func collectAnnotations(in document: PDFDocument) -> [PDFAnnotationEntry] {
+    public func collectAnnotations(in document: PDFDocument, pages: Range<Int>? = nil) -> [PDFAnnotationEntry] {
         var entries: [PDFAnnotationEntry] = []
-        for pageIndex in 0..<document.pageCount {
+        for pageIndex in pages ?? 0..<document.pageCount {
             guard let page = document.page(at: pageIndex) else { continue }
             for annotation in page.annotations {
                 let rawType = annotation.type ?? ""

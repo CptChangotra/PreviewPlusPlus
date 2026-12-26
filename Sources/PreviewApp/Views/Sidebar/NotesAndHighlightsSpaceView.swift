@@ -23,7 +23,7 @@ struct NotesAndHighlightsSpaceView: View {
             case "Highlight", "Underline", "StrikeOut": showHighlights
             case "Text": showNotes
             case "FreeText": showTextBoxes
-            case "Link": entry.annotation.action is PDFActionURL ? showHyperlinks : showLinks
+            case "Link": entry.annotation.linkAction is PDFActionURL ? showHyperlinks : showLinks
             default: showOther
             }
         }
@@ -46,6 +46,18 @@ struct NotesAndHighlightsSpaceView: View {
     }
 
     var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HighlightsScopePicker(session: session, model: session.workspaceHighlights)
+            if session.workspaceHighlights.isWorkspaceScope {
+                WorkspaceHighlightsView(session: session, model: session.workspaceHighlights)
+            } else {
+                fileContent
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var fileContent: some View {
         let pdf = session.activeTab?.kind == .pdf ? pdfEntries : []
         let epub = session.activeTab?.kind == .epub ? epubEntries : []
         VStack(alignment: .leading, spacing: 0) {
@@ -66,20 +78,20 @@ struct NotesAndHighlightsSpaceView: View {
                 if let tab = session.activeTab, !epub.isEmpty ||
                     (session.pdfDocuments[tab.id]?.allowsCopying == true && pdf.contains(where: isTextEntry)) {
                     Button {
-                        let source = CitationSource(file: tab.fileURL, root: session.citationRoot)
+                        let source = session.citationSource(for: tab.fileURL)
                         let quotes = pdf.filter(isTextEntry).map { SourceLocation.page($0.pageIndex).markdown($0.excerpt, source: source) }
                             + epub.map {
                                 SourceLocation.chapter($0.chapterIndex).markdown(
                                     $0.displayExcerpt, source: source, chapterTitle: session.epubChapterTitle($0.chapterIndex, in: tab.id)
                                 )
                             }
-                        session.copyMarkdown(quotes.joined(separator: "\n\n"))
+                        session.copyMarkdown(quotes.joined(separator: "\n\n"), from: tab.fileURL)
                     } label: {
                         Label("Copy Visible Highlights and Notes as Markdown", systemImage: "doc.on.doc")
                             .labelStyle(.iconOnly)
                     }
                     .buttonStyle(.borderless)
-                    .help("Copy visible highlights and notes with sources")
+                    .hoverLabel("Copy Highlights and Notes", detail: "Copies the ones shown, with their sources")
                 }
             }
             .padding(.horizontal, 12)
@@ -204,11 +216,11 @@ struct NotesAndHighlightsSpaceView: View {
     }
 
     private func open(_ entry: PDFAnnotationEntry) {
-        if let external = entry.annotation.action as? PDFActionURL, let url = external.url, DocumentLink.isAllowed(url) {
+        if let external = entry.annotation.linkAction as? PDFActionURL, let url = external.url, DocumentLink.isAllowed(url) {
             DocumentLink.open(url)
             return
         }
-        if let destination = (entry.annotation.action as? PDFActionGoTo)?.destination,
+        if let destination = (entry.annotation.linkAction as? PDFActionGoTo)?.destination,
            let page = destination.page, let doc = page.document {
             session.goToPDFPage(doc.index(for: page))
             return
@@ -268,12 +280,12 @@ struct NotesAndHighlightsSpaceView: View {
     }
 
     private func markdown(_ entry: PDFAnnotationEntry, tab: TabState) -> String {
-        SourceLocation.page(entry.pageIndex).markdown(entry.excerpt, file: tab.fileURL, root: session.citationRoot)
+        SourceLocation.page(entry.pageIndex).markdown(entry.excerpt, source: session.citationSource(for: tab.fileURL))
     }
 
     private func markdown(_ entry: EPUBAnnotation, tab: TabState) -> String {
         SourceLocation.chapter(entry.chapterIndex).markdown(
-            entry.displayExcerpt, file: tab.fileURL, root: session.citationRoot,
+            entry.displayExcerpt, source: session.citationSource(for: tab.fileURL),
             chapterTitle: session.epubChapterTitle(entry.chapterIndex, in: tab.id)
         )
     }
@@ -316,7 +328,7 @@ struct NotesAndHighlightsSpaceView: View {
         .buttonStyle(.plain)
         .contextMenu {
             if let tab = session.activeTab, isTextEntry(entry), session.pdfDocuments[tab.id]?.allowsCopying == true {
-                Button("Copy with Source") { session.copyMarkdown(markdown(entry, tab: tab)) }
+                Button("Copy with Source") { session.copyMarkdown(markdown(entry, tab: tab), from: tab.fileURL) }
             }
             Button("Jump to Page \(entry.pageIndex + 1)") {
                 session.goToPDFPage(entry.pageIndex)
@@ -372,7 +384,7 @@ struct NotesAndHighlightsSpaceView: View {
         .buttonStyle(.plain)
         .contextMenu {
             if let tab = session.activeTab {
-                Button("Copy with Source") { session.copyMarkdown(markdown(entry, tab: tab)) }
+                Button("Copy with Source") { session.copyMarkdown(markdown(entry, tab: tab), from: tab.fileURL) }
             }
             Button("Jump to Chapter \(entry.chapterIndex + 1)") {
                 session.jumpToEPUBAnnotation(entry, openEditor: false)

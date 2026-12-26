@@ -416,6 +416,22 @@ extension WorkspaceStore {
                 try db.execute("INSERT INTO schema_version (version) VALUES (19);")
             }
         }
+
+        if currentVersion < 20 {
+            try db.inTransaction {
+                try db.execute("""
+                    CREATE TABLE IF NOT EXISTS workspace_pods (
+                        workspace_id TEXT NOT NULL,
+                        name TEXT NOT NULL,
+                        folder_path TEXT NOT NULL,
+                        added_at REAL NOT NULL,
+                        PRIMARY KEY (workspace_id, name),
+                        FOREIGN KEY (workspace_id) REFERENCES workspaces(id) ON DELETE CASCADE
+                    );
+                    """)
+                try db.execute("INSERT INTO schema_version (version) VALUES (20);")
+            }
+        }
     }
 
     private func migrateLegacySplit(tabs: String, panes: String, scope: String) throws {

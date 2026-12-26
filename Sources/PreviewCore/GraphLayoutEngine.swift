@@ -108,10 +108,14 @@ public enum GraphLayoutEngine {
     @MainActor
     public static func buildSnapshot(
         index: WorkspaceLinkIndex,
+        pods: [WorkspacePod] = [],
         filters: GraphFilterOptions,
         localCenterURL: URL?,
         savedPositions: [String: PersistedNodePosition]
     ) -> WorkspaceGraphSnapshot {
+        // A link into a Pod is not a missing note.
+        var resolver = index.resolverSnapshot()
+        resolver.pods = pods
         let entries = index.entriesByPath
         var topFolders = Set<String>()
         for entry in entries.values {
@@ -159,7 +163,7 @@ public enum GraphLayoutEngine {
         for entry in entries.values where entry.kind == .markdown && !isExcluded(entry.relativePath) {
             let sourceURL = URL(fileURLWithPath: entry.path)
             for link in entry.outgoingLinks {
-                switch index.resolveLink(rawTarget: link.rawTarget, isWikilink: link.isWikilink, from: sourceURL) {
+                switch resolver.resolveLink(rawTarget: link.rawTarget, isWikilink: link.isWikilink, from: sourceURL) {
                 case .resolved(let targetURL, _, _, _):
                     let targetPath = WorkspaceScopeGate.resolveCanonicalURL(targetURL).path
                     if rawNodes[targetPath] != nil && targetPath != entry.path {

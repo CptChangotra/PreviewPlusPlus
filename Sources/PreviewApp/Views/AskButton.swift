@@ -37,9 +37,12 @@ struct AskButton: View {
         .disabled(blocked != nil)
         .opacity(blocked == nil ? 1 : 0.4)
         .accessibilityLabel(session.isReadingForAsk ? "Cancel Reading This Document" : label)
-        .help(Text(verbatim: blocked ?? (session.isReadingForAsk
-            ? "Reading the text… Click to cancel"
-            : "\(label): copies \(partName) and your selection, then opens the site")))
+        .hoverLabel(
+            session.isReadingForAsk ? "Reading the text…" : label,
+            detail: blocked ?? (session.isReadingForAsk
+                ? "Click to cancel"
+                : "Copies \(partName) and your selection, then opens the site")
+        )
         .popover(isPresented: $isChoosing, arrowEdge: .bottom) { chooser }
         .onChange(of: session.askTarget) { session.cancelAsk() }
     }

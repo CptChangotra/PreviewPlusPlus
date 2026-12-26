@@ -399,6 +399,8 @@ struct PDFPagesGridSpaceView: View {
                     }
                     .buttonStyle(.borderless)
                     .disabled(session.activeTab?.kind != .pdf)
+                    .accessibilityLabel("Slide In Pages from PDF")
+                    // The drop container around this view keeps a hover label from reaching the window.
                     .help("Slide In Pages from PDF (⌘⌥S)")
                 }
                 .padding(.horizontal, 12)

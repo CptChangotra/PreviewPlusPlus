@@ -47,6 +47,11 @@ final class DocumentTextRecognitionTests: XCTestCase {
             return false
         }
         XCTAssertEqual(visited, [0])
+        var ready: [String?] = []
+        try DocumentTextRecognition.visitReadyPDFText(at: pdfURL) { _, text, _ in ready.append(text); return true }
+        XCTAssertEqual(ready.count, 2)
+        XCTAssertEqual(ready.first??.contains("invoice 42"), true, "A stopped search keeps the pages it recognized")
+        XCTAssertEqual(ready.last, .some(nil), "Page 2 was never recognized")
         let scanned = try DocumentTextRecognition.scannedPDFPages(at: pdfURL)
         XCTAssertNotNil(scanned[1], "An interrupted scan must not poison subsequent OCR")
         XCTAssertEqual(try DocumentTextRecognition.pdfText(at: pdfURL).count, 2)
@@ -56,5 +61,30 @@ final class DocumentTextRecognitionTests: XCTestCase {
         XCTAssertTrue(try DocumentTextRecognition.pdfPageText(at: 1, in: pdf).contains("invoice 42"))
         XCTAssertEqual(try DocumentTextRecognition.pdfPageText(at: 2, in: pdf), "")
         XCTAssertEqual(try DocumentTextRecognition.pdfPageText(at: -1, in: pdf), "")
+    }
+
+    func testChangedFileIsReadAgainAlsoThroughASymlink() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let book = directory.appendingPathComponent("Book.pdf")
+        let link = directory.appendingPathComponent("Link.pdf")
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: book)
+        for (day, words) in ["heron", "egret"].enumerated() {
+            var box = CGRect(x: 0, y: 0, width: 300, height: 200)
+            let context = try XCTUnwrap(CGContext(book as CFURL, mediaBox: &box, nil))
+            context.beginPDFPage(nil)
+            context.textPosition = CGPoint(x: 20, y: 100)
+            CTLineDraw(CTLineCreateWithAttributedString(NSAttributedString(string: words)), context)
+            context.endPDFPage()
+            context.closePDF()
+            // The two versions have the same size, so only the date tells them apart.
+            try FileManager.default.setAttributes(
+                [.modificationDate: Date(timeIntervalSince1970: Double(day) * 86_400)], ofItemAtPath: book.path
+            )
+            for url in [book, link] {
+                XCTAssertTrue(try DocumentTextRecognition.pdfText(at: url).joined().contains(words), url.lastPathComponent)
+            }
+        }
     }
 }

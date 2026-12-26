@@ -35,7 +35,7 @@ struct NavigationPillView: View {
                 .disabled(!session.canGoBack)
                 .accessibilityLabel("Navigate Back")
                 .accessibilityHint("Go back within the active tab")
-                .help("Back (⌘← / ⌘Ö)")
+                .hoverLabel("Back", shortcut: "⌘← / ⌘Ö")
 
                 Button {
                     session.navigateForward()
@@ -50,7 +50,7 @@ struct NavigationPillView: View {
                 .disabled(!session.canGoForward)
                 .accessibilityLabel("Navigate Forward")
                 .accessibilityHint("Go forward within the active tab")
-                .help("Forward (⌘→ / ⌘Ä)")
+                .hoverLabel("Forward", shortcut: "⌘→ / ⌘Ä")
 
                 if session.canZoomActiveDocument {
                     Divider()

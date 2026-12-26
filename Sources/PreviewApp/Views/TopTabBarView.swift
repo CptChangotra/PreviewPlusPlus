@@ -111,7 +111,7 @@ struct TopTabBarView: View {
                         }
                         .buttonStyle(.borderless)
                         .accessibilityLabel("Show Folder Sidebar")
-                        .help("Show Folder Pane (⌘B)")
+                        .hoverLabel("Show Folder Pane", shortcut: "⌘B")
                         .registerTitleBarRegion(.control)
                     }
 
@@ -213,7 +213,7 @@ struct TopTabBarView: View {
                             }
                             .buttonStyle(.plain)
                             .accessibilityLabel("Open File in New Tab")
-                            .help("Search & Open Workspace File (⌘T)")
+                            .hoverLabel("Search & Open Workspace File", shortcut: "⌘T")
 
                             if session.activeGroup == nil && isHoveringTabStrip {
                                 Button {
@@ -228,7 +228,7 @@ struct TopTabBarView: View {
                                 }
                                 .buttonStyle(.plain)
                                 .accessibilityLabel("New Group")
-                                .help("New Group")
+                                .hoverLabel("New Group")
                                 .transition(.opacity.combined(with: .scale(scale: 0.85)))
                             }
                         }
@@ -268,8 +268,8 @@ struct TopTabBarView: View {
                         Image(systemName: "rectangle.stack")
                     }
                     .buttonStyle(.borderless)
-                    .help("Show all tabs in the left pane")
                     .accessibilityLabel("Show all tabs")
+                    .hoverLabel("Show all tabs in the left pane")
                     .registerTitleBarRegion(.control)
                 }
 

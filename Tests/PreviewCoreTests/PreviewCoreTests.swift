@@ -650,6 +650,14 @@ final class PreviewCoreTests: XCTestCase {
         XCTAssertEqual(SidebarSpace.verticalTabs.symbolName, "eye")
     }
 
+    func testSidebarSpacesHaveTheirOwnNameAndShortcut() {
+        XCTAssertEqual(
+            SidebarSpace.allCases.map(\.fullTitle),
+            ["Files", "Pages Grid", "Highlights & Notes", "Table of Sections", "Vertical Tabs"]
+        )
+        XCTAssertEqual(SidebarSpace.allCases.map(\.shortcutKey), ["1", "2", "3", "4", "5"])
+    }
+
     func testCLIWorkspaceAndGroupIDParsing() throws {
         let wsID = UUID()
         let grpID = UUID()

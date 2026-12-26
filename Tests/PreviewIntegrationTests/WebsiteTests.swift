@@ -49,17 +49,22 @@ final class WebsiteTests: XCTestCase {
         XCTAssertEqual(steps, shots)
     }
 
-    func testPDFTourShowsDarkModeAndBothViewDirections() throws {
+    func testFeatureCardsShowDarkModeAndLayoutShortcuts() throws {
         let html = try String(contentsOf: site.appendingPathComponent("index.html"), encoding: .utf8)
-        let step = try XCTUnwrap(html.firstMatch(of: /data-step="pages">((?s:.*?))<\/article>/))
-        let shortcuts = step.1.matches(of: /<dd>((?s:.*?))<\/dd>/).map { row in
+        let cards = html.matches(of: /<article class="card">((?s:.*?))<\/article>/).map { String($0.1) }
+        let darkPages = try XCTUnwrap(cards.first { $0.contains("<h3>Dark pages, per PDF.</h3>") })
+        let layouts = try XCTUnwrap(cards.first { $0.contains("<h3>Switch layouts fast.</h3>") })
+
+        XCTAssertEqual(darkPages.matches(of: /<kbd>([^<]+)<\/kbd>/).map { String($0.1) }.joined(), "⌃⌘⇧D")
+        let shortcuts = layouts.matches(of: /<dd>((?s:.*?))<\/dd>/).map { row in
             row.1.matches(of: /<kbd>([^<]+)<\/kbd>/).map { String($0.1) }.joined()
         }
-        XCTAssertEqual(shortcuts, ["⌃⌘⇧D", "⌘⌥←→", "⌘⌥H", "⌘⌥W"])
-        XCTAssertTrue(step.1.contains("Command Option Left Arrow"))
-        XCTAssertTrue(step.1.contains("Command Option Right Arrow"))
-        XCTAssertTrue(step.1.contains("Command Option H"))
-        XCTAssertTrue(step.1.contains("Command Option W"))
+        // Fit height and fit width share one row: ⌘⌥H / W.
+        XCTAssertEqual(shortcuts, ["⌘⌥←→", "⌘⌥HW"])
+        XCTAssertTrue(layouts.contains("Command Option Left Arrow"))
+        XCTAssertTrue(layouts.contains("Command Option Right Arrow"))
+        XCTAssertTrue(layouts.contains("Command Option H"))
+        XCTAssertTrue(layouts.contains("Command Option W"))
     }
 
     func testComparisonHasOneResultPerAppInEveryRow() throws {

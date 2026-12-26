@@ -207,7 +207,10 @@ extension WorkspaceSessionController {
     func selectedSidebarURLs(fallbackURL: URL) -> [URL] {
         let fallbackPath = fallbackURL.standardizedFileURL.path
         if selectedSidebarPaths.contains(fallbackPath), selectedSidebarPaths.count > 1 {
-            let ordered = visibleSidebarNodePaths().filter { selectedSidebarPaths.contains($0) }
+            // A Pod has its own menu, and commands for several files never act on its folder.
+            let ordered = visibleSidebarNodePaths().filter {
+                selectedSidebarPaths.contains($0) && pod(atFolder: URL(fileURLWithPath: $0)) == nil
+            }
             if !ordered.isEmpty {
                 return ordered.map { URL(fileURLWithPath: $0) }
             }
@@ -279,7 +282,9 @@ extension WorkspaceSessionController {
     }
 
     func expandAncestors(of url: URL) {
-        guard let root = workspace.rootURL?.standardizedFileURL else { return }
+        let pod = pod(listing: url)
+        if let pod { setFolderExpanded(true, at: pod.folderURL) }
+        guard let root = pod?.folderURL ?? workspace.rootURL?.standardizedFileURL else { return }
         var current = url.standardizedFileURL.deletingLastPathComponent()
         while current.path.count > root.path.count && current.path.hasPrefix(root.path + "/") {
             setFolderExpanded(true, at: current)

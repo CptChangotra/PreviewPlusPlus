@@ -1,5 +1,6 @@
 import AppKit
 import PDFKit
+import PreviewCore
 import Synchronization
 
 public final class InteractivePDFView: PDFView, NSMenuItemValidation {
@@ -52,6 +53,13 @@ public final class InteractivePDFView: PDFView, NSMenuItemValidation {
     var activeEraseSession: InkEraseSession?
     var isOptionHeldForEraser = false
     var isPencilEraserActive = false
+    let linkPeek = FileHoverPreview()
+    var linkPeekLastScroll: TimeInterval = 0
+    /// Tests replace this so a real click during a run does not close the preview.
+    var linkPeekPressedButtons: () -> Int = { NSEvent.pressedMouseButtons }
+    weak var linkPeekScrolledView: NSClipView?
+    var linkPeekScrollObserver: PDFLinkPeekObservation?
+    var linkPeekMonitor: PDFLinkPeekObservation?
 
     // PDFKit honors its scroll view's insets when it fits, centers and jumps to pages, but it
     // can replace that scroll view when the document or the display mode changes.
@@ -154,6 +162,7 @@ public final class InteractivePDFView: PDFView, NSMenuItemValidation {
 
     public override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
+        if window == nil { endLinkPeek() }
         focusForReading()
     }
 
@@ -266,6 +275,7 @@ public final class InteractivePDFView: PDFView, NSMenuItemValidation {
     public override func mouseMoved(with event: NSEvent) {
         let viewPoint = convert(event.locationInWindow, from: nil)
         updatePointerPreview(at: viewPoint)
+        updateLinkPeek(at: viewPoint, modifiers: event.modifierFlags)
         if interactionMode == .eraseInk || isPencilEraserActive {
             isOptionHeldForEraser = event.modifierFlags.contains(.option)
             updateEraserVisuals(at: viewPoint)
@@ -315,6 +325,7 @@ public final class InteractivePDFView: PDFView, NSMenuItemValidation {
         cursorBadgeLayer?.isHidden = true
         hideLiveImagePreview()
         hideEraserVisuals()
+        linkPeek.dismissIfOutsideTrackingZone(modifiers: event.modifierFlags)
         super.mouseExited(with: event)
     }
 
@@ -354,7 +365,16 @@ public final class InteractivePDFView: PDFView, NSMenuItemValidation {
     public override func mouseDown(with event: NSEvent) {
         if handleEraserMouseDown(event) { return }
         if handleImageMouseDown(event) { return }
-        if !handleAnnotationMouseDown(event) { super.mouseDown(with: event) }
+        if !handleAnnotationMouseDown(event) { pressPage(with: event) }
+    }
+
+    /// PDFKit reads a link's `action` during the press and follows the link later. For a link without one, that
+    /// read adds the damaged action described at `linkAction`, so take it out again before a save can write it.
+    private func pressPage(with event: NSEvent) {
+        let page = page(for: convert(event.locationInWindow, from: nil), nearest: true)
+        let links = page?.annotations.filter { $0.type == "Link" && $0.value(forAnnotationKey: .action) == nil } ?? []
+        super.mouseDown(with: event)
+        links.forEach { $0.removeValue(forAnnotationKey: .action) }
     }
 
     public override func mouseDragged(with event: NSEvent) {
@@ -370,7 +390,7 @@ public final class InteractivePDFView: PDFView, NSMenuItemValidation {
         case .handled:
             break
         case .replay(let mouseDown):
-            super.mouseDown(with: mouseDown)
+            pressPage(with: mouseDown)
             super.mouseUp(with: event)
         case .forward:
             super.mouseUp(with: event)

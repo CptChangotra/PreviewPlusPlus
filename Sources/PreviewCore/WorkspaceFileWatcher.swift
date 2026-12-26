@@ -5,7 +5,7 @@ import Foundation
 @MainActor
 public final class WorkspaceFileWatcher {
     nonisolated(unsafe) private var stream: FSEventStreamRef?
-    private var watchedPath: String?
+    private var watchedPaths: [String] = []
     private var suppressUntil: Date = .distantPast
     nonisolated(unsafe) private var pendingDebounceTask: Task<Void, Never>?
     private let onChange: @MainActor () -> Void
@@ -29,11 +29,15 @@ public final class WorkspaceFileWatcher {
     }
 
     public func watch(directoryURL: URL?) {
-        let nextPath = directoryURL?.standardizedFileURL.path
-        if watchedPath == nextPath { return }
+        watch(directoryURLs: directoryURL.map { [$0] } ?? [])
+    }
+
+    public func watch(directoryURLs: [URL]) {
+        let nextPaths = directoryURLs.map(\.standardizedFileURL.path)
+        if watchedPaths == nextPaths { return }
         stop()
-        watchedPath = nextPath
-        guard let nextPath else { return }
+        watchedPaths = nextPaths
+        guard !nextPaths.isEmpty else { return }
 
         let box = WeakBox(self)
         var context = FSEventStreamContext(
@@ -59,9 +63,11 @@ public final class WorkspaceFileWatcher {
             let requiresRescan = flags.contains { ($0 & UInt32(kFSEventStreamEventFlagMustScanSubDirs)) != 0 }
             MainActor.assumeIsolated {
                 guard let watcher = box.watcher else { return }
-                if !requiresRescan, let paths, let root = watcher.watchedPath,
-                   !paths.isEmpty, paths.count == count,
-                   paths.allSatisfy({ WorkspaceFileWatcher.isMetadataEvent(path: $0, root: root) }) { return }
+                let roots = watcher.watchedPaths
+                if !requiresRescan, let paths, !paths.isEmpty, paths.count == count,
+                   paths.allSatisfy({ path in
+                       roots.contains { WorkspaceFileWatcher.isMetadataEvent(path: path, root: $0) }
+                   }) { return }
                 watcher.handleStreamEvent()
             }
         }
@@ -74,7 +80,7 @@ public final class WorkspaceFileWatcher {
             kCFAllocatorDefault,
             callback,
             &context,
-            [nextPath] as CFArray,
+            nextPaths as CFArray,
             FSEventStreamEventId(kFSEventStreamEventIdSinceNow),
             0.25,
             flags
@@ -89,7 +95,7 @@ public final class WorkspaceFileWatcher {
     public func stop() {
         pendingDebounceTask?.cancel()
         pendingDebounceTask = nil
-        watchedPath = nil
+        watchedPaths = []
         if let stream {
             FSEventStreamStop(stream)
             FSEventStreamInvalidate(stream)

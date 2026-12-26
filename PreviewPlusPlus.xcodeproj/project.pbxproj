@@ -52,11 +52,13 @@
 		AA0001010000000000000031 /* FindOptionsControls.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0001010000000000000031 /* FindOptionsControls.swift */; };
 		AA0001010000000000000032 /* WorkspaceContentSearchView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0001010000000000000032 /* WorkspaceContentSearchView.swift */; };
 		AA00010100000000000000E3 /* WorkspaceContentSearch.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB00010100000000000000E3 /* WorkspaceContentSearch.swift */; };
+		AA00010100000000000000F2 /* WorkspaceHighlights.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB00010100000000000000F2 /* WorkspaceHighlights.swift */; };
 		AA0001010000000000000033 /* TextBoxSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0001010000000000000033 /* TextBoxSettingsView.swift */; };
 		AA0001010000000000000034 /* SidebarContentFilterSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0001010000000000000034 /* SidebarContentFilterSettings.swift */; };
 		AA0001010000000000000040 /* WorkspaceSessionController+DocumentDisplay.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0001010000000000000040 /* WorkspaceSessionController+DocumentDisplay.swift */; };
 		AA0001010000000000000041 /* WorkspaceSessionController+DocumentExport.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0001010000000000000041 /* WorkspaceSessionController+DocumentExport.swift */; };
 		AA0001010000000000000055 /* WorkspaceSessionController+EPUBAnnotations.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0001010000000000000055 /* WorkspaceSessionController+EPUBAnnotations.swift */; };
+		AA00010100000000000000F4 /* WorkspaceSessionController+WorkspaceHighlights.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB00010100000000000000F4 /* WorkspaceSessionController+WorkspaceHighlights.swift */; };
 		AA0001010000000000000042 /* WorkspaceSessionController+DocumentSaving.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0001010000000000000042 /* WorkspaceSessionController+DocumentSaving.swift */; };
 		AA00010100000000000000F1 /* WorkspaceSessionController+RTF.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB00010100000000000000F1 /* WorkspaceSessionController+RTF.swift */; };
 		AA0001010000000000000043 /* WorkspaceSessionController+Documents.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0001010000000000000043 /* WorkspaceSessionController+Documents.swift */; };
@@ -69,6 +71,7 @@
 		AA000101000000000000004A /* WorkspaceSessionController+PDFText.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB000101000000000000004A /* WorkspaceSessionController+PDFText.swift */; };
 		AA000101000000000000004B /* WorkspaceSessionController+Search.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB000101000000000000004B /* WorkspaceSessionController+Search.swift */; };
 		AA00010100000000000000E1 /* WorkspaceSessionController+Sources.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB00010100000000000000E1 /* WorkspaceSessionController+Sources.swift */; };
+		AA00010100000000000000F0 /* WorkspaceSessionController+Pods.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB00010100000000000000F0 /* WorkspaceSessionController+Pods.swift */; };
 		AA000101000000000000004C /* WorkspaceSessionController+Sidebar.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB000101000000000000004C /* WorkspaceSessionController+Sidebar.swift */; };
 		AA000101000000000000004D /* WorkspaceSessionController+SplitPanes.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB000101000000000000004D /* WorkspaceSessionController+SplitPanes.swift */; };
 		AA000101000000000000004E /* WorkspaceSessionController+Startup.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB000101000000000000004E /* WorkspaceSessionController+Startup.swift */; };
@@ -92,6 +95,7 @@
 		DEAC294441847A36C2B4EDDC /* AppCoordinator+Workspaces.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB42D40BD679EF56C057FCF9 /* AppCoordinator+Workspaces.swift */; };
 		15CD325E68625389BD9D07A6 /* WorkspaceWindow.swift in Sources */ = {isa = PBXBuildFile; fileRef = D5271C0D8F007E2DAEE1157B /* WorkspaceWindow.swift */; };
 		4440B6457B3E8BB10C808174 /* NotesAndHighlightsSpaceView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5FBDBAD1C1F6C6B1CF9EDB5E /* NotesAndHighlightsSpaceView.swift */; };
+		AA00010100000000000000F3 /* WorkspaceHighlightsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB00010100000000000000F3 /* WorkspaceHighlightsView.swift */; };
 		B82CFDA46055045A04E7895B /* PDFPagesGridSpaceView.swift in Sources */ = {isa = PBXBuildFile; fileRef = DF7384F72E5DFF3E9A06C3F3 /* PDFPagesGridSpaceView.swift */; };
 		1A0636F4A0178904F3B58D35 /* SidebarDropTargets.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2ACC6DD338E0F84CE127756E /* SidebarDropTargets.swift */; };
 		7C74D961FE04F744CEC66229 /* SidebarFileTreeRows.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DF5063566D0A5912313F460 /* SidebarFileTreeRows.swift */; };
@@ -184,11 +188,13 @@
 		BB0001010000000000000031 /* FindOptionsControls.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FindOptionsControls.swift; sourceTree = "<group>"; };
 		BB0001010000000000000032 /* WorkspaceContentSearchView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkspaceContentSearchView.swift; sourceTree = "<group>"; };
 		BB00010100000000000000E3 /* WorkspaceContentSearch.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkspaceContentSearch.swift; sourceTree = "<group>"; };
+		BB00010100000000000000F2 /* WorkspaceHighlights.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkspaceHighlights.swift; sourceTree = "<group>"; };
 		BB0001010000000000000033 /* TextBoxSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TextBoxSettingsView.swift; sourceTree = "<group>"; };
 		BB0001010000000000000034 /* SidebarContentFilterSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SidebarContentFilterSettings.swift; sourceTree = "<group>"; };
 		BB0001010000000000000040 /* WorkspaceSessionController+DocumentDisplay.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "WorkspaceSessionController+DocumentDisplay.swift"; sourceTree = "<group>"; };
 		BB0001010000000000000041 /* WorkspaceSessionController+DocumentExport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "WorkspaceSessionController+DocumentExport.swift"; sourceTree = "<group>"; };
 		BB0001010000000000000055 /* WorkspaceSessionController+EPUBAnnotations.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "WorkspaceSessionController+EPUBAnnotations.swift"; sourceTree = "<group>"; };
+		BB00010100000000000000F4 /* WorkspaceSessionController+WorkspaceHighlights.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "WorkspaceSessionController+WorkspaceHighlights.swift"; sourceTree = "<group>"; };
 		BB0001010000000000000042 /* WorkspaceSessionController+DocumentSaving.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "WorkspaceSessionController+DocumentSaving.swift"; sourceTree = "<group>"; };
 		BB00010100000000000000F1 /* WorkspaceSessionController+RTF.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "WorkspaceSessionController+RTF.swift"; sourceTree = "<group>"; };
 		BB0001010000000000000043 /* WorkspaceSessionController+Documents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "WorkspaceSessionController+Documents.swift"; sourceTree = "<group>"; };
@@ -201,6 +207,7 @@
 		BB000101000000000000004A /* WorkspaceSessionController+PDFText.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "WorkspaceSessionController+PDFText.swift"; sourceTree = "<group>"; };
 		BB000101000000000000004B /* WorkspaceSessionController+Search.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "WorkspaceSessionController+Search.swift"; sourceTree = "<group>"; };
 		BB00010100000000000000E1 /* WorkspaceSessionController+Sources.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "WorkspaceSessionController+Sources.swift"; sourceTree = "<group>"; };
+		BB00010100000000000000F0 /* WorkspaceSessionController+Pods.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "WorkspaceSessionController+Pods.swift"; sourceTree = "<group>"; };
 		BB000101000000000000004C /* WorkspaceSessionController+Sidebar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "WorkspaceSessionController+Sidebar.swift"; sourceTree = "<group>"; };
 		BB000101000000000000004D /* WorkspaceSessionController+SplitPanes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "WorkspaceSessionController+SplitPanes.swift"; sourceTree = "<group>"; };
 		BB000101000000000000004E /* WorkspaceSessionController+Startup.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "WorkspaceSessionController+Startup.swift"; sourceTree = "<group>"; };
@@ -224,6 +231,7 @@
 		BB42D40BD679EF56C057FCF9 /* AppCoordinator+Workspaces.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AppCoordinator+Workspaces.swift"; sourceTree = "<group>"; };
 		D5271C0D8F007E2DAEE1157B /* WorkspaceWindow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "WorkspaceWindow.swift"; sourceTree = "<group>"; };
 		5FBDBAD1C1F6C6B1CF9EDB5E /* NotesAndHighlightsSpaceView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "NotesAndHighlightsSpaceView.swift"; sourceTree = "<group>"; };
+		BB00010100000000000000F3 /* WorkspaceHighlightsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "WorkspaceHighlightsView.swift"; sourceTree = "<group>"; };
 		DF7384F72E5DFF3E9A06C3F3 /* PDFPagesGridSpaceView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "PDFPagesGridSpaceView.swift"; sourceTree = "<group>"; };
 		2ACC6DD338E0F84CE127756E /* SidebarDropTargets.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "SidebarDropTargets.swift"; sourceTree = "<group>"; };
 		0DF5063566D0A5912313F460 /* SidebarFileTreeRows.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "SidebarFileTreeRows.swift"; sourceTree = "<group>"; };
@@ -345,6 +353,7 @@
 				BB0001010000000000000031 /* FindOptionsControls.swift */,
 				BB0001010000000000000032 /* WorkspaceContentSearchView.swift */,
 				BB00010100000000000000E3 /* WorkspaceContentSearch.swift */,
+				BB00010100000000000000F2 /* WorkspaceHighlights.swift */,
 				BB0001010000000000000033 /* TextBoxSettingsView.swift */,
 				BB0001010000000000000054 /* TextBoxPreferences.swift */,
 				BB0001010000000000000034 /* SidebarContentFilterSettings.swift */,
@@ -379,6 +388,7 @@
 				BB0001010000000000000040 /* WorkspaceSessionController+DocumentDisplay.swift */,
 				BB0001010000000000000041 /* WorkspaceSessionController+DocumentExport.swift */,
 				BB0001010000000000000055 /* WorkspaceSessionController+EPUBAnnotations.swift */,
+				BB00010100000000000000F4 /* WorkspaceSessionController+WorkspaceHighlights.swift */,
 				BB0001010000000000000042 /* WorkspaceSessionController+DocumentSaving.swift */,
 				BB00010100000000000000F1 /* WorkspaceSessionController+RTF.swift */,
 				BB0001010000000000000043 /* WorkspaceSessionController+Documents.swift */,
@@ -391,6 +401,7 @@
 				BB000101000000000000004A /* WorkspaceSessionController+PDFText.swift */,
 				BB000101000000000000004B /* WorkspaceSessionController+Search.swift */,
 				BB00010100000000000000E1 /* WorkspaceSessionController+Sources.swift */,
+				BB00010100000000000000F0 /* WorkspaceSessionController+Pods.swift */,
 				BB000101000000000000004C /* WorkspaceSessionController+Sidebar.swift */,
 				BB000101000000000000004D /* WorkspaceSessionController+SplitPanes.swift */,
 				BB000101000000000000004E /* WorkspaceSessionController+Startup.swift */,
@@ -438,6 +449,7 @@
 			isa = PBXGroup;
 			children = (
 				5FBDBAD1C1F6C6B1CF9EDB5E /* NotesAndHighlightsSpaceView.swift */,
+				BB00010100000000000000F3 /* WorkspaceHighlightsView.swift */,
 				DF7384F72E5DFF3E9A06C3F3 /* PDFPagesGridSpaceView.swift */,
 				2ACC6DD338E0F84CE127756E /* SidebarDropTargets.swift */,
 				0DF5063566D0A5912313F460 /* SidebarFileTreeRows.swift */,
@@ -617,6 +629,7 @@
 				AA0001010000000000000040 /* WorkspaceSessionController+DocumentDisplay.swift in Sources */,
 				AA0001010000000000000041 /* WorkspaceSessionController+DocumentExport.swift in Sources */,
 				AA0001010000000000000055 /* WorkspaceSessionController+EPUBAnnotations.swift in Sources */,
+				AA00010100000000000000F4 /* WorkspaceSessionController+WorkspaceHighlights.swift in Sources */,
 				AA0001010000000000000042 /* WorkspaceSessionController+DocumentSaving.swift in Sources */,
 				AA00010100000000000000F1 /* WorkspaceSessionController+RTF.swift in Sources */,
 				AA0001010000000000000043 /* WorkspaceSessionController+Documents.swift in Sources */,
@@ -629,6 +642,7 @@
 				AA000101000000000000004A /* WorkspaceSessionController+PDFText.swift in Sources */,
 				AA000101000000000000004B /* WorkspaceSessionController+Search.swift in Sources */,
 				AA00010100000000000000E1 /* WorkspaceSessionController+Sources.swift in Sources */,
+				AA00010100000000000000F0 /* WorkspaceSessionController+Pods.swift in Sources */,
 				AA000101000000000000004C /* WorkspaceSessionController+Sidebar.swift in Sources */,
 				AA000101000000000000004D /* WorkspaceSessionController+SplitPanes.swift in Sources */,
 				AA000101000000000000004E /* WorkspaceSessionController+Startup.swift in Sources */,
@@ -651,6 +665,7 @@
 				AA0001010000000000000031 /* FindOptionsControls.swift in Sources */,
 				AA0001010000000000000032 /* WorkspaceContentSearchView.swift in Sources */,
 				AA00010100000000000000E3 /* WorkspaceContentSearch.swift in Sources */,
+				AA00010100000000000000F2 /* WorkspaceHighlights.swift in Sources */,
 				AA0001010000000000000033 /* TextBoxSettingsView.swift in Sources */,
 				AA0001010000000000000054 /* TextBoxPreferences.swift in Sources */,
 				AA0001010000000000000034 /* SidebarContentFilterSettings.swift in Sources */,
@@ -664,6 +679,7 @@
 				DEAC294441847A36C2B4EDDC /* AppCoordinator+Workspaces.swift in Sources */,
 				15CD325E68625389BD9D07A6 /* WorkspaceWindow.swift in Sources */,
 				4440B6457B3E8BB10C808174 /* NotesAndHighlightsSpaceView.swift in Sources */,
+				AA00010100000000000000F3 /* WorkspaceHighlightsView.swift in Sources */,
 				B82CFDA46055045A04E7895B /* PDFPagesGridSpaceView.swift in Sources */,
 				1A0636F4A0178904F3B58D35 /* SidebarDropTargets.swift in Sources */,
 				7C74D961FE04F744CEC66229 /* SidebarFileTreeRows.swift in Sources */,

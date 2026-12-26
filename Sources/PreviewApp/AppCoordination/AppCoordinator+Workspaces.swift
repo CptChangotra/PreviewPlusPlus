@@ -52,6 +52,7 @@ extension AppCoordinator {
             throw error
         }
         groups = (try? store.fetchGroups()) ?? groups
+        refreshRecentWelcomeLists()
         rememberWorkspaceFile(destination)
         for session in sessions.values {
             session.didMoveWorkspaceFile(
@@ -93,6 +94,9 @@ extension AppCoordinator {
         }
 
         groups = (try? store.fetchGroups()) ?? groups
+        refreshRecentWelcomeLists()
+        let oldPods = Set(pods)
+        pods = (try? store.fetchPods()) ?? pods
         if !isDir.boolValue {
             rememberWorkspaceFile(destination)
         }
@@ -103,6 +107,7 @@ extension AppCoordinator {
                 session.didMoveWorkspaceFile(from: stdSource, to: destination, sourceVersion: sourceVersion)
             }
         }
+        for id in Set(pods.filter { !oldPods.contains($0) }.map(\.workspaceID)) { reloadPods(in: id) }
         return destination
     }
 
@@ -119,22 +124,34 @@ extension AppCoordinator {
         NamePolicy.problem(with: name, existing: names(excluding: id))
     }
 
-    public func updateWorkspace(_ workspace: Workspace) {
+    @discardableResult
+    public func updateWorkspace(_ workspace: Workspace) -> Bool {
         var workspace = workspace
         // Only a changed name is checked, so older duplicates can still be edited.
         if workspace.name != workspaces.first(where: { $0.id == workspace.id })?.name {
             workspace.name = NamePolicy.available(workspace.name, existing: names(excluding: workspace.id))
+        }
+        // A file must be in the workspace or in a Pod, never both.
+        if let root = workspace.rootURL, workspace.rootPath != workspaces.first(where: { $0.id == workspace.id })?.rootPath,
+           let pod = pods.first(where: { $0.workspaceID == workspace.id && WorkspacePod.overlap($0.folderURL, root) }) {
+            let reason = "This folder overlaps the Pod “\(pod.name)”. Remove the Pod first."
+            activeSession?.presentFileOperationError(
+                CocoaError(.fileReadUnknown, userInfo: [NSLocalizedDescriptionKey: reason]),
+                title: "Could Not Use “\(root.lastPathComponent)”"
+            )
+            return false
         }
         do {
             try store.saveWorkspace(workspace)
             try reloadWorkspaces()
         } catch {
             activeSession?.showStatus(error.localizedDescription)
-            return
+            return false
         }
         for session in sessions.values where session.workspace.id == workspace.id {
             session.refreshFileTree()
         }
+        return true
     }
 
     public func moveWorkspace(id: UUID, by offset: Int) {
@@ -182,6 +199,7 @@ extension AppCoordinator {
             return
         }
         groups.removeAll { $0.workspaceID == id }
+        pods.removeAll { $0.workspaceID == id }
 
         if appSettings.lastActiveWorkspaceID == id {
             appSettings.lastActiveWorkspaceID = workspaces.first?.id

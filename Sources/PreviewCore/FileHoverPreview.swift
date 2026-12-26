@@ -18,10 +18,15 @@ public enum HoverPreviewZone: Equatable, Sendable {
 public final class FileHoverPreview {
     private static weak var activeInstance: FileHoverPreview?
     private static var registeredRenderers: [DocumentKind: @MainActor (URL, CGRect) -> NSView?] = [:]
-    private static let defaultPreviewSize = CGSize(width: 420, height: 330)
+    public nonisolated static let defaultPreviewSize = CGSize(width: 420, height: 330)
+
+    /// Tests put the pointer over a preview without moving the one on screen.
+    static var pointer: () -> (location: CGPoint, modifiers: NSEvent.ModifierFlags) = {
+        (NSEvent.mouseLocation, NSEvent.modifierFlags)
+    }
 
     private var popover: NSPopover?
-    private var url: URL?
+    private var item: AnyHashable?
     private weak var anchorView: NSView?
     private var anchorRect: CGRect = .zero
     private weak var containerView: HoverPreviewContainerView?
@@ -124,12 +129,19 @@ public final class FileHoverPreview {
         popover?.isShown == true
     }
 
+    /// Shows a view that is not a file, such as a place in a document, under the same rules as a file.
+    /// `item` identifies what is previewed, so moving within the same anchor does not build it again.
+    public func show(
+        _ item: AnyHashable, relativeTo rect: CGRect, in anchor: NSView, content: () -> NSView
+    ) {
+        guard self.item != item || popover?.isShown != true, anchor.window != nil else { return }
+        closeAnyPreview()
+        present(content(), for: item, relativeTo: rect, in: anchor)
+    }
+
     public func show(_ file: URL, relativeTo rect: CGRect, in anchor: NSView) {
-        guard url != file || popover?.isShown != true, anchor.window != nil else { return }
-        if let active = Self.activeInstance, active !== self {
-            active.dismiss(animated: false)
-        }
-        dismiss(animated: false)
+        guard item != AnyHashable(file) || popover?.isShown != true, anchor.window != nil else { return }
+        closeAnyPreview()
         let previewFrame = CGRect(origin: .zero, size: Self.defaultPreviewSize)
         let kind = DocumentKind.detect(for: file)
         let fileSize = (try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
@@ -147,35 +159,8 @@ public final class FileHoverPreview {
             initialView = preview
         }
 
-        let container = HoverPreviewContainerView(frame: previewFrame)
-        initialView.frame = container.bounds
-        initialView.autoresizingMask = [.width, .height]
-        container.addSubview(initialView)
-        container.onPointerEvent = { [weak self] modifiers in
-            self?.reevaluateTrackingZone(modifiers: modifiers)
-        }
-
-        let duration = Self.preferredAnimationDuration
-        let controller = NSViewController()
-        controller.view = container
-        let popover = NSPopover()
-        popover.behavior = .applicationDefined
-        popover.contentViewController = controller
-        popover.contentSize = previewFrame.size
-        popover.animates = duration > 0
-
-        self.popover = popover
-        self.url = file
-        self.anchorView = anchor
-        self.anchorRect = rect
-        self.containerView = container
-        self.hasEnteredPreview = false
-        Self.activeInstance = self
-
-        installTrackingMonitors()
-        popover.show(relativeTo: rect, of: anchor, preferredEdge: .maxX)
-        animateAppearance(container: container, duration: duration)
-        reevaluateTrackingZone()
+        initialView.frame = previewFrame
+        present(initialView, for: file, relativeTo: rect, in: anchor)
 
         if shouldLoadAsync {
             loadTask = Task { @MainActor [weak self] in
@@ -217,7 +202,7 @@ public final class FileHoverPreview {
 
                 guard !Task.isCancelled,
                       let self,
-                      self.url == file,
+                      self.item == AnyHashable(file),
                       self.popover?.isShown == true,
                       let container = self.containerView,
                       let loadedView else { return }
@@ -232,7 +217,46 @@ public final class FileHoverPreview {
         }
     }
 
-    private static func makeLoadingPlaceholderView(frame: CGRect) -> NSView {
+    private func closeAnyPreview() {
+        if let active = Self.activeInstance, active !== self {
+            active.dismiss(animated: false)
+        }
+        dismiss(animated: false)
+    }
+
+    private func present(_ content: NSView, for item: AnyHashable, relativeTo rect: CGRect, in anchor: NSView) {
+        let container = HoverPreviewContainerView(frame: CGRect(origin: .zero, size: content.frame.size))
+        content.frame = container.bounds
+        content.autoresizingMask = [.width, .height]
+        container.addSubview(content)
+        container.onPointerEvent = { [weak self] modifiers in
+            self?.reevaluateTrackingZone(modifiers: modifiers)
+        }
+
+        let duration = Self.preferredAnimationDuration
+        let controller = NSViewController()
+        controller.view = container
+        let popover = NSPopover()
+        popover.behavior = .applicationDefined
+        popover.contentViewController = controller
+        popover.contentSize = content.frame.size
+        popover.animates = duration > 0
+
+        self.popover = popover
+        self.item = item
+        self.anchorView = anchor
+        self.anchorRect = rect
+        self.containerView = container
+        self.hasEnteredPreview = false
+        Self.activeInstance = self
+
+        installTrackingMonitors()
+        popover.show(relativeTo: rect, of: anchor, preferredEdge: .maxX)
+        animateAppearance(container: container, duration: duration)
+        reevaluateTrackingZone()
+    }
+
+    public static func makeLoadingPlaceholderView(frame: CGRect) -> NSView {
         let host = NSView(frame: frame)
         let spinner = NSProgressIndicator()
         spinner.style = .spinning
@@ -271,7 +295,7 @@ public final class FileHoverPreview {
         containerView = nil
         anchorView = nil
         anchorRect = .zero
-        url = nil
+        item = nil
         hasEnteredPreview = false
         if Self.activeInstance === self {
             Self.activeInstance = nil
@@ -288,14 +312,17 @@ public final class FileHoverPreview {
         }
     }
 
-    public func dismissIfOutsideTrackingZone(modifiers: NSEvent.ModifierFlags = NSEvent.modifierFlags) {
+    public func dismissIfOutsideTrackingZone(modifiers: NSEvent.ModifierFlags? = nil) {
         reevaluateTrackingZone(modifiers: modifiers)
     }
 
     public func reevaluateTrackingZone(
-        at screenPoint: CGPoint = NSEvent.mouseLocation,
-        modifiers: NSEvent.ModifierFlags = NSEvent.modifierFlags
+        at screenPoint: CGPoint? = nil,
+        modifiers: NSEvent.ModifierFlags? = nil
     ) {
+        let pointer = Self.pointer()
+        let screenPoint = screenPoint ?? pointer.location
+        let modifiers = modifiers ?? pointer.modifiers
         guard let popover, popover.isShown,
               let anchorView, let anchorWindow = anchorView.window,
               let containerView, let popoverWindow = containerView.window else {
@@ -509,9 +536,20 @@ enum FileRowHoverPresentation: Equatable {
     case fileName
     case preview
 
-    init(isHovering: Bool, modifiers: NSEvent.ModifierFlags) {
-        self = isHovering ? (modifiers.contains(.command) ? .preview : .fileName) : .none
+    init(
+        isHovering: Bool, modifiers: NSEvent.ModifierFlags, isNameDismissed: Bool = false, isMenuOpen: Bool = false
+    ) {
+        if !isHovering || isMenuOpen {
+            self = .none
+        } else if modifiers.contains(.command) {
+            self = .preview
+        } else {
+            self = isNameDismissed ? .none : .fileName
+        }
     }
+
+    /// An open menu keeps the main run loop in this mode until it closes.
+    @MainActor static var isMenuOpen: Bool { RunLoop.main.currentMode == .eventTracking }
 }
 
 public struct CommandFileHoverPreview: ViewModifier {
@@ -523,6 +561,8 @@ public struct CommandFileHoverPreview: ViewModifier {
     @State private var monitor: Any?
     @State private var hover = false
     @State private var isAnchorMounted = false
+    /// A click or a menu puts the name away until the pointer comes back to the row.
+    @State private var isNameDismissed = false
 
     public init(url: URL) { self.url = url }
 
@@ -538,19 +578,29 @@ public struct CommandFileHoverPreview: ViewModifier {
                     .onReceive(NotificationCenter.default.publisher(for: NSApplication.didResignActiveNotification)) { _ in
                         stop()
                     }
+                    .onReceive(NotificationCenter.default.publisher(for: NSMenu.didBeginTrackingNotification)) { _ in
+                        dismissFileName()
+                    }
                 }
             }
             .onHover { inside in
                 hover = inside
                 if inside {
+                    isNameDismissed = false
                     isAnchorMounted = true
                     update(NSEvent.modifierFlags)
                     if let existing = monitor {
                         NSEvent.removeMonitor(existing)
                         monitor = nil
                     }
-                    monitor = NSEvent.addLocalMonitorForEvents(matching: .flagsChanged) { event in
-                        update(event.modifierFlags)
+                    monitor = NSEvent.addLocalMonitorForEvents(
+                        matching: [.flagsChanged, .leftMouseDown, .rightMouseDown, .otherMouseDown]
+                    ) { event in
+                        if event.type == .flagsChanged {
+                            update(event.modifierFlags)
+                        } else {
+                            dismissFileName()
+                        }
                         return event
                     }
                 } else {
@@ -567,6 +617,7 @@ public struct CommandFileHoverPreview: ViewModifier {
                 }
                 guard !Task.isCancelled,
                       presentation == .fileName,
+                      !FileRowHoverPresentation.isMenuOpen,
                       !NSEvent.modifierFlags.contains(.command),
                       let anchor, let window = anchor.window,
                       NSApplication.shared.isActive else { return }
@@ -578,7 +629,10 @@ public struct CommandFileHoverPreview: ViewModifier {
     }
 
     private func update(_ flags: NSEvent.ModifierFlags) {
-        let next = FileRowHoverPresentation(isHovering: hover, modifiers: flags)
+        let next = FileRowHoverPresentation(
+            isHovering: hover, modifiers: flags,
+            isNameDismissed: isNameDismissed, isMenuOpen: FileRowHoverPresentation.isMenuOpen
+        )
         if presentation != next {
             presentation = next
         }
@@ -642,6 +696,12 @@ public struct CommandFileHoverPreview: ViewModifier {
         let content = NSView(frame: CGRect(x: 0, y: 0, width: labelWidth + 20, height: contentHeight))
         content.addSubview(label)
         return content
+    }
+
+    private func dismissFileName() {
+        isNameDismissed = true
+        if presentation == .fileName { presentation = .none }
+        closeFileName()
     }
 
     private func closeFileName() {
