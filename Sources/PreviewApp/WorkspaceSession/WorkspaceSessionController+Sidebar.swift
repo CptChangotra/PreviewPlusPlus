@@ -33,7 +33,7 @@ extension WorkspaceSessionController {
     public func toggleLeftSidebar() {
         isSidebarInteractionActive = false
         isSidebarFocused = false
-        if isFullScreen {
+        if hidesChrome {
             leftSidebarOverlay.toggle()
             return
         }
@@ -42,13 +42,13 @@ extension WorkspaceSessionController {
     }
 
     var isRightIslandOpen: Bool {
-        isFullScreen ? rightInspectorOverlay.isVisible : uiState.isRightInspectorVisible
+        hidesChrome ? rightInspectorOverlay.isVisible : uiState.isRightInspectorVisible
     }
 
     func setRightIslandOpen(_ isOpen: Bool) {
         isSidebarInteractionActive = false
-        rightInspectorOverlay = isFullScreen && isOpen ? .pinned : .hidden
-        guard !isFullScreen, uiState.isRightInspectorVisible != isOpen else { return }
+        rightInspectorOverlay = hidesChrome && isOpen ? .pinned : .hidden
+        guard !hidesChrome, uiState.isRightInspectorVisible != isOpen else { return }
         uiState.isRightInspectorVisible = isOpen
         saveUIState()
     }
@@ -110,7 +110,15 @@ extension WorkspaceSessionController {
     public func selectSidebarSpace(_ space: SidebarSpace) {
         guard !coordinator.appSettings.hiddenSidebarSpaces.contains(space) else { return }
         sidebarSpace = space
-        if !uiState.isLeftSidebarVisible {
+        showLeftSidebar()
+    }
+
+    /// Opens the left pane, over the document when nothing is docked.
+    func showLeftSidebar() {
+        if hidesChrome {
+            // Pinning a pane that hovering already opened would leave it stuck.
+            if !leftSidebarOverlay.isVisible { leftSidebarOverlay = .pinned }
+        } else if !uiState.isLeftSidebarVisible {
             uiState.isLeftSidebarVisible = true
             persistTabsAndUI()
         }

@@ -17,7 +17,7 @@ Feature libraries (`PreviewPDF`, `PreviewMarkdown`, `PreviewEPUB`, `PreviewImage
 flowchart TD
     App["PreviewApp (Preview++ SwiftUI + AppKit Shell)"]
     CLI["PreviewCLI (ppp CLI Binary)"]
-    Core["PreviewCore (Models, SQLite3 v20, FSEvents, Vision OCR, LinkIndex, Graph, Layout)"]
+    Core["PreviewCore (Models, SQLite3 v21, FSEvents, Vision OCR, LinkIndex, Graph, Layout)"]
     PDF["PreviewPDF (PDFKit, Text Boxes, Image Objects, Eraser, Redaction)"]
     MD["PreviewMarkdown (NSTextView, WKWebView, MathJax, Mermaid, Embedded PDF)"]
     EPUB["PreviewEPUB (OPF/TOC Parsers, Extraction Cache, WebKit Reader)"]
@@ -54,7 +54,7 @@ sequenceDiagram
     participant Coord as AppCoordinator & WorkspaceSessionController
     participant Gate as WorkspaceScopeGate / LinkIndex / ForeignFileCache
     participant Feature as Feature Engine (PDF / MD / EPUB / IMG)
-    participant Store as PreviewCore (WorkspaceStore SQLite WAL v20)
+    participant Store as PreviewCore (WorkspaceStore SQLite WAL v21)
     participant UI as WorkspaceWindowView (Liquid Glass Islands)
 
     User->>Input: Shortcut, click, drag-and-drop, or CLI command
@@ -74,7 +74,7 @@ sequenceDiagram
 ### `PreviewCore` ([Sources/PreviewCore/](Sources/PreviewCore))
 Shared domain layer containing models, persistence, file safety, indexing, OCR, search, and pure layout math (no `PreviewApp` shell views or window controllers):
 - **Domain Models** (`Models/`): `Workspace`, `WorkspaceGroup`, `TabState`, `WorkspaceUIState`, `DocumentKind`, `DocumentTag`, `FileTreeNode`, `SavedSignature`, `ClosedRestoreEntry`, and `AppSettings`.
-- **SQLite WAL Persistence**: [SQLiteDatabase.swift](Sources/PreviewCore/SQLiteDatabase.swift) (thread-safe C `sqlite3` wrapper with WAL journaling and batched statements) and [WorkspaceStore.swift](Sources/PreviewCore/WorkspaceStore.swift) + `Persistence/WorkspaceStore+{Migrations,Workspaces,Groups,Tabs,UIState,Settings}.swift` managing schema **v20** across 17 tables (`schema_version`, `workspaces`, `workspace_tabs`, `workspace_ui_state`, `document_tags`, `signatures`, `app_settings`, `workspace_split_panes`, `workspace_expanded_folders`, `workspace_groups`, `group_files`, `group_tabs`, `group_split_panes`, `group_ui_state`, `group_document_tags`, `workspace_external_files`, `workspace_pods`).
+- **SQLite WAL Persistence**: [SQLiteDatabase.swift](Sources/PreviewCore/SQLiteDatabase.swift) (thread-safe C `sqlite3` wrapper with WAL journaling and batched statements) and [WorkspaceStore.swift](Sources/PreviewCore/WorkspaceStore.swift) + `Persistence/WorkspaceStore+{Migrations,Workspaces,Groups,Tabs,UIState,Settings}.swift` managing schema **v21** across 17 tables (`schema_version`, `workspaces`, `workspace_tabs`, `workspace_ui_state`, `document_tags`, `signatures`, `app_settings`, `workspace_split_panes`, `workspace_expanded_folders`, `workspace_groups`, `group_files`, `group_tabs`, `group_split_panes`, `group_ui_state`, `group_document_tags`, `workspace_external_files`, `workspace_pods`).
 - **File Safety & Live Sync**: `FileSystemService` (+ `+Attachments`, `+Search`), `FileOperationsService`, [WorkspaceScopeGate.swift](Sources/PreviewCore/WorkspaceScopeGate.swift) (canonical symlink-resolved workspace boundary checks), [ForeignFileCacheService.swift](Sources/PreviewCore/ForeignFileCacheService.swift) (copy-never-move foreign file cache), [DocumentFileVersion.swift](Sources/PreviewCore/DocumentFileVersion.swift) (SHA-256 disk-conflict checks), and [WorkspaceFileWatcher.swift](Sources/PreviewCore/WorkspaceFileWatcher.swift) (`FSEvents` live directory monitoring with write-echo suppression).
 - **Linking, Graph, Search, OCR & Previews**: `WorkspaceLinkIndex` + `WorkspaceLinks/{WorkspaceLinkParser,WorkspaceLinkResolver,WorkspaceLinkRewriter}` (the rewriter edits links after a rename or move), `GraphLayoutEngine`, `DocumentSearch`, `DocumentTextRecognition` (on-device Apple Vision `VNRecognizeTextRequest` OCR), `FileHoverPreview` (pluggable live preview renderers), `ImagePasteboardReader`, and `DocumentClickMonitor`.
 - **Tags & Scroll Bars**: `WorkspaceLinkIndex` also records every `#tag` with its file and line for the tag popover, and `ThinScroller` is the 9 pt scroll bar used everywhere.
@@ -118,6 +118,7 @@ macOS 26 Liquid Glass desktop shell composing all feature packages:
 - **Workspace highlights**: `WorkspaceSessionController+WorkspaceHighlights.swift` lists the highlights and notes of every PDF and EPUB in the content search scope for `WorkspaceHighlightsView`. `WorkspaceHighlightScanner` reads closed files off the main actor and caches PDFs by `DocumentFileVersion`. An open file is read from memory, so unsaved edits show. Nothing is stored in the database.
 - **Picture in Picture**: `WorkspaceSessionController+PictureInPicture.swift` opens a floating `NSPanel` (AVKit's own only takes video) with `PictureInPictureView`. It stays open when its tab closes and closes with the window.
 - **Floating document controls**: Documents fill the canvas from the tab strip to the bottom edge, and only `ToolbarGlassPill` capsules float over them (`PreviewCore/DocumentChrome.swift`). `WorkspaceWindowView` passes the covered height down as the `documentTopInset` environment value; each viewer rests its content below that line and scrolls underneath it. Do not put an opaque bar between the tab strip and a document.
+- **Focus Mode**: `WorkspaceSessionController.hidesChrome` (full screen or `isFocusMode`, saved per workspace and group window) is what the layout and the side panes check. `FocusBarView` (`+FullScreen.swift`) lays the normal tab strip and pills over the document when the pointer reaches the top edge, so showing them never resizes it.
 
 ### `PreviewQuickLook` ([Sources/PreviewQuickLook/](Sources/PreviewQuickLook))
 Finder's space-bar preview for Markdown and EPUB, a sandboxed app extension that depends only on `PreviewMarkdown` and `PreviewEPUB`. The system only grants it access to the selected file, and `PreviewViewController` picks the view:
@@ -147,7 +148,7 @@ Preview++ defaults to native Apple frameworks first and isolates custom layers o
 - `SQLiteDatabase` wraps `libsqlite3` directly with WAL journaling and batched statements without ORM overhead.
 
 ### 3. Persistence, File Safety & Security
-- **On-disk paths**: Workspace state lives at `~/Library/Application Support/PreviewPlusPlus/preview_plusplus.sqlite` (SQLite WAL, schema **v20**), and per-workspace wikilink/attachment caches live under `~/Library/Application Support/PreviewPlusPlus/LinkIndex/`.
+- **On-disk paths**: Workspace state lives at `~/Library/Application Support/PreviewPlusPlus/preview_plusplus.sqlite` (SQLite WAL, schema **v21**), and per-workspace wikilink/attachment caches live under `~/Library/Application Support/PreviewPlusPlus/LinkIndex/`.
 - **Forward-only migrations**: All schema changes in [WorkspaceStore+Migrations.swift](Sources/PreviewCore/Persistence/WorkspaceStore+Migrations.swift) must be idempotent (`addColumnIfMissing` / `CREATE TABLE IF NOT EXISTS`), bump `schema_version`, and have round-trip tests in `Tests/PreviewCoreTests/`.
 - **Copy-never-move safety**: External file drops and PDF merges never move files out of their original locations; `WorkspaceScopeGate` enforces canonical path boundaries and `ForeignFileCacheService` caches external PDFs without mutating the workspace tree.
 - **Pods**: A [WorkspacePod](Sources/PreviewCore/Models/WorkspacePod.swift) is a folder outside the workspace that the user chose to trust. `WorkspaceScopeGate` stays as strict as before. Only root-relative links that start with a Pod's name (`/Books/Dune.epub`), search, and the file tree look inside one. Markdown links and embeds in a Pod's files can't reach outside it, in any window, and dropping its files never moves them. A Pod belongs to one workspace, never overlaps it or another Pod, and keeps its name when its folder changes.

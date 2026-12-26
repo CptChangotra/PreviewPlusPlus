@@ -73,6 +73,7 @@ extension AppCoordinator {
             pushClosedRestoreEntry(.session(snapshot))
         }
         sessions[sessionID]?.cancelAsk()
+        sessions[sessionID]?.focusBar.stop()
         sessions[sessionID]?.closeAllTerminals()
         sessions[sessionID]?.closeAllPictures()
         openWindowsBySessionID.removeValue(forKey: sessionID)

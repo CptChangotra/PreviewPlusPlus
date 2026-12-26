@@ -12,6 +12,7 @@ extension WorkspaceSessionController {
     private func persistedUIState() -> WorkspaceUIState {
         var state = uiState
         state.focusedPaneID = state.activeTabID
+        state.isFocusMode = isFocusMode
         return state
     }
 

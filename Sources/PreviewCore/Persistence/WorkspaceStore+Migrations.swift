@@ -432,6 +432,15 @@ extension WorkspaceStore {
                 try db.execute("INSERT INTO schema_version (version) VALUES (20);")
             }
         }
+
+        if currentVersion < 21 {
+            try db.inTransaction {
+                for table in ["workspace_ui_state", "group_ui_state"] {
+                    try addColumnIfMissing(table: table, column: "is_focus_mode", definition: "INTEGER NOT NULL DEFAULT 0")
+                }
+                try db.execute("INSERT INTO schema_version (version) VALUES (21);")
+            }
+        }
     }
 
     private func migrateLegacySplit(tabs: String, panes: String, scope: String) throws {

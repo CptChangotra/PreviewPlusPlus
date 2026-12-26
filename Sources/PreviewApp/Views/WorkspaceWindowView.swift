@@ -33,14 +33,17 @@ struct WorkspaceWindowView: View {
             && session.shortcutGuideEntries == nil
     }
 
-    var fullScreenToolbarBottom: CGFloat {
-        session.fullScreenTopInset + TopTabBarView.barHeight
+    /// The bottom of the bar that slides over the document when nothing is docked.
+    var topBarBottom: CGFloat {
+        session.isFullScreen
+            ? session.fullScreenTopInset + TopTabBarView.barHeight
+            : AppGlassLayout.windowPadding + TopTabBarView.barHeight + AppGlassLayout.toolbarInset
     }
 
     var body: some View {
         let islandShape = AppGlassLayout.workspaceIslandShape
         let edgePad = AppGlassLayout.windowPadding
-        let sideHoverTopInset = session.isFullScreen ? fullScreenToolbarBottom : 0
+        let sideHoverTopInset = session.hidesChrome ? topBarBottom : 0
 
         ZStack(alignment: .top) {
             Color(nsColor: AppSurfaceColors.windowCanvasBackground)
@@ -57,7 +60,12 @@ struct WorkspaceWindowView: View {
                 requestSlideInSheet: { session.isSlideInSheetPresented = true },
                 requestSignaturePad: { session.isSignaturePadPresented = true },
                 fullScreenNavigationBuilder: { height in
-                    FullScreenNavigationView(session: session, availableHeight: height, toolbarBottom: fullScreenToolbarBottom) {
+                    FullScreenNavigationView(session: session, availableHeight: height, toolbarBottom: topBarBottom) {
+                        showNewWorkspaceSheet = true
+                    }
+                },
+                focusBarBuilder: {
+                    FocusBarView(session: session, barBottom: topBarBottom, navigationBar: contentNavigationBar) {
                         showNewWorkspaceSheet = true
                     }
                 }
@@ -249,6 +257,7 @@ struct WorkspaceWindowView: View {
         .animation(.easeOut(duration: 0.14), value: session.isWorkspaceContentSearchPresented)
         .animation(.easeOut(duration: 0.14), value: session.shortcutGuideEntries != nil)
         .animation(.easeOut(duration: 0.16), value: session.uiState.isLeftSidebarVisible)
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.22), value: session.isFocusMode)
         .animation(.easeOut(duration: 0.18), value: session.isBottomTerminalVisible)
         .animation(.easeOut(duration: 0.16), value: session.uiState.isRightInspectorVisible)
         .sheet(isPresented: $showNewWorkspaceSheet) {
@@ -507,7 +516,8 @@ private struct WorkspaceEntrance: ViewModifier {
 private struct WorkspaceIslandsStage<
     LeftIsland: View,
     ContentSurface: View,
-    FullScreenNav: View
+    FullScreenNav: View,
+    FocusBar: View
 >: View {
     @Bindable var session: WorkspaceSessionController
     let islandShape: RoundedRectangle
@@ -519,6 +529,7 @@ private struct WorkspaceIslandsStage<
     let requestSlideInSheet: () -> Void
     let requestSignaturePad: () -> Void
     let fullScreenNavigationBuilder: (CGFloat) -> FullScreenNav
+    let focusBarBuilder: () -> FocusBar
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var leftSidebarWidth: CGFloat?
@@ -543,7 +554,7 @@ private struct WorkspaceIslandsStage<
 
             GlassEffectContainer(spacing: AppGlassLayout.islandGap) {
                 HStack(spacing: 0) {
-                    if !session.isFullScreen && session.uiState.isLeftSidebarVisible {
+                    if !session.hidesChrome && session.uiState.isLeftSidebarVisible {
                         HStack(spacing: 0) {
                             leftIslandBuilder(effectiveLeftWidth)
 
@@ -569,16 +580,16 @@ private struct WorkspaceIslandsStage<
                         contentSurfaceBuilder()
                         if session.isBottomTerminalVisible {
                             TerminalPanelView(session: session, windowSize: windowGeo.size)
-                                .padding(session.isFullScreen ? [.horizontal, .bottom] : [], edgePad)
+                                .padding(session.hidesChrome ? [.horizontal, .bottom] : [], edgePad)
                                 .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
                         }
                     }
                     .overlay(alignment: .bottom) {
                         TerminalDropHint(session: session, placement: .bottom, windowSize: windowGeo.size)
-                            .padding(session.isFullScreen ? edgePad : 0)
+                            .padding(session.hidesChrome ? edgePad : 0)
                     }
 
-                    if !session.isFullScreen && session.uiState.isRightInspectorVisible {
+                    if !session.hidesChrome && session.uiState.isRightInspectorVisible {
                         HStack(spacing: 0) {
                             PaneResizeDivider(width: AppGlassLayout.islandGap, isLeading: false) { delta in
                                 if dragStartRightWidth == nil {
@@ -605,13 +616,13 @@ private struct WorkspaceIslandsStage<
                         .transition(.move(edge: .trailing).combined(with: .opacity))
                     }
                 }
-                .padding(session.isFullScreen ? 0 : edgePad)
+                .padding(session.hidesChrome ? 0 : edgePad)
             }
             .overlay(alignment: .leading) {
-                if session.isFullScreen || !session.uiState.isLeftSidebarVisible {
+                if session.hidesChrome || !session.uiState.isLeftSidebarVisible {
                     HoverIsland(session: session, overlay: \.leftSidebarOverlay, edge: .leading, edgePad: edgePad) {
                         LeftSidebarView(session: session, dropTargetFrames: dropTargetFrames)
-                            .padding(.top, session.isFullScreen ? 0 : AppGlassLayout.headerHeight)
+                            .padding(.top, session.hidesChrome ? 0 : AppGlassLayout.headerHeight)
                             .frame(width: effectiveLeftWidth)
                             .modifier(SidePanelSurface(shape: islandShape))
                             .modifier(LeftSidebarFileDropTarget(session: session, frames: dropTargetFrames))
@@ -626,7 +637,7 @@ private struct WorkspaceIslandsStage<
                 }
             }
             .overlay(alignment: .trailing) {
-                if session.isFullScreen || !session.uiState.isRightInspectorVisible {
+                if session.hidesChrome || !session.uiState.isRightInspectorVisible {
                     HoverIsland(session: session, overlay: \.rightInspectorOverlay, edge: .trailing, edgePad: edgePad) {
                         rightIsland(.rightOverlay, width: effectiveRightWidth, windowSize: windowGeo.size)
                     }
@@ -641,6 +652,8 @@ private struct WorkspaceIslandsStage<
             .overlay(alignment: .top) {
                 if session.isFullScreen {
                     fullScreenNavigationBuilder(windowGeo.size.height)
+                } else if session.isFocusMode {
+                    focusBarBuilder()
                 }
             }
         }

@@ -44,6 +44,9 @@ struct AskButton: View {
                 : "Copies \(partName) and your selection, then opens the site")
         )
         .popover(isPresented: $isChoosing, arrowEdge: .bottom) { chooser }
+        // Focus Mode's strip holds this button, so it stays while the chooser is open.
+        .onChange(of: isChoosing) { session.focusBar.setHovering(isChoosing, over: "ask") }
+        .onDisappear { session.focusBar.setHovering(false, over: "ask") }
         .onChange(of: session.askTarget) { session.cancelAsk() }
     }
 

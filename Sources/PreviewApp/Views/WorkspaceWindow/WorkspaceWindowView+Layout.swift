@@ -59,7 +59,7 @@ extension WorkspaceWindowView {
 
     func contentSurface(shape: RoundedRectangle) -> some View {
         VStack(spacing: 0) {
-            if !session.isFullScreen {
+            if !session.hidesChrome {
                 TopTabBarView(
                     session: session,
                     showLeftSidebarControls: !session.uiState.isLeftSidebarVisible
@@ -76,7 +76,7 @@ extension WorkspaceWindowView {
                         session.availableCanvasWidth = newWidth
                     }
                     .overlay(alignment: .top) {
-                        if !session.isFullScreen { contentNavigationBar(canvasWidth: geo.size.width).transition(.opacity) }
+                        if !session.hidesChrome { contentNavigationBar(canvasWidth: geo.size.width).transition(.opacity) }
                     }
             }
             .overlay(alignment: .topTrailing) {
@@ -88,7 +88,7 @@ extension WorkspaceWindowView {
                             session.textBoxInspectorFrame = frame
                         }
                         .onDisappear { session.textBoxInspectorFrame = .zero }
-                        .padding(.top, session.isFullScreen ? fullScreenToolbarBottom + 12 : toolbarInset)
+                        .padding(.top, session.hidesChrome ? topBarBottom + 12 : toolbarInset)
                         .padding(.trailing, 8)
                 }
             }
@@ -97,9 +97,10 @@ extension WorkspaceWindowView {
             .background(Color(nsColor: AppSurfaceColors.contentIslandBackground))
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .clipShape(session.isFullScreen ? AnyShape(Rectangle()) : AnyShape(shape))
+        // One shape whose radius goes to nothing, so the corners glide too.
+        .clipShape(RoundedRectangle(cornerRadius: session.hidesChrome ? 0 : shape.cornerSize.width, style: shape.style))
         .overlay {
-            if !session.isFullScreen {
+            if !session.hidesChrome {
                 // The stronger grey line belongs to the bottom of the tab strip alone.
                 shape.strokeBorder(AppSurfaceColors.islandBorderStroke, lineWidth: 1)
                     .allowsHitTesting(false)
@@ -108,13 +109,16 @@ extension WorkspaceWindowView {
     }
 
     /// How far documents rest below the top of the canvas so the floating pills never cover their start.
-    var toolbarInset: CGFloat { session.isFullScreen ? 0 : AppGlassLayout.toolbarInset }
+    var toolbarInset: CGFloat { session.hidesChrome ? 0 : AppGlassLayout.toolbarInset }
+
+    /// The least a bar sits below the top in Focus Mode, clear of the edge that opens the strip.
+    var focusModeBarInset: CGFloat { session.isFocusMode && !session.isFullScreen ? 16 : 0 }
 
     /// The pills float straight over the document: there is no bar behind them.
     ///
     /// Widths are worked out here rather than with `ViewThatFits`, which builds and measures every
     /// candidate, glass included, and alone cost a third of each tab switch.
-    private func contentNavigationBar(canvasWidth: CGFloat) -> some View {
+    func contentNavigationBar(canvasWidth: CGFloat) -> some View {
         let isMarkdown = session.activeTab?.kind == .markdown
         let free = canvasWidth - 20
         let isCompact = free < (isMarkdown ? 692 : 382)
@@ -171,7 +175,7 @@ extension WorkspaceWindowView {
                 }
                 Button(item.lastPathComponent) {
                     if inside {
-                        if !session.uiState.isLeftSidebarVisible { session.toggleLeftSidebar() }
+                        session.showLeftSidebar()
                         session.revealInSidebar(item)
                     } else {
                         NSWorkspace.shared.activateFileViewerSelecting([item])
@@ -240,7 +244,7 @@ extension WorkspaceWindowView {
                 if !layout.hiddenPanes.isEmpty {
                     parkedPanesPill(hiddenPanes: layout.hiddenPanes)
                         .padding(10)
-                        .padding(.top, toolbarInset)
+                        .padding(.top, max(toolbarInset, focusModeBarInset))
                 }
             }
             .overlay { TabDropPreview(controller: session.tabDragController, accent: session.headerColor.swiftUIColor) }

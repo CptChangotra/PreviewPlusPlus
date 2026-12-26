@@ -229,6 +229,13 @@ struct PreviewCommands: Commands {
         }
 
         CommandMenu("Panes") {
+            Toggle("Focus Mode", isOn: Binding(
+                get: { activeSession?.isFocusMode ?? false },
+                set: { activeSession?.setFocusMode($0) }
+            ))
+            .keyboardShortcut("b", modifiers: [.control, .command])
+            .disabled(activeSession.map { $0.isFullScreen || $0.isWorkspaceAutoOpenActive } ?? true)
+
             Button("Toggle Folder Pane") {
                 activeSession?.toggleLeftSidebar()
             }

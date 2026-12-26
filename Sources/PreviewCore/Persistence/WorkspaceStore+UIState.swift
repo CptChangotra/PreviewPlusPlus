@@ -37,7 +37,7 @@ extension WorkspaceStore {
             SELECT active_tab_id, focused_pane_id, left_sidebar_visible, right_inspector_visible,
                    active_tag_filter, left_scroll_offset, right_scroll_offset,
                    window_x, window_y, window_width, window_height,
-                   is_full_screen, left_sidebar_width, right_inspector_width
+                   is_full_screen, left_sidebar_width, right_inspector_width, is_focus_mode
             FROM \(table)
             WHERE \(ownerColumn) = ?;
             """, bindings: [.text(ownerID.uuidString)]) { row in
@@ -61,7 +61,8 @@ extension WorkspaceStore {
                 windowFrame: frame,
                 isFullScreen: row.bool(at: 11),
                 leftSidebarWidth: leftW > 0 ? leftW : WorkspaceUIState.defaultLeftSidebarWidth,
-                rightInspectorWidth: rightW > 0 ? rightW : WorkspaceUIState.defaultRightInspectorWidth
+                rightInspectorWidth: rightW > 0 ? rightW : WorkspaceUIState.defaultRightInspectorWidth,
+                isFocusMode: row.bool(at: 14)
             )
         }
         return rows.first ?? WorkspaceUIState(
@@ -81,8 +82,8 @@ extension WorkspaceStore {
                 \(ownerColumn), active_tab_id, focused_pane_id, left_sidebar_visible,
                 right_inspector_visible, active_tag_filter, left_scroll_offset, right_scroll_offset,
                 window_x, window_y, window_width, window_height,
-                is_full_screen, left_sidebar_width, right_inspector_width
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                is_full_screen, left_sidebar_width, right_inspector_width, is_focus_mode
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(\(ownerColumn)) DO UPDATE SET
                 active_tab_id = excluded.active_tab_id,
                 focused_pane_id = excluded.focused_pane_id,
@@ -97,7 +98,8 @@ extension WorkspaceStore {
                 window_height = excluded.window_height,
                 is_full_screen = excluded.is_full_screen,
                 left_sidebar_width = excluded.left_sidebar_width,
-                right_inspector_width = excluded.right_inspector_width;
+                right_inspector_width = excluded.right_inspector_width,
+                is_focus_mode = excluded.is_focus_mode;
             """, bindings: [
                 .text(ownerID.uuidString),
                 state.activeTabID.map { .text($0.uuidString) } ?? .null,
@@ -113,7 +115,8 @@ extension WorkspaceStore {
                 state.windowFrame.map { .real(Double($0.size.height)) } ?? .null,
                 .integer(state.isFullScreen ? 1 : 0),
                 .real(state.leftSidebarWidth),
-                .real(state.rightInspectorWidth)
+                .real(state.rightInspectorWidth),
+                .integer(state.isFocusMode ? 1 : 0)
             ])
     }
 

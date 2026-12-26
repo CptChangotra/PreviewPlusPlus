@@ -16,6 +16,30 @@ final class WorkspaceWindow: NSWindow, NSWindowDelegate {
     private var consumesTextBoxDismissal = false
     private var titleBarDrag: (mouse: NSPoint, origin: NSPoint)?
 
+    /// Focus Mode fades the window buttons away with the tab strip. They end up `isHidden`, which is
+    /// what places them and answers clicks, not just transparent.
+    var hidesWindowButtons = false {
+        didSet {
+            guard hidesWindowButtons != oldValue else { return }
+            let buttons = [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton]
+                .compactMap { standardWindowButton($0) }
+            let hides = hidesWindowButtons
+            if !hides { buttons.forEach { $0.isHidden = false } }
+            NSAnimationContext.runAnimationGroup { context in
+                let isInstant = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion || !isVisible
+                context.duration = isInstant ? 0 : 0.22
+                context.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+                buttons.forEach { $0.animator().alphaValue = hides ? 0 : 1 }
+            } completionHandler: { [weak self] in
+                // The pointer may have come back in the meantime, so check the current state.
+                MainActor.assumeIsolated {
+                    if self?.hidesWindowButtons == true { buttons.forEach { $0.isHidden = true } }
+                }
+            }
+            if !hides { onTitleBarChanged?() }
+        }
+    }
+
     override var title: String {
         didSet {
             guard title != oldValue else { return }

@@ -641,5 +641,13 @@ struct TabStripEmptyContextMenu: View {
             session.closeAllTabs()
         }
         .disabled(session.tabs.isEmpty)
+
+        Divider()
+
+        Toggle("Focus Mode", isOn: Binding(
+            get: { session.isFocusMode },
+            set: { session.setFocusMode($0) }
+        ))
+        .disabled(session.isFullScreen || session.isWorkspaceAutoOpenActive)
     }
 }
