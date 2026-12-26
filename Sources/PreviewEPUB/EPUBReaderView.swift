@@ -587,6 +587,8 @@ struct EPUBWebView: NSViewRepresentable {
             || coordinator.highlightColor != highlightColor
             || coordinator.topInset != topInset
 
+        let oldPalette = coordinator.appearance.theme.palette(isSystemDark: coordinator.isSystemDark)
+        let changesDarkness = oldPalette.isDark != appearance.theme.palette(isSystemDark: isSystemDark).isDark
         coordinator.fontScalePercent = fontScalePercent
         coordinator.appearance = appearance
         coordinator.isSystemDark = isSystemDark
@@ -623,9 +625,14 @@ struct EPUBWebView: NSViewRepresentable {
             && (spotChanged || revealAnnChanged || (revealChanged && revealRequest != nil))
         if coordinator.lastLoadedURL != chapterURL || leavesLinkedPage {
             coordinator.lastLoadedURL = chapterURL
+            coordinator.endPageWave()
             coordinator.loadChapter(chapterURL, in: rootDirectoryURL, webView: webView)
         } else if coordinator.loadTask == nil && coordinator.chapterNavigation == nil && !webView.isLoading {
-            if configChanged || spotChanged { coordinator.applyTypographyCSS(to: webView) }
+            if changesDarkness, webView.window != nil, !coordinator.reducesMotion() {
+                coordinator.waveTypographyCSS(to: webView, from: oldPalette)
+            } else if configChanged || spotChanged {
+                coordinator.applyTypographyCSS(to: webView)
+            }
             if spotChanged { coordinator.finishReturningToSpot() }
             if applyChanged, let req = applySelectionRequest {
                 coordinator.applySelectionAnnotation(req.kind, color: req.color, in: webView)
@@ -645,6 +652,7 @@ struct EPUBWebView: NSViewRepresentable {
 
     static func dismantleNSView(_ webView: WKWebView, coordinator: Coordinator) {
         coordinator.clickMonitor = nil
+        coordinator.endPageWave()
         coordinator.loadTask?.cancel()
         // A tab that moved to another pane already has a new web view here.
         if coordinator.selectionReader?.webView === webView { coordinator.selectionReader?.webView = nil }
@@ -676,6 +684,9 @@ struct EPUBWebView: NSViewRepresentable {
         var isFocused = false
         var fontScalePercent: Int = 100
         var appearance: EPUBAppearanceSettings = .default
+        var pageWave: EPUBPageWave?
+        private var waveGeneration = 0
+        var reducesMotion: () -> Bool = { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
         var isSystemDark = false
         var isHighContrast = false
         var targetCFI: String?
@@ -939,6 +950,28 @@ struct EPUBWebView: NSViewRepresentable {
                 guard case .success = result, let self, loadTask == nil, chapterNavigation == nil else { return }
                 onTextRevealed?(revealRequest)
             }
+        }
+
+        /// Applies a style that turns the page from light to dark, or back, behind a picture of the old one.
+        func waveTypographyCSS(to webView: WKWebView, from oldPalette: EPUBThemePalette) {
+            endPageWave()
+            let generation = waveGeneration
+            webView.takeSnapshot(with: nil) { [weak self, weak webView] image, _ in
+                guard let self, let webView, generation == waveGeneration else { return }
+                let wave = EPUBPageWave(over: webView, picture: image, background: NSColor(oldPalette.background))
+                pageWave = wave
+                applyTypographyCSS(to: webView)
+                webView.callAsyncJavaScript(
+                    "await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))",
+                    arguments: [:], in: nil, in: Self.readerWorld
+                ) { _ in wave.reveal() }
+            }
+        }
+
+        func endPageWave() {
+            waveGeneration += 1
+            pageWave?.remove()
+            pageWave = nil
         }
 
         func applyTypographyCSS(to webView: WKWebView) {
