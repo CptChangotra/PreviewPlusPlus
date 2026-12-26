@@ -430,6 +430,10 @@ extension WorkspaceWindowView {
                         if zoom == .fitWidth { session.zoomToFitWidth() }
                         else { session.zoomToFitHeight() }
                     },
+                    onDisplayModeChanged: { mode in
+                        session.focusPane(pane.id)
+                        session.setPDFDisplayMode(mode)
+                    },
                     textBoxEditing: session.activeFreeTextSession?.tabID == tab.id ? session.activeFreeTextSession : nil,
                     selectedTextBoxes: session.selectedTextBoxes(in: tab.id),
                     selectedImageAnnotation: session.selectedPDFImageAnnotation(in: tab.id),

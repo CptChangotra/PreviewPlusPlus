@@ -2,6 +2,7 @@ import AppKit
 import PDFKit
 @testable import PreviewApp
 @testable import PreviewCore
+import PreviewPDF
 import PreviewTerminal
 import SwiftUI
 import XCTest
@@ -319,6 +320,72 @@ final class WindowPanelsTests: XCTestCase {
         XCTAssertEqual(session.pdfDisplayMode, start)
         session.cyclePDFDisplayMode(by: -1)
         XCTAssertEqual(session.pdfDisplayMode, seen[2])
+    }
+
+    func testRightClickLayoutIsKeptByTheTabThatWasClicked() async throws {
+        open("Paper.pdf")
+        let paper = try XCTUnwrap(session.activeTab)
+        let second = folder.appendingPathComponent("Second.pdf")
+        try FileManager.default.copyItem(at: folder.appendingPathComponent("Paper.pdf"), to: second)
+        open("Second.pdf")
+        let other = try XCTUnwrap(session.activeTab)
+        session.splitFocusedPane(withTabID: paper.id)
+        session.focusPane(other.id)
+        let otherLayout = session.pdfDisplayMode(for: other)
+
+        let host = NSHostingView(rootView: WorkspaceWindowView(session: session).environment(coordinator))
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 1_600, height: 900), styleMask: [.titled], backing: .buffered, defer: false
+        )
+        window.isReleasedWhenClosed = false
+        window.contentView = host
+        defer { window.contentView = nil }
+
+        func canvas() -> PDFView? {
+            var pending: [NSView] = [host]
+            while let view = pending.popLast() {
+                if let pdf = view as? InteractivePDFView, pdf.document === session.pdfDocuments[paper.id] { return pdf }
+                pending += view.subviews
+            }
+            return nil
+        }
+        func settle() async throws {
+            host.layoutSubtreeIfNeeded()
+            try await Task.sleep(for: .milliseconds(400))
+            host.layoutSubtreeIfNeeded()
+        }
+        // PDFKit translates the titles, so the items are found by their actions.
+        func pick(_ action: String) throws {
+            let view = try XCTUnwrap(canvas())
+            let click = try XCTUnwrap(NSEvent.mouseEvent(
+                with: .rightMouseDown, location: view.convert(NSPoint(x: view.bounds.midX, y: view.bounds.midY), to: nil),
+                modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber,
+                context: nil, eventNumber: 0, clickCount: 1, pressure: 1
+            ))
+            let item = try XCTUnwrap(view.menu(for: click)?.items.first { $0.action == Selector(action) })
+            XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(item.action), to: item.target, from: item))
+        }
+        func layout(of tab: TabState) throws -> PDFDisplayMode {
+            session.pdfDisplayMode(for: try XCTUnwrap(session.tabs.first { $0.id == tab.id }))
+        }
+
+        try await settle()
+        try pick("_setDoublePage:")
+        try await settle()
+        session.updateTabPDFPosition(tabID: paper.id, pageIndex: 1, zoomScale: try XCTUnwrap(canvas()).scaleFactor)
+        try await settle()
+        XCTAssertEqual(canvas()?.displayMode, .twoUp)
+        XCTAssertEqual(try layout(of: paper), .twoUp)
+        XCTAssertEqual(try layout(of: other), otherLayout)
+
+        // Fit Page shows one spread at a time, so asking for a continuous layout leaves it.
+        session.updateTabZoomMode(.fitPage, for: paper.id)
+        try await settle()
+        try pick("_setSinglePageScrolling:")
+        try await settle()
+        XCTAssertEqual(canvas()?.displayMode, .singlePageContinuous)
+        XCTAssertEqual(try layout(of: paper), .singlePageContinuous)
+        XCTAssertEqual(session.tabs.first { $0.id == paper.id }?.zoomMode, .fitWidth)
     }
 
     func testOnlyOneSearchPanelIsOpen() {

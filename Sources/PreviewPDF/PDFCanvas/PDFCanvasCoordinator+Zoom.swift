@@ -349,6 +349,14 @@ extension PDFCanvasView.Coordinator {
         }
     }
 
+    /// PDFKit's context menu changes the layout on the view itself. Without passing it on, the
+    /// next update would put the tab's old layout back.
+    @objc func handleDisplayModeChange(_ notification: Notification) {
+        guard !isApplyingAutoFit, let pdfView = notification.object as? PDFView else { return }
+        lastFittedViewportSize = .zero
+        parent.onDisplayModeChanged?(pdfView.displayMode)
+    }
+
     @objc func handleLiveResizeWillStart(_ notification: Notification) {
         guard let pdfView = observedPDFView,
               let window = pdfView.window,

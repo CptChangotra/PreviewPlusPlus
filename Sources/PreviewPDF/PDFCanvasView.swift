@@ -44,6 +44,8 @@ public struct PDFCanvasView: NSViewRepresentable {
     public var openZoom: (portrait: PDFOpenZoom, landscape: PDFOpenZoom)?
     public var onOpenZoomApplied: (() -> Void)?
     public var onFitPage: ((PDFOpenZoom) -> Void)?
+    /// Called when the reader picks a layout in PDFKit's own context menu.
+    public var onDisplayModeChanged: ((PDFDisplayMode) -> Void)?
     let isFocused: Bool
     public var onDocumentClick: (() -> Void)?
 
@@ -124,6 +126,7 @@ public struct PDFCanvasView: NSViewRepresentable {
         openZoom: (portrait: PDFOpenZoom, landscape: PDFOpenZoom)? = nil,
         onOpenZoomApplied: (() -> Void)? = nil,
         onFitPage: ((PDFOpenZoom) -> Void)? = nil,
+        onDisplayModeChanged: ((PDFDisplayMode) -> Void)? = nil,
         textBoxEditing: TextBoxController.EditingSession? = nil,
         selectedTextBoxes: [PDFAnnotation] = [],
         selectedImageAnnotation: PDFAnnotation? = nil,
@@ -200,6 +203,7 @@ public struct PDFCanvasView: NSViewRepresentable {
         self.openZoom = openZoom
         self.onOpenZoomApplied = onOpenZoomApplied
         self.onFitPage = onFitPage
+        self.onDisplayModeChanged = onDisplayModeChanged
         self.textBoxEditing = textBoxEditing
         self.selectedTextBoxes = selectedTextBoxes
         self.selectedImageAnnotation = selectedImageAnnotation
