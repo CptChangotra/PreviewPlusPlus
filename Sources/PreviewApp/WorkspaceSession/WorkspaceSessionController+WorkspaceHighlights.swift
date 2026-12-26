@@ -36,6 +36,7 @@ final class WorkspaceHighlightsModel {
     @ObservationIgnored var isOffloaded: @Sendable (URL) -> Bool = WorkspaceHighlightScanner.isOffloaded
     @ObservationIgnored fileprivate var scope: WorkspaceHighlightScan.Scope?
     @ObservationIgnored fileprivate var scanID: UUID?
+    @ObservationIgnored fileprivate var copyID: UUID?
     @ObservationIgnored fileprivate var openPDFs: [WorkspaceHighlightScan.OpenPDF: [WorkspaceHighlight]] = [:]
 
     var visibleCount: Int { visible.reduce(0) { $0 + $1.highlights.count } }
@@ -238,16 +239,28 @@ extension WorkspaceSessionController {
     }
 
     /// Copies the given entries, or every visible one. A PDF that forbids copying is left out, and the status says so.
-    func copyWorkspaceHighlights(_ ids: Set<String>? = nil, to pasteboard: NSPasteboard = .general) {
+    func copyWorkspaceHighlights(_ ids: Set<String>? = nil, to pasteboard: NSPasteboard = .general) async {
+        let model = workspaceHighlights
+        let id = UUID()
+        model.copyID = id
+        let clipboard = pasteboard.changeCount
         var quotes: [String] = []
         var blocked = 0
-        for file in workspaceHighlights.visible {
+        for file in model.visible {
             let chosen = file.highlights.filter { ids?.contains($0.id) ?? true }
             guard !chosen.isEmpty else { continue }
             guard file.canCopy else { blocked += chosen.count; continue }
-            let source = CitationSource(file: file.source.url, root: citationRoot)
-            quotes += chosen.map { $0.location.markdown($0.excerpt, source: source) }
+            let source = citationSource(for: file.source.url)
+            let titles = file.source.kind == .epub
+                ? await WorkspaceHighlightScanner.chapterTitles(in: file.source.url, isOffloaded: model.isOffloaded) : []
+            quotes += chosen.map {
+                var title: String?
+                if case .chapter(let index, _) = $0.location, titles.indices.contains(index) { title = titles[index] }
+                return $0.location.markdown($0.excerpt, source: source, chapterTitle: title)
+            }
         }
+        // Reading a book takes a moment. Anything copied since then is newer.
+        guard model.copyID == id, pasteboard.changeCount == clipboard else { return }
         copyMarkdown(quotes.joined(separator: "\n\n"), to: pasteboard)
         guard blocked > 0 else { return }
         showStatus(quotes.isEmpty

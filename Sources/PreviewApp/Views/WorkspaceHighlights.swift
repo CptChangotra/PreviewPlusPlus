@@ -1,5 +1,6 @@
 import PDFKit
 import PreviewCore
+import PreviewEPUB
 import PreviewPDF
 import SwiftUI
 
@@ -161,6 +162,12 @@ enum WorkspaceHighlightScanner {
         guard let selection = page.selection(for: middle) else { return nil }
         let ranges = (0..<selection.numberOfTextRanges(on: page)).map { selection.range(at: $0, on: page) }
         return ranges.dropFirst().reduce(ranges.first) { $0?.union($1) }
+    }
+
+    /// The contents list's title for each chapter. Empty for a book that can't be read, or that would have to be downloaded.
+    @concurrent static func chapterTitles(in book: URL, isOffloaded: @Sendable (URL) -> Bool) async -> [String?] {
+        guard !isOffloaded(book), let document = try? EPUBDocumentEngine().openEPUB(at: book) else { return [] }
+        return document.chapters.map(\.contentsTitle)
     }
 
     static func book(_ source: WorkspaceHighlightSource, annotations: [EPUBAnnotation]) -> WorkspaceHighlightFile {
