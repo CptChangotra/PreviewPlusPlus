@@ -35,7 +35,9 @@ extension AppCoordinator {
             if let point { pendingWindowFrames[id] = frame(forNewWindowAt: point, like: window(forSession: source)) }
             requestOpenWindow(id)
         }
-        if source.tabs.isEmpty, source.isTemporaryWindow { closeWindow(for: source) }
+        // A Solo window still listing a file it couldn't open isn't empty. Closing it would also
+        // add a reopen entry, and a move is not a close.
+        if source.tabs.isEmpty, source.isTemporaryWindow, source.externalFilePaths.isEmpty { closeWindow(for: source) }
         return true
     }
 

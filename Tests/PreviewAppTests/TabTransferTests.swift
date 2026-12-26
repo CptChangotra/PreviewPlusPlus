@@ -207,6 +207,16 @@ final class TabTransferTests: XCTestCase {
         XCTAssertEqual(source.markdownTexts[here], "mine")
     }
 
+    func testASoloWindowThatStillListsAFileStaysOpen() throws {
+        let solo = coordinator.session(for: coordinator.createTemporaryWindowID())
+        let id = try open("A.md", in: solo)
+        solo.externalFilePaths = [url("Unsupported.bin").path]
+        XCTAssertTrue(coordinator.moveTab(id, from: solo, to: .window(source)))
+        XCTAssertTrue(coordinator.sessions.values.contains { $0 === solo })
+        XCTAssertEqual(solo.externalFilePaths, [url("Unsupported.bin").path])
+        XCTAssertTrue(coordinator.closedRestoreHistory.isEmpty)
+    }
+
     func testEmptiedWindowsAndRefusals() throws {
         let solo = coordinator.session(for: coordinator.createTemporaryWindowID())
         let only = try open("A.md", in: solo)
