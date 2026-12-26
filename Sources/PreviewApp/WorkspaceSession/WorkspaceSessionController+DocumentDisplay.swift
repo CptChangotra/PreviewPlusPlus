@@ -28,6 +28,12 @@ extension WorkspaceSessionController {
 
     func setActivePDFDarkPages(_ isDark: Bool) {
         guard let index = activeTabIndex, tabs[index].kind == .pdf else { return }
+        let appearance = UserDefaults.standard.string(forKey: PDFPageAppearance.defaultsKey)
+            .flatMap(PDFPageAppearance.init(rawValue:)) ?? .defaultAppearance
+        let systemIsDark = NSApplication.shared.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        if usesDarkPDFPages(for: tabs[index], default: appearance, systemIsDark: systemIsDark) != isDark {
+            pdfDarkPagesRevisions[tabs[index].id, default: 0] += 1
+        }
         tabs[index].pdfDarkPages = isDark
         persistTabsAndUI()
     }

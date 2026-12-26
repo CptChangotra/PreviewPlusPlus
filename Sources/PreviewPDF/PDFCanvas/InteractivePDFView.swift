@@ -6,6 +6,17 @@ import Synchronization
 public final class InteractivePDFView: PDFView, NSMenuItemValidation {
     // PDFKit calls the page drawing hook from its tile workers.
     let usesDarkPages = Mutex(false)
+    var pageAppearanceWave: PageAppearanceWave?
+    var lastPageAppearanceGeneration = 0
+    /// Zero outside a wave, so drawing a tile costs one atomic read more.
+    let pageAppearanceWaveGeneration = Atomic<Int>(0)
+    let pageAppearanceTiles = Mutex(PageAppearanceTiles())
+    /// Tests replace this to check the switch without motion.
+    var reducesMotion: () -> Bool = { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
+    /// Tests replace this to hold the wait open.
+    var pageAppearanceTilesAreReady: ([ObjectIdentifier: CGRect], [ObjectIdentifier: [CGRect]]) -> Bool = {
+        PageAppearanceTiles.covers($0, with: $1)
+    }
     weak var coordinator: PDFCanvasView.Coordinator?
     var isActivePane = false {
         didSet {
@@ -87,8 +98,13 @@ public final class InteractivePDFView: PDFView, NSMenuItemValidation {
     }
 
     public nonisolated override func draw(_ page: PDFPage, to context: CGContext) {
+        // Read before drawing: only a draw that started in this wave counts towards it.
+        let wave = pageAppearanceWaveGeneration.load(ordering: .acquiring)
         let isDark = usesDarkPages.withLock { $0 }
         PDFPageRendering(isDark: isDark).draw(page, to: context)
+        if wave != 0 {
+            recordPageAppearanceTile(page, box: context.boundingBoxOfClipPath, generation: wave, isDark: isDark)
+        }
     }
 
     public override func annotationsChanged(on page: PDFPage) {
@@ -102,6 +118,7 @@ public final class InteractivePDFView: PDFView, NSMenuItemValidation {
         syncDarkPaperBackingLayers()
         updateInlineTextGeometry()
         positionTextBoxGrips()
+        endPageAppearanceWaveIfViewChanged()
     }
 
     /// PDFKit keeps an internal white backing sublayer (`zPosition = -900`) inside each `PDFPageLayer`
@@ -187,8 +204,16 @@ public final class InteractivePDFView: PDFView, NSMenuItemValidation {
 
     public override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
-        if window == nil { endLinkPeek() }
+        if window == nil {
+            endLinkPeek()
+            finishPageAppearanceWave()
+        }
         focusForReading()
+    }
+
+    public override func viewDidHide() {
+        super.viewDidHide()
+        finishPageAppearanceWave()
     }
 
     private func focusForReading() {
@@ -388,6 +413,7 @@ public final class InteractivePDFView: PDFView, NSMenuItemValidation {
     }
 
     public override func mouseDown(with event: NSEvent) {
+        finishPageAppearanceWave()
         if handleEraserMouseDown(event) { return }
         if handleImageMouseDown(event) { return }
         if !handleAnnotationMouseDown(event) { pressPage(with: event) }
