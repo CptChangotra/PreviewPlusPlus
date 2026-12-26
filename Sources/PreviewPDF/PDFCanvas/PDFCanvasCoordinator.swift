@@ -105,6 +105,12 @@ extension PDFCanvasView {
                 name: .PDFViewScaleChanged,
                 object: pdfView
             )
+            NotificationCenter.default.addObserver(
+                self,
+                selector: #selector(handleDisplayModeChange(_:)),
+                name: .PDFViewDisplayModeChanged,
+                object: pdfView
+            )
             pdfView.postsFrameChangedNotifications = true
             NotificationCenter.default.addObserver(
                 self,
