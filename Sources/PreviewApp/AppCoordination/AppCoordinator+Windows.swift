@@ -141,10 +141,17 @@ extension AppCoordinator {
         let minimumSize = WindowPlacementCalculator.defaultMinimumSize
         let preferredSize = WindowPlacementCalculator.defaultPreferredSize
         let winSession = session(for: sessionID)
-        let rootView = WorkspaceWindowView(session: winSession)
-            .environment(self)
-            .frame(minWidth: minimumSize.width, minHeight: minimumSize.height)
-        let hosting = NSHostingController(rootView: rootView)
+        let hosting = NSHostingController(rootView: WorkspaceWindowView(session: winSession).environment(self))
+        hosting.sizingOptions = []
+        // Keep SwiftUI's view inside a plain one. As the window's own content view, it also resizes the window
+        // while an animation runs. When the window changes size at that moment, as when leaving full screen,
+        // it grows on every layout pass, up to 100,000 points wide, until AppKit throws.
+        let content = NSViewController()
+        content.view = NSView(frame: NSRect(origin: .zero, size: preferredSize))
+        content.addChild(hosting)
+        hosting.view.frame = content.view.bounds
+        hosting.view.autoresizingMask = [.width, .height]
+        content.view.addSubview(hosting.view)
 
         let window = WorkspaceWindow(
             contentRect: NSRect(origin: .zero, size: preferredSize),
@@ -155,7 +162,6 @@ extension AppCoordinator {
         window.session = winSession
         window.delegate = window
         window.collectionBehavior.insert(.fullScreenPrimary)
-        window.minSize = NSSize(width: minimumSize.width, height: minimumSize.height)
         window.isReleasedWhenClosed = false
         window.isRestorable = false
         window.isMovable = false
@@ -165,7 +171,10 @@ extension AppCoordinator {
         window.titleVisibility = .hidden
         window.titlebarAppearsTransparent = true
         window.titlebarSeparatorStyle = .none
-        window.contentViewController = hosting
+        window.contentViewController = content
+        // The minimum is for the area below the title bar.
+        let titleBarHeight = window.frame.height - window.contentLayoutRect.height
+        window.minSize = NSSize(width: minimumSize.width, height: minimumSize.height + titleBarHeight)
 
         let activeWindowSet = Set(
             openWindowsBySessionID.values.compactMap(\.window)
