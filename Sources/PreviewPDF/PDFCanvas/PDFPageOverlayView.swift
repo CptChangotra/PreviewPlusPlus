@@ -48,6 +48,12 @@ final class PDFPageOverlayView: NSView {
         }
     }
 
+    // The first moment PDFKit's layer for this page exists and holds the overlay, before it is shown.
+    override func viewWillDraw() {
+        super.viewWillDraw()
+        (pdfView as? InteractivePDFView)?.shieldPageLayer(holding: self)
+    }
+
     override func layout() {
         super.layout()
         if let pdfView = pdfView as? InteractivePDFView {
