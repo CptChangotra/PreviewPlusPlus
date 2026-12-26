@@ -412,6 +412,7 @@ extension WorkspaceWindowView {
                     eraserSize: session.pdfEraserSize,
                     canvasBackgroundColor: AppSurfaceColors.contentIslandBackground,
                     usesDarkPages: usesDarkPages,
+                    darkPagesRevision: session.pdfDarkPagesRevisions[tab.id, default: 0],
                     searchQuery: isFocusedPane && session.isFindPresented ? session.findQuery : "",
                     searchOptions: session.findOptions,
                     recognizedPages: session.pdfSearchResult?.request == scan ? (session.pdfSearchResult?.pages ?? [:]) : [:],

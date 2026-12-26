@@ -11,6 +11,7 @@ extension PDFCanvasView {
         private var lastAnnotationRevision: Int = -1
         var isRestoringPageAppearance = false
         var lastZoomRevision: Int = 0
+        var lastDarkPagesRevision: Int = 0
         var lastFitRevision: Int = 0
         var lastFitWidthRevision: Int = 0
         var lastFitHeightRevision: Int = 0
@@ -67,6 +68,7 @@ extension PDFCanvasView {
             pdfView.endLinkPeek()
             NotificationCenter.default.removeObserver(self)
             pdfView.delegate = nil
+            pdfView.finishPageAppearanceWave()
             pdfView.pageOverlayViewProvider = nil
             pdfView.coordinator = nil
         }
@@ -78,6 +80,8 @@ extension PDFCanvasView {
             clickMonitor = DocumentClickMonitor(view: pdfView, onClick: parent.onDocumentClick)
             pdfView.autoScales = false
             pdfView.displaysPageBreaks = true
+            // A rebuilt canvas must not replay the last switch.
+            lastDarkPagesRevision = parent.darkPagesRevision
             updatePageAppearance(in: pdfView, refreshExistingTiles: false)
             pdfView.delegate = self
             pdfView.pageOverlayViewProvider = self
@@ -186,7 +190,7 @@ extension PDFCanvasView {
             pdfView.updateCursorBadgeVisibility()
             let editorHadFocus = pdfView.inlineTextEditor?.textView === pdfView.window?.firstResponder
                 && pdfView.inlineTextEditor != nil
-            updatePageAppearance(
+            let startsWave = updatePageAppearance(
                 in: pdfView,
                 refreshExistingTiles: pdfView.document === configuration.document
                     && lastRevision == configuration.documentRevision
@@ -217,6 +221,22 @@ extension PDFCanvasView {
             if pdfView.isHidden {
                 pdfView.isHidden = false
             }
+
+            if isEditing(pdfView) {
+                pdfView.finishPageAppearanceWave()
+            } else if startsWave {
+                pdfView.startWaitingForPageAppearanceTiles()
+            } else {
+                pdfView.endPageAppearanceWaveIfViewChanged()
+            }
+        }
+
+        /// A text box or image being edited, or a stroke, erase or drag in progress.
+        private func isEditing(_ pdfView: InteractivePDFView) -> Bool {
+            parent.textBoxEditing != nil || pdfView.inlineTextEditor != nil
+                || parent.imageObjectSession != nil || pdfView.activeImageInteraction != nil
+                || pdfView.activeInkPage != nil || pdfView.activeEraseSession != nil
+                || pdfView.activeAnnotationDrag != nil || pdfView.activeTextBoxResize != nil
         }
 
         private static let defaultCanvasBackground = NSColor(name: nil) { appearance in
@@ -226,7 +246,23 @@ extension PDFCanvasView {
             return NSColor(calibratedRed: 0.880, green: 0.880, blue: 0.886, alpha: 1.0)
         }
 
-        private func updatePageAppearance(in pdfView: InteractivePDFView, refreshExistingTiles: Bool) {
+        /// Returns true when the switch was asked for and a wave should play.
+        @discardableResult
+        private func updatePageAppearance(in pdfView: InteractivePDFView, refreshExistingTiles: Bool) -> Bool {
+            let flips = pdfView.usesDarkPages.withLock { $0 } != parent.usesDarkPages
+            let wasAsked = parent.darkPagesRevision != lastDarkPagesRevision
+            lastDarkPagesRevision = parent.darkPagesRevision
+            var playsWave = false
+            if !refreshExistingTiles {
+                pdfView.finishPageAppearanceWave()
+            } else if flips {
+                // Take the picture now, before the canvas colour changes.
+                if wasAsked && !isEditing(pdfView) {
+                    playsWave = pdfView.preparePageAppearanceWave(toDark: parent.usesDarkPages)
+                } else {
+                    pdfView.finishPageAppearanceWave()
+                }
+            }
             var background = parent.canvasBackgroundColor ?? Self.defaultCanvasBackground
             if parent.usesDarkPages {
                 // Dark pages sit on the dark canvas even when the rest of the window is light.
@@ -239,6 +275,7 @@ extension PDFCanvasView {
                 pdfView.backgroundColor = background
             }
             pdfView.setDarkPages(parent.usesDarkPages, refreshExistingTiles: refreshExistingTiles)
+            return playsWave
         }
 
         private func updateDocument(in pdfView: PDFView) {

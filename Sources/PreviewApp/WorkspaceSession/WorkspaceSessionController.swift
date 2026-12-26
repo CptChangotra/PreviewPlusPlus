@@ -169,6 +169,8 @@ public final class WorkspaceSessionController {
     public var pdfAnnotationRevisions: [UUID: Int] = [:]
     public internal(set) var newPDFTabIDs: Set<UUID> = []
     public var pdfZoomRevisions: [UUID: Int] = [:]
+    /// Goes up when the reader switches a tab's dark pages, so its canvas plays the wave.
+    public var pdfDarkPagesRevisions: [UUID: Int] = [:]
     public var pdfFitRevisions: [UUID: Int] = [:]
     public var pdfFitWidthRevisions: [UUID: Int] = [:]
     public var pdfFitHeightRevisions: [UUID: Int] = [:]
