@@ -18,16 +18,25 @@ public struct RichTextTranslation {
             guard range.length > 0 else { return }
             var found: [(look: Look, attributes: [NSAttributedString.Key: Any], length: Int)] = []
             var pieces: [(text: String, format: Int, isKept: Bool)] = []
+            let addresses = TranslationAddress.ranges(in: source.string, range)
             source.enumerateAttributes(in: range) { attributes, range, _ in
                 let look = Look(attributes)
                 let format = found.firstIndex { $0.look == look } ?? found.count
                 if format == found.count { found.append((look, attributes, 0)) }
                 found[format].length += range.length
                 let isPicture = attributes[.attachment] != nil
-                if let last = pieces.last, last.format == format, !last.isKept, !isPicture {
-                    pieces[pieces.count - 1].text += text.substring(with: range)
-                } else {
-                    pieces.append((text.substring(with: range), format, isPicture))
+                var start = range.location
+                while start < range.upperBound {
+                    let address = addresses.first { $0.upperBound > start }
+                    let isAddress = address.map { $0.location <= start } ?? false
+                    let end = min(range.upperBound, (isAddress ? address?.upperBound : address?.location) ?? range.upperBound)
+                    let part = text.substring(with: NSRange(location: start, length: end - start))
+                    if let last = pieces.last, last.format == format, last.isKept == isAddress, !isPicture {
+                        pieces[pieces.count - 1].text += part
+                    } else {
+                        pieces.append((part, format, isPicture || isAddress))
+                    }
+                    start = end
                 }
             }
             // The most common format needs no mark, so a translator has less to keep track of.

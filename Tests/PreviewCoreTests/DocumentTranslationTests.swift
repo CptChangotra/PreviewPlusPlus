@@ -41,4 +41,35 @@ final class DocumentTranslationTests: XCTestCase {
         XCTAssertEqual(result?.map(\.text), ["Pon la casa ", "a", " cero"])
         XCTAssertNil(source.matched(with: [TranslationRun("Pon la casa")]))
     }
+
+    func testAddressesEndWhereChineseOrKoreanTextGoesOn() {
+        for (source, kept) in [
+            ("详见https://example.com，然后继续阅读下面的说明。", ["https://example.com"]),
+            ("请访问www.example.com/guide查看说明", ["www.example.com/guide"]),
+            ("写信给keeper@example.com询问", ["keeper@example.com"]),
+            ("https://example.com를 보세요", ["https://example.com"])
+        ] {
+            let runs = PlainTextTranslation(source).segments[0].runs
+            XCTAssertEqual(runs.filter(\.isKept).map(\.text), kept)
+            XCTAssertEqual(runs.text, source)
+        }
+    }
+
+    func testRichTextKeepsAddresses() {
+        let source = NSMutableAttributedString(
+            string: "Write to keeper@example.com or see https://example.com/a.", attributes: [.font: NSFont.systemFont(ofSize: 12)]
+        )
+        source.addAttribute(.underlineStyle, value: 1, range: (source.string as NSString).range(of: "see https://example.com/a"))
+        let runs = RichTextTranslation(source).segments[0].runs
+        XCTAssertEqual(runs.filter(\.isKept).map(\.text), ["keeper@example.com", "https://example.com/a"])
+        XCTAssertEqual(runs.filter(\.isKept).map(\.style), [nil, 1])
+        XCTAssertEqual(runs.text, source.string)
+    }
+
+    func testKeptTextIsFoundWithAKoreanEndingRightAfterIt() {
+        let source = [TranslationRun("Run "), TranslationRun("config", isKept: true), TranslationRun(" first")]
+        let result = source.matched(with: [TranslationRun("먼저 config를 실행하세요")])
+        XCTAssertEqual(result?.map(\.text), ["먼저 ", "config", "를 실행하세요"])
+        XCTAssertNil(source.matched(with: [TranslationRun("Lee configuration")]))
+    }
 }

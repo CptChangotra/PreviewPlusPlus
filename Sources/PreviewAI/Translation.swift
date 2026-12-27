@@ -93,8 +93,15 @@ extension AIGatekeeper {
         if passage.isPlain {
             return [TranslationRun(try await translate([passage.text], from: source, to: target)[0])]
         }
-        if let formatted = try await translateFormatted(passage, from: source, to: target),
-           let result = passage.matched(with: formatted), result.styles == passage.styles {
+        var formatted: [TranslationRun]?
+        do {
+            formatted = try await translateFormatted(passage, from: source, to: target)
+        } catch {
+            // The plain translator may still manage a passage that the newer model refuses.
+            try Task.checkCancellation()
+            if error as? AIServiceError == .aiDisabledByUser { throw error }
+        }
+        if let formatted, let result = passage.matched(with: formatted), result.styles == passage.styles {
             return result
         }
 

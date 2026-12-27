@@ -57,11 +57,12 @@ extension [TranslationRun] {
             var found = 0, start = 0
             while !wanted.isEmpty, start + wanted.count <= characters.count {
                 let range = start..<start + wanted.count
-                // Code named `a` is not the "a" in the middle of a word.
+                // Code named `a` is not the "a" in the middle of a word. Korean and others put endings of their own
+                // script right after it, though.
                 func splitsWord(_ inside: Int, _ outside: Int) -> Bool {
-                    characters.indices.contains(outside) && [inside, outside].allSatisfy {
-                        characters[$0].character.isLetter && !characters[$0].character.isWide
-                    }
+                    guard characters.indices.contains(outside) else { return false }
+                    let pair = [characters[inside].character, characters[outside].character]
+                    return pair.allSatisfy { $0.isLetter && !$0.isWide } && pair[0].isLatin == pair[1].isLatin
                 }
                 guard zip(range, wanted).allSatisfy({ characters[$0].character == $1 && owners[$0] == nil }),
                       !splitsWord(range.lowerBound, range.lowerBound - 1), !splitsWord(range.upperBound - 1, range.upperBound) else {
@@ -126,6 +127,10 @@ extension [TranslationRun] {
 }
 
 extension Character {
+    fileprivate var isLatin: Bool {
+        unicodeScalars.first.map { $0.value < 0x250 || (0x1E00...0x1EFF).contains($0.value) } ?? false
+    }
+
     /// Written without spaces between words, and twice as wide as a Latin letter.
     public var isWide: Bool {
         guard let value = unicodeScalars.first?.value else { return false }

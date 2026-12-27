@@ -17,13 +17,15 @@ private final class StarTranslator: TextTranslator {
     func readiness(from source: Locale.Language, to target: Locale.Language) async -> TranslationReadiness { state.withLock { $0.readiness } }
     func translate(_ texts: [String], from source: Locale.Language, to target: Locale.Language) async throws -> [String] {
         try state.withLock { state in
-            if state.fails { throw CocoaError(.featureUnsupported) }
+            if state.fails || texts.contains(where: { $0.contains("refuse") }) { throw CocoaError(.featureUnsupported) }
             state.asked += texts
         }
         return texts.map { "★" + $0 }
     }
     func translate(_ passage: [TranslationRun], from source: Locale.Language, to target: Locale.Language) async throws -> [TranslationRun]? {
         state.withLock { $0.asked.append(passage.text) }
+        // As on a Mac that can only translate plain text.
+        if passage.text.contains("plainly") { return nil }
         return [TranslationRun("★")] + passage
     }
 }
@@ -149,5 +151,57 @@ final class DocumentTranslationModelTests: XCTestCase {
         gatekeeper.setAIEnabled(true)
         translation.update(path: "/a.txt", content: nil, target: spanish)
         XCTAssertEqual(translation.problem, .missing)
+    }
+
+    func testOnePassageThatFailsDoesNotStopTheRest() async throws {
+        let translation = model()
+        let texts = (1...40).map { $0 == 3 || $0 == 30 ? "Note \($0) will refuse to be translated." : sentence($0) }
+        translation.update(path: "/a.txt", content: .text(texts.joined(separator: "\n\n")), target: spanish)
+        try await finish(translation)
+        guard case .failed = translation.status else { return XCTFail("\(translation.status)") }
+        XCTAssertEqual(translation.translatedCount, 20)
+        translation.didShow(12..<15)
+        try await finish(translation)
+        XCTAssertEqual(translation.translatedCount, 33)
+
+        var result: Result<DocumentTranslation.Content, DocumentTranslation.SaveError>?
+        translation.save { result = $0 }
+        for _ in 0..<500 where result == nil { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual(try result?.get(), .text(texts.map { $0.contains("refuse") ? $0 : "★" + $0 }.joined(separator: "\n\n")))
+        XCTAssertEqual(translation.failedCount, 2)
+    }
+
+    func testABrokenTranslatorIsNotAskedForEveryPassage() async throws {
+        let translation = model()
+        translator.set(fails: true)
+        translation.update(path: "/a.txt", content: .text((1...200).map(sentence).joined(separator: "\n\n")), target: spanish)
+        try await finish(translation)
+        guard case .failed = translation.status else { return XCTFail("\(translation.status)") }
+        translation.didShow(100..<105)
+        XCTAssertFalse(translation.isWorking)
+        translator.set()
+        translation.retry()
+        try await finish(translation)
+        XCTAssertEqual(translation.status, .translated)
+    }
+
+    func testALinkIsNotLostToBoldWithTheSameWords() async throws {
+        let lines = ["Read **the guide** plainly for more words.", "Read [the guide](a.md) plainly for more words."]
+        for source in [lines.joined(separator: "\n\n"), lines[1]] {
+            let translation = model()
+            translation.update(path: "/a.md", content: .markdown(source), target: spanish)
+            try await finish(translation)
+            XCTAssertTrue(translation.text.contains("[★the guide](a.md)"), translation.text)
+        }
+    }
+
+    func testASavedNotesLinksPointAtItsTranslatedHeadings() async throws {
+        let translation = model()
+        translation.update(path: "/a.md", content: .markdown("# The garden\n\n\(sentence(1))\n\n[[#The garden]]\n"), target: spanish)
+        var result: Result<DocumentTranslation.Content, DocumentTranslation.SaveError>?
+        try await finish(translation)
+        translation.save { result = $0 }
+        for _ in 0..<500 where result == nil { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual(try result?.get(), .markdown("# ★The garden\n\n★\(sentence(1))\n\n[[#★The garden]]\n"))
     }
 }

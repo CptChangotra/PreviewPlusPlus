@@ -140,4 +140,54 @@ final class MarkdownTranslationTests: XCTestCase {
         XCTAssertTrue(passages("").isEmpty)
         XCTAssertTrue(passages("\n\n---\n").isEmpty)
     }
+
+    func testCodeInAQuoteAndAFenceLeftOpenAreNotTranslated() {
+        let quoted = "> Read this\n> ```swift\n> let word = \"stay\"\n> ```\n> And this\n"
+        XCTAssertEqual(passages(quoted), ["Read this", "And this"])
+        XCTAssertEqual(rewrite(quoted) { $0.uppercased() }, "> READ THIS\n> ```swift\n> let word = \"stay\"\n> ```\n> AND THIS\n")
+        XCTAssertEqual(passages("Words\n\n```\nlet word = 1\n"), ["Words"])
+    }
+
+    func testASecondParagraphOfAListItemIsTranslatedWithItsFormatting() {
+        let source = "1. Fill the can.\n\n    Use **rain** water.\n\n- One\n\n\tTwo `keep`\n\n          code = 1\n\nText\n\n    code = 2\n"
+        XCTAssertEqual(passages(source), ["Fill the can.", "Use rain water.", "One", "Two `keep`", "Text"])
+        XCTAssertEqual(rewrite(source), source)
+    }
+
+    func testAPriceBesideAFormulaIsNotReadAsOne() {
+        XCTAssertEqual(rewrite("It costs \\$5 ($x$ each)"), "It costs \\$5 ($x$ each)")
+    }
+
+    func testAddressesEndWhereChineseTextGoesOn() {
+        let runs = MarkdownTranslation("详见https://example.com/a，然后写信给keeper@example.com。").segments[0].runs
+        XCTAssertEqual(runs.filter(\.isKept).map(\.text), ["https://example.com/a", "keeper@example.com"])
+        XCTAssertEqual(rewrite("Ask [us](mailto:a@b.com) or <c@d.com>"), "Ask [us](mailto:a@b.com) or <c@d.com>")
+    }
+
+    func testLinksToHeadingsFollowTheTranslatedHeadings() {
+        let original = """
+        [Water](#watering-cans) [again](#Watering%20Cans) [[#Watering Cans|see]] <a href="#watering-cans">x</a> `[a](#watering-cans)` [other](#nowhere)
+
+        ## Watering Cans
+        ## Tools
+        ## Tools
+
+        [Second](#tools-1) [File](b.md#tools)
+
+        [ref]: #tools
+        """
+        let translated = original.replacingOccurrences(of: "## Watering Cans", with: "## Regaderas de **agua**")
+            .replacingOccurrences(of: "## Tools", with: "## Útiles")
+        XCTAssertEqual(MarkdownTranslation.relinkingHeadings(in: translated, from: original), """
+        [Water](#regaderas-de-agua) [again](#regaderas-de-agua) [[#Regaderas de **agua**|see]] <a href="#regaderas-de-agua">x</a> `[a](#watering-cans)` [other](#nowhere)
+
+        ## Regaderas de **agua**
+        ## Útiles
+        ## Útiles
+
+        [Second](#útiles-1) [File](b.md#tools)
+
+        [ref]: #útiles
+        """)
+    }
 }

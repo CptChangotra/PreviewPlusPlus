@@ -32,6 +32,17 @@ final class DocumentTranslation: OpenTranslation {
         }
     }
 
+    /// The same words need another translation when some of them are a link, which can't be lost.
+    private struct Words: Hashable {
+        let runs: [TranslationRun]
+        let links: Set<Int>
+
+        init(_ segment: TranslationSegment) {
+            runs = segment.runs
+            links = segment.links
+        }
+    }
+
     enum Status: Equatable {
         case working, translated
         /// The text is shown as it is in the file, with the reason.
@@ -52,6 +63,8 @@ final class DocumentTranslation: OpenTranslation {
     private(set) var revision = 0
     private(set) var isSaving = false
     private(set) var translatedCount = 0
+    /// Passages that stay in the original's words because the translator could not handle them.
+    var failedCount: Int { passages?.segments.count { failed.contains(Words($0)) } ?? 0 }
     var isLinked = true
     /// A place in the original to go to, once its text is there.
     var scrollTarget: Int?
@@ -81,7 +94,11 @@ final class DocumentTranslation: OpenTranslation {
     @ObservationIgnored private var passages: Passages?
     @ObservationIgnored private var language: Locale.Language?
     /// Finished passages by their original, so an edit only sends what it changed.
-    @ObservationIgnored private var known: [[TranslationRun]: [TranslationRun]] = [:]
+    @ObservationIgnored private var known: [Words: [TranslationRun]] = [:]
+    @ObservationIgnored private var failed: Set<Words> = []
+    /// After this many in a row, the translator itself is taken to be broken.
+    @ObservationIgnored private var failuresInARow = 0
+    private static let failureLimit = 8
     @ObservationIgnored private var isShown: [Bool] = []
     @ObservationIgnored private var task: Task<Void, Never>?
     @ObservationIgnored private var saveTask: Task<Void, Never>?
@@ -155,6 +172,7 @@ final class DocumentTranslation: OpenTranslation {
         places = passages.segments.map { ($0.range, $0.range) }
         originalLength = content.string.utf16.count
         isShown = Array(repeating: false, count: places.count)
+        forgetFailures()
         let found = language(of: content)
         if let language, let found, !PDFTranslation.isSame(language, found) { known = [:] }
         language = found
@@ -173,8 +191,19 @@ final class DocumentTranslation: OpenTranslation {
 
     /// Tries again after a failure or a download.
     func retry() {
+        guard task == nil else { return }
+        forgetFailures()
+        start()
+    }
+
+    private func start() {
         guard task == nil, problem == nil, passages != nil else { return }
         task = Task { [weak self] in await self?.work() }
+    }
+
+    private func forgetFailures() {
+        failed = []
+        failuresInARow = 0
     }
 
     /// The passage a character of the original is in, or the next one. A heading's marks come before its words.
@@ -185,10 +214,19 @@ final class DocumentTranslation: OpenTranslation {
     func didShow(_ range: Range<Int>) {
         guard range != visible, !range.isEmpty else { return }
         visible = range
-        if status == .working || status == .translated { retry() }
+        if canGoOn, !nextPassages().isEmpty { start() }
     }
 
     // MARK: - Work
+
+    /// There may be more to translate, and asking again could work.
+    private var canGoOn: Bool {
+        switch status {
+        case .working, .translated: true
+        case .failed: failuresInARow < Self.failureLimit
+        default: false
+        }
+    }
 
     private func nextPassages() -> [Int] {
         guard let segments = passages?.segments else { return [] }
@@ -196,7 +234,9 @@ final class DocumentTranslation: OpenTranslation {
         let ahead = visible.lowerBound..<(visible.upperBound + max(20, visible.count * 2))
         var next: [Int] = []
         for range in [ahead.clamped(to: 0..<segments.count)] + (isSaving ? [0..<segments.count] : []) {
-            for index in range where known[segments[index].runs] == nil && !next.contains(index) {
+            for index in range where !next.contains(index) {
+                let words = Words(segments[index])
+                guard known[words] == nil, !failed.contains(words) else { continue }
                 next.append(index)
                 if next.count == 8 { return next }
             }
@@ -215,7 +255,7 @@ final class DocumentTranslation: OpenTranslation {
         if PDFTranslation.isSame(language, target) {
             return status = .original("This document is already in \(PDFTranslation.name(of: language)).")
         }
-        status = .working
+        if failed.isEmpty { status = .working }
         var lastShown = ContinuousClock.now - .seconds(1)
         do {
             while !Task.isCancelled {
@@ -231,7 +271,7 @@ final class DocumentTranslation: OpenTranslation {
             }
             guard !Task.isCancelled else { return }
             show()
-            status = .translated
+            if failed.isEmpty { status = .translated }
         } catch NeedsDownload.languages {
             show()
             status = .needsDownload(language)
@@ -249,11 +289,11 @@ final class DocumentTranslation: OpenTranslation {
     private func translate(_ segments: [TranslationSegment], from language: Locale.Language) async throws {
         let translator = gatekeeper.translator
         var missing: [TranslationSegment] = []
-        for segment in segments where known[segment.runs] == nil {
-            if let saved = try? store.savedTranslation(forKey: key(for: segment.runs, from: language, engine: translator.engine)),
+        for segment in segments where known[Words(segment)] == nil {
+            if let saved = try? store.savedTranslation(forKey: key(for: segment, from: language, engine: translator.engine)),
                let runs = Self.runs(from: saved, isPlain: segment.runs.isPlain) {
-                known[segment.runs] = runs
-            } else if !missing.contains(where: { $0.runs == segment.runs }) {
+                known[Words(segment)] = runs
+            } else if !missing.contains(where: { Words($0) == Words(segment) }) {
                 missing.append(segment)
             }
         }
@@ -263,32 +303,43 @@ final class DocumentTranslation: OpenTranslation {
         case .needsDownload: throw NeedsDownload.languages
         case .unsupported: throw NeedsDownload.unsupported
         }
-        var new: [(source: [TranslationRun], result: [TranslationRun])] = []
-        let plain = missing.filter(\.runs.isPlain)
-        if !plain.isEmpty {
-            let texts = try await gatekeeper.translate(plain.map(\.runs.text), from: language, to: target)
-            new += zip(plain, texts).map { ($0.runs, [TranslationRun($1)]) }
-        }
-        for segment in missing where !segment.runs.isPlain {
-            try Task.checkCancellation()
-            new.append((segment.runs, try await gatekeeper.translate(segment, from: language, to: target)))
-        }
-        try Task.checkCancellation()
         var saved: [String: String] = [:]
-        for (source, result) in new {
-            known[source] = result
-            saved[key(for: source, from: language, engine: translator.engine)] = Self.savedText(of: result, isPlain: source.isPlain)
-        }
         // A translation that could not be kept is only made again next time.
-        try? store.saveTranslations(saved)
+        defer { if !saved.isEmpty { try? store.saveTranslations(saved) } }
+        func finish(_ segment: TranslationSegment, _ result: [TranslationRun]) {
+            known[Words(segment)] = result
+            saved[key(for: segment, from: language, engine: translator.engine)] = Self.savedText(of: result, isPlain: segment.runs.isPlain)
+            failuresInARow = 0
+        }
+        let plain = missing.filter(\.runs.isPlain)
+        if !plain.isEmpty, let texts = try? await gatekeeper.translate(plain.map(\.runs.text), from: language, to: target) {
+            try Task.checkCancellation()
+            for (segment, text) in zip(plain, texts) { finish(segment, [TranslationRun(text)]) }
+        }
+        // One at a time, so a passage that fails doesn't stop the others.
+        for segment in missing where known[Words(segment)] == nil {
+            try Task.checkCancellation()
+            do {
+                let result = try await gatekeeper.translate(segment, from: language, to: target)
+                try Task.checkCancellation()
+                finish(segment, result)
+            } catch {
+                if Task.isCancelled || error as? AIServiceError == .aiDisabledByUser { throw error }
+                failed.insert(Words(segment))
+                failuresInARow += 1
+                status = .failed(error.localizedDescription)
+                if failuresInARow >= Self.failureLimit { throw error }
+            }
+        }
     }
 
     // MARK: - Saved translations
 
     /// Plain passages share their saved translations with PDFs.
-    private func key(for runs: [TranslationRun], from language: Locale.Language, engine: String) -> String {
-        WorkspaceStore.translationKey(
-            for: Self.savedText(of: runs, isPlain: runs.isPlain) ?? runs.text, style: .body,
+    private func key(for segment: TranslationSegment, from language: Locale.Language, engine: String) -> String {
+        let runs = segment.runs, links = segment.links.sorted().map { " link \($0)" }.joined()
+        return WorkspaceStore.translationKey(
+            for: (Self.savedText(of: runs, isPlain: runs.isPlain) ?? runs.text) + links, style: .body,
             from: language.maximalIdentifier, to: target.maximalIdentifier, engine: runs.isPlain ? engine : engine + ".formatted"
         )
     }
@@ -319,7 +370,7 @@ final class DocumentTranslation: OpenTranslation {
         var added: [Int: Int] = [:]
         richText.beginEditing()
         for index in segments.indices.reversed() where !isShown[index] {
-            guard let runs = known[segments[index].runs] else { continue }
+            guard let runs = known[Words(segments[index])] else { continue }
             let range = places[index].shown
             let length: Int
             switch passages {
@@ -372,7 +423,7 @@ final class DocumentTranslation: OpenTranslation {
 
     struct SaveError: Error {}
 
-    /// Translates the rest first, then hands over the whole document once.
+    /// Translates the rest first, then hands over the whole document once. Passages that fail stay as they were.
     func save(then finish: @escaping @MainActor (Result<Content, SaveError>) -> Void) {
         guard canSave, saveTask == nil else { return }
         isSaving = true
@@ -381,18 +432,23 @@ final class DocumentTranslation: OpenTranslation {
             // An edit starts the work over with another task.
             while !Task.isCancelled, let task = self?.task { await task.value }
             // The task may have looked for work just before saving began.
-            if !Task.isCancelled, let self, status == .translated, !nextPassages().isEmpty {
-                retry()
+            if !Task.isCancelled, let self, canGoOn, !nextPassages().isEmpty {
+                start()
                 while !Task.isCancelled, let task = self.task { await task.value }
             }
             guard !Task.isCancelled, let self else { return }
+            let isDone = switch status {
+            case .translated, .original: true
+            case .failed: canGoOn && translatedCount > 0 && nextPassages().isEmpty
+            default: false
+            }
             saveTask = nil
             isSaving = false
-            switch (status, passages) {
-            case (.translated, .markdown), (.original, .markdown): finish(.success(.markdown(text)))
-            case (.translated, .text), (.original, .text): finish(.success(.text(text)))
-            case (.translated, .rich), (.original, .rich): finish(.success(.rich(NSAttributedString(attributedString: richText))))
-            default: finish(.failure(SaveError()))
+            guard isDone, let passages else { return finish(.failure(SaveError())) }
+            switch passages {
+            case .markdown: finish(.success(.markdown(MarkdownTranslation.relinkingHeadings(in: text, from: content?.string ?? text))))
+            case .text: finish(.success(.text(text)))
+            case .rich: finish(.success(.rich(NSAttributedString(attributedString: richText))))
             }
         }
     }

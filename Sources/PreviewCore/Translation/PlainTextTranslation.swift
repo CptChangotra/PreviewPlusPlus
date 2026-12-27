@@ -55,16 +55,18 @@ public struct PlainTextTranslation: Sendable {
         self.segments = segments
     }
 
-    /// Addresses would come back changed.
-    private static func runs(of text: String) -> [TranslationRun] {
+    private static func runs(of content: String) -> [TranslationRun] {
+        let text = content as NSString
         var runs: [TranslationRun] = []
-        var start = text.startIndex
-        for match in text.matches(of: /(?:https?:\/\/|www\.)[^\s<>"]*[^\s<>".,;:!?)\]'’”]|[\w.+\-]+@[\w\-]+\.[\w.\-]*\w/) {
-            if start < match.range.lowerBound { runs.append(TranslationRun(String(text[start..<match.range.lowerBound]))) }
-            runs.append(TranslationRun(String(match.output), isKept: true))
-            start = match.range.upperBound
+        var start = 0
+        for address in TranslationAddress.ranges(in: content, NSRange(location: 0, length: text.length)) {
+            if start < address.location {
+                runs.append(TranslationRun(text.substring(with: NSRange(location: start, length: address.location - start))))
+            }
+            runs.append(TranslationRun(text.substring(with: address), isKept: true))
+            start = address.upperBound
         }
-        if start < text.endIndex { runs.append(TranslationRun(String(text[start...]))) }
+        if start < text.length { runs.append(TranslationRun(text.substring(from: start))) }
         return runs
     }
 
@@ -88,6 +90,19 @@ public struct PlainTextTranslation: Sendable {
         }
         columns.append(NSRange(location: start, length: content.upperBound - start))
         return columns
+    }
+}
+
+/// Web and email addresses, which a translator would change. Chinese, Japanese, and Korean text can go on right after
+/// one, without a space.
+public enum TranslationAddress {
+    private static let wide = #"\x{2E80}-\x{9FFF}\x{AC00}-\x{D7A3}\x{F900}-\x{FAFF}\x{FF00}-\x{FF60}\x{20000}-\x{3FFFF}"#
+    public static let pattern = #"(?:https?://|(?<![A-Za-z0-9])www\.)[^\s<>"\#(wide)]*[^\s<>".,;:!?)\]'’”*_~\#(wide)]"#
+        + #"|[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+\.[A-Za-z0-9.-]*[A-Za-z0-9]"#
+    private static let expression = try! NSRegularExpression(pattern: pattern)
+
+    static func ranges(in text: String, _ range: NSRange) -> [NSRange] {
+        expression.matches(in: text, range: range).map(\.range)
     }
 }
 

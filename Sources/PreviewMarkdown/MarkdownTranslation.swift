@@ -29,6 +29,34 @@ public struct MarkdownTranslation: Sendable {
         details = reader.details
     }
 
+    // MARK: - Links to headings
+
+    private static let headingLink = try! NSRegularExpression(
+        pattern: #"(?:\]\([ \t]*<?|^[ \t>]*\[(?!\^)[^\]\n]+\]:[ \t]*<?|href=["'])#([^)\s"'>]+)|\[\[#([^\]|\n]+)"#,
+        options: .anchorsMatchLines
+    )
+
+    /// Points links such as `[Rope](#rope)` at the translated headings, for a copy that is read without its original.
+    public static func relinkingHeadings(in translated: String, from original: String) -> String {
+        let old = WorkspaceLinkParser.parse(markdown: original, outlineOnly: true).headings
+        let outline = WorkspaceLinkParser.parse(markdown: translated, outlineOnly: true)
+        guard !old.isEmpty, old.count == outline.headings.count else { return translated }
+        let headings = Dictionary(zip(old.map(\.slug), outline.headings)) { first, _ in first }
+        let code = MarkdownSyntaxHighlighter().tokenize(translated, codeBlocks: outline.codeBlockRanges)
+            .filter { $0.kind == .inlineCode || $0.kind == .fencedCodeBlock }.map(\.range)
+        let text = translated as NSString, result = NSMutableString(string: translated)
+        for match in headingLink.matches(in: translated, range: NSRange(location: 0, length: text.length)).reversed() {
+            let isWikilink = match.range(at: 1).location == NSNotFound
+            let range = match.range(at: isWikilink ? 2 : 1), name = text.substring(with: range)
+            guard !code.contains(where: { NSLocationInRange(range.location, $0) }),
+                  let heading = headings[WorkspaceLinkParser.headingSlug(name.removingPercentEncoding ?? name)] else { continue }
+            let new = isWikilink ? heading.title : heading.slug
+            guard !new.contains(isWikilink ? /[\[\]|]/ : /[^\p{L}\p{M}\p{N}_\-]/) else { continue }
+            result.replaceCharacters(in: range, with: new)
+        }
+        return result as String
+    }
+
     // MARK: - Writing
 
     public func replacement(for index: Int, runs: [TranslationRun]) -> String {
@@ -68,7 +96,8 @@ public struct MarkdownTranslation: Sendable {
         let plain = characters.map { $0.isKept ? Character("\u{FFFC}") : $0.text.first ?? " " }
         func at(_ index: Int) -> Character? { plain.indices.contains(index) ? plain[index] : nil }
         let text = String(plain)
-        let dollars = plain.count { $0 == "$" }
+        // A lone one is only a price, unless a formula beside it has more of them.
+        let dollars = characters.reduce(0) { $0 + $1.text.count { $0 == "$" } }
         let hasLinks = hasReferences || text.contains("](") || text.contains("][") || text.contains("[[") || text.contains("[^")
         for index in plain.indices where !characters[index].isKept {
             let before = at(index - 1), after = at(index + 1)
@@ -194,7 +223,7 @@ public struct MarkdownTranslation: Sendable {
         /// A closing `##`, a line break written as a backslash, or the name of a block, at the end of a line.
         private static let ending = pattern(#"(?:[ \t]+#+|\\|[ \t]+\^[A-Za-z0-9-]+)[ \t]*$"#)
         private static let kept = pattern(
-            #"\[!\[[^\]\n]*\]\([^)\n]*\)\]\([^)\n]*\)|<(?:[A-Za-z][A-Za-z0-9+.-]*:[^<>\s]*|[^<>\s@]+@[^<>\s]+)>|https?://[^\s<>"]*[^\s<>".,;:!?)\]'*_~]|&(?:#\d+|#[xX][0-9a-fA-F]+|[A-Za-z][A-Za-z0-9]*);"#
+            #"\[!\[[^\]\n]*\]\([^)\n]*\)\]\([^)\n]*\)|<(?:[A-Za-z][A-Za-z0-9+.-]*:[^<>\s]*|[^<>\s@]+@[^<>\s]+)>|\#(TranslationAddress.pattern)|&(?:#\d+|#[xX][0-9a-fA-F]+|[A-Za-z][A-Za-z0-9]*);"#
         )
         private static let reference = pattern(#"(?<![!\]\\])\[(?!\^)([^\[\]\n]+)\](?:\[([^\[\]\n]*)\])?(?![(:\[])"#)
         private static let bar = pattern(#"(?<!\\)(?:\\\\)*\|"#)
@@ -243,7 +272,9 @@ public struct MarkdownTranslation: Sendable {
                 references.insert(text.substring(with: match.range(at: 1)).lowercased())
             }
 
-            for token in MarkdownSyntaxHighlighter().tokenize(source) {
+            // The editor's own scan takes the second paragraph of a list item for code, and misses code in a quote.
+            let code = WorkspaceLinkParser.parse(markdown: source, outlineOnly: true).codeBlockRanges
+            for token in MarkdownSyntaxHighlighter().tokenize(source, codeBlocks: code) {
                 let range = token.range
                 switch token.kind {
                 case .fencedCodeBlock:

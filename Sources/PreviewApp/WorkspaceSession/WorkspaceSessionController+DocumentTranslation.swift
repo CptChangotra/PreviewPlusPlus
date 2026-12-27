@@ -56,10 +56,11 @@ extension WorkspaceSessionController {
         return markdownControllers[original.id]?.textView.flatMap { $0.window == nil ? nil : $0 }
     }
 
+    /// `nil` when the document is not shown as text.
     func characterAtTop(ofTab tabID: UUID) -> Int? {
         guard let view = markdownControllers[tabID]?.textView, let scroll = view.enclosingScrollView,
-              let layout = view.layoutManager, let container = view.textContainer, layout.numberOfGlyphs > 0,
-              scroll.contentView.bounds.minY > scroll.topOrigin.y + 1 else { return nil }
+              let layout = view.layoutManager, let container = view.textContainer, layout.numberOfGlyphs > 0 else { return nil }
+        guard scroll.contentView.bounds.minY > scroll.topOrigin.y + 1 else { return 0 }
         let y = scroll.contentView.bounds.minY + scroll.contentInsets.top - view.textContainerOrigin.y
         return layout.characterIndexForGlyph(at: layout.glyphIndex(for: CGPoint(x: 0, y: max(0, y)), in: container))
     }
@@ -176,14 +177,15 @@ extension WorkspaceSessionController {
                 return showStatus("Not saved. Part of the document could not be translated.", duration: 6)
             }
             do {
-                var note = ""
+                let failed = translation.failedCount
+                var note = failed == 0 ? "" : " \(failed) \(failed == 1 ? "passage is" : "passages are") still in the original language."
                 switch content {
                 case .markdown(let text), .text(let text):
                     try Data(text.utf8).write(to: destination, options: .atomic)
                 case .rich(let text):
                     let source = try rich ?? RTFDocument(contentsOf: original)
                     try source.copy(with: text).write(to: destination, options: .atomic)
-                    if source.isMissingObjects { note = " The original's pictures are not in it." }
+                    if source.isMissingObjects { note += " The original's pictures are not in it." }
                 }
                 refreshFileTree()
                 showStatus("Saved \(destination.lastPathComponent).\(note)", duration: note.isEmpty ? 2.5 : 6)

@@ -266,6 +266,18 @@ final class DocumentTranslationViewTests: XCTestCase {
             XCTAssertTrue(shown.string.contains("★"), name)
             try await Task.sleep(for: .milliseconds(300))
             XCTAssertEqual(try XCTUnwrap(session.tabs.first { $0.id == tab.id }).pdfPageIndex, translation.reading.passage, name)
+
+            // Back at the start of the original, the open translation goes there too.
+            session.selectTab(original.id)
+            try await wait("\(name) never came back") { session.markdownControllers[original.id]?.textView?.window != nil }
+            try await settle()
+            let again = try XCTUnwrap(session.markdownControllers[original.id]?.textView?.enclosingScrollView)
+            again.scrollDown(by: -100_000)
+            try await settle()
+            session.translateActiveDocument()
+            try await wait("\(name) never went to the start") { translation.scrollTarget == nil && translation.settledRevision == translation.revision }
+            try await settle()
+            XCTAssertEqual(translation.reading.passage, 0, name)
         }
     }
 

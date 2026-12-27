@@ -7,6 +7,7 @@ private struct ListTranslator: TextTranslator {
     let engine = "list"
     var answers: [String: String] = [:]
     var formatted: [TranslationRun]?
+    var failsFormatted = false
 
     func languages() async -> [Locale.Language] { [] }
     func readiness(from source: Locale.Language, to target: Locale.Language) async -> TranslationReadiness { .ready }
@@ -14,7 +15,8 @@ private struct ListTranslator: TextTranslator {
         texts.map { answers[$0] ?? $0.uppercased() }
     }
     func translate(_ passage: [TranslationRun], from source: Locale.Language, to target: Locale.Language) async throws -> [TranslationRun]? {
-        formatted
+        if failsFormatted { throw CocoaError(.featureUnsupported) }
+        return formatted
     }
 }
 
@@ -61,5 +63,12 @@ final class FormattedTranslationTests: XCTestCase {
             XCTAssertEqual(result.text, "RUN swift build AND READ la guía.")
             XCTAssertEqual(result.first { $0.style == 0 }?.text, "la guía")
         }
+    }
+
+    func testASentenceIsStillTranslatedWhenTheFormattedModelFails() async throws {
+        let result = try await translate(ListTranslator(answers: [
+            runs.text: "Ejecuta swift build y lee la guía.", "the guide": "la guía"
+        ], failsFormatted: true))
+        XCTAssertEqual(result.text, "Ejecuta swift build y lee la guía.")
     }
 }

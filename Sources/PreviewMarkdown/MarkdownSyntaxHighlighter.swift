@@ -278,11 +278,12 @@ public final class MarkdownSyntaxHighlighter: @unchecked Sendable {
     }
 
     /// Pure-Swift tokenization for both `NSTextStorage` styling and unit tests.
-    public func tokenize(_ text: String) -> [MarkdownToken] {
+    public func tokenize(_ text: String) -> [MarkdownToken] { tokenize(text, codeBlocks: scanCodeBlockRanges(in: text)) }
+
+    func tokenize(_ text: String, codeBlocks codeBlockRanges: [NSRange]) -> [MarkdownToken] {
         let fullRange = NSRange(location: 0, length: (text as NSString).length)
         guard fullRange.length > 0 else { return [] }
 
-        let codeBlockRanges = scanCodeBlockRanges(in: text)
         var tokens = codeBlockRanges.map { MarkdownToken(kind: .fencedCodeBlock, range: $0) }
 
         var inlineCodeRanges: [NSRange] = []
