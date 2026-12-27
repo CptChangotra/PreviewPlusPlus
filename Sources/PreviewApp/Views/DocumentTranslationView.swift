@@ -29,6 +29,7 @@ struct DocumentTranslationView: View {
         .downloadsLanguages(download) { translation.retry() }
         .onChange(of: translation.revision, initial: true) { session.settleTranslation(tab.id) }
         .onChange(of: session.isBesideOriginal(tab)) { session.settleTranslation(tab.id) }
+        .onChange(of: isOriginalInEditMode) { session.settleTranslation(tab.id) }
         .onChange(of: translation.isLinked) { _, isLinked in if isLinked { session.settleTranslation(tab.id) } }
         .onChange(of: translation.scrollTarget) { _, target in if target != nil { session.settleTranslation(tab.id) } }
         // Keys, links, and Find move a text too, without a notification of their own.
@@ -37,6 +38,9 @@ struct DocumentTranslationView: View {
             session.textDidMove(clip, besideTranslation: tab.id)
         }
     }
+
+    /// Blank lines are taller there. The translation has the same ones, so that both sides stay level.
+    private var isOriginalInEditMode: Bool { session.markdownViewMode(for: session.originalStandIn(for: tab).id) == .edit }
 
     @ViewBuilder
     private var document: some View {
@@ -53,6 +57,7 @@ struct DocumentTranslationView: View {
                 allowedImageRoots: session.allowedMarkdownImageRoots(for: original),
                 workspaceFileNames: session.workspaceFileNames,
                 viewMode: .constant(.readOnly),
+                keepsBlankLines: isOriginalInEditMode,
                 controller: translation.controller,
                 isInsideWorkspace: session.isTabInsideWorkspace(original),
                 livePreviewImages: settings.livePreviewImagesInEditMode,

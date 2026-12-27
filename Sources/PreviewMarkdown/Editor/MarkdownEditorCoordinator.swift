@@ -273,7 +273,9 @@ extension MarkdownEditorView {
                 lastStyle = parent.style
             }
             applyLiveImageSpacingAndCards(in: view)
-            if !view.isEditable, parent.highlightMode == .livePreview, storage.length <= 200_000 { compactBlankLines(in: storage) }
+            if !view.isEditable, !parent.keepsBlankLines, parent.highlightMode == .livePreview, storage.length <= 200_000 {
+                compactBlankLines(in: storage)
+            }
             storage.endEditing()
             // Never let newly typed text inherit a collapsed 1 pt / clear delimiter style.
             let typingFont = view.typingAttributes[.font] as? NSFont

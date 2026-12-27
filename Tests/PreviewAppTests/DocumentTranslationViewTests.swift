@@ -9,7 +9,7 @@ import XCTest
 /// Makes every text longer, as most translations are.
 private struct LongTranslator: TextTranslator {
     let engine = "long"
-    static func ending(_ text: String) -> String { text.count > 60 ? " Y también las rosas del jardín." : "" }
+    static func ending(_ text: String) -> String { text.count > 60 ? " Y también las rosas del jardín, que crecen junto a la puerta y necesitan agua por la tarde." : "" }
     func languages() async -> [Locale.Language] { ["en", "es"].map(Locale.Language.init(identifier:)) }
     func readiness(from source: Locale.Language, to target: Locale.Language) async -> TranslationReadiness { .ready }
     func translate(_ texts: [String], from source: Locale.Language, to target: Locale.Language) async throws -> [String] {
@@ -209,6 +209,27 @@ final class DocumentTranslationViewTests: XCTestCase {
         pair.translation.isLinked = true
         try await settle()
         XCTAssertEqual(gap(pair), 0, accuracy: 2)
+    }
+
+    func testANoteAndItsTranslationHaveTheSameBlankLinesInEitherMode() async throws {
+        let pair = try await showSideBySide("Garden.md", note(sections: 40))
+        // From the last line of one passage to the next heading there is nothing but a blank line.
+        func room(_ text: PassageText) throws -> CGFloat {
+            let string = text.view.string as NSString, layout = try XCTUnwrap(text.view.layoutManager)
+            let blank = string.range(of: "\n\n", range: NSRange(location: string.length / 2, length: string.length / 2)).location + 1
+            return layout.lineFragmentRect(forGlyphAt: layout.glyphIndexForCharacter(at: blank), effectiveRange: nil).height
+        }
+        var rooms: [CGFloat] = []
+        for mode in [MarkdownViewMode.edit, .readOnly, .edit] {
+            session.setMarkdownViewMode(mode, for: pair.originalTab.id)
+            try await settle()
+            pair.original.scroll(to: pair.original.limits.upperBound / 2)
+            try await settle()
+            rooms.append(try room(pair.original))
+            XCTAssertEqual(try room(pair.shown), rooms.last!, accuracy: 0.5, "\(mode)")
+            XCTAssertEqual(gap(pair), 0, accuracy: 2, "\(mode)")
+        }
+        XCTAssertGreaterThan(rooms[0], rooms[1] + 5, "the modes were meant to differ")
     }
 
     func testTypingInTheOriginalKeepsItStillAndUpdatesTheTranslation() async throws {

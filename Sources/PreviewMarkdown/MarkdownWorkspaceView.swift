@@ -46,6 +46,7 @@ public struct MarkdownWorkspaceView: View {
     @AppStorage("markdown.spelling") private var spelling = false
     @AppStorage(MarkdownLineNumbers.key) private var lineNumbers = MarkdownLineNumbers.off
     @AppStorage("markdown.vim") private var vim = false
+    private let keepsBlankLines: Bool
     private let backlinks: Int?
     private let onRename: ((String) -> String?)?
 
@@ -58,6 +59,7 @@ public struct MarkdownWorkspaceView: View {
         allowedImageRoots: [URL]? = nil,
         workspaceFileNames: [String] = [],
         viewMode: Binding<MarkdownViewMode>,
+        keepsBlankLines: Bool = false,
         controller: MarkdownEditorController,
         armedFormat: Binding<MarkdownArmedFormat?> = .constant(nil),
         isInsideWorkspace: Bool = true,
@@ -81,6 +83,7 @@ public struct MarkdownWorkspaceView: View {
         backlinks: Int? = nil,
         onRename: ((String) -> String?)? = nil
     ) {
+        self.keepsBlankLines = keepsBlankLines
         self.backlinks = backlinks
         self.onRename = onRename
         self._text = text
@@ -121,6 +124,7 @@ public struct MarkdownWorkspaceView: View {
             inlineTitle: inlineTitle,
             onRename: readOnly ? nil : onRename,
             readOnly: readOnly,
+            keepsBlankLines: keepsBlankLines,
             renderHTML: renderHTML,
             workspaceFileNames: workspaceFileNames,
             controller: controller,
