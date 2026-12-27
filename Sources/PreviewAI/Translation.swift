@@ -87,22 +87,25 @@ public struct AppleTranslator: TextTranslator {
 
 extension AIGatekeeper {
     /// Translates a passage without losing its code, formulas, or links. Bold and the like stay where this Mac
-    /// can tell which words they belong to.
-    public func translate(_ segment: TranslationSegment, from source: Locale.Language, to target: Locale.Language) async throws -> [TranslationRun] {
+    /// can tell which words they belong to. `isFinal` is false when asking again later could keep more of it.
+    public func translate(
+        _ segment: TranslationSegment, from source: Locale.Language, to target: Locale.Language
+    ) async throws -> (runs: [TranslationRun], isFinal: Bool) {
         let passage = segment.runs
         if passage.isPlain {
-            return [TranslationRun(try await translate([passage.text], from: source, to: target)[0])]
+            return ([TranslationRun(try await translate([passage.text], from: source, to: target)[0])], true)
         }
-        var formatted: [TranslationRun]?
+        var formatted: [TranslationRun]?, hasFailed = false
         do {
             formatted = try await translateFormatted(passage, from: source, to: target)
         } catch {
             // The plain translator may still manage a passage that the newer model refuses.
             try Task.checkCancellation()
             if error as? AIServiceError == .aiDisabledByUser { throw error }
+            hasFailed = true
         }
         if let formatted, let result = passage.matched(with: formatted), result.styles == passage.styles {
-            return result
+            return (result, true)
         }
 
         // The sentence as plain text, and then each formatted phrase alone to find it in there.
@@ -110,7 +113,7 @@ extension AIGatekeeper {
         let texts = try await translate([passage.text] + phrases.map(\.text), from: source, to: target)
         if let sentence = passage.matched(with: [TranslationRun(texts[0])]) {
             let result = zip(phrases, texts.dropFirst()).reduce(sentence) { $0.styling($1.1, as: $1.0.style) }
-            if segment.links.isSubset(of: result.styles) { return result }
+            if segment.links.isSubset(of: result.styles) { return (result, !hasFailed || result.styles == passage.styles) }
         }
 
         // Piece by piece reads worse, but keeps everything.
@@ -123,7 +126,7 @@ extension AIGatekeeper {
             let end = original.reversed().prefix(while: \.isWhitespace).reversed()
             result[index].text = start + text.trimmingCharacters(in: .whitespacesAndNewlines) + String(end)
         }
-        return result
+        return (result, !hasFailed)
     }
 }
 

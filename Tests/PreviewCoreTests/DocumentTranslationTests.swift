@@ -72,4 +72,19 @@ final class DocumentTranslationTests: XCTestCase {
         XCTAssertEqual(result?.map(\.text), ["먼저 ", "config", "를 실행하세요"])
         XCTAssertNil(source.matched(with: [TranslationRun("Lee configuration")]))
     }
+
+    func testAddressesKeepLettersOfOtherLanguages() {
+        for (source, kept) in [
+            ("詳しくは https://ja.wikipedia.org/wiki/東京 を参照", ["https://ja.wikipedia.org/wiki/東京"]),
+            ("(https://ja.wikipedia.org/wiki/東京_(曖昧さ回避))を参照", ["https://ja.wikipedia.org/wiki/東京_(曖昧さ回避)"]),
+            ("https://zh.wikipedia.org/wiki/香港，然后继续", ["https://zh.wikipedia.org/wiki/香港"]),
+            ("请访问https://example.com/查看说明", ["https://example.com/"]),
+            ("Write to josé@example.com or info@bücher.de", ["josé@example.com", "info@bücher.de"]),
+            ("Nothing at https:// here", [])
+        ] {
+            let runs = PlainTextTranslation(source).segments[0].runs
+            XCTAssertEqual(runs.filter(\.isKept).map(\.text), kept)
+            XCTAssertEqual(runs.text, source)
+        }
+    }
 }

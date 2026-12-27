@@ -27,10 +27,17 @@ final class FormattedTranslationTests: XCTestCase {
     ]
 
     private func translate(_ translator: ListTranslator) async throws -> [TranslationRun] {
+        try await translateNotingLoss(translator).runs
+    }
+
+    private func translateNotingLoss(
+        _ translator: ListTranslator, _ passage: [TranslationRun]? = nil, links: Set<Int> = [0]
+    ) async throws -> (runs: [TranslationRun], isFinal: Bool) {
         let gatekeeper = AIGatekeeper()
         gatekeeper.setAIEnabled(true)
         gatekeeper.registerTranslator(translator)
-        let segment = TranslationSegment(range: NSRange(location: 0, length: runs.text.utf16.count), runs: runs, links: [0])
+        let runs = passage ?? runs
+        let segment = TranslationSegment(range: NSRange(location: 0, length: runs.text.utf16.count), runs: runs, links: links)
         return try await gatekeeper.translate(segment, from: .init(identifier: "en"), to: .init(identifier: "es"))
     }
 
@@ -70,5 +77,15 @@ final class FormattedTranslationTests: XCTestCase {
             runs.text: "Ejecuta swift build y lee la guía.", "the guide": "la guía"
         ], failsFormatted: true))
         XCTAssertEqual(result.text, "Ejecuta swift build y lee la guía.")
+    }
+
+    func testBoldLostOnlyBecauseTheModelFailedIsNotFinal() async throws {
+        let bold = [TranslationRun("Read "), TranslationRun("this part", style: 0), TranslationRun(" now")]
+        let answers = [bold.text: "Lee eso ahora", "this part": "esta parte"]
+        for (fails, isFinal) in [(true, false), (false, true)] {
+            let result = try await translateNotingLoss(ListTranslator(answers: answers, failsFormatted: fails), bold, links: [])
+            XCTAssertEqual(result.runs.text, "Lee eso ahora")
+            XCTAssertEqual(result.isFinal, isFinal)
+        }
     }
 }

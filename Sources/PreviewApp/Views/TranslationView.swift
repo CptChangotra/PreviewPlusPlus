@@ -75,7 +75,7 @@ struct TranslationView: View {
     @State private var download: TranslationSession.Configuration?
     @State private var places = TranslationPlaces()
     @State private var sheetWidth: CGFloat = 0
-    private static let listSpace = NamedCoordinateSpace.named("translation")
+    private nonisolated static var listSpace: NamedCoordinateSpace { .named("translation") }
     /// Tells pages from paragraphs, which are numbered too.
     private struct SheetID: Hashable { let page: Int }
 

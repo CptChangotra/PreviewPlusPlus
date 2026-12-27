@@ -31,8 +31,15 @@ public struct MarkdownTranslation: Sendable {
 
     // MARK: - Links to headings
 
+    /// The first group is a note link. A bar in a table has a backslash before it, and `^` starts the name of a block.
     private static let headingLink = try! NSRegularExpression(
-        pattern: #"(?:\]\([ \t]*<?|^[ \t>]*\[(?!\^)[^\]\n]+\]:[ \t]*<?|href=["'])#([^)\s"'>]+)|\[\[#([^\]|\n]+)"#,
+        pattern: [
+            #"\[\[#(?!\^)([^\]|\n]+?)(?=\\?\||\]\])"#,
+            #"(?:\]\(|^[ \t>]*\[(?!\^)[^\]\n]+\]:)[ \t]*<#([^<>\n]+)>"#,
+            #"\]\([ \t]*#((?:[^()\s]|\([^()\s]*\))+)(?=[ \t)])"#,
+            #"^[ \t>]*\[(?!\^)[^\]\n]+\]:[ \t]*#(\S+)"#,
+            ##"href="#([^"\n]+)""##, ##"href='#([^'\n]+)'"##
+        ].joined(separator: "|"),
         options: .anchorsMatchLines
     )
 
@@ -46,11 +53,14 @@ public struct MarkdownTranslation: Sendable {
             .filter { $0.kind == .inlineCode || $0.kind == .fencedCodeBlock }.map(\.range)
         let text = translated as NSString, result = NSMutableString(string: translated)
         for match in headingLink.matches(in: translated, range: NSRange(location: 0, length: text.length)).reversed() {
-            let isWikilink = match.range(at: 1).location == NSNotFound
-            let range = match.range(at: isWikilink ? 2 : 1), name = text.substring(with: range)
+            let isWikilink = match.range(at: 1).location != NSNotFound
+            guard let range = (1..<match.numberOfRanges).map(match.range(at:)).first(where: { $0.location != NSNotFound }) else { continue }
+            let name = text.substring(with: range)
             guard !code.contains(where: { NSLocationInRange(range.location, $0) }),
                   let heading = headings[WorkspaceLinkParser.headingSlug(name.removingPercentEncoding ?? name)] else { continue }
-            let new = isWikilink ? heading.title : heading.slug
+            // A title that two headings share leads to the first of them.
+            let isOnlyTitle = WorkspaceLinkParser.headingSlug(heading.title) == heading.slug
+            let new = isWikilink && isOnlyTitle ? heading.title : heading.slug
             guard !new.contains(isWikilink ? /[\[\]|]/ : /[^\p{L}\p{M}\p{N}_\-]/) else { continue }
             result.replaceCharacters(in: range, with: new)
         }
@@ -426,7 +436,12 @@ public struct MarkdownTranslation: Sendable {
                 let shared = NSIntersectionRange(range, other)
                 return shared.length == 0 ? 0..<0 : shared.location - range.location..<shared.upperBound - range.location
             }
-            let found = overlapping(range).filter { NSIntersectionRange($0.range, range).length > 0 }
+            var found = overlapping(range).filter { NSIntersectionRange($0.range, range).length > 0 }
+            if isTableCell {
+                // Nothing runs on past a cell's bar, not even an address without a space after it.
+                found.removeAll { $0.range.location < range.location }
+                found += Self.kept.matches(in: source, range: range).map { Inline(range: $0.range) }
+            }
             for (number, item) in found.enumerated() where item.wrapper == nil && !item.isEscape {
                 for index in local(item.range) where keeper[index] == nil { keeper[index] = number }
             }

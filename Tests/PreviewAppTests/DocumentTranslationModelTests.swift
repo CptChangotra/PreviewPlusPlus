@@ -8,16 +8,19 @@ import XCTest
 /// Marks each text with a star, and remembers what it was asked for.
 private final class StarTranslator: TextTranslator {
     let engine = "star"
-    private let state = Mutex<(asked: [String], readiness: TranslationReadiness, fails: Bool)>(([], .ready, false))
+    private let state = Mutex<(asked: [String], readiness: TranslationReadiness, fails: Bool, refuses: Bool, delay: Duration)>(([], .ready, false, true, .zero))
     var asked: [String] { state.withLock { $0.asked } }
     func set(_ readiness: TranslationReadiness = .ready, fails: Bool = false) {
         state.withLock { $0.readiness = readiness; $0.fails = fails }
     }
+    /// Whether some passages fail, and how long each request takes.
+    func set(refuses: Bool, delay: Duration = .zero) { state.withLock { $0.refuses = refuses; $0.delay = delay } }
     func languages() async -> [Locale.Language] { [] }
     func readiness(from source: Locale.Language, to target: Locale.Language) async -> TranslationReadiness { state.withLock { $0.readiness } }
     func translate(_ texts: [String], from source: Locale.Language, to target: Locale.Language) async throws -> [String] {
+        try await Task.sleep(for: state.withLock { $0.delay })
         try state.withLock { state in
-            if state.fails || texts.contains(where: { $0.contains("refuse") }) { throw CocoaError(.featureUnsupported) }
+            if state.fails || state.refuses && texts.contains(where: { $0.contains("refuse") }) { throw CocoaError(.featureUnsupported) }
             state.asked += texts
         }
         return texts.map { "★" + $0 }
@@ -203,5 +206,20 @@ final class DocumentTranslationModelTests: XCTestCase {
         translation.save { result = $0 }
         for _ in 0..<500 where result == nil { try await Task.sleep(for: .milliseconds(10)) }
         XCTAssertEqual(try result?.get(), .markdown("# ★The garden\n\n★\(sentence(1))\n\n[[#★The garden]]\n"))
+    }
+
+    func testTryAgainWorksWhileTheRestIsStillBeingTranslated() async throws {
+        let translation = model()
+        translator.set(refuses: true, delay: .milliseconds(40))
+        let texts = (1...30).map { $0 == 1 ? "Note 1 will refuse to be translated." : sentence($0) }
+        translation.update(path: "/a.txt", content: .text(texts.joined(separator: "\n\n")), target: spanish)
+        for _ in 0..<500 where translation.failedCount == 0 { try await Task.sleep(for: .milliseconds(2)) }
+        XCTAssertTrue(translation.isWorking)
+        translator.set(refuses: false, delay: .milliseconds(40))
+        translation.retry()
+        XCTAssertEqual(translation.status, .working)
+        try await finish(translation)
+        XCTAssertEqual(translation.status, .translated)
+        XCTAssertTrue(translation.text.hasPrefix("★Note 1"))
     }
 }

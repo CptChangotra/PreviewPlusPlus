@@ -191,8 +191,9 @@ final class DocumentTranslation: OpenTranslation {
 
     /// Tries again after a failure or a download.
     func retry() {
-        guard task == nil else { return }
         forgetFailures()
+        // Work that is still going on gets to them as well.
+        if task != nil, case .failed = status { status = .working }
         start()
     }
 
@@ -306,10 +307,11 @@ final class DocumentTranslation: OpenTranslation {
         var saved: [String: String] = [:]
         // A translation that could not be kept is only made again next time.
         defer { if !saved.isEmpty { try? store.saveTranslations(saved) } }
-        func finish(_ segment: TranslationSegment, _ result: [TranslationRun]) {
+        func finish(_ segment: TranslationSegment, _ result: [TranslationRun], isFinal: Bool = true) {
             known[Words(segment)] = result
-            saved[key(for: segment, from: language, engine: translator.engine)] = Self.savedText(of: result, isPlain: segment.runs.isPlain)
             failuresInARow = 0
+            guard isFinal else { return }
+            saved[key(for: segment, from: language, engine: translator.engine)] = Self.savedText(of: result, isPlain: segment.runs.isPlain)
         }
         let plain = missing.filter(\.runs.isPlain)
         if !plain.isEmpty, let texts = try? await gatekeeper.translate(plain.map(\.runs.text), from: language, to: target) {
@@ -322,7 +324,7 @@ final class DocumentTranslation: OpenTranslation {
             do {
                 let result = try await gatekeeper.translate(segment, from: language, to: target)
                 try Task.checkCancellation()
-                finish(segment, result)
+                finish(segment, result.runs, isFinal: result.isFinal)
             } catch {
                 if Task.isCancelled || error as? AIServiceError == .aiDisabledByUser { throw error }
                 failed.insert(Words(segment))

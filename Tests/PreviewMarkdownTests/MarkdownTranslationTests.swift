@@ -190,4 +190,44 @@ final class MarkdownTranslationTests: XCTestCase {
         [ref]: #útiles
         """)
     }
+
+    func testAnAddressKeepsItsItalicsAndEndsWithItsCell() {
+        XCTAssertEqual(rewrite("Write to _keeper@example.com_ or __keeper@example.com__"), "Write to *keeper@example.com* or **keeper@example.com**")
+        XCTAssertEqual(
+            rewrite("|Site|Name|Other|\n|-|-|-|\n|www.example.com|Tools|www.example.org|\n") { $0.uppercased() },
+            "|SITE|NAME|OTHER|\n|-|-|-|\n|www.example.com|TOOLS|www.example.org|\n"
+        )
+    }
+
+    func testLinksToHeadingsAreReplacedWholeOrNotAtAll() {
+        let original = """
+        ## Tools
+        ## Tools and tips
+        ## Summary
+        ## Utilities
+        ## Don't (ever)
+
+        [tips](<#Tools and tips>) [never](#Don't%20(ever)) [[#^summary]] [[#Utilities]] [[#Tools|x]] [no](#tools-and)
+
+        | A | B |
+        | - | - |
+        | [[#Tools\\|see tools]] | x |
+        """
+        let headings = ["## Tools and tips": "## Útiles y consejos", "## Tools": "## Útiles", "## Summary": "## Resumen",
+                        "## Utilities": "## Útiles", "## Don't (ever)": "## Nunca"]
+        let translated = original.components(separatedBy: "\n").map { headings[$0] ?? $0 }.joined(separator: "\n")
+        XCTAssertEqual(MarkdownTranslation.relinkingHeadings(in: translated, from: original), """
+        ## Útiles
+        ## Útiles y consejos
+        ## Resumen
+        ## Útiles
+        ## Nunca
+
+        [tips](<#útiles-y-consejos>) [never](#nunca) [[#^summary]] [[#útiles-1]] [[#Útiles|x]] [no](#tools-and)
+
+        | A | B |
+        | - | - |
+        | [[#Útiles\\|see tools]] | x |
+        """)
+    }
 }

@@ -94,11 +94,18 @@ public struct PlainTextTranslation: Sendable {
 }
 
 /// Web and email addresses, which a translator would change. Chinese, Japanese, and Korean text can go on right after
-/// one, without a space.
+/// one, without a space. Such letters only count as part of an address where a name in it starts, as in `/wiki/東京`,
+/// and only when no such letter stands right before the address.
 public enum TranslationAddress {
     private static let wide = #"\x{2E80}-\x{9FFF}\x{AC00}-\x{D7A3}\x{F900}-\x{FAFF}\x{FF00}-\x{FF60}\x{20000}-\x{3FFFF}"#
-    public static let pattern = #"(?:https?://|(?<![A-Za-z0-9])www\.)[^\s<>"\#(wide)]*[^\s<>".,;:!?)\]'’”*_~\#(wide)]"#
-        + #"|[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+\.[A-Za-z0-9.-]*[A-Za-z0-9]"#
+    private static let wideLetters = #"\p{Han}\p{Hiragana}\p{Katakana}\p{Hangul}\x{30FC}"#
+    private static let letters = #"\p{Latin}\p{Greek}\p{Cyrillic}\x{0300}-\x{036F}0-9"#
+    private static let start = #"(?:https?://|(?<![A-Za-z0-9])www\.)"#
+    private static let end = #"(?<![.,;:!?)\]'’”*_~])(?<!://)"#
+    private static let wideName = #"[\#(wideLetters)](?:[[^\s<>"()\#(wide)]\#(wideLetters)]|\([[^\s<>"()\#(wide)]\#(wideLetters)]*\))*"#
+    public static let pattern = #"(?<![\#(wideLetters)])\#(start)[^\s<>"\#(wide)]*(?<=[/=#])\#(wideName)(?<![.,;:!?\]'’”*_~])"#
+        + #"|\#(start)[^\s<>"\#(wide)]*\#(end)"#
+        + #"|[\#(letters)][\#(letters)._%+-]*@[\#(letters)-]+\.[\#(letters).-]*[\#(letters)]"#
     private static let expression = try! NSRegularExpression(pattern: pattern)
 
     static func ranges(in text: String, _ range: NSRange) -> [NSRange] {
