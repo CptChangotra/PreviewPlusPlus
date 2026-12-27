@@ -2,6 +2,56 @@
 
 All notable changes to **Preview++** are documented in this file.
 
+## [2.2.0] - 27-12-2026 (Build 1)
+
+### Now on Windows and Linux too
+- **A Rust version of Preview++**: [Get it here](https://github.com/M-Akram-H/PreviewPlusPlus-Rust). — thanks to [Akram](https://github.com/M-Akram-H)
+
+### Your shortcuts have moved
+`⌘⌥←` / `⌘⌥→` now switch tabs. Changing the PDF view, and switching Edit / Read Only, is now `⌘⌥↑` / `⌘⌥↓`. Book chapters are still on `⌘↑` / `⌘↓`. — by [Vaasu Changotra](https://github.com/CptChangotra) [3e221fc](https://github.com/CptChangotra/PreviewPlusPlus/commit/3e221fc)
+
+### Read a PDF in another language
+- **Translate PDF**: The translation opens in its own tab, made on your Mac with Apple's translator. Drag it beside the original and the two scroll together. Turn AI features on first, in **Settings → AI**. — thanks to [Eugene Moy](https://github.com/wushugene) [#29](https://github.com/CptChangotra/PreviewPlusPlus/pull/29)
+- **Coming in 2.2.1**: Translation for Markdown, EPUB and other formats.
+
+### Books, notes and folders stay connected
+- **Pods**: Add a trusted folder from outside your workspace. Search and Quick Open include it, and your notes can link into it. Click **Add Pod** at the top of the sidebar. — thanks to [Eugene Moy](https://github.com/wushugene) [#26](https://github.com/CptChangotra/PreviewPlusPlus/pull/26)
+- **Rename without breaking links**: Rename, move or tag a file and every `[[link]]` to it changes with it. — thanks to [Eugene Moy](https://github.com/wushugene) [#30](https://github.com/CptChangotra/PreviewPlusPlus/pull/30)
+- **Your highlights move with the book**: A renamed or moved book keeps its highlights, notes and reading place. — thanks to [Eugene Moy](https://github.com/wushugene) [#12](https://github.com/CptChangotra/PreviewPlusPlus/pull/12)
+- **Links to the exact passage**: `⌃⌘C` now works on text in an EPUB, and the copied link opens that very passage. — thanks to [Eugene Moy](https://github.com/wushugene) [#3](https://github.com/CptChangotra/PreviewPlusPlus/pull/3), [#9](https://github.com/CptChangotra/PreviewPlusPlus/pull/9)
+- **Quotes name the real chapter**: A copied quote uses the chapter's title in the book. — thanks to [Eugene Moy](https://github.com/wushugene) [#27](https://github.com/CptChangotra/PreviewPlusPlus/pull/27)
+- **Back returns you to your line**: Following a link inside a book changes the chapter, and Back returns to the exact spot. — thanks to [Eugene Moy](https://github.com/wushugene) [#8](https://github.com/CptChangotra/PreviewPlusPlus/pull/8)
+
+### Tabs and focus
+- **Drag tabs between windows**: Move a tab to another window, or pull it out into a new one. It arrives with its page, zoom, unsaved edits and undo history. — by [Vaasu Changotra](https://github.com/CptChangotra) [#43](https://github.com/CptChangotra/PreviewPlusPlus/pull/43)
+- **Focus Mode (`⌃⌘B`)**: Hides the tabs, side panes and buttons. Point at the top edge to bring them back. — by [Vaasu Changotra](https://github.com/CptChangotra) [#44](https://github.com/CptChangotra/PreviewPlusPlus/pull/44)
+
+### Light and dark, your way
+- **A look for each kind of file**: Choose Light, System or Dark for PDFs, Markdown, text files, images and EPUBs, in **Settings → Views**. — by [Vaasu Changotra](https://github.com/CptChangotra)
+- **A smooth wave**: Switching between light and dark now sweeps down the page in PDFs, EPUBs and notes. — by [Vaasu Changotra](https://github.com/CptChangotra) [#42](https://github.com/CptChangotra/PreviewPlusPlus/pull/42), [#45](https://github.com/CptChangotra/PreviewPlusPlus/pull/45)
+- **No more white flash**: Dark PDF pages no longer flash white when you scroll or switch tabs. — by [Vaasu Changotra](https://github.com/CptChangotra) [#41](https://github.com/CptChangotra/PreviewPlusPlus/pull/41)
+
+### Find things faster
+- **Every highlight in one list**: **Highlights & Notes** (`⌥3`) can now show the whole workspace, not just the open file. — thanks to [Eugene Moy](https://github.com/wushugene) [#15](https://github.com/CptChangotra/PreviewPlusPlus/pull/15)
+- **Peek at a PDF link**: Hold `⌘` and point at a link to a figure, footnote or citation to see it without leaving your page. — thanks to [Eugene Moy](https://github.com/wushugene) [#14](https://github.com/CptChangotra/PreviewPlusPlus/pull/14)
+- **Buttons tell you their names**: Rest the pointer on an icon button to see what it does and its shortcut. — thanks to [Eugene Moy](https://github.com/wushugene) [#17](https://github.com/CptChangotra/PreviewPlusPlus/pull/17)
+- **Search from the terminal**: `ppp search` finds text across a folder, and `ppp annotations` now lists book highlights too. — thanks to [Eugene Moy](https://github.com/wushugene) [#16](https://github.com/CptChangotra/PreviewPlusPlus/pull/16)
+
+### Changed & Fixed
+- **Settings are tidier**: Panels and Views are now separate, and AI has its own tab. — by [Vaasu Changotra](https://github.com/CptChangotra)
+- **About** lists the people who built Preview++. — by [Vaasu Changotra](https://github.com/CptChangotra)
+- Pages no longer flicker when a side pane opens or closes. — by [Vaasu Changotra](https://github.com/CptChangotra) [a0a66c8](https://github.com/CptChangotra/PreviewPlusPlus/commit/a0a66c8)
+- Returning to a PDF tab draws its pages at once. — by [Vaasu Changotra](https://github.com/CptChangotra) [19e42c6](https://github.com/CptChangotra/PreviewPlusPlus/commit/19e42c6)
+- Tabs no longer get stuck after you reorder them. — by [Vaasu Changotra](https://github.com/CptChangotra) [#36](https://github.com/CptChangotra/PreviewPlusPlus/pull/36)
+- A PDF layout picked by right-clicking stays when you scroll. — by [Vaasu Changotra](https://github.com/CptChangotra) [#34](https://github.com/CptChangotra/PreviewPlusPlus/pull/34)
+- The colour dot shows as soon as you pick a tool. — by [Vaasu Changotra](https://github.com/CptChangotra) [#51](https://github.com/CptChangotra/PreviewPlusPlus/pull/51)
+- Fixed a crash after leaving full screen. — by [Vaasu Changotra](https://github.com/CptChangotra) [#46](https://github.com/CptChangotra/PreviewPlusPlus/pull/46)
+- Fixed PDF links that could stop working for good after you clicked them or listed them. — thanks to [Eugene Moy](https://github.com/wushugene) [#18](https://github.com/CptChangotra/PreviewPlusPlus/pull/18)
+- `⌘F` works in EPUBs, and EPUBs have a thinner scrollbar. — by [Vaasu Changotra](https://github.com/CptChangotra) [2c2585f](https://github.com/CptChangotra/PreviewPlusPlus/commit/2c2585f), [3e221fc](https://github.com/CptChangotra/PreviewPlusPlus/commit/3e221fc)
+- Vim search works in visual mode, `Esc` closes the find bar, and headings keep their space above. — by [Vaasu Changotra](https://github.com/CptChangotra) [4c31dd9](https://github.com/CptChangotra/PreviewPlusPlus/commit/4c31dd9)
+- `\$` and other escaped symbols no longer show the backslash in Markdown. — thanks to [Eugene Moy](https://github.com/wushugene) [#28](https://github.com/CptChangotra/PreviewPlusPlus/pull/28)
+- The full file name no longer opens behind a right-click menu. — thanks to [Eugene Moy](https://github.com/wushugene) [#21](https://github.com/CptChangotra/PreviewPlusPlus/pull/21)
+
 ## [2.1] - 21-12-2026 (Build 1)
 
 **Updating from 2.0 or older? Do it by hand one last time:** `brew update && brew upgrade --cask previewplusplus`. A bug kept Preview++ from ever updating itself. It is fixed from this version on.

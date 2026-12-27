@@ -14,7 +14,7 @@ set -euo pipefail
 #   --disable-swiftpm-sandbox  Pass --disable-sandbox to swift build
 #
 # Environment:
-#   PREVIEW_VERSION            CFBundleShortVersionString (default: 2.1)
+#   PREVIEW_VERSION            CFBundleShortVersionString (default: 2.2.0)
 #   PREVIEW_BUILD_NUMBER       CFBundleVersion (default: 1)
 #   PREVIEW_APP_NAME           Bundle/display name (default: Preview++)
 #   PREVIEW_BUNDLE_ID          CFBundleIdentifier (default: com.previewplusplus.app)
@@ -23,7 +23,7 @@ set -euo pipefail
 #
 # Examples:
 #   ./scripts/install.sh --build-only
-#   PREVIEW_VERSION=2.1 PREVIEW_BUILD_NUMBER=1 ./scripts/install.sh --build-only --universal
+#   PREVIEW_VERSION=2.2.0 PREVIEW_BUILD_NUMBER=1 ./scripts/install.sh --build-only --universal
 #   ./scripts/install.sh --no-launch
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -31,7 +31,7 @@ APP_NAME="${PREVIEW_APP_NAME:-Preview++}"
 EXECUTABLE_NAME="Preview++"
 BUNDLE_ID="${PREVIEW_BUNDLE_ID:-com.previewplusplus.app}"
 MIN_MACOS="26.0"
-APP_VERSION="${PREVIEW_VERSION:-2.1}"
+APP_VERSION="${PREVIEW_VERSION:-2.2.0}"
 BUILD_NUMBER="${PREVIEW_BUILD_NUMBER:-1}"
 
 BUILD_ONLY=false
