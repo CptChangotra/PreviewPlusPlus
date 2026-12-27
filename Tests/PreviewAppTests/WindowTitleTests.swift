@@ -138,4 +138,48 @@ final class WindowTitleTests: XCTestCase {
         NotificationCenter.default.post(name: NSWindow.willCloseNotification, object: window)
         XCTAssertTrue(didFlushClose)
     }
+
+    @MainActor
+    func testHiddenWindowButtonsStayHiddenAndComeBackWhereTheyWere() async throws {
+        let window = WorkspaceWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 900, height: 600),
+            styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
+            backing: .buffered,
+            defer: false
+        )
+        window.isReleasedWhenClosed = false
+        window.titleVisibility = .hidden
+        window.titlebarAppearsTransparent = true
+        window.layoutIfNeeded()
+        let configurator = WindowChromeConfigurator(
+            titleBarHeight: AppGlassLayout.headerHeight,
+            titleBarOrigin: CGPoint(x: AppGlassLayout.windowPadding, y: AppGlassLayout.windowPadding)
+        )
+        let chrome = configurator.makeCoordinator()
+        chrome.attach(to: window)
+        window.layoutIfNeeded()
+        let buttons = try [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton]
+            .map { try XCTUnwrap(window.standardWindowButton($0)) }
+        let origins = buttons.map(\.frame.origin)
+        let centre = buttons[0].convert(NSPoint(x: buttons[0].bounds.midX, y: buttons[0].bounds.midY), to: nil)
+        XCTAssertTrue(window.isPointInTrafficLights(centre))
+
+        window.hidesWindowButtons = true
+        try await Task.sleep(for: .milliseconds(400))
+        window.title = "Other.pdf"
+        window.isDocumentEdited = true
+        window.representedURL = URL(fileURLWithPath: "/tmp/Other.pdf")
+        window.layoutIfNeeded()
+        XCTAssertTrue(buttons.allSatisfy(\.isHidden))
+        XCTAssertFalse(window.isPointInTrafficLights(centre))
+
+        // Back again before a second fade has finished.
+        window.hidesWindowButtons = false
+        window.hidesWindowButtons = true
+        window.hidesWindowButtons = false
+        try await Task.sleep(for: .milliseconds(400))
+        window.layoutIfNeeded()
+        XCTAssertTrue(buttons.allSatisfy { !$0.isHidden && $0.alphaValue == 1 })
+        XCTAssertEqual(buttons.map(\.frame.origin), origins)
+    }
 }

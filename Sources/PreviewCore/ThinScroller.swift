@@ -5,7 +5,11 @@ import AppKit
 /// `NSScroller` has no width setting, and its stock drawing is cut off when its frame is made narrower,
 /// so the always-visible style draws its own knob here. The overlay style is already slim and stays native.
 public final class ThinScroller: NSScroller {
-    public static let width: CGFloat = 9
+    public nonisolated static let width: CGFloat = 9
+    /// How strongly the knob stands out from the page. The book reader's web page draws the same one.
+    public nonisolated static func knobOpacity(isHovered: Bool, isHighContrast: Bool) -> Double {
+        (isHovered ? 0.45 : 0.26) + (isHighContrast ? 0.25 : 0)
+    }
     private static let inset: CGFloat = 2
     private static let shortestKnob: CGFloat = 28
 
@@ -58,7 +62,7 @@ public final class ThinScroller: NSScroller {
         guard !knob.isEmpty else { return }
         let contrast = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
         let color: NSColor = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? .white : .black
-        color.withAlphaComponent((isHovered ? 0.45 : 0.26) + (contrast ? 0.25 : 0)).setFill()
+        color.withAlphaComponent(Self.knobOpacity(isHovered: isHovered, isHighContrast: contrast)).setFill()
         let radius = min(knob.width, knob.height) / 2
         NSBezierPath(roundedRect: knob, xRadius: radius, yRadius: radius).fill()
     }

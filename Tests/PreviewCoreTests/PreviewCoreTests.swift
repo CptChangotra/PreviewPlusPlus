@@ -1398,4 +1398,42 @@ final class PreviewCoreTests: XCTestCase {
         XCTAssertEqual(try reopened.fetchTabs(for: ws.id).map(\.pdfDarkPages), [true, false, nil])
         XCTAssertEqual(try reopened.fetchGroupTabs(for: group.id).map(\.pdfDarkPages), [true, false, nil])
     }
+
+    func testFocusModeSurvivesReopenAndUpgradeFromV20() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let dbURL = dir.appendingPathComponent("v20.sqlite")
+        let ws = Workspace(name: "Focus", rootPath: dir.path)
+        let group = WorkspaceGroup(name: "FocusGroup")
+        do {
+            let store = try WorkspaceStore(databaseURL: dbURL)
+            try store.saveWorkspace(ws)
+            try store.saveGroup(group)
+            try store.saveUIState(WorkspaceUIState(workspaceID: ws.id, leftSidebarWidth: 300))
+            try store.saveGroupUIState(WorkspaceUIState(workspaceID: group.id, isFullScreen: true), for: group.id)
+            for table in ["workspace_ui_state", "group_ui_state"] {
+                try store.db.execute("ALTER TABLE \(table) DROP COLUMN is_focus_mode;")
+            }
+            try store.db.execute("DELETE FROM schema_version WHERE version >= 21;")
+        }
+        do {
+            let upgraded = try WorkspaceStore(databaseURL: dbURL)
+            var state = try upgraded.fetchUIState(for: ws.id)
+            XCTAssertFalse(state.isFocusMode)
+            XCTAssertEqual(state.leftSidebarWidth, 300)
+            var groupState = try upgraded.fetchGroupUIState(for: group.id)
+            XCTAssertFalse(groupState.isFocusMode)
+            XCTAssertTrue(groupState.isFullScreen)
+            state.isFocusMode = true
+            groupState.isFocusMode = true
+            try upgraded.saveUIState(state)
+            try upgraded.saveGroupUIState(groupState, for: group.id)
+        }
+        for _ in 0..<2 {
+            let reopened = try WorkspaceStore(databaseURL: dbURL)
+            XCTAssertTrue(try reopened.fetchUIState(for: ws.id).isFocusMode)
+            XCTAssertTrue(try reopened.fetchGroupUIState(for: group.id).isFocusMode)
+        }
+    }
 }

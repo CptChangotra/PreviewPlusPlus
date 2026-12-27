@@ -60,9 +60,9 @@ final class WebsiteTests: XCTestCase {
             row.1.matches(of: /<kbd>([^<]+)<\/kbd>/).map { String($0.1) }.joined()
         }
         // Fit height and fit width share one row: ⌘⌥H / W.
-        XCTAssertEqual(shortcuts, ["⌘⌥←→", "⌘⌥HW"])
-        XCTAssertTrue(layouts.contains("Command Option Left Arrow"))
-        XCTAssertTrue(layouts.contains("Command Option Right Arrow"))
+        XCTAssertEqual(shortcuts, ["⌘⌥↑↓", "⌘⌥HW"])
+        XCTAssertTrue(layouts.contains("Command Option Up Arrow"))
+        XCTAssertTrue(layouts.contains("Command Option Down Arrow"))
         XCTAssertTrue(layouts.contains("Command Option H"))
         XCTAssertTrue(layouts.contains("Command Option W"))
     }

@@ -18,7 +18,16 @@ extension WorkspaceWindowView {
             let tab = session.tabs[tabIndex]
             let isFocusedPane = session.uiState.focusedPaneID == pane.id
 
-            FloatingBarsLayout(topInset: toolbarInset, leastDocumentInset: session.leastTopInset(for: tab)) {
+            let inset = documentInset(for: tab.kind)
+
+            FloatingBarsLayout(
+                topInset: inset,
+                restingInset: inset,
+                // An EPUB runs its whole page layout again on every change of inset.
+                animatesInset: tab.kind != .epub,
+                minimumBarsInset: focusModeBarInset,
+                leastDocumentInset: session.leastTopInset(for: tab)
+            ) {
                 if isFocusedPane && session.isFindPresented && tab.kind.supportsDocumentFind {
                     documentFindBar
                 }
@@ -709,16 +718,26 @@ extension WorkspaceWindowView {
 }
 
 /// A document filling its pane, with its find bar and notices floating below the toolbar pills.
-private struct FloatingBarsLayout<Bars: View, Document: View>: View {
-    let topInset: CGFloat
-    let leastDocumentInset: CGFloat
+struct FloatingBarsLayout<Bars: View, Document: View>: View, @MainActor Animatable {
+    /// Moves with an animation, so the document's top glides with its frame instead of jumping.
+    var topInset: CGFloat
+    let restingInset: CGFloat
+    let animatesInset: Bool
+    /// Keeps the bars below the strip's trigger, or pointing at them would cover them.
+    let minimumBarsInset: CGFloat
+    var leastDocumentInset: CGFloat = 0
     @ViewBuilder let bars: Bars
     @ViewBuilder let document: Document
     @State private var barsHeight: CGFloat = 0
 
+    var animatableData: CGFloat {
+        get { topInset }
+        set { topInset = newValue }
+    }
+
     var body: some View {
         document
-            .environment(\.documentTopInset, max(topInset + barsHeight, leastDocumentInset))
+            .environment(\.documentTopInset, max((animatesInset ? topInset : restingInset) + barsHeight, leastDocumentInset))
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .overlay(alignment: .top) {
                 VStack(spacing: 6) { bars }
@@ -726,7 +745,7 @@ private struct FloatingBarsLayout<Bars: View, Document: View>: View {
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
                         barsHeight = height > 0 ? height + 6 : 0
                     }
-                    .padding(.top, topInset)
+                    .padding(.top, max(topInset, minimumBarsInset))
             }
     }
 }

@@ -256,7 +256,7 @@ extension WorkspaceSessionController {
     /// Moves between the left pane, the split panes and the terminal, in the order they are on screen.
     func moveVimFocus(_ direction: VimPaneDirection) {
         let panes = panes.compactMap(\.tabID)
-        let hasSidebar = isFullScreen ? leftSidebarOverlay.isVisible : uiState.isLeftSidebarVisible
+        let hasSidebar = hidesChrome ? leftSidebarOverlay.isVisible : uiState.isLeftSidebarVisible
         if direction == .down {
             if isTerminalVisible { focusTerminal() }
             return
@@ -288,7 +288,7 @@ extension WorkspaceSessionController {
 
     /// Gives the keyboard to the left pane.
     func focusSidebar() {
-        if isFullScreen { leftSidebarOverlay = .pinned }
+        if hidesChrome { leftSidebarOverlay = .pinned }
         coordinator.window(forSession: self)?.makeFirstResponder(nil)
         isSidebarFocused = true
         isSidebarInteractionActive = true

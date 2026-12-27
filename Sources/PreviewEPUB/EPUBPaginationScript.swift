@@ -40,6 +40,8 @@ enum EPUBPaginationScript {
         let highlightColor: EPUBAnnotationColor
         /// Room for floating controls. WebKit's `obscuredContentInsets` would blur the page behind them.
         let topInset: CGFloat
+        /// The Mac is set to show scroll bars only while scrolling.
+        let usesOverlayScrollers: Bool
 
         init(
             fontScalePercent: Int,
@@ -52,7 +54,8 @@ enum EPUBPaginationScript {
             annotations: [EPUBAnnotation] = [],
             activeTool: EPUBAnnotationKind? = nil,
             highlightColor: EPUBAnnotationColor = .yellow,
-            topInset: CGFloat = 0
+            topInset: CGFloat = 0,
+            usesOverlayScrollers: Bool = false
         ) {
             self.fontScalePercent = fontScalePercent
             self.appearance = appearance
@@ -65,7 +68,43 @@ enum EPUBPaginationScript {
             self.activeTool = activeTool
             self.highlightColor = highlightColor
             self.topInset = topInset
+            self.usesOverlayScrollers = usesOverlayScrollers
         }
+    }
+
+    /// The page's scroll bar, made to look and sit like `ThinScroller` in the other documents: slim, with no
+    /// track, and starting below the floating controls. WebKit has no inset for its own bar that leaves the page sharp.
+    private static func scrollerStyle(
+        topInset: CGFloat, isDarkPage: Bool, isHighContrast: Bool, isOverlay: Bool
+    ) -> (css: String, movingKnob: String) {
+        func ink(hovered: Bool) -> String {
+            let opacity = ThinScroller.knobOpacity(isHovered: hovered, isHighContrast: isHighContrast)
+            return "rgba(\(isDarkPage ? "255, 255, 255" : "0, 0, 0"), \(String(format: "%.2f", opacity)))"
+        }
+        let width = Int(ThinScroller.width)
+        // `body` is where WebKit takes the page's own bar from. Boxes inside the book keep a full track.
+        var css = """
+        ::-webkit-scrollbar { width: \(width)px; height: \(width)px; background: transparent; }
+        ::-webkit-scrollbar-track, ::-webkit-scrollbar-corner { background: transparent; }
+        ::-webkit-scrollbar-thumb {
+            background-color: \(ink(hovered: false));
+            background-clip: padding-box;
+            border: 2px solid transparent;
+            border-radius: 4.5px;
+            min-width: 32px;
+            min-height: 32px;
+        }
+        ::-webkit-scrollbar-thumb:hover { background-color: \(ink(hovered: true)); }
+        body::-webkit-scrollbar-track { margin-top: \(topInset)px; }
+        """
+        if isOverlay {
+            css += """
+
+            body::-webkit-scrollbar-thumb { background-color: var(--previewpp-knob, transparent); }
+            body::-webkit-scrollbar-thumb:hover { background-color: \(ink(hovered: true)); }
+            """
+        }
+        return (css, isOverlay ? ink(hovered: false) : "")
     }
 
     static func configurationScript(_ config: RenderConfiguration) -> String {
@@ -112,7 +151,13 @@ enum EPUBPaginationScript {
         let annotationsJSON = String(data: annotationsData, encoding: .utf8) ?? "[]"
 
         let layoutKey = "\(computedFontPx)|\(hPadding)|\(config.appearance.fontFamily.rawValue)|\(config.appearance.lineSpacing)|\(config.appearance.justified)|\(config.appearance.hyphenation)|\(config.appearance.useBookStyles)|\(config.topInset)"
+        let scroller = scrollerStyle(
+            topInset: config.topInset, isDarkPage: palette.isDark,
+            isHighContrast: config.isHighContrast, isOverlay: config.usesOverlayScrollers
+        )
         let payload: [String: Any] = [
+            "scrollerCSS": scroller.css,
+            "scrollerKnob": scroller.movingKnob,
             "computedFontPx": computedFontPx,
             "hPadding": hPadding,
             "topInset": config.topInset,
@@ -223,6 +268,31 @@ enum EPUBPaginationScript {
             lastSelectionNonEmpty: false,
             selectionTextTimer: 0
         };
+
+        function applyScrollerStyle(css) {
+            const style = ensureStyleElement('previewpp-scroller-style');
+            if (!style || style.textContent === css) return;
+            style.textContent = css;
+            // WebKit keeps the bar the page started with until scrolling is turned off and on again.
+            const root = document.documentElement;
+            root.style.setProperty('overflow-y', 'hidden', 'important');
+            void root.offsetHeight;
+            root.style.setProperty('overflow-y', 'auto', 'important');
+        }
+
+        // An auto-hiding bar shows its thumb only while the page moves.
+        let knobTimer = null;
+        function showScrollerKnob() {
+            const color = state.cfg && state.cfg.scrollerKnob;
+            if (!color) return;
+            const root = document.documentElement;
+            if (!knobTimer) root.style.setProperty('--previewpp-knob', color);
+            clearTimeout(knobTimer);
+            knobTimer = setTimeout(() => {
+                knobTimer = null;
+                root.style.removeProperty('--previewpp-knob');
+            }, 1000);
+        }
 
         function postBridge(payload) {
             try {
@@ -638,6 +708,7 @@ enum EPUBPaginationScript {
                 state.cfg = cfg;
                 const themeStyle = ensureStyleElement('previewpp-epub-style');
                 if (themeStyle) themeStyle.textContent = cfg.themeCSS || '';
+                applyScrollerStyle(cfg.scrollerCSS || '');
                 renderAnnotations(cfg.annotations || []);
                 if (Math.abs(window.scrollY - preservedY) > 0.5) {
                     window.scrollTo(preservedX, preservedY);
@@ -679,17 +750,9 @@ enum EPUBPaginationScript {
                         box-sizing: border-box !important;
                         font-size: ${cfg.computedFontPx}px !important;
                     }
-                    ::-webkit-scrollbar { width: 9px; height: 9px; background: transparent; }
-                    ::-webkit-scrollbar-track, ::-webkit-scrollbar-corner { background: transparent; }
-                    ::-webkit-scrollbar-thumb {
-                        background: rgba(128, 128, 128, 0.5);
-                        background-clip: padding-box;
-                        border: 2px solid transparent;
-                        border-radius: 5px;
-                    }
-                    ::-webkit-scrollbar-thumb:hover { background-color: rgba(128, 128, 128, 0.75); }
                 `;
             }
+            applyScrollerStyle(cfg.scrollerCSS || '');
 
             renderAnnotations(cfg.annotations || []);
 
@@ -845,6 +908,7 @@ enum EPUBPaginationScript {
 
         let scrollReportTimer = null;
         window.addEventListener('scroll', () => {
+            showScrollerKnob();
             if (!state.isRestoring) {
                 const scroller = document.scrollingElement || document.documentElement;
                 if (scroller) {

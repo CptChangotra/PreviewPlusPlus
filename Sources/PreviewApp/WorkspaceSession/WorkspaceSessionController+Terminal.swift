@@ -100,7 +100,7 @@ extension WorkspaceSessionController {
 
     /// The width a terminal on the right gets: up to half the window, leaving the document's toolbar room.
     func rightTerminalWidth(_ width: CGFloat, in windowWidth: CGFloat) -> CGFloat {
-        let left = !isFullScreen && uiState.isLeftSidebarVisible ? CGFloat(uiState.leftSidebarWidth) : 0
+        let left = !hidesChrome && uiState.isLeftSidebarVisible ? CGFloat(uiState.leftSidebarWidth) : 0
         let most = min(floor(windowWidth / 2), windowWidth - left - 460)
         return min(max(TerminalPanelModel.minimumWidth, width), max(TerminalPanelModel.minimumWidth, most))
     }

@@ -83,6 +83,92 @@ final class EPUBReaderNavigationTests: XCTestCase {
         XCTAssertEqual(finalOffset, 120)
     }
 
+    /// Opens a chapter long enough to scroll, set up as the reader sets it up.
+    @MainActor
+    private func openLongChapter(topInset: CGFloat = 0) async throws -> (WKWebView, EPUBWebView.Coordinator) {
+        _ = NSApplication.shared
+        let chapter = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID()).xhtml")
+        addTeardownBlock { try? FileManager.default.removeItem(at: chapter) }
+        try """
+        <html xmlns="http://www.w3.org/1999/xhtml"><head><title>Long</title></head>
+        <body>\(String(repeating: "<p>A paragraph of the chapter.</p>", count: 100))</body></html>
+        """.write(to: chapter, atomically: true, encoding: .utf8)
+
+        let coordinator = EPUBWebView.Coordinator()
+        coordinator.topInset = topInset
+        let config = EPUBWebView.Coordinator.makeConfiguration()
+        coordinator.configure(config.userContentController)
+        let webView = WKWebView(frame: CGRect(x: 0, y: 0, width: 720, height: 480), configuration: config)
+        addTeardownBlock { @MainActor in EPUBWebView.dismantleNSView(webView, coordinator: coordinator) }
+
+        let loaded = expectation(description: "XHTML loaded")
+        let observer = ChapterLoadObserver(coordinator: coordinator, didFinish: { loaded.fulfill() })
+        webView.navigationDelegate = observer
+        webView.loadFileURL(chapter, allowingReadAccessTo: chapter)
+        await fulfillment(of: [loaded], timeout: 15)
+        withExtendedLifetime(observer) {}
+        return (webView, coordinator)
+    }
+
+    /// WebKit keeps a page's first scroll bar until it is rebuilt, which left the stock wide one under the controls.
+    @MainActor
+    func testChapterGetsTheSlimScrollBarStartingBelowTheControls() async throws {
+        let (webView, _) = try await openLongChapter(topInset: 52)
+
+        let gutter = try await webView.evaluateJavaScript("window.innerWidth - document.documentElement.clientWidth") as? Int
+        XCTAssertEqual(gutter, Int(ThinScroller.width))
+        let css = try await webView.evaluateJavaScript(
+            "document.getElementById('previewpp-scroller-style')?.textContent ?? ''"
+        ) as? String
+        XCTAssertTrue(try XCTUnwrap(css).contains("body::-webkit-scrollbar-track { margin-top: 52.0px; }"))
+    }
+
+    @MainActor
+    private func apply(
+        isSystemDark: Bool, topInset: CGFloat = 0, usesOverlayScrollers: Bool = false, to webView: WKWebView
+    ) async throws {
+        let config = EPUBPaginationScript.RenderConfiguration(
+            fontScalePercent: 100, appearance: .default, isSystemDark: isSystemDark, isHighContrast: false,
+            topInset: topInset, usesOverlayScrollers: usesOverlayScrollers
+        )
+        _ = try await webView.evaluateJavaScript(
+            EPUBWebView.Coordinator.typographyScript(config), in: nil, contentWorld: EPUBWebView.Coordinator.readerWorld
+        )
+    }
+
+    /// A new page colour rebuilds the scroll bar, which lays the page out twice.
+    @MainActor
+    func testRebuildingTheScrollBarKeepsThePlaceInTheChapter() async throws {
+        let (webView, _) = try await openLongChapter(topInset: 52)
+        let atEnd = try await webView.evaluateJavaScript("window.scrollTo(0, 1e6); window.scrollY") as? Double
+
+        try await apply(isSystemDark: true, topInset: 52, to: webView)
+        let css = try await webView.evaluateJavaScript("document.getElementById('previewpp-scroller-style').textContent") as? String
+        XCTAssertTrue(try XCTUnwrap(css).contains("rgba(255, 255, 255, 0.26)"))
+        let afterwards = try await webView.evaluateJavaScript("window.scrollY") as? Double
+        XCTAssertEqual(afterwards, atEnd)
+    }
+
+    /// With auto-hiding scroll bars the thumb shows while the page moves, then goes.
+    @MainActor
+    func testAutoHidingScrollBarShowsOnlyWhileThePageMoves() async throws {
+        let (webView, _) = try await openLongChapter()
+        // As when the Mac's setting changes under an open book.
+        try await apply(isSystemDark: true, usesOverlayScrollers: true, to: webView)
+        let knob = "document.documentElement.style.getPropertyValue('--previewpp-knob')"
+        try await Task.sleep(for: .milliseconds(1300))
+        let atRest = try await webView.evaluateJavaScript(knob) as? String
+        XCTAssertEqual(atRest, "")
+
+        _ = try await webView.evaluateJavaScript("dispatchEvent(new Event('scroll')); 0")
+        let moving = try await webView.evaluateJavaScript(knob) as? String
+        XCTAssertEqual(moving, "rgba(255, 255, 255, 0.26)")
+
+        try await Task.sleep(for: .milliseconds(1300))
+        let stopped = try await webView.evaluateJavaScript(knob) as? String
+        XCTAssertEqual(stopped, "")
+    }
+
     @MainActor
     func testReaderReportsTheSelectedTextAndWhenItIsCleared() async throws {
         _ = NSApplication.shared

@@ -11,14 +11,23 @@ extension EnvironmentValues {
 }
 
 extension NSScrollView {
+    private static var holdsScrollUntil = ContinuousClock.now
+
+    /// Call when chrome is about to come or go. The pane's top edge then moves along with the inset,
+    /// so AppKit's habit of keeping the same line below the controls would move the text twice as far.
+    public static func holdScrollPositionThroughInsetChanges() {
+        holdsScrollUntil = .now + .milliseconds(500)
+    }
+
     /// Reserves room for floating controls, keeping a document that is scrolled to its top there.
     public func setDocumentTopInset(_ inset: CGFloat) {
         guard automaticallyAdjustsContentInsets || contentInsets.top != inset else { return }
         let wasAtTop = abs(contentView.bounds.minY - topOrigin.y) < 1
+        let origin = contentView.bounds.origin
         automaticallyAdjustsContentInsets = false
         contentInsets.top = inset
-        guard wasAtTop else { return }
-        contentView.scroll(to: topOrigin)
+        guard wasAtTop || .now < Self.holdsScrollUntil else { return }
+        contentView.scroll(to: wasAtTop ? topOrigin : origin)
         reflectScrolledClipView(contentView)
     }
 

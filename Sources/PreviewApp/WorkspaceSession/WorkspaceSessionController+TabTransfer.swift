@@ -92,7 +92,7 @@ extension WorkspaceSessionController {
 
         tabs.insert(tab, at: tabInsertionIndex(for: requestedIndex))
         updateTabOrder()
-        if !tab.isUntitled { addFileToActiveGroup(tab.fileURL) }
+        if tab.fileURL.isFileURL { addFileToActiveGroup(tab.fileURL) }
         activateTab(tab.id)
 
         // Background work was cancelled with the old window. Start again what is still needed.
