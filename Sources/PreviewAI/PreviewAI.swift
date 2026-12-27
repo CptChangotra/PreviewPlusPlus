@@ -1,5 +1,6 @@
 import Foundation
 import os
+import PreviewCore
 
 public enum AIServiceError: Error, LocalizedError, Sendable, Equatable {
     case aiDisabledByUser
@@ -109,6 +110,16 @@ public final class AIGatekeeper: Sendable {
         guard enabled else { throw AIServiceError.aiDisabledByUser }
         let result = try await translator.translate(texts, from: source, to: target)
         // The switch may have been turned off meanwhile.
+        guard isAIEnabled else { throw AIServiceError.aiDisabledByUser }
+        return result
+    }
+
+    func translateFormatted(
+        _ passage: [TranslationRun], from source: Locale.Language, to target: Locale.Language
+    ) async throws -> [TranslationRun]? {
+        let (enabled, translator) = state.withLock { ($0.isEnabled, $0.translator) }
+        guard enabled else { throw AIServiceError.aiDisabledByUser }
+        let result = try await translator.translate(passage, from: source, to: target)
         guard isAIEnabled else { throw AIServiceError.aiDisabledByUser }
         return result
     }

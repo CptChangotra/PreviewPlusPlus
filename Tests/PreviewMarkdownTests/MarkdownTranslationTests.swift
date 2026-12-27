@@ -1,0 +1,130 @@
+import XCTest
+import PreviewCore
+@testable import PreviewMarkdown
+
+final class MarkdownTranslationTests: XCTestCase {
+    /// Writes every passage back after changing its words.
+    private func rewrite(_ source: String, _ change: (String) -> String = { $0 }) -> String {
+        let translation = MarkdownTranslation(source)
+        let result = NSMutableString(string: source)
+        for (index, segment) in translation.segments.enumerated().reversed() {
+            let runs = segment.runs.map { TranslationRun($0.isKept ? $0.text : change($0.text), style: $0.style, isKept: $0.isKept) }
+            result.replaceCharacters(in: segment.range, with: translation.replacement(for: index, runs: runs))
+        }
+        return result as String
+    }
+
+    private func passages(_ source: String) -> [String] { MarkdownTranslation(source).segments.map(\.runs.text) }
+
+    func testWritingTheSameWordsBackChangesNothing() {
+        let source = """
+        ---
+        title: Storm notes
+        ---
+        # The **old** lighthouse ##
+
+        A *quiet* harbor with `code`, $x^2$, [[Other note|a note]], and [a link](https://example.com/a_(b)).
+
+        - [ ] Buy rope #todo
+        - Second item[^1]
+          1. Nested ~~old~~ ==new== item
+
+        > [!note] Read this
+        > Quoted text.
+
+        | Name | Use |
+        |------|:---:|
+        | Rope | **Tie** a boat |
+
+        ```swift
+        let word = "stay"
+        ```
+
+        $$
+        a + b
+        $$
+
+        <!-- hidden words -->
+
+        [^1]: A footnote.
+        [ref]: https://example.com "Title"
+        """
+        XCTAssertEqual(rewrite(source), source)
+    }
+
+    func testCodeFormulasPropertiesAndCommentsAreNotTranslated() {
+        let source = "---\ntitle: Keep\n---\nHello `keep` and $keep$.\n\n```\nkeep\n```\n\n$$\nkeep\n$$\n\n<!-- keep -->\n"
+        let result = rewrite(source) { $0.uppercased() }
+        XCTAssertEqual(result, "---\ntitle: Keep\n---\nHELLO `keep` AND $keep$.\n\n```\nkeep\n```\n\n$$\nkeep\n$$\n\n<!-- keep -->\n")
+    }
+
+    func testMarksBeforeTheWordsStay() {
+        XCTAssertEqual(passages("## Title\n- [x] Done\n3. Third\n> Quote\n"), ["Title", "Done", "Third", "Quote"])
+        XCTAssertEqual(rewrite("- [x] Done ^block1\n") { $0.uppercased() }, "- [x] DONE ^block1\n")
+    }
+
+    func testTableCellsAreSeparateAndKeepTheirBars() {
+        XCTAssertEqual(passages("| One | Two |\n|---|---|\n| Three | 4 |\n"), ["One", "Two", "Three"])
+        XCTAssertEqual(rewrite("| One | Two |\n|---|---|\n") { $0 == "One" ? "a|b" : $0 }, "| a\\|b | Two |\n|---|---|\n")
+    }
+
+    func testLinesBrokenToFitAWidthAreOnePassage() {
+        let wrapped = "The keeper climbed the stairs every evening before the sun\nwent down and lit the lamp for the boats that were still out\nat sea.\n"
+        XCTAssertEqual(passages(wrapped).count, 1)
+        XCTAssertEqual(passages("Rope\nLamp\nOil\n"), ["Rope", "Lamp", "Oil"])
+    }
+
+    func testALineWithOnlyATagIsNotPartOfTheSentenceAboveIt() {
+        let source = "<p>\n  The keeper climbed the stairs every evening before the sun\n</p>\nOne<br>\nTwo\n"
+        XCTAssertEqual(rewrite(source), source)
+        XCTAssertEqual(passages(source), ["The keeper climbed the stairs every evening before the sun", "One<br>", "Two"])
+    }
+
+    func testBoldStillCountsInChinese() {
+        let translation = MarkdownTranslation("**Note:** tidy up")
+        let text = translation.replacement(for: 0, runs: [TranslationRun("注意：", style: 0), TranslationRun("整理")])
+        XCTAssertEqual(text, "**注意**：整理")
+        XCTAssertEqual(MarkdownStructure.parse(text).emphasis.count, 1)
+    }
+
+    func testSpacesInsideAMarkMoveOutside() {
+        let translation = MarkdownTranslation("the **late frosts** came")
+        let text = translation.replacement(for: 0, runs: [TranslationRun("las "), TranslationRun("heladas ", style: 0), TranslationRun("llegaron")])
+        XCTAssertEqual(text, "las **heladas** llegaron")
+    }
+
+    func testTranslatedWordsNeverBecomeFormatting() {
+        let translation = MarkdownTranslation("Words")
+        for text in ["# not a heading", "- not a list", "1. not a list", "> not a quote", "a *b* c", "`d`"] {
+            let written = translation.replacement(for: 0, runs: [TranslationRun(text)])
+            XCTAssertTrue(written.contains("\\"), written)
+            XCTAssertTrue(MarkdownStructure.parse(written).emphasis.isEmpty, written)
+        }
+    }
+
+    func testKeptTextIsFoundWhereTheTranslatorMisplacedIt() {
+        let source = [TranslationRun("Run "), TranslationRun("swift build", isKept: true), TranslationRun(" now")]
+        let shifted = [TranslationRun("Ejecuta"), TranslationRun(" swift buil", isKept: true), TranslationRun("d ahora")]
+        XCTAssertEqual(source.matched(with: shifted)?.filter(\.isKept).map(\.text), ["swift build"])
+        XCTAssertNil(source.matched(with: [TranslationRun("Ejecuta ahora")]))
+    }
+
+    func testWritingBackTheProjectsOwnNotesKeepsTheirWords() throws {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        for name in ["README.md", "CHANGELOG.md", "Architecture.md", "CONTRIBUTING.md"] {
+            let source = try String(contentsOf: root.appendingPathComponent(name), encoding: .utf8)
+            let result = rewrite(source)
+            // Lines broken to fit a width are joined, so only the spaces between words may differ.
+            let old = source.split(whereSeparator: \.isWhitespace), new = result.split(whereSeparator: \.isWhitespace)
+            XCTAssertEqual(old.count, new.count, name)
+            for (before, after) in zip(old, new) where before != after { XCTFail("\(name): \(before) became \(after)") }
+            XCTAssertEqual(result.components(separatedBy: "\n\n").count, source.components(separatedBy: "\n\n").count, name)
+        }
+    }
+
+    func testWindowsLineEndingsAndEmptyNotes() {
+        XCTAssertEqual(rewrite("# One\r\n\r\nTwo **three**\r\n"), "# One\r\n\r\nTwo **three**\r\n")
+        XCTAssertTrue(passages("").isEmpty)
+        XCTAssertTrue(passages("\n\n---\n").isEmpty)
+    }
+}
