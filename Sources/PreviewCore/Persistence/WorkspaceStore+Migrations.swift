@@ -441,6 +441,18 @@ extension WorkspaceStore {
                 try db.execute("INSERT INTO schema_version (version) VALUES (21);")
             }
         }
+
+        if currentVersion < 22 {
+            try db.inTransaction {
+                try db.execute("""
+                    CREATE TABLE IF NOT EXISTS translation_cache (
+                        key TEXT PRIMARY KEY,
+                        translation TEXT NOT NULL
+                    ) WITHOUT ROWID;
+                    """)
+                try db.execute("INSERT INTO schema_version (version) VALUES (22);")
+            }
+        }
     }
 
     private func migrateLegacySplit(tabs: String, panes: String, scope: String) throws {

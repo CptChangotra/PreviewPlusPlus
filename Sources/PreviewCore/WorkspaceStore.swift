@@ -16,7 +16,6 @@ public final class WorkspaceStore: @unchecked Sendable {
         self.db = try SQLiteDatabase(path: databaseURL.path, readOnly: readOnly)
         if !readOnly {
             try migrate()
-            try createTranslationCache()
         }
     }
 
@@ -24,6 +23,5 @@ public final class WorkspaceStore: @unchecked Sendable {
         let path = inMemory ? ":memory:" : WorkspaceStore.defaultDatabaseURL().path
         self.db = try SQLiteDatabase(path: path)
         try migrate()
-        try createTranslationCache()
     }
 }

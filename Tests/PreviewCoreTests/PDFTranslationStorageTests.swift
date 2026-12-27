@@ -238,30 +238,22 @@ final class PDFTranslationStorageTests: XCTestCase {
         XCTAssertNil(try store.savedTranslation(forKey: key))
     }
 
-    /// The table takes no version number, so it appears whatever version another build left behind, and never stops
-    /// a later step from running.
-    func testTranslationTableAppearsWithoutTakingAVersion() throws {
-        func version(_ store: WorkspaceStore) throws -> [Int] {
-            try store.db.query("SELECT MAX(version) FROM schema_version;") { $0.int(at: 0) }
+    func testMigrationAddsTheTranslationTableAndKeepsWhatIsSaved() throws {
+        let url = folder.appendingPathComponent("migration.sqlite")
+        do {
+            let store = try WorkspaceStore(databaseURL: url)
+            try store.db.execute("DROP TABLE translation_cache;")
+            try store.db.execute("DELETE FROM schema_version WHERE version >= 22;")
         }
-        for newerBy in [0, 1] {
-            let url = folder.appendingPathComponent("\(newerBy).sqlite")
-            var expected: [Int] = []
-            do {
-                let store = try WorkspaceStore(databaseURL: url)
-                try store.db.execute("DROP TABLE translation_cache;")
-                if newerBy > 0 {
-                    try store.db.execute("INSERT INTO schema_version (version) SELECT MAX(version) + 1 FROM schema_version;")
-                }
-                expected = try version(store)
-            }
-            do {
-                let store = try WorkspaceStore(databaseURL: url)
-                try store.saveTranslations(["key": "kept"])
-                XCTAssertEqual(try version(store), expected)
-            }
-            XCTAssertEqual(try WorkspaceStore(databaseURL: url).savedTranslation(forKey: "key"), "kept")
+        do {
+            let store = try WorkspaceStore(databaseURL: url)
+            let versions = try store.db.query("SELECT MAX(version) FROM schema_version;") { $0.int(at: 0) }
+            XCTAssertGreaterThanOrEqual(versions.first ?? 0, 22)
+            try store.saveTranslations(["key": "kept"])
+            // An earlier build of this feature made the table without a version.
+            try store.db.execute("DELETE FROM schema_version WHERE version >= 22;")
         }
+        XCTAssertEqual(try WorkspaceStore(databaseURL: url).savedTranslation(forKey: "key"), "kept")
     }
 
     func testChosenLanguageIsRemembered() throws {
