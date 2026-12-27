@@ -113,7 +113,7 @@ extension WorkspaceSessionController {
         }
         guard let document = view.document, document === translation.document,
               let index = leader == .pdf ? view.pageIndexAtTop : places.pageAtTop, let page = document.page(at: index) else { return }
-        translation.measure(view.span(ofPage: index), ofPage: index, bottomInset: view.bottomInset)
+        translation.measure(view.span(ofPage: index), ofPage: index, ends: view.endSpaces)
         translation.isMovingPDF = leader == .translation
         defer {
             if leader == .translation { translation.movedPDFTo = pdfClip?.bounds.minY }

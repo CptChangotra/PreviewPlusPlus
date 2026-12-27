@@ -50,10 +50,23 @@ public final class InteractivePDFView: PDFView, NSMenuItemValidation {
         return (own.lowerBound, own.upperBound - own.lowerBound, next?.lowerBound ?? own.upperBound)
     }
 
-    /// The room a permanent scroll bar takes at the bottom. The last page scrolls clear of it.
-    public var bottomInset: CGFloat {
-        guard let clip = documentView?.enclosingScrollView?.contentView else { return 0 }
-        return clip.convert(CGSize(width: 0, height: clip.contentInsets.bottom), to: self).height.magnitude
+    /// The space above the first page and below the last one once the view is scrolled as far as it goes. The scroll
+    /// view knows its limits. They depend on the scroll bars and the macOS version.
+    public var endSpaces: (top: CGFloat, bottom: CGFloat)? {
+        guard showsEveryPage, let count = document?.pageCount, count > 0,
+              let clip = documentView?.enclosingScrollView?.contentView else { return nil }
+        let toEnd: CGFloat = clip.isFlipped ? 1 : -1
+        let scale = convert(CGSize(width: 0, height: 1), from: clip).height.magnitude
+        /// How much further the pages can go in one direction.
+        func way(_ direction: CGFloat) -> CGFloat {
+            var bounds = clip.bounds
+            bounds.origin.y += direction * 1_000_000
+            return (clip.constrainBoundsRect(bounds).minY - clip.bounds.minY) * toEnd * scale
+        }
+        return (
+            max(0, span(ofPage: 0).top - way(-toEnd)),
+            max(0, bounds.height - topInset - span(ofPage: count - 1).end + way(toEnd))
+        )
     }
 
     private var showsEveryPage: Bool { displayMode == .singlePageContinuous || displayMode == .twoUpContinuous }

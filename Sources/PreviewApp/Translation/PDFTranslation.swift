@@ -69,9 +69,8 @@ final class PDFTranslation {
     @ObservationIgnored var movedPDFTo: CGFloat?
     /// Where a page's top rests in the translation's pane. The PDF beside it rests its pages there too.
     var topLine: CGFloat = 0
-    /// How large the PDF beside the list draws a point, the space it leaves between two pages, and what a scroll bar
-    /// takes at its bottom.
-    private(set) var pdfLayout: (scale: CGFloat, gap: CGFloat, bottomInset: CGFloat)?
+    /// How large the PDF beside the list draws a point, and the space it leaves between two pages and at either end.
+    private(set) var pdfLayout: (scale: CGFloat, gap: CGFloat, top: CGFloat, bottom: CGFloat)?
     /// The page the list should go to next.
     var scrollTarget: Int?
     @ObservationIgnored private(set) var topPage: Int
@@ -113,16 +112,17 @@ final class PDFTranslation {
         return min(max(height + pdfLayout.gap - TranslationPlaces.gap, usual / 2), usual * 1.5)
     }
 
-    /// The space before the first page and after the last one. The PDF leaves half a gap at both ends, and both sides
-    /// should stop at the same place.
+    /// The space before the first page and after the last one, so both sides stop at the same place.
     var endSpaces: (top: CGFloat, bottom: CGFloat) {
         guard let pdfLayout else { return (0, 60) }
         // `pageHeight` took the difference between the two gaps off the last page.
-        return (pdfLayout.gap / 2, max(0, TranslationPlaces.gap - pdfLayout.gap / 2 + pdfLayout.bottomInset))
+        return (pdfLayout.top, max(0, pdfLayout.bottom + TranslationPlaces.gap - pdfLayout.gap))
     }
 
     /// Takes the measures of a page the PDF shows, or `nil` once the PDF isn't beside the list.
-    func measure(_ span: (top: CGFloat, height: CGFloat?, end: CGFloat)?, ofPage index: Int, bottomInset: CGFloat = 0) {
+    func measure(
+        _ span: (top: CGFloat, height: CGFloat?, end: CGFloat)?, ofPage index: Int, ends: (top: CGFloat, bottom: CGFloat)? = nil
+    ) {
         guard let span, let height = span.height, let page = document?.page(at: index) else {
             if pdfLayout != nil { pdfLayout = nil }
             return
@@ -131,9 +131,10 @@ final class PDFTranslation {
         guard points > 0 else { return }
         // Nothing follows the last page.
         let gap = index + 1 < pageCount ? span.end - span.top - height : pdfLayout?.gap ?? TranslationPlaces.gap
+        let ends = ends ?? (gap / 2, gap / 2)
         if let pdfLayout, abs(pdfLayout.scale * points - height) < 0.5, abs(pdfLayout.gap - gap) < 0.5,
-           abs(pdfLayout.bottomInset - bottomInset) < 0.5 { return }
-        pdfLayout = (height / points, gap, bottomInset)
+           abs(pdfLayout.top - ends.top) < 0.5, abs(pdfLayout.bottom - ends.bottom) < 0.5 { return }
+        pdfLayout = (height / points, gap, ends.top, ends.bottom)
     }
 
     // MARK: - Source
