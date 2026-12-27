@@ -50,6 +50,12 @@ public final class InteractivePDFView: PDFView, NSMenuItemValidation {
         return (own.lowerBound, own.upperBound - own.lowerBound, next?.lowerBound ?? own.upperBound)
     }
 
+    /// The room a permanent scroll bar takes at the bottom. The last page scrolls clear of it.
+    public var bottomInset: CGFloat {
+        guard let clip = documentView?.enclosingScrollView?.contentView else { return 0 }
+        return clip.convert(CGSize(width: 0, height: clip.contentInsets.bottom), to: self).height.magnitude
+    }
+
     private var showsEveryPage: Bool { displayMode == .singlePageContinuous || displayMode == .twoUpContinuous }
 
     /// Turns to a page in the layouts that show one page or one pair at a time.

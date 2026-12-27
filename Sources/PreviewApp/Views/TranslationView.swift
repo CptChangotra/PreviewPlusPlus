@@ -116,7 +116,8 @@ struct TranslationView: View {
                 }
                 .frame(maxWidth: 736)
                 .padding(.horizontal, 12)
-                .padding(.bottom, 60)
+                .padding(.top, translation.endSpaces.top)
+                .padding(.bottom, translation.endSpaces.bottom)
                 .frame(maxWidth: .infinity)
                 .coordinateSpace(Self.listSpace)
                 .background(ScrollAnchor(view: places.anchor))

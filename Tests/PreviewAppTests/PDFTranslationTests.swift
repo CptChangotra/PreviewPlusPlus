@@ -442,7 +442,7 @@ final class PDFTranslationTests: XCTestCase {
         let pdf: [CGFloat] = [-150, -50, 150, 600], list: [CGFloat] = [-500, -100, 300, 900]
         XCTAssertEqual(PDFTranslation.distance(for: list, toMatch: pdf), 0)
         XCTAssertEqual(PDFTranslation.distance(for: list.map { $0 + 30 }, toMatch: pdf), 30)
-        XCTAssertEqual(PDFTranslation.distance(for: pdf, toMatch: [20, 100, 200, 300]), -150, "pulled past the start")
+        XCTAssertEqual(PDFTranslation.distance(for: pdf, toMatch: [20, 100, 200, 300]), -170, "pulled past the start")
         XCTAssertEqual(PDFTranslation.distance(for: pdf, toMatch: [-400, -300, -200, -100]), 600, "pulled past the end")
         XCTAssertNil(PDFTranslation.distance(for: pdf, toMatch: [0, 100]))
     }
@@ -502,7 +502,7 @@ final class PDFTranslationTests: XCTestCase {
         XCTAssertEqual(listDepth(), resting, accuracy: 0.5, "the PDF pushed the list back")
 
         // A page that starts at the top of one side starts at the top of the other.
-        listScroll.scrollDown(by: 3 * sheet - listDepth())
+        listScroll.scrollDown(by: translation.endSpaces.top + 3 * sheet - listDepth())
         NotificationCenter.default.post(name: NSScrollView.didLiveScrollNotification, object: listScroll)
         try await settle()
         XCTAssertEqual(view.span(ofPage: 3).top, 0, accuracy: 2)
@@ -536,16 +536,61 @@ final class PDFTranslationTests: XCTestCase {
         XCTAssertEqual(listDepth(), list, accuracy: 0.5)
     }
 
+    private func listPlaces(in window: NSWindow) throws -> TranslationPlaces {
+        func anchors(in view: NSView) -> [TranslationPlaces.Anchor] {
+            ((view as? TranslationPlaces.Anchor).map { [$0] } ?? []) + view.subviews.flatMap(anchors)
+        }
+        return try XCTUnwrap(anchors(in: try XCTUnwrap(window.contentView)).first?.places)
+    }
+
+    /// Scrolls the way macOS reports it. A PDF waits for a real trackpad once a swipe begins, so it gets a mouse wheel.
+    private func turnWheel(over scroll: NSScrollView, by step: Int32, times: Int, isTrackpad: Bool) async throws {
+        func send(_ step: Int32, phase: Int64) throws {
+            let event = try XCTUnwrap(CGEvent(
+                scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1, wheel1: step, wheel2: 0, wheel3: 0
+            ))
+            event.setIntegerValueField(.scrollWheelEventIsContinuous, value: 1)
+            event.setIntegerValueField(.scrollWheelEventScrollPhase, value: phase)
+            scroll.scrollWheel(with: try XCTUnwrap(NSEvent(cgEvent: event)))
+        }
+        if isTrackpad { try send(step, phase: 1) }
+        for _ in 0..<times {
+            try send(step, phase: isTrackpad ? 2 : 0)
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        if isTrackpad { try send(0, phase: 4) }
+        // A list pulled past its end springs back first.
+        try await Task.sleep(for: .milliseconds(700))
+    }
+
+    /// Either end used to leave a shift behind, because the PDF's own report of being moved counted as the reader's.
+    func testReachingEitherEndLeavesNoShiftBehind() async throws {
+        let (window, _, tab, translation) = try await showSideBySide(pages: 4)
+        defer { window.close() }
+        let view = try XCTUnwrap(session.visiblePDFView(for: tab))
+        let pdf = try XCTUnwrap(view.documentView?.enclosingScrollView)
+        let list = try XCTUnwrap(scrollViews(in: window).first { $0 !== pdf && $0.frame.height > 300 })
+        let places = try listPlaces(in: window)
+        for (side, scroll) in [(PDFTranslation.Side.translation, list), (.pdf, pdf)] {
+            for (step, times, place) in [
+                (Int32(-120), 40, "at the end"), (40, 12, "back up from the end"), (120, 40, "at the start"), (-40, 12, "down from the start")
+            ] {
+                try await turnWheel(over: scroll, by: step, times: times, isTrackpad: side == .translation)
+                let page = try XCTUnwrap(places.pageAtTop)
+                let top = try XCTUnwrap(places.distances(ofPage: page, paragraphs: [])?.first)
+                XCTAssertEqual(top, view.span(ofPage: page).top, accuracy: 1.5, "\(place), moving the \(side)")
+                XCTAssertEqual(translation.leader, side, place)
+            }
+        }
+    }
+
     /// Text that fits stays beside its original everywhere on screen, not only at the top line.
     func testEveryParagraphOnScreenStaysBesideItsOriginal() async throws {
         let (window, pdf, tab, translation) = try await showSideBySide(pages: 6)
         defer { window.close() }
         let view = try XCTUnwrap(session.visiblePDFView(for: tab))
         let pdfScroll = try XCTUnwrap(view.documentView?.enclosingScrollView)
-        func anchors(in view: NSView) -> [TranslationPlaces.Anchor] {
-            ((view as? TranslationPlaces.Anchor).map { [$0] } ?? []) + view.subviews.flatMap(anchors)
-        }
-        let places = try XCTUnwrap(anchors(in: try XCTUnwrap(window.contentView)).first?.places)
+        let places = try listPlaces(in: window)
         XCTAssertEqual(view.topInset, places.topLine, "the PDF rests higher than its translation")
 
         func checkWhileScrolling(_ message: String, line: UInt = #line) async throws {
@@ -649,9 +694,9 @@ final class PDFTranslationTests: XCTestCase {
         XCTAssertEqual(translation.topPage, 0)
         XCTAssertEqual(view.pageIndexAtTop, 0)
 
-        // The next page starts as far down as in the PDF.
+        // The next page starts as far down as in the PDF, counted from the space above the first one.
         let page = view.span(ofPage: 0)
-        try await scrollList(to: page.end - page.top + 2)
+        try await scrollList(to: translation.endSpaces.top + page.end - page.top + 2)
         XCTAssertEqual(translation.topPage, 1)
     }
 

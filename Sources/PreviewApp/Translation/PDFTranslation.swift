@@ -65,10 +65,13 @@ final class PDFTranslation {
     @ObservationIgnored var lag: CGFloat = 0
     /// The link itself is moving the PDF, so that isn't the reader.
     @ObservationIgnored var isMovingPDF = false
+    /// Where the link last put the PDF. The PDF can report that move late, once `isMovingPDF` is off again.
+    @ObservationIgnored var movedPDFTo: CGFloat?
     /// Where a page's top rests in the translation's pane. The PDF beside it rests its pages there too.
     var topLine: CGFloat = 0
-    /// How large the PDF beside the list draws a point, and the space it leaves between two pages.
-    private(set) var pdfLayout: (scale: CGFloat, gap: CGFloat)?
+    /// How large the PDF beside the list draws a point, the space it leaves between two pages, and what a scroll bar
+    /// takes at its bottom.
+    private(set) var pdfLayout: (scale: CGFloat, gap: CGFloat, bottomInset: CGFloat)?
     /// The page the list should go to next.
     var scrollTarget: Int?
     @ObservationIgnored private(set) var topPage: Int
@@ -110,8 +113,16 @@ final class PDFTranslation {
         return min(max(height + pdfLayout.gap - TranslationPlaces.gap, usual / 2), usual * 1.5)
     }
 
+    /// The space before the first page and after the last one. The PDF leaves half a gap at both ends, and both sides
+    /// should stop at the same place.
+    var endSpaces: (top: CGFloat, bottom: CGFloat) {
+        guard let pdfLayout else { return (0, 60) }
+        // `pageHeight` took the difference between the two gaps off the last page.
+        return (pdfLayout.gap / 2, max(0, TranslationPlaces.gap - pdfLayout.gap / 2 + pdfLayout.bottomInset))
+    }
+
     /// Takes the measures of a page the PDF shows, or `nil` once the PDF isn't beside the list.
-    func measure(_ span: (top: CGFloat, height: CGFloat?, end: CGFloat)?, ofPage index: Int) {
+    func measure(_ span: (top: CGFloat, height: CGFloat?, end: CGFloat)?, ofPage index: Int, bottomInset: CGFloat = 0) {
         guard let span, let height = span.height, let page = document?.page(at: index) else {
             if pdfLayout != nil { pdfLayout = nil }
             return
@@ -120,8 +131,9 @@ final class PDFTranslation {
         guard points > 0 else { return }
         // Nothing follows the last page.
         let gap = index + 1 < pageCount ? span.end - span.top - height : pdfLayout?.gap ?? TranslationPlaces.gap
-        if let pdfLayout, abs(pdfLayout.scale * points - height) < 0.5, abs(pdfLayout.gap - gap) < 0.5 { return }
-        pdfLayout = (height / points, gap)
+        if let pdfLayout, abs(pdfLayout.scale * points - height) < 0.5, abs(pdfLayout.gap - gap) < 0.5,
+           abs(pdfLayout.bottomInset - bottomInset) < 0.5 { return }
+        pdfLayout = (height / points, gap, bottomInset)
     }
 
     // MARK: - Source
@@ -347,6 +359,8 @@ final class PDFTranslation {
     /// of the same places below that line, so a line halfway between two of them stays halfway on both sides.
     static func distance(for following: [CGFloat], toMatch leading: [CGFloat]) -> CGFloat? {
         guard leading.count == following.count, leading.count > 1 else { return nil }
+        // Above the first page.
+        if leading[0] > 0 { return following[0] - leading[0] }
         let next = max(1, leading.firstIndex { $0 > 0 } ?? leading.count - 1)
         let length = leading[next] - leading[next - 1]
         let part = length > 0 ? min(max(-leading[next - 1] / length, 0), 1) : 0

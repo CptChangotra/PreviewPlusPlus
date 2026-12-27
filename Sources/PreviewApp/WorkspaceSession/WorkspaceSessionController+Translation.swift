@@ -98,6 +98,11 @@ extension WorkspaceSessionController {
         guard let tab = tabs.first(where: { $0.id == tabID }), let translation = translations[tabID] else { return }
         if visiblePDFView(for: tab) == nil { translation.measure(nil, ofPage: 0) }
         guard translation.isLinked, !translation.isMovingPDF, let leader = scrolled ?? translation.leader else { return }
+        let pdfClip = visiblePDFView(for: tab)?.documentView?.enclosingScrollView?.contentView
+        if scrolled == .pdf {
+            if let place = translation.movedPDFTo, let now = pdfClip?.bounds.minY, abs(now - place) < 0.5 { return }
+            translation.movedPDFTo = nil
+        }
         let isNewLeader = translation.leader != leader
         // A PDF that opens beside a translation being read comes to its place, not the other way around.
         if scrolled == .pdf, translation.leader == .translation, translation.gap == nil { return }
@@ -108,9 +113,12 @@ extension WorkspaceSessionController {
         }
         guard let document = view.document, document === translation.document,
               let index = leader == .pdf ? view.pageIndexAtTop : places.pageAtTop, let page = document.page(at: index) else { return }
-        translation.measure(view.span(ofPage: index), ofPage: index)
+        translation.measure(view.span(ofPage: index), ofPage: index, bottomInset: view.bottomInset)
         translation.isMovingPDF = leader == .translation
-        defer { translation.isMovingPDF = false }
+        defer {
+            if leader == .translation { translation.movedPDFTo = pdfClip?.bounds.minY }
+            translation.isMovingPDF = false
+        }
         if leader == .translation { view.bringIntoLayout(page) }
 
         guard let distance = distanceToFollow(leader, of: translation, places: places, in: view) else {
