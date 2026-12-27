@@ -256,6 +256,10 @@ struct WorkspaceWindowView: View {
         .animation(.easeOut(duration: 0.14), value: session.isNewDocumentPanelPresented)
         .animation(.easeOut(duration: 0.14), value: session.isWorkspaceContentSearchPresented)
         .animation(.easeOut(duration: 0.14), value: session.shortcutGuideEntries != nil)
+        // Keep this inside the island animations below, so its completion waits for them.
+        .transaction(value: [session.uiState.isLeftSidebarVisible, session.uiState.isRightInspectorVisible]) {
+            holdPageFit(during: &$0)
+        }
         .animation(.easeOut(duration: 0.16), value: session.uiState.isLeftSidebarVisible)
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.22), value: session.isFocusMode)
         .animation(.easeOut(duration: 0.18), value: session.isBottomTerminalVisible)

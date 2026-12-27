@@ -366,6 +366,11 @@ extension PDFCanvasView.Coordinator {
               notification.object as AnyObject? === window else { return }
         isLiveResizing = true
         crispSettleTask?.cancel()
+        // Fitted pages keep their size until the resize ends, so a narrower view would show a scroller until then.
+        // PDFKit switches it on while resizing, so it has to be transparent rather than switched off.
+        if parent.zoomMode.isFitMode {
+            pdfView.documentView?.enclosingScrollView?.horizontalScroller?.alphaValue = 0
+        }
     }
 
     @objc func handleLiveResizeDidEnd(_ notification: Notification) {
@@ -373,6 +378,7 @@ extension PDFCanvasView.Coordinator {
               let window = pdfView.window,
               notification.object as AnyObject? === window else { return }
         isLiveResizing = false
+        defer { pdfView.documentView?.enclosingScrollView?.horizontalScroller?.alphaValue = 1 }
         guard !needsOpenZoom, pdfView.bounds.width > 40, pdfView.bounds.height > 40 else { return }
         reportFitMetricsIfNeeded(from: pdfView)
         if parent.zoomMode.isFitMode && viewportNeedsRefit(for: pdfView) {

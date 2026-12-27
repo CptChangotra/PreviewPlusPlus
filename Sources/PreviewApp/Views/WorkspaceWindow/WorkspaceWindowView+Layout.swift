@@ -10,6 +10,16 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 extension WorkspaceWindowView {
+    /// PDF pages keep their size while an island slides and are fitted once, when it has arrived. Fitting them
+    /// to every width on the way redraws them about ten times, which flickers.
+    func holdPageFit(during transaction: inout Transaction) {
+        guard let window = coordinator.window(forSession: session) else { return }
+        NotificationCenter.default.post(name: .previewPlusPlusDividerLiveResizeWillStart, object: window)
+        transaction.addAnimationCompletion(criteria: .removed) {
+            NotificationCenter.default.post(name: .previewPlusPlusDividerLiveResizeDidEnd, object: window)
+        }
+    }
+
     // MARK: - Three Floating Islands
 
     func leftIsland(width: CGFloat, shape: RoundedRectangle) -> some View {
