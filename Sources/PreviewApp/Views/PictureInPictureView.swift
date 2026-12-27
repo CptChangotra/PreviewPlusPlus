@@ -11,7 +11,8 @@ import SwiftUI
 struct PictureInPictureView: View {
     @Environment(\.colorScheme) private var colorScheme
     @AppStorage(PDFPageAppearance.defaultsKey) private var pdfPageAppearance = PDFPageAppearance.defaultAppearance
-    private var documentAppearances = DocumentAppearanceChoices()
+    // Not private: before Swift 6.4 that would make this view's memberwise initializer private too.
+    var documentAppearances = DocumentAppearanceChoices()
     let picture: PictureInPicture
     let session: WorkspaceSessionController
 

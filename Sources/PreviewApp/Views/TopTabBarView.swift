@@ -7,7 +7,8 @@ struct TopTabBarView: View {
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.controlActiveState) private var activeState
     @Environment(\.colorScheme) private var colorScheme
-    private var documentAppearances = DocumentAppearanceChoices()
+    // Not private: before Swift 6.4 that would make this view's memberwise initializer private too.
+    var documentAppearances = DocumentAppearanceChoices()
     static let barHeight = AppGlassLayout.headerHeight
     static let tabHeight: CGFloat = 29
     static let standardTabWidth: CGFloat = 200
