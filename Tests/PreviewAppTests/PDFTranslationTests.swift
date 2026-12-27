@@ -101,7 +101,7 @@ final class PDFTranslationTests: XCTestCase {
 
     /// Opens the translation as the menu does, and lets it start as its view would.
     private func translate() throws -> (tab: TabState, translation: PDFTranslation) {
-        session.translateActivePDF()
+        session.translateActiveDocument()
         let tab = try XCTUnwrap(session.activeTab)
         XCTAssertEqual(tab.kind, .translation)
         session.refreshTranslation(tab.id)
@@ -197,7 +197,7 @@ final class PDFTranslationTests: XCTestCase {
     func testTheAISwitchHidesAndStopsIt() async throws {
         translator.set(delay: .milliseconds(100))
         try openPDF(pdf(pages: 3))
-        XCTAssertTrue(session.canTranslatePDF)
+        XCTAssertTrue(session.canTranslate)
         let (tab, translation) = try translate()
         try await wait { !translator.asked.isEmpty }
         coordinator.setAIEnabled(false)
@@ -209,8 +209,8 @@ final class PDFTranslationTests: XCTestCase {
         XCTAssertFalse(translation.isWorking)
 
         session.selectTab(try XCTUnwrap(session.tabs.first { $0.kind == .pdf }).id)
-        XCTAssertFalse(session.canTranslatePDF)
-        session.translateActivePDF()
+        XCTAssertFalse(session.canTranslate)
+        session.translateActiveDocument()
         XCTAssertEqual(session.activeTab?.kind, .pdf)
         do {
             _ = try await coordinator.aiGatekeeper.translate(["Hello"], from: .init(identifier: "en"), to: .init(identifier: "es"))
@@ -276,7 +276,7 @@ final class PDFTranslationTests: XCTestCase {
         translation.scrollTarget = nil
         session.selectTab(pdf.id)
         session.updateTabPDFPosition(tabID: pdf.id, pageIndex: 2, zoomScale: 1)
-        session.translateActivePDF()
+        session.translateActiveDocument()
         XCTAssertEqual(session.activeTab?.id, tab.id)
         XCTAssertEqual(session.tabs.count, 2)
         XCTAssertEqual(translation.scrollTarget, 2)
@@ -300,7 +300,7 @@ final class PDFTranslationTests: XCTestCase {
         session.closeTab(restored.id)
         XCTAssertTrue(coordinator.restoreLastClosed(preferringSession: session))
         let reopened = try XCTUnwrap(session.tabs.first { $0.kind == .translation })
-        XCTAssertEqual(reopened.translatedPDFPath, folder.appendingPathComponent("Garden.pdf").path)
+        XCTAssertEqual(reopened.translatedPath, folder.appendingPathComponent("Garden.pdf").path)
         XCTAssertEqual(reopened.title, "Garden.pdf (Translation)")
     }
 
@@ -310,7 +310,7 @@ final class PDFTranslationTests: XCTestCase {
         try await wait { !translation.isWorking }
         let renamed = try session.renameSidebarItem(at: pdf.fileURL, to: "Beds.pdf").get()
         let moved = try XCTUnwrap(session.tabs.first { $0.id == tab.id })
-        XCTAssertEqual(moved.translatedPDFPath, renamed.path)
+        XCTAssertEqual(moved.translatedPath, renamed.path)
         XCTAssertEqual(moved.title, "Beds.pdf (Translation)")
         session.refreshTranslation(tab.id)
         try await wait { !translation.isWorking }
@@ -734,10 +734,10 @@ final class PDFTranslationTests: XCTestCase {
         pages: Int, paragraphs: Int = 4, appearance: NSAppearance.Name = .aqua
     ) async throws -> (NSWindow, TabState, TabState, PDFTranslation) {
         let pdf = try openPDF(pdf(pages: pages, paragraphs: paragraphs))
-        session.translateActivePDF()
+        session.translateActiveDocument()
         let tab = try XCTUnwrap(session.activeTab)
         session.splitFocusedPane(withTabID: pdf.id)
-        XCTAssertTrue(session.isBesidePDF(tab))
+        XCTAssertTrue(session.isBesideOriginal(tab))
         let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 1400, height: 860), styleMask: .borderless, backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         window.alphaValue = 0

@@ -200,8 +200,8 @@ extension WorkspaceSessionController {
                 documentVersions[id] = try? DocumentFileVersion.read(at: destination)
             }
         }
-        for index in tabs.indices where tabs[index].translatedPDFPath == source.path {
-            moveTranslationTab(at: index, toPDF: destination.path)
+        for index in tabs.indices where tabs[index].translatedPath == source.path {
+            moveTranslationTab(at: index, to: destination.path)
         }
         if let group = activeGroup {
             activeGroup = coordinator.groups.first(where: { $0.id == group.id }) ?? group
@@ -226,10 +226,10 @@ extension WorkspaceSessionController {
         refreshFileTree()
     }
 
-    /// The words are the same, so the translation carries on from the PDF's new place.
-    private func moveTranslationTab(at index: Int, toPDF path: String) {
-        tabs[index].filePath = TranslationTab.path(forPDF: path)
-        tabs[index].title = TranslationTab.title(forPDF: path)
+    /// The words are the same, so the translation carries on from the document's new place.
+    private func moveTranslationTab(at index: Int, to path: String) {
+        tabs[index].filePath = TranslationTab.path(for: path)
+        tabs[index].title = TranslationTab.title(for: path)
     }
 
     func didRenameWorkspaceFolder(from oldFolder: URL, to newFolder: URL) {
@@ -244,8 +244,8 @@ extension WorkspaceSessionController {
             tabs[index].title = URL(fileURLWithPath: tabs[index].filePath).lastPathComponent
         }
         for index in tabs.indices {
-            guard let path = tabs[index].translatedPDFPath, path.hasPrefix(oldPrefix) else { continue }
-            moveTranslationTab(at: index, toPDF: newPrefix + path.dropFirst(oldPrefix.count))
+            guard let path = tabs[index].translatedPath, path.hasPrefix(oldPrefix) else { continue }
+            moveTranslationTab(at: index, to: newPrefix + path.dropFirst(oldPrefix.count))
         }
 
         if let group = activeGroup {

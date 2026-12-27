@@ -13,7 +13,7 @@ public enum DocumentKind: String, Codable, Sendable {
     case epub
     case image
     case graph
-    /// A PDF's translation, read from the PDF each time.
+    /// A document's translation, read from the document each time.
     case translation
     case unsupported
 

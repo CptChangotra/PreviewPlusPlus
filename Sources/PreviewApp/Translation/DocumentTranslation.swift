@@ -5,23 +5,19 @@ import PreviewAI
 import PreviewCore
 import PreviewMarkdown
 
-/// What the bar above a translation needs, whatever kind of file it reads.
-@MainActor
-protocol OpenTranslation: AnyObject, Observable {
-    var target: Locale.Language { get }
-    var canSave: Bool { get }
-    /// How much is done while saving a file, which needs all of it.
-    var savingProgress: (done: Int, total: Int)? { get }
-    var isLinked: Bool { get set }
-    func cancelSave()
-}
-
 /// The translation of a note, a text file, or a rich text file. It starts with the passages on screen, and shows the
 /// original's words until theirs are ready.
 @MainActor @Observable
 final class DocumentTranslation: OpenTranslation {
     enum Content: Equatable {
         case markdown(String), text(String), rich(NSAttributedString)
+
+        var string: String {
+            switch self {
+            case .markdown(let text), .text(let text): text
+            case .rich(let text): text.string
+            }
+        }
     }
 
     private enum Passages {
@@ -50,20 +46,37 @@ final class DocumentTranslation: OpenTranslation {
     /// What a note or a text file shows.
     private(set) var text = ""
     /// What a rich text file shows. Its view draws from this directly.
-    @ObservationIgnored let richText = NSTextStorage()
+    @ObservationIgnored let richDocument = RTFDocument(readOnly: NSTextStorage(), reason: "A translation can't be edited.")
+    private var richText: NSTextStorage { richDocument.storage }
     /// Counts up when the shown text changes.
     private(set) var revision = 0
     private(set) var isSaving = false
     private(set) var translatedCount = 0
     var isLinked = true
+    /// A place in the original to go to, once its text is there.
+    var scrollTarget: Int?
 
     /// Where each passage is in the original, and in the text shown.
     @ObservationIgnored private(set) var places: [(original: NSRange, shown: NSRange)] = []
+    @ObservationIgnored private(set) var originalLength = 0
+    @ObservationIgnored private(set) var shownLength = 0
     /// The passages on screen, which come first.
     @ObservationIgnored private var visible = 0..<1
 
+    /// The view of the translation. Editing the original goes through a controller of its own.
+    @ObservationIgnored let controller = MarkdownEditorController()
+    @ObservationIgnored let links = LinkedTexts()
+    /// How far down the translation starts, below its bar. The original beside it starts there too.
+    var topLine: CGFloat = 0
+    /// Where the reader is: a passage, and how far below its start. The view goes back there when the text changes.
+    @ObservationIgnored var reading: (passage: Int, offset: CGFloat)
+    /// The text the view was last put in place for.
+    @ObservationIgnored var settledRevision: Int?
+    @ObservationIgnored var settling: Task<Void, Never>?
+    @ObservationIgnored var keepingPlace: Task<Void, Never>?
+
     @ObservationIgnored private var path: String?
-    @ObservationIgnored private var content: Content?
+    @ObservationIgnored private(set) var content: Content?
     @ObservationIgnored private var isAllowed = false
     @ObservationIgnored private var passages: Passages?
     @ObservationIgnored private var language: Locale.Language?
@@ -75,12 +88,15 @@ final class DocumentTranslation: OpenTranslation {
     @ObservationIgnored private let gatekeeper: AIGatekeeper
     @ObservationIgnored private let store: WorkspaceStore
 
-    init(gatekeeper: AIGatekeeper, store: WorkspaceStore) {
+    init(passage: Int = 0, gatekeeper: AIGatekeeper, store: WorkspaceStore) {
+        reading = (passage, 0)
+        visible = passage..<passage + 1
         self.gatekeeper = gatekeeper
         self.store = store
     }
 
     var isWorking: Bool { task != nil }
+    var isBusy: Bool { problem == nil && status == .working }
     var canSave: Bool { problem == nil && passages != nil }
     var savingProgress: (done: Int, total: Int)? { isSaving ? (translatedCount, places.count) : nil }
 
@@ -137,6 +153,7 @@ final class DocumentTranslation: OpenTranslation {
     private func open(_ passages: Passages, of content: Content) {
         self.passages = passages
         places = passages.segments.map { ($0.range, $0.range) }
+        originalLength = content.string.utf16.count
         isShown = Array(repeating: false, count: places.count)
         let found = language(of: content)
         if let language, let found, !PDFTranslation.isSame(language, found) { known = [:] }
@@ -148,13 +165,21 @@ final class DocumentTranslation: OpenTranslation {
     func stop() {
         task?.cancel()
         task = nil
+        settling?.cancel()
+        keepingPlace?.cancel()
         cancelSave()
+        controller.releaseViews()
     }
 
     /// Tries again after a failure or a download.
     func retry() {
         guard task == nil, problem == nil, passages != nil else { return }
         task = Task { [weak self] in await self?.work() }
+    }
+
+    /// The passage a character of the original is in, or the next one. A heading's marks come before its words.
+    func passage(atOriginal character: Int) -> Int {
+        places.firstIndex { $0.original.upperBound > character } ?? max(0, places.count - 1)
     }
 
     func didShow(_ range: Range<Int>) {
@@ -323,6 +348,7 @@ final class DocumentTranslation: OpenTranslation {
             shift += added[index] ?? 0
         }
         if let shown { text = shown as String }
+        shownLength = shown?.length ?? richText.length
         translatedCount = isShown.count { $0 }
         revision += 1
     }

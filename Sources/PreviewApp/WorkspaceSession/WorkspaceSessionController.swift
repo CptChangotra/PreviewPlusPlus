@@ -283,6 +283,7 @@ public final class WorkspaceSessionController {
     @ObservationIgnored var askTask: Task<Void, Never>?
     /// Kept for each translation tab until it closes.
     @ObservationIgnored var translations: [UUID: PDFTranslation] = [:]
+    @ObservationIgnored var documentTranslations: [UUID: DocumentTranslation] = [:]
     public var pdfInteractionMode: PDFInteractionMode = .browse
     public var previousPDFInteractionMode: PDFInteractionMode = .browse
     public var pdfHighlightColor: PDFHighlightColor = .yellow

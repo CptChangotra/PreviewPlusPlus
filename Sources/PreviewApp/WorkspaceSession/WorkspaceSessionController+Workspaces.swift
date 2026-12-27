@@ -128,6 +128,8 @@ extension WorkspaceSessionController {
         epubLoadTasks.removeAll()
         for translation in translations.values { translation.stop() }
         translations.removeAll()
+        for translation in documentTranslations.values { translation.stop() }
+        documentTranslations.removeAll()
         cleanPDFSnapshots.removeAll()
         pdfSearchResult = nil
         epubFindResult = nil

@@ -47,7 +47,7 @@ extension WorkspaceWindowView {
                     .modifier(FloatingBarSurface())
                 }
                 if tab.kind == .translation {
-                    TranslationBar(session: session, tab: tab, translation: session.translation(for: tab))
+                    TranslationBar(session: session, tab: tab, translation: session.openTranslation(for: tab))
                         .modifier(FloatingBarSurface())
                 }
                 if let error = session.documentSaveErrors[tab.id] {
@@ -370,7 +370,15 @@ extension WorkspaceWindowView {
             WorkspaceGraphView(session: session)
 
         case .translation:
-            TranslationView(session: session, tab: tab, translation: session.translation(for: tab)).id(tab.id)
+            if session.originalKind(of: tab) == .pdf {
+                TranslationView(session: session, tab: tab, translation: session.translation(for: tab)).id(tab.id)
+            } else {
+                DocumentTranslationView(
+                    session: session, tab: tab, translation: session.documentTranslation(for: tab),
+                    onDocumentClick: { focusClickedPane(pane.id) }
+                )
+                .id(tab.id)
+            }
 
         case .unsupported:
             ContentUnavailableView("Unsupported File", systemImage: "doc", description: Text(tab.title))
@@ -750,7 +758,7 @@ struct FloatingBarsLayout<Bars: View, Document: View>: View, @MainActor Animatab
     }
 }
 
-private struct FloatingBarSurface: ViewModifier {
+struct FloatingBarSurface: ViewModifier {
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
         content

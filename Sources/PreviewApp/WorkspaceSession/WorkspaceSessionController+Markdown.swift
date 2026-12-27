@@ -458,11 +458,12 @@ extension WorkspaceSessionController {
     }
 
     public func markdownContentWidth(for tabID: UUID) -> MarkdownContentWidth {
-        guard let tab = tabs.first(where: { $0.id == tabID }) else {
-            return coordinator.appSettings.defaultMarkdownContentWidth
-        }
+        tabs.first { $0.id == tabID }.map { markdownContentWidth(for: $0) } ?? coordinator.appSettings.defaultMarkdownContentWidth
+    }
+
+    func markdownContentWidth(for tab: TabState) -> MarkdownContentWidth {
         if tab.isUntitled {
-            return untitledMarkdownContentWidths[tabID] ?? coordinator.appSettings.defaultMarkdownContentWidth
+            return untitledMarkdownContentWidths[tab.id] ?? coordinator.appSettings.defaultMarkdownContentWidth
         }
         let normalized = tab.fileURL.standardizedFileURL.path
         return markdownContentWidthOverridesByPath[normalized] ?? coordinator.appSettings.defaultMarkdownContentWidth

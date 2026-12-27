@@ -29,11 +29,13 @@ extension WorkspaceSessionController {
     }
 
     public func makeMarkdownImageResolver(for tabID: UUID) -> (@Sendable (String, Bool) -> URL?)? {
-        guard let tab = tabs.first(where: { $0.id == tabID }) else {
-            return nil
-        }
+        tabs.first { $0.id == tabID }.flatMap { makeMarkdownImageResolver(for: $0) }
+    }
+
+    /// `tab` may stand for a file that is not open, as for a translation's original.
+    func makeMarkdownImageResolver(for tab: TabState) -> (@Sendable (String, Bool) -> URL?)? {
         if tab.isUntitled {
-            guard let tempFolder = untitledAssetFolders[tabID] else { return nil }
+            guard let tempFolder = untitledAssetFolders[tab.id] else { return nil }
             let resolvedFolder = WorkspaceScopeGate.resolveCanonicalURL(tempFolder)
             return { destination, isWikilink in
                 guard !isWikilink else { return nil }
@@ -91,9 +93,13 @@ extension WorkspaceSessionController {
     }
 
     public func allowedMarkdownImageRoots(for tabID: UUID) -> [URL]? {
-        guard let tab = tabs.first(where: { $0.id == tabID }) else { return nil }
+        tabs.first { $0.id == tabID }.flatMap { allowedMarkdownImageRoots(for: $0) }
+    }
+
+    /// `tab` may stand for a file that is not open, as for a translation's original.
+    func allowedMarkdownImageRoots(for tab: TabState) -> [URL]? {
         if tab.isUntitled {
-            return untitledAssetFolders[tabID].map { [$0] } ?? []
+            return untitledAssetFolders[tab.id].map { [$0] } ?? []
         }
         let pasteFolder = coordinator.fileSystem.markdownImagePasteFolderURL(
             for: tab.fileURL,
@@ -108,9 +114,11 @@ extension WorkspaceSessionController {
     }
 
     public func makeMarkdownLinkMetaResolver(for tabID: UUID) -> (@Sendable (String, Bool) -> MarkdownResolvedLinkMeta)? {
-        guard let tab = tabs.first(where: { $0.id == tabID }) else {
-            return nil
-        }
+        tabs.first { $0.id == tabID }.flatMap { makeMarkdownLinkMetaResolver(for: $0) }
+    }
+
+    /// `tab` may stand for a file that is not open, as for a translation's original.
+    func makeMarkdownLinkMetaResolver(for tab: TabState) -> (@Sendable (String, Bool) -> MarkdownResolvedLinkMeta)? {
         guard isTabInsideWorkspace(tab), let snapshot = activeLinkResolver else {
             return { _, isWikilink in
                 MarkdownResolvedLinkMeta(isResolved: !isWikilink, tooltipPath: nil)

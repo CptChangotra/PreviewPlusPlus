@@ -272,11 +272,11 @@ final class PDFTranslationStorageTests: XCTestCase {
 
     func testTranslationTabNamesItsPDF() {
         for path in ["/tmp/A 100% plan #2?.pdf", "/tmp/报告.pdf", "/tmp/plain.pdf"] {
-            let tab = TranslationTab.path(forPDF: path)
-            XCTAssertEqual(TranslationTab.pdfPath(of: tab), path)
+            let tab = TranslationTab.path(for: path)
+            XCTAssertEqual(TranslationTab.originalPath(of: tab), path)
             XCTAssertEqual(URL(string: tab).map(DocumentKind.detect), .translation, tab)
         }
-        XCTAssertNil(TranslationTab.pdfPath(of: "/tmp/plain.pdf"))
+        XCTAssertNil(TranslationTab.originalPath(of: "/tmp/plain.pdf"))
     }
 
     func testRenamingAPDFOrItsFolderMovesSavedTranslationTabs() throws {
@@ -284,15 +284,15 @@ final class PDFTranslationStorageTests: XCTestCase {
         let workspace = Workspace(name: "Reading", rootPath: "/tmp/Reading")
         try store.saveWorkspace(workspace)
         try store.saveTabs([TabState(
-            workspaceID: workspace.id, filePath: TranslationTab.path(forPDF: "/tmp/Reading/In Box/Old.pdf"),
+            workspaceID: workspace.id, filePath: TranslationTab.path(for: "/tmp/Reading/In Box/Old.pdf"),
             title: "Old.pdf (Translation)", kind: .translation, orderIndex: 0
         )], for: workspace.id)
         let inBox = URL(fileURLWithPath: "/tmp/Reading/In Box")
         try store.replaceFilePath(inBox.appendingPathComponent("Old.pdf"), with: inBox.appendingPathComponent("New.pdf"))
         let renamed = try store.fetchTabs(for: workspace.id)
-        XCTAssertEqual(renamed.map(\.translatedPDFPath), ["/tmp/Reading/In Box/New.pdf"])
+        XCTAssertEqual(renamed.map(\.translatedPath), ["/tmp/Reading/In Box/New.pdf"])
         XCTAssertEqual(renamed.map(\.title), ["New.pdf (Translation)"])
         try store.replaceFolderPathPrefix(inBox, with: URL(fileURLWithPath: "/tmp/Reading/书 100%"))
-        XCTAssertEqual(try store.fetchTabs(for: workspace.id).map(\.translatedPDFPath), ["/tmp/Reading/书 100%/New.pdf"])
+        XCTAssertEqual(try store.fetchTabs(for: workspace.id).map(\.translatedPath), ["/tmp/Reading/书 100%/New.pdf"])
     }
 }

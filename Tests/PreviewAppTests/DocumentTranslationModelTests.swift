@@ -103,9 +103,9 @@ final class DocumentTranslationModelTests: XCTestCase {
         source.addAttribute(.font, value: bold, range: (sentence(1) as NSString).range(of: "tomatoes"))
         translation.update(path: "/a.rtf", content: .rich(source), target: spanish)
         try await finish(translation)
-        XCTAssertEqual(translation.richText.string, "★" + sentence(1))
-        let place = (translation.richText.string as NSString).range(of: "tomatoes")
-        XCTAssertEqual(translation.richText.attribute(.font, at: place.location, effectiveRange: nil) as? NSFont, bold)
+        XCTAssertEqual(translation.richDocument.storage.string, "★" + sentence(1))
+        let place = (translation.richDocument.storage.string as NSString).range(of: "tomatoes")
+        XCTAssertEqual(translation.richDocument.storage.attribute(.font, at: place.location, effectiveRange: nil) as? NSFont, bold)
     }
 
     func testSavingTranslatesEverythingFirst() async throws {
