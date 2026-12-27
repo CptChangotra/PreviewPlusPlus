@@ -85,6 +85,8 @@ public struct PlainTextEditorView: NSViewRepresentable {
         scrollView.drawsBackground = true
         scrollView.backgroundColor = MarkdownStyle.background
 
+        context.coordinator.appearanceWave = SystemAppearanceWave(over: scrollView)
+
         let textView = PlainTextNSTextView()
         textView.isRichText = richDocument != nil
         textView.importsGraphics = false
@@ -189,6 +191,7 @@ public struct PlainTextEditorView: NSViewRepresentable {
         var clickMonitor: DocumentClickMonitor?
         weak var textView: NSTextView?
         var lastIsDarkAppearance: Bool?
+        var appearanceWave: SystemAppearanceWave?
         nonisolated(unsafe) private var undoObservers: [NSObjectProtocol] = []
 
         init(parent: PlainTextEditorView) {

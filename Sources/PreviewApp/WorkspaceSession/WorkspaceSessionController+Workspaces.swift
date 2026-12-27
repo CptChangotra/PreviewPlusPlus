@@ -135,6 +135,7 @@ extension WorkspaceSessionController {
         pdfRevisions.removeAll()
         pdfAnnotationRevisions.removeAll()
         pdfZoomRevisions.removeAll()
+        pdfDarkPagesRevisions.removeAll()
         pdfFitRevisions.removeAll()
         pdfFitWidthRevisions.removeAll()
         pdfFitHeightRevisions.removeAll()
