@@ -83,6 +83,10 @@ public final class InteractivePDFView: PDFView, NSMenuItemValidation {
     var interactionMode: PDFInteractionMode = .browse
     var inkColor: NSColor = .systemBlue
     var cursorColor: NSColor = .systemYellow
+    /// The pointer in window coordinates, or `nil` while the window isn't the key one. Tests replace it.
+    var pointerLocationInWindow: (NSWindow) -> CGPoint? = {
+        $0.isKeyWindow ? $0.mouseLocationOutsideOfEventStream : nil
+    }
     var brushSize: CGFloat = 2.5
     var eraserMode: PDFEraserMode = .stroke
     var eraserSize: CGFloat = CGFloat(PDFEraserPreferences.defaultSize)

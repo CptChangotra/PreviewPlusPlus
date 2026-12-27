@@ -106,6 +106,18 @@ extension InteractivePDFView {
         }
     }
 
+    /// Mouse events place a tool's indicator only once the pointer moves, so a tool armed from the
+    /// keyboard asks where the pointer is resting.
+    func showPreviewUnderRestingPointer() {
+        guard let window, let location = pointerLocationInWindow(window) else { return }
+        let point = convert(location, from: nil)
+        guard visibleRect.contains(point) else { return }
+        updatePointerPreview(at: point)
+        if isEraserActive {
+            updateEraserVisuals(at: point)
+        }
+    }
+
     func previewImageDrop(_ sender: NSDraggingInfo) -> Bool {
         guard let image = extractDroppedImage(from: sender.draggingPasteboard) else { return false }
         let point = convert(sender.draggingLocation, from: nil)
