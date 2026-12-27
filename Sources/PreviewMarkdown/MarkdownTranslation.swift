@@ -204,6 +204,8 @@ public struct MarkdownTranslation: Sendable {
             var isEscape = false
             /// A picture or an HTML tag, which can stand on a line of its own.
             var isObject = false
+            /// A bare web or email address, which only a space or a bracket ends.
+            var isAddress = false
         }
 
         init(_ source: String) {
@@ -306,7 +308,10 @@ public struct MarkdownTranslation: Sendable {
                 default: break
                 }
             }
-            for match in Self.kept.matches(in: source, range: whole) { inline.append(Inline(range: match.range)) }
+            for match in Self.kept.matches(in: source, range: whole) {
+                let first = Character(Unicode.Scalar(text.character(at: match.range.location)) ?? " ")
+                inline.append(Inline(range: match.range, isAddress: !"[<&".contains(first)))
+            }
             for match in Self.reference.matches(in: source, range: whole) {
                 let label = match.range(at: 1), target = match.range(at: 2)
                 let name = text.substring(with: target.location == NSNotFound || target.length == 0 ? label : target)
@@ -438,8 +443,8 @@ public struct MarkdownTranslation: Sendable {
             }
             var found = overlapping(range).filter { NSIntersectionRange($0.range, range).length > 0 }
             if isTableCell {
-                // Nothing runs on past a cell's bar, not even an address without a space after it.
-                found.removeAll { $0.range.location < range.location }
+                // An address ends with its cell, even without a space there.
+                found.removeAll { $0.isAddress && $0.range.location < range.location }
                 found += Self.kept.matches(in: source, range: range).map { Inline(range: $0.range) }
             }
             for (number, item) in found.enumerated() where item.wrapper == nil && !item.isEscape {

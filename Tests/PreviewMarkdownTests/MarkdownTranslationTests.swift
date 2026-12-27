@@ -230,4 +230,19 @@ final class MarkdownTranslationTests: XCTestCase {
         | [[#Útiles\\|see tools]] | x |
         """)
     }
+
+    func testFormattingRightAfterAWideAddressStillCounts() {
+        let address = "https://ja.wikipedia.org/wiki/東京"
+        for source in ["詳細は **\(address)**を参照", "詳細は ~~\(address)~~を参照", "詳細は [\(address)](\(address))を参照", "詳細は `\(address)`を参照"] {
+            XCTAssertEqual(rewrite(source), source)
+            XCTAssertEqual(MarkdownTranslation(source).segments[0].runs.last?.text, "を参照", source)
+        }
+    }
+
+    func testCodeAndFormulasThatHoldABarStayAsTheyAre() {
+        for cell in ["`ls | grep files`", "$P(A|B)$", "[[Note|label]]", "[[Note\\|label]]"] {
+            let source = "| A | B |\n| - | - |\n| \(cell) | lists files |\n"
+            XCTAssertEqual(rewrite(source) { $0.uppercased() }, source.replacingOccurrences(of: "lists files", with: "LISTS FILES"), cell)
+        }
+    }
 }

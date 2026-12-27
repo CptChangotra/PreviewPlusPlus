@@ -102,7 +102,7 @@ public enum TranslationAddress {
     private static let letters = #"\p{Latin}\p{Greek}\p{Cyrillic}\x{0300}-\x{036F}0-9"#
     private static let start = #"(?:https?://|(?<![A-Za-z0-9])www\.)"#
     private static let end = #"(?<![.,;:!?)\]'’”*_~])(?<!://)"#
-    private static let wideName = #"[\#(wideLetters)](?:[[^\s<>"()\#(wide)]\#(wideLetters)]|\([[^\s<>"()\#(wide)]\#(wideLetters)]*\))*"#
+    private static let wideName = #"[\#(wideLetters)](?:[[^\s<>"()\[\]*~`|\#(wide)]\#(wideLetters)]|\([[^\s<>"()\[\]*~`|\#(wide)]\#(wideLetters)]*\))*"#
     public static let pattern = #"(?<![\#(wideLetters)])\#(start)[^\s<>"\#(wide)]*(?<=[/=#])\#(wideName)(?<![.,;:!?\]'’”*_~])"#
         + #"|\#(start)[^\s<>"\#(wide)]*\#(end)"#
         + #"|[\#(letters)][\#(letters)._%+-]*@[\#(letters)-]+\.[\#(letters).-]*[\#(letters)]"#
