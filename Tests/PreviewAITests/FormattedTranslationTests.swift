@@ -48,6 +48,13 @@ final class FormattedTranslationTests: XCTestCase {
         XCTAssertEqual(result.first { $0.style == 0 }?.text, "la guía")
     }
 
+    func testAPhraseWithAnotherEndingCoversItsWholeWord() async throws {
+        let result = try await translate(ListTranslator(answers: [
+            runs.text: "Lies den alten Teil über swift build.", "the guide": "alt"
+        ]))
+        XCTAssertEqual(result.first { $0.style == 0 }?.text, "alten")
+    }
+
     func testNothingIsLostWhenTheSentenceDropsTheLinkOrTheCode() async throws {
         for sentence in ["Ejecuta swift build y léela.", "Ejecútalo y lee la guía."] {
             let result = try await translate(ListTranslator(answers: [runs.text: sentence, "the guide": "la guía"]))

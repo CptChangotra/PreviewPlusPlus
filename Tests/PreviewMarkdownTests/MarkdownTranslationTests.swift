@@ -93,6 +93,19 @@ final class MarkdownTranslationTests: XCTestCase {
         XCTAssertEqual(text, "las **heladas** llegaron")
     }
 
+    func testSpacesInsideALinkOrAHighlightMoveOutside() {
+        let translation = MarkdownTranslation("see [the guide](a.md) and ==rope== now")
+        let text = translation.replacement(for: 0, runs: [
+            TranslationRun("lee"), TranslationRun(" la guía ", style: 0), TranslationRun("y "), TranslationRun("cuerda ", style: 1), TranslationRun("ya")
+        ])
+        XCTAssertEqual(text, "lee [la guía](a.md) y ==cuerda== ya")
+    }
+
+    func testABracketWrittenTwiceBeforeAFootnoteIsDropped() {
+        let source = [TranslationRun("the horn."), TranslationRun("[^1]", isKept: true)]
+        XCTAssertEqual(source.matched(with: [TranslationRun("la bocina.[[^1]")])?.text, "la bocina.[^1]")
+    }
+
     func testTranslatedWordsNeverBecomeFormatting() {
         let translation = MarkdownTranslation("Words")
         for text in ["# not a heading", "- not a list", "1. not a list", "> not a quote", "a *b* c", "`d`"] {

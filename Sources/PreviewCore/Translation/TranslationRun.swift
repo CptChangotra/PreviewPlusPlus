@@ -78,6 +78,17 @@ extension [TranslationRun] {
         for index in characters.indices {
             if let owner = owners[index] { characters[index].style = self[owner].style }
         }
+        // Apple's translator can write the first bracket of a kept `[^1]` twice.
+        for index in characters.indices.reversed() where owners[index] == nil && "[]".contains(characters[index].character) {
+            let bracket = characters[index].character
+            let isExtra = !contains { !$0.isKept && $0.text.contains(bracket) } && [index - 1, index + 1].contains {
+                owners.indices.contains($0) && owners[$0] != nil && characters[$0].character == bracket
+            }
+            if isExtra {
+                characters.remove(at: index)
+                owners.remove(at: index)
+            }
+        }
         Self.moveToWordEdges(&characters, fixed: owners.map { $0 != nil })
 
         var result: [TranslationRun] = []

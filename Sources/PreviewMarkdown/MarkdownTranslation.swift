@@ -45,8 +45,9 @@ public struct MarkdownTranslation: Sendable {
         while characters.last?.isSpace == true { characters.removeLast() }
         characters.trimPrefix(while: \.isSpace)
         Self.escape(&characters, isTableCell: details.isTableCell, hasReferences: details.hasReferences)
-        let emphasis = Set(characters.flatMap(\.wrappers).filter(\.isEmphasis).map(\.open)).sorted()
-        for mark in emphasis { Self.tidy(mark, in: &characters) }
+        var wrappers: [Wrapper] = []
+        for wrapper in characters.flatMap(\.wrappers) where !wrappers.contains(wrapper) { wrappers.append(wrapper) }
+        for wrapper in wrappers { Self.tidy(wrapper, in: &characters) }
 
         let (text, count) = Self.write(characters)
         guard count > 0, MarkdownStructure.parse(text).emphasis.count != count else { return text }
@@ -96,29 +97,28 @@ public struct MarkdownTranslation: Sendable {
         }
     }
 
-    /// Leaves out spaces at either end, and punctuation that would stop the mark from counting, as in `**词：**词`.
-    /// Two marks that touch get a space between them.
-    private static func tidy(_ mark: String, in characters: inout [Styled]) {
-        func wrapper(_ index: Int) -> Wrapper? {
-            characters.indices.contains(index) ? characters[index].wrappers.first { $0.open == mark } : nil
+    /// Leaves out spaces at either end, and punctuation that would stop emphasis from counting, as in `**词：**词`.
+    private static func tidy(_ wrapper: Wrapper, in characters: inout [Styled]) {
+        func isWrapped(_ index: Int) -> Bool {
+            characters.indices.contains(index) && characters[index].wrappers.contains(wrapper)
         }
         func blocks(_ index: Int, beside neighbor: Int) -> Bool {
             if characters[index].isSpace { return true }
-            guard characters.indices.contains(neighbor) else { return false }
+            guard wrapper.isEmphasis, characters.indices.contains(neighbor) else { return false }
             return characters[index].isPunctuation && !characters[neighbor].isSpace && !characters[neighbor].isPunctuation
         }
         var start = 0
         while start < characters.count {
-            guard wrapper(start) != nil else { start += 1; continue }
+            guard isWrapped(start) else { start += 1; continue }
             var end = start
-            while wrapper(end + 1) != nil { end += 1 }
+            while isWrapped(end + 1) { end += 1 }
             var first = start, last = end
             while first <= last, blocks(first, beside: first - 1) {
-                characters[first].wrappers.removeAll { $0.open == mark }
+                characters[first].wrappers.removeAll { $0 == wrapper }
                 first += 1
             }
             while last >= first, blocks(last, beside: last + 1) {
-                characters[last].wrappers.removeAll { $0.open == mark }
+                characters[last].wrappers.removeAll { $0 == wrapper }
                 last -= 1
             }
             start = end + 1

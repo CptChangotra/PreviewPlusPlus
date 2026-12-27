@@ -126,7 +126,14 @@ extension [TranslationRun] {
         let phrase = phrase.trimmingCharacters(in: .whitespacesAndNewlines.union(.punctuationCharacters))
         guard !phrase.isEmpty else { return self }
         for (index, run) in enumerated() where run.style == nil && !run.isKept {
-            guard let range = run.text.range(of: phrase, options: [.caseInsensitive, .diacriticInsensitive]) else { continue }
+            guard var range = run.text.range(of: phrase, options: [.caseInsensitive, .diacriticInsensitive]) else { continue }
+            // Alone, a word can have another ending than in its sentence. In the middle of a word it's another word.
+            func isInWord(_ character: Character?) -> Bool { character.map { $0.isLetter && !$0.isWide } ?? false }
+            if isInWord(phrase.first), isInWord(run.text[..<range.lowerBound].last) { continue }
+            if isInWord(phrase.last) {
+                let ending = run.text[range.upperBound...].prefix { isInWord($0) }
+                range = range.lowerBound..<ending.endIndex
+            }
             let parts = [
                 TranslationRun(String(run.text[..<range.lowerBound])),
                 TranslationRun(String(run.text[range]), style: style),
