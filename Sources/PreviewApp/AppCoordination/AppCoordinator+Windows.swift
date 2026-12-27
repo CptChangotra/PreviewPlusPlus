@@ -74,6 +74,7 @@ extension AppCoordinator {
         }
         sessions[sessionID]?.tabDragController.abandonDrag()
         sessions[sessionID]?.cancelAsk()
+        sessions[sessionID]?.focusBar.stop()
         sessions[sessionID]?.closeAllTerminals()
         sessions[sessionID]?.closeAllPictures()
         openWindowsBySessionID.removeValue(forKey: sessionID)

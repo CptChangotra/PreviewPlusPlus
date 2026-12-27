@@ -23,7 +23,7 @@ struct TerminalPanelView: View {
     /// Where the terminal belongs now. Another place can still be sliding out.
     private var currentPlace: TerminalPlace {
         if session.terminalPanel.placement == .bottom { return .bottom }
-        return session.isFullScreen || !session.uiState.isRightInspectorVisible ? .rightOverlay : .rightIsland
+        return session.hidesChrome || !session.uiState.isRightInspectorVisible ? .rightOverlay : .rightIsland
     }
 
     private var height: CGFloat {

@@ -49,6 +49,8 @@ struct TopTabBarView: View {
 
     var showHorizontalTabs = true
     var showLeftSidebarControls = true
+    /// Over a document, as in Focus Mode: shaded darker, so the tabs stay readable.
+    var floatsOverDocument = false
     var onRequestNewWorkspace: () -> Void
 
     @State private var hoveredTabID: UUID?
@@ -90,7 +92,7 @@ struct TopTabBarView: View {
         return ZStack(alignment: .bottom) {
             // Subtle titlebar track + bottom seam behind tabs; active Chrome tab paints over the seam.
             Rectangle()
-                .fill(AppSurfaceColors.tabStripShade(isFullScreen: session.isFullScreen, isInactive: activeState == .inactive))
+                .fill(AppSurfaceColors.tabStripShade(isFullScreen: session.isFullScreen || floatsOverDocument, isInactive: activeState == .inactive))
                 .overlay(alignment: .bottom) {
                     Rectangle()
                         .fill(AppSurfaceColors.tabOutlineStroke)
