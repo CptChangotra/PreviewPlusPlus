@@ -107,7 +107,7 @@ extension WorkspaceWindowView {
             .background {
                 // The sheet of the document in front, so the toolbar row matches it.
                 Color(nsColor: AppSurfaceColors.contentIslandBackground)
-                    .documentColorScheme(documentAppearances.colorScheme(for: session.activeTab?.kind))
+                    .documentColorScheme(documentAppearances.colorScheme(for: session.activeTab))
                     .ignoresSafeArea()
             }
         }
@@ -166,7 +166,7 @@ extension WorkspaceWindowView {
             }
         }
         .environment(\.colorScheme, session.epubPalette(for: session.activeTab, systemIsDark: colorScheme == .dark)?.colorScheme
-            ?? documentAppearances.colorScheme(for: session.activeTab?.kind) ?? colorScheme)
+            ?? documentAppearances.colorScheme(for: session.activeTab) ?? colorScheme)
         .padding(.horizontal, 10)
         .padding(.top, AppGlassLayout.toolbarMargin)
     }

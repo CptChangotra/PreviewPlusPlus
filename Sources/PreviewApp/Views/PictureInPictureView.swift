@@ -35,7 +35,7 @@ struct PictureInPictureView: View {
 
     var body: some View {
         let palette = session.epubPalette(for: picture.tab, systemIsDark: colorScheme == .dark)
-        let fixedScheme = documentAppearances.colorScheme(for: picture.tab.kind)
+        let fixedScheme = documentAppearances.colorScheme(for: picture.tab)
         document
             .environment(\.isPictureInPicture, true)
             // Text starts below the controls. Pages and pictures use the whole window.

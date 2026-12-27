@@ -333,6 +333,12 @@ struct DocumentAppearanceChoices: DynamicProperty {
     @AppStorage(DocumentAppearance.textKey) private var text = DocumentAppearance.followSystem
     @AppStorage(DocumentAppearance.imageKey) private var image = DocumentAppearance.followSystem
 
+    /// A translation looks like the document it is of.
+    func colorScheme(for tab: TabState?) -> ColorScheme? {
+        guard tab?.kind == .translation else { return colorScheme(for: tab?.kind) }
+        return colorScheme(for: tab?.translatedPath.map { DocumentKind.detect(for: URL(fileURLWithPath: $0)) })
+    }
+
     /// The light or dark a document of this kind is fixed to. Nil follows macOS. PDF pages and
     /// EPUB themes are chosen elsewhere.
     func colorScheme(for kind: DocumentKind?) -> ColorScheme? {

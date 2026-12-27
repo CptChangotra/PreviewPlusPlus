@@ -318,6 +318,18 @@ final class DocumentTranslationViewTests: XCTestCase {
 
     // MARK: - Which files
 
+    func testATranslationIsLightOrDarkLikeItsOriginal() async throws {
+        let defaults = UserDefaults.standard, saved = defaults.volatileDomain(forName: UserDefaults.argumentDomain)
+        defer { defaults.setVolatileDomain(saved, forName: UserDefaults.argumentDomain) }
+        defaults.setVolatileDomain(
+            saved.merging([DocumentAppearance.markdownKey: DocumentAppearance.alwaysDark.rawValue]) { $1 }, forName: UserDefaults.argumentDomain
+        )
+        let pair = try await showSideBySide("Garden.md", note(sections: 2))
+        for view in [pair.original.view, pair.shown.view] {
+            XCTAssertEqual(view.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]), .darkAqua)
+        }
+    }
+
     func testNotesTextAndRichTextCanBeTranslatedButNotWithAIOff() throws {
         for (name, isOK) in [("a.md", true), ("a.txt", true), ("a.rtf", true), ("a.json", false)] {
             try write(name, "{}")

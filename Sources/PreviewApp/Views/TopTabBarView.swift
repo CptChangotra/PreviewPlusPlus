@@ -336,7 +336,7 @@ struct TopTabBarView: View {
         let liveMembers = session.splitTabs(in: groupID)
         let dragController = session.tabDragController
         let palette = isActive ? session.epubPalette(for: session.activeTab, systemIsDark: colorScheme == .dark) : nil
-        let fixedScheme = isActive ? documentAppearances.colorScheme(for: session.activeTab?.kind) : nil
+        let fixedScheme = isActive ? documentAppearances.colorScheme(for: session.activeTab) : nil
         let contentScheme = palette?.colorScheme ?? fixedScheme ?? colorScheme
 
         return ZStack {
@@ -469,7 +469,7 @@ struct TopTabBarView: View {
         let tag = session.tag(for: tab.filePath)
         let palette = isActive ? session.epubPalette(for: tab, systemIsDark: colorScheme == .dark) : nil
         let contentScheme = palette?.colorScheme
-            ?? (isActive ? documentAppearances.colorScheme(for: tab.kind) : nil) ?? colorScheme
+            ?? (isActive ? documentAppearances.colorScheme(for: tab) : nil) ?? colorScheme
 
         return ZStack(alignment: .trailing) {
             Button {
