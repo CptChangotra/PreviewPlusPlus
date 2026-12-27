@@ -67,7 +67,7 @@ final class PictureInPicture: NSObject, Identifiable, NSWindowDelegate {
             if let document = session.rtfDocuments[live.id] { richText = NSAttributedString(attributedString: document.storage) }
         case .epub:
             if let document = session.epubDocuments[live.id] { epub = document }
-        case .image, .graph, .unsupported:
+        case .image, .graph, .translation, .unsupported:
             break
         }
     }
@@ -216,7 +216,7 @@ extension WorkspaceSessionController {
             if let document = pdfDocuments[tab.id] { return !document.isLocked }
             return true
         }
-        return tab.kind != .graph && tab.kind != .unsupported
+        return tab.kind.isFile && tab.kind != .unsupported
     }
 
     public var canShowPictureInPicture: Bool {

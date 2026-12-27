@@ -375,6 +375,7 @@ extension WorkspaceSessionController {
         pdfDocuments.removeValue(forKey: tabID)
         newPDFTabIDs.remove(tabID)
         pdfRedactions.removeValue(forKey: tabID)
+        translations.removeValue(forKey: tabID)?.stop()
         epubLoadTasks.removeValue(forKey: tabID)?.cancel()
         epubDocuments.removeValue(forKey: tabID)
         epubChapterIndices.removeValue(forKey: tabID)
@@ -515,7 +516,7 @@ extension WorkspaceSessionController {
                         self.showStatus("Could not open \(title). \(error.localizedDescription)")
                     }
                 }
-            case .image, .graph, .unsupported:
+            case .image, .graph, .translation, .unsupported:
                 break
             }
         } catch {

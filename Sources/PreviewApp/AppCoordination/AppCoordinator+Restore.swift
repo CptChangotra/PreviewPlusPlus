@@ -80,7 +80,7 @@ extension AppCoordinator {
         while let entry = popClosedRestoreEntry() {
             switch entry {
             case .tab(let sessionID, let workspaceID, let isTemporaryWindow, let group, let tabSnapshot):
-                var resolvedURL = tabSnapshot.fileURL
+                var resolvedURL = tabSnapshot.requiredFileURL
                 var openedFromCacheURL: URL? = nil
                 if tabSnapshot.isForeignFile {
                     switch foreignFileCache.resolveForRestore(entry: tabSnapshot.foreignCacheEntry, fallbackPath: tabSnapshot.filePath) {
@@ -92,7 +92,7 @@ extension AppCoordinator {
                         continue
                     }
                 } else {
-                    guard FileManager.default.fileExists(atPath: tabSnapshot.fileURL.path) else {
+                    guard FileManager.default.fileExists(atPath: tabSnapshot.requiredFileURL.path) else {
                         continue
                     }
                 }
@@ -132,7 +132,7 @@ extension AppCoordinator {
                 return true
 
             case .session(let snapshot):
-                let existingFiles = snapshot.tabs.filter { FileManager.default.fileExists(atPath: $0.fileURL.path) }
+                let existingFiles = snapshot.tabs.filter { FileManager.default.fileExists(atPath: $0.requiredFileURL.path) }
                 let hasFolder = snapshot.workspace.rootURL.map { FileManager.default.fileExists(atPath: $0.path) } ?? false
                 let isSavedWorkspace = !snapshot.isTemporaryWindow && resolveWorkspace(id: snapshot.workspace.id) != nil
                 guard !existingFiles.isEmpty || hasFolder || isSavedWorkspace else {

@@ -69,7 +69,7 @@ extension WorkspaceSessionController {
             rotateCurrentPDFPage(by: degrees)
         case .image:
             imageRotations[tab.id, default: 0] += Double(degrees)
-        case .markdown, .text, .rtf, .json, .epub, .graph, .unsupported:
+        case .markdown, .text, .rtf, .json, .epub, .graph, .translation, .unsupported:
             break
         }
     }
@@ -208,7 +208,7 @@ extension WorkspaceSessionController {
             let step = (delta ?? 0) < 0 ? -2.0 : 2.0
             let next = reset || delta == nil ? MarkdownStyle.defaultSize : min(range.upperBound, max(range.lowerBound, current + step))
             UserDefaults.standard.set(next, forKey: MarkdownStyle.sizeKey)
-        case .text, .rtf, .json, .graph, .unsupported:
+        case .text, .rtf, .json, .graph, .translation, .unsupported:
             break
         }
     }

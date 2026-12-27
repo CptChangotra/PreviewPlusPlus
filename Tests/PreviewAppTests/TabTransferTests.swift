@@ -248,6 +248,28 @@ final class TabTransferTests: XCTestCase {
         XCTAssertEqual(try store.fetchGroupTabs(for: two.id).map(\.id), [id])
     }
 
+    func testAMovedTranslationKeepsItsPageAndAddsNoFileToTheGroup() throws {
+        coordinator.setAIEnabled(true)
+        let pdf = try open("Paper.pdf", in: source)
+        source.translateActivePDF()
+        let index = try XCTUnwrap(source.tabs.firstIndex { $0.kind == .translation })
+        source.tabs[index].pdfPageIndex = 1
+        let id = source.tabs[index].id
+        let group = WorkspaceGroup(name: "Reading", workspaceID: second.id)
+        coordinator.updateGroup(group)
+        destination.activeGroup = group
+
+        // The PDF being open there doesn't make them the same tab.
+        XCTAssertTrue(coordinator.moveTab(pdf, from: source, to: .window(destination)))
+        XCTAssertTrue(coordinator.moveTab(id, from: source, to: .window(destination)))
+        XCTAssertEqual(destination.activeTab?.id, id)
+        XCTAssertEqual(destination.activeTab?.pdfPageIndex, 1)
+        XCTAssertEqual(destination.pdfTab(for: try XCTUnwrap(destination.activeTab))?.id, pdf)
+        XCTAssertNil(source.translations[id])
+        XCTAssertEqual(destination.activeGroup?.filePaths, [url("Paper.pdf").standardizedFileURL.path])
+        destination.translations[id]?.stop()
+    }
+
     func testAMoveIsNotACloseAndIsSavedOnlyInTheDestination() throws {
         let id = try open("A.md", in: source)
         try open("B.md", in: source)

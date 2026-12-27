@@ -116,9 +116,10 @@ extension WorkspaceWindowView {
         session.isFocusMode && !session.isFullScreen ? FullScreenNavigationModel.focusTriggerHeight + 2 : 0
     }
 
-    /// The graph has its filter bar at the top of its own canvas, so that keeps clear of the zone too.
+    /// The graph has its filter bar at the top of its own canvas, so that keeps clear of the zone too. A translation
+    /// always has its bar, and its text starts below that.
     func documentInset(for kind: DocumentKind) -> CGFloat {
-        kind == .graph ? max(toolbarInset, focusModeBarInset) : toolbarInset
+        kind == .graph || kind == .translation ? max(toolbarInset, focusModeBarInset) : toolbarInset
     }
 
     /// The pills float straight over the document: there is no bar behind them.

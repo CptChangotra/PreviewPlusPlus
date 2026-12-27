@@ -12,6 +12,70 @@ public final class InteractivePDFView: PDFView, NSMenuItemValidation {
             if isActivePane && !oldValue { focusForReading() }
         }
     }
+    /// The page at the top of the view, below the floating controls. The space after a page belongs to it.
+    public var pageIndexAtTop: Int? {
+        let line = CGPoint(x: bounds.midX, y: isFlipped ? bounds.minY + topInset : bounds.maxY - topInset)
+        guard let document, let nearest = page(for: line, nearest: true) else { return nil }
+        let index = document.index(for: nearest)
+        guard showsEveryPage else { return index }
+        let around = max(0, index - 1)...min(document.pageCount - 1, index + 1)
+        return around.last { span(ofPage: $0).top <= 0.5 } ?? around.lowerBound
+    }
+
+    /// How far below that top line a page starts and the next one starts. Two pages side by side share their row,
+    /// the left one its upper half and the right one its lower half, and have no `height` of their own.
+    public func span(ofPage index: Int) -> (top: CGFloat, height: CGFloat?, end: CGFloat) {
+        func rows(_ index: Int) -> ClosedRange<CGFloat>? {
+            guard index >= 0, let page = document?.page(at: index) else { return nil }
+            let frame = convert(page.bounds(for: displayBox), from: page)
+            let top = isFlipped ? frame.minY - bounds.minY : bounds.maxY - frame.maxY
+            return (top - topInset)...(top - topInset + frame.height)
+        }
+        guard let own = rows(index) else { return (0, nil, 0) }
+        guard showsEveryPage else { return (own.lowerBound, own.upperBound - own.lowerBound, own.upperBound) }
+        func shares(_ other: ClosedRange<CGFloat>?) -> Bool {
+            other.map { $0.contains((own.lowerBound + own.upperBound) / 2) } ?? false
+        }
+        let previous = rows(index - 1), next = rows(index + 1)
+        /// macOS 26 can start two pages side by side a few points apart.
+        func start(ofPairAt index: Int) -> CGFloat? { [rows(index), rows(index + 1)].compactMap { $0?.lowerBound }.min() }
+        if shares(next), let next {
+            let top = min(own.lowerBound, next.lowerBound)
+            return (top, nil, (top + (start(ofPairAt: index + 2) ?? max(own.upperBound, next.upperBound))) / 2)
+        }
+        if shares(previous), let previous {
+            let end = start(ofPairAt: index + 1) ?? max(own.upperBound, previous.upperBound)
+            return ((min(own.lowerBound, previous.lowerBound) + end) / 2, nil, end)
+        }
+        return (own.lowerBound, own.upperBound - own.lowerBound, next?.lowerBound ?? own.upperBound)
+    }
+
+    /// The space above the first page and below the last one once the view is scrolled as far as it goes. The scroll
+    /// view knows its limits. They depend on the scroll bars and the macOS version.
+    public var endSpaces: (top: CGFloat, bottom: CGFloat)? {
+        guard showsEveryPage, let count = document?.pageCount, count > 0,
+              let clip = documentView?.enclosingScrollView?.contentView else { return nil }
+        let toEnd: CGFloat = clip.isFlipped ? 1 : -1
+        let scale = convert(CGSize(width: 0, height: 1), from: clip).height.magnitude
+        /// How much further the pages can go in one direction.
+        func way(_ direction: CGFloat) -> CGFloat {
+            var bounds = clip.bounds
+            bounds.origin.y += direction * 1_000_000
+            return (clip.constrainBoundsRect(bounds).minY - clip.bounds.minY) * toEnd * scale
+        }
+        return (
+            max(0, span(ofPage: 0).top - way(-toEnd)),
+            max(0, bounds.height - topInset - span(ofPage: count - 1).end + way(toEnd))
+        )
+    }
+
+    private var showsEveryPage: Bool { displayMode == .singlePageContinuous || displayMode == .twoUpContinuous }
+
+    /// Turns to a page in the layouts that show one page or one pair at a time.
+    public func bringIntoLayout(_ page: PDFPage) {
+        if !showsEveryPage, !visiblePages.contains(page) { go(to: page) }
+    }
+
     /// Pages rest below this line and scroll under the controls floating above it.
     var topInset: CGFloat = 0 {
         didSet { if topInset != oldValue { applyTopInset() } }

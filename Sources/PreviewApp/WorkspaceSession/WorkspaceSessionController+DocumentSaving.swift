@@ -43,8 +43,10 @@ extension WorkspaceSessionController {
     }
 
     func checkForExternalDocumentChange(_ tabID: UUID) {
+        // Reads the PDF's own file only when the PDF has no tab here.
+        if translations[tabID] != nil { return refreshTranslation(tabID) }
         guard let tab = tabs.first(where: { $0.id == tabID }),
-              tab.kind != .graph,
+              tab.kind.isFile,
               !tab.isUntitled,
               let version = documentVersions[tabID] else { return }
         do {

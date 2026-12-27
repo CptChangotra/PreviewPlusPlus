@@ -137,6 +137,8 @@ public struct AppSettings: Codable, Hashable, Sendable {
     public var isAIEnabled: Bool
     /// The chat site Ask opens. `nil` until the user first picks one.
     public var askProviderID: String?
+    /// What PDFs are translated into. `nil` follows the Mac's own language.
+    public var translationLanguageID: String?
     public var defaultMarkdownViewMode: MarkdownViewMode
     public var defaultWorkspaceSidebarSpace: SidebarSpace
     public var defaultIndependentSidebarSpace: SidebarSpace
@@ -162,6 +164,7 @@ public struct AppSettings: Codable, Hashable, Sendable {
     public init(
         isAIEnabled: Bool = false,
         askProviderID: String? = nil,
+        translationLanguageID: String? = nil,
         defaultMarkdownViewMode: MarkdownViewMode = .edit,
         defaultWorkspaceSidebarSpace: SidebarSpace = .directory,
         defaultIndependentSidebarSpace: SidebarSpace = .outline,
@@ -186,6 +189,7 @@ public struct AppSettings: Codable, Hashable, Sendable {
     ) {
         self.isAIEnabled = isAIEnabled
         self.askProviderID = askProviderID
+        self.translationLanguageID = translationLanguageID
         self.defaultMarkdownViewMode = defaultMarkdownViewMode
         self.defaultWorkspaceSidebarSpace = defaultWorkspaceSidebarSpace
         self.defaultIndependentSidebarSpace = defaultIndependentSidebarSpace

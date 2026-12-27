@@ -295,7 +295,7 @@ extension WorkspaceWindowView {
         case .json: "curlybraces"
         case .epub: "book.closed"
         case .image: "photo"
-        case .graph, .unsupported: "doc"
+        case .graph, .translation, .unsupported: "doc"
         }
     }
 

@@ -236,7 +236,7 @@ extension WorkspaceSessionController {
             return NavigationLocation(filePath: filePath, cursorLocation: loc)
         case .image, .unsupported:
             return NavigationLocation(filePath: filePath)
-        case .graph:
+        case .graph, .translation:
             return NavigationLocation()
         }
     }

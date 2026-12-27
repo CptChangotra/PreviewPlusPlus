@@ -224,6 +224,8 @@ struct FileTypeIconView: View {
             }
         case .graph:
             return "point.3.connected.trianglepath.dotted"
+        case .translation:
+            return "translate"
         case .unsupported:
             switch fileExtension {
             case "swift": return "swift"

@@ -27,7 +27,7 @@ extension WorkspaceSessionController {
             return pdfUndoManagers[tab.id]?.canUndo ?? false
         case .markdown, .text, .rtf, .json:
             return markdownController(for: tab.id).canUndo
-        case .image, .graph, .unsupported:
+        case .image, .graph, .translation, .unsupported:
             return false
         }
     }
@@ -48,7 +48,7 @@ extension WorkspaceSessionController {
             return pdfUndoManagers[tab.id]?.canRedo ?? false
         case .markdown, .text, .rtf, .json:
             return markdownController(for: tab.id).canRedo
-        case .image, .graph, .unsupported:
+        case .image, .graph, .translation, .unsupported:
             return false
         }
     }
@@ -74,7 +74,7 @@ extension WorkspaceSessionController {
                 markdownController(for: tab.id).undo()
                 undoStateVersion += 1
                 return
-            case .image, .graph, .unsupported:
+            case .image, .graph, .translation, .unsupported:
                 break
             }
         }
@@ -99,7 +99,7 @@ extension WorkspaceSessionController {
         case .markdown, .text, .rtf, .json:
             markdownController(for: tab.id).redo()
             undoStateVersion += 1
-        case .image, .graph, .unsupported:
+        case .image, .graph, .translation, .unsupported:
             break
         }
     }

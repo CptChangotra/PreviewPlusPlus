@@ -26,7 +26,7 @@ extension WorkspaceSessionController {
             }
         case .rtf:
             markdownController(for: tab.id).printDocument()
-        case .text, .json, .epub, .graph, .unsupported:
+        case .text, .json, .epub, .graph, .translation, .unsupported:
             break
         }
     }

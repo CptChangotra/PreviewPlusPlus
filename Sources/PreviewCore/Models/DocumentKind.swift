@@ -13,6 +13,8 @@ public enum DocumentKind: String, Codable, Sendable {
     case epub
     case image
     case graph
+    /// A PDF's translation, read from the PDF each time.
+    case translation
     case unsupported
 
     public static let searchableKinds: [Self] = [.pdf, .markdown, .text, .rtf, .json, .epub, .image]
@@ -25,6 +27,9 @@ public enum DocumentKind: String, Codable, Sendable {
         self == .markdown || self == .text || self == .rtf || self == .json
     }
 
+    /// The graph and translations are tabs without a file of their own.
+    public var isFile: Bool { self != .graph && self != .translation }
+
     public var searchLabel: String {
         switch self {
         case .pdf: "PDF"
@@ -35,6 +40,7 @@ public enum DocumentKind: String, Codable, Sendable {
         case .epub: "EPUB"
         case .image: "Images"
         case .graph: "Graph"
+        case .translation: "Translation"
         case .unsupported: "Unsupported"
         }
     }
@@ -49,6 +55,7 @@ public enum DocumentKind: String, Codable, Sendable {
         case .epub: ["epub"]
         case .image: ["png", "jpg", "jpeg", "heic", "heif", "tiff", "tif", "gif", "webp", "bmp", "svg"]
         case .graph: []
+        case .translation: []
         case .unsupported: []
         }
     }
@@ -63,6 +70,7 @@ public enum DocumentKind: String, Codable, Sendable {
         case .epub: "book.closed"
         case .image: "photo"
         case .graph: "point.3.connected.trianglepath.dotted"
+        case .translation: "translate"
         case .unsupported: "doc"
         }
     }
@@ -70,6 +78,9 @@ public enum DocumentKind: String, Codable, Sendable {
     public static func detect(for url: URL) -> DocumentKind {
         if url.scheme?.lowercased() == "previewpp", url.host?.lowercased() == "graph" {
             return .graph
+        }
+        if url.scheme?.lowercased() == "previewpp", url.host?.lowercased() == "translation" {
+            return .translation
         }
         let ext = url.pathExtension.lowercased()
         if let kind = kindsByExtension[ext] {

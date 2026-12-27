@@ -171,6 +171,7 @@ final class FocusModeTests: XCTestCase {
         let zone = FullScreenNavigationModel.focusTriggerHeight
         XCTAssertGreaterThan(view.focusModeBarInset, zone)
         XCTAssertGreaterThan(view.documentInset(for: .graph), zone)
+        XCTAssertEqual(view.documentInset(for: .translation), view.focusModeBarInset, "its bar would cover the text")
         XCTAssertEqual(view.documentInset(for: .markdown), 0)
     }
 

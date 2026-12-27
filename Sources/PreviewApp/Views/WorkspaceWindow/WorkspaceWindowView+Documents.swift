@@ -25,7 +25,8 @@ extension WorkspaceWindowView {
                 restingInset: inset,
                 // An EPUB runs its whole page layout again on every change of inset.
                 animatesInset: tab.kind != .epub,
-                minimumBarsInset: focusModeBarInset
+                minimumBarsInset: focusModeBarInset,
+                leastDocumentInset: session.leastTopInset(for: tab)
             ) {
                 if isFocusedPane && session.isFindPresented && tab.kind.supportsDocumentFind {
                     documentFindBar
@@ -44,6 +45,10 @@ extension WorkspaceWindowView {
                             .disabled(marks.isEmpty || session.isExportingRedactedCopy)
                     }
                     .modifier(FloatingBarSurface())
+                }
+                if tab.kind == .translation {
+                    TranslationBar(session: session, tab: tab, translation: session.translation(for: tab))
+                        .modifier(FloatingBarSurface())
                 }
                 if let error = session.documentSaveErrors[tab.id] {
                     HStack(spacing: 10) {
@@ -363,6 +368,9 @@ extension WorkspaceWindowView {
 
         case .graph:
             WorkspaceGraphView(session: session)
+
+        case .translation:
+            TranslationView(session: session, tab: tab, translation: session.translation(for: tab)).id(tab.id)
 
         case .unsupported:
             ContentUnavailableView("Unsupported File", systemImage: "doc", description: Text(tab.title))
@@ -717,6 +725,7 @@ struct FloatingBarsLayout<Bars: View, Document: View>: View, @MainActor Animatab
     let animatesInset: Bool
     /// Keeps the bars below the strip's trigger, or pointing at them would cover them.
     let minimumBarsInset: CGFloat
+    var leastDocumentInset: CGFloat = 0
     @ViewBuilder let bars: Bars
     @ViewBuilder let document: Document
     @State private var barsHeight: CGFloat = 0
@@ -728,7 +737,7 @@ struct FloatingBarsLayout<Bars: View, Document: View>: View, @MainActor Animatab
 
     var body: some View {
         document
-            .environment(\.documentTopInset, (animatesInset ? topInset : restingInset) + barsHeight)
+            .environment(\.documentTopInset, max((animatesInset ? topInset : restingInset) + barsHeight, leastDocumentInset))
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .overlay(alignment: .top) {
                 VStack(spacing: 6) { bars }

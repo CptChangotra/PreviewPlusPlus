@@ -5,7 +5,7 @@ import PreviewMarkdown
 extension WorkspaceSessionController {
     public func isTabInsideWorkspace(_ tab: TabState) -> Bool {
         guard activeGroup == nil,
-              tab.kind != .graph,
+              tab.kind.isFile,
               let rootURL = workspace.rootURL else {
             return false
         }

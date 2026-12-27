@@ -10,6 +10,7 @@ extension AppCoordinator {
     public func setAIEnabled(_ enabled: Bool) {
         appSettings.isAIEnabled = enabled
         aiGatekeeper.setAIEnabled(enabled)
+        refreshTranslations()
         saveOrWarn("Could not save your settings.") { try store.saveSettings(appSettings) }
     }
 
@@ -28,6 +29,7 @@ extension AppCoordinator {
         }
         appSettings = next
         aiGatekeeper.setAIEnabled(next.isAIEnabled)
+        refreshTranslations()
         saveOrWarn("Could not save your settings.") { try store.saveSettings(next) }
     }
 

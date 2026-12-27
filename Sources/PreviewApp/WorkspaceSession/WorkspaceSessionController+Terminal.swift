@@ -87,7 +87,7 @@ extension WorkspaceSessionController {
     /// Shells start in the workspace folder, or beside the open file when the window has no workspace.
     var terminalDirectory: URL {
         if let root = workspace.rootURL { return root }
-        if let tab = activeTab, !tab.isUntitled, tab.kind != .graph { return tab.fileURL.deletingLastPathComponent() }
+        if let tab = activeTab, !tab.isUntitled, tab.kind.isFile { return tab.fileURL.deletingLastPathComponent() }
         return FileManager.default.homeDirectoryForCurrentUser
     }
 
