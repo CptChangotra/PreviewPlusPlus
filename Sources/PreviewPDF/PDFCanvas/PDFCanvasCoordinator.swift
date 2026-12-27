@@ -184,6 +184,9 @@ extension PDFCanvasView {
             pdfView.cursorColor = configuration.cursorColor
             pdfView.pendingPlacementImage = configuration.pendingPlacementImage
             pdfView.updateCursorBadgeVisibility()
+            if previousMode != configuration.interactionMode {
+                pdfView.showPreviewUnderRestingPointer()
+            }
             let editorHadFocus = pdfView.inlineTextEditor?.textView === pdfView.window?.firstResponder
                 && pdfView.inlineTextEditor != nil
             updatePageAppearance(
