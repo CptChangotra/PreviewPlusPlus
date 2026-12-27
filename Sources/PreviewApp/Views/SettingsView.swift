@@ -17,9 +17,14 @@ struct PreferencesSettingsView: View {
                     Label("Workspaces", systemImage: "folder.badge.gearshape")
                 }
 
-            PanelsAndViewsSettingsTab(onShowTextBoxSettings: { showsTextBoxSettings = true })
+            PanelsSettingsTab()
                 .tabItem {
-                    Label("Panels & Views", systemImage: "sidebar.squares.left")
+                    Label("Panels", systemImage: "sidebar.squares.left")
+                }
+
+            ViewsSettingsTab(onShowTextBoxSettings: { showsTextBoxSettings = true })
+                .tabItem {
+                    Label("Views", systemImage: "eye")
                 }
 
             MarkdownSettingsTab()
@@ -30,6 +35,11 @@ struct PreferencesSettingsView: View {
             SearchSettingsTab()
                 .tabItem {
                     Label("Search", systemImage: "magnifyingglass")
+                }
+
+            AISettingsTab()
+                .tabItem {
+                    Label("AI", systemImage: "sparkles")
                 }
 
             HomebrewUpdatesSettingsTab()
@@ -514,12 +524,8 @@ private struct WorkspacesSettingsTab: View {
     }
 }
 
-private struct PanelsAndViewsSettingsTab: View {
-    @AppStorage(PDFPageAppearance.defaultsKey) private var pdfPageAppearance = PDFPageAppearance.defaultAppearance
-    let onShowTextBoxSettings: () -> Void
+private struct PanelsSettingsTab: View {
     @Environment(AppCoordinator.self) private var coordinator
-    @State private var appliedBanner = false
-    @State private var clearedTranslations = false
 
     private var settingsBinding: AppSettings {
         coordinator.appSettings
@@ -527,14 +533,9 @@ private struct PanelsAndViewsSettingsTab: View {
 
     var body: some View {
         Form {
-            Section("Annotations") {
-                Button("Text Box Defaults…", action: onShowTextBoxSettings)
-            }
-            SidebarContentFilterSettings()
-
             Section("Default Pane Visibility") {
-                Toggle("Show Left Pane by Default", isOn: binding(\.defaultShowLeftSidebar))
-                Toggle("Show Right Tools Inspector by Default", isOn: binding(\.defaultShowRightInspector))
+                Toggle("Show Left Pane by Default", isOn: coordinator.settingBinding(\.defaultShowLeftSidebar))
+                Toggle("Show Right Tools Inspector by Default", isOn: coordinator.settingBinding(\.defaultShowRightInspector))
             }
 
             Section("Left Pane") {
@@ -552,99 +553,12 @@ private struct PanelsAndViewsSettingsTab: View {
                 }
             }
 
-            Section("Default Document Views") {
-                Picker("Markdown View Mode", selection: binding(\.defaultMarkdownViewMode)) {
-                    ForEach(MarkdownViewMode.allCases) { mode in
-                        Text(mode.displayName).tag(mode)
-                    }
-                }
+            SidebarContentFilterSettings()
 
-                Picker("PDF Page Layout", selection: binding(\.defaultPDFDisplayMode)) {
-                    ForEach(DefaultPDFDisplayMode.allCases) { mode in
-                        Text(mode.displayName).tag(mode)
-                    }
-                }
-
-                Toggle("Show PDF Page Thumbnails Rail by Default", isOn: binding(\.defaultShowPDFThumbnails))
-            }
-
-            Section("Appearance") {
-                Picker("Default PDF Page Appearance", selection: $pdfPageAppearance) {
-                    ForEach(PDFPageAppearance.allCases) { appearance in
-                        Text(appearance.title).tag(appearance)
-                    }
-                }
-            }
-
-            Section("Default PDF Open Zoom") {
-                Picker("Portrait", selection: binding(\.portraitPDFOpenZoom)) {
-                    ForEach(PDFOpenZoom.allCases) { zoom in Text(zoom.title).tag(zoom) }
-                }
-                Picker("Landscape", selection: binding(\.landscapePDFOpenZoom)) {
-                    ForEach(PDFOpenZoom.allCases) { zoom in Text(zoom.title).tag(zoom) }
-                }
-                Text("Original Size estimates the page’s physical size on this display.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-
-            Section("AI Features") {
-                Toggle("Enable AI Features", isOn: Binding(
-                    get: { coordinator.appSettings.isAIEnabled },
-                    set: { coordinator.setAskEnabled($0) }
-                ))
-                if coordinator.appSettings.isAIEnabled {
-                    Picker("Ask opens", selection: Binding(
-                        get: { coordinator.askProvider ?? .chatGPT },
-                        set: { coordinator.chooseAskProvider($0) }
-                    )) {
-                        ForEach(AskProvider.allCases) { provider in Text(provider.displayName).tag(provider) }
-                    }
-                }
-                LabeledContent("Saved translations") {
-                    Button("Clear") {
-                        coordinator.clearSavedTranslations()
-                        clearedTranslations = true
-                    }
-                    .disabled(clearedTranslations)
-                }
-                Text("Documents are translated on your Mac. Text that was translated once is kept in the app's database, so it opens faster next time.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                Text("Ask copies your document, or the chapter if it is long, together with the text you selected, and opens the site in your browser. Nothing is sent until you paste it.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-
-            Section {
-                HStack {
-                    Button("Apply Defaults to Open Windows") {
-                        coordinator.applyViewDefaultsToOpenWindows()
-                        appliedBanner = true
-                        Task {
-                            try? await Task.sleep(for: .seconds(2))
-                            appliedBanner = false
-                        }
-                    }
-                    if appliedBanner {
-                        Text("Applied")
-                            .font(.caption)
-                            .foregroundStyle(.green)
-                    }
-                }
-            }
+            ApplyDefaultsSection { coordinator.applyPanelDefaultsToOpenWindows() }
         }
         .formStyle(.grouped)
         .scrollContentBackground(.hidden)
-    }
-
-    private func binding<Value>(_ keyPath: WritableKeyPath<AppSettings, Value>) -> Binding<Value> {
-        Binding(
-            get: { settingsBinding[keyPath: keyPath] },
-            set: { newValue in
-                coordinator.updateAppSettings { $0[keyPath: keyPath] = newValue }
-            }
-        )
     }
 
     private func sidebarVisibility(_ space: SidebarSpace) -> Binding<Bool> {
@@ -674,6 +588,151 @@ private struct PanelsAndViewsSettingsTab: View {
                 Label(space.title, systemImage: space.symbolName).tag(space)
             }
         }
+    }
+}
+
+private struct ViewsSettingsTab: View {
+    @AppStorage(PDFPageAppearance.defaultsKey) private var pdfAppearance = DocumentAppearance.alwaysLight
+    @AppStorage(DocumentAppearance.markdownKey) private var markdownAppearance = DocumentAppearance.followSystem
+    @AppStorage(DocumentAppearance.textKey) private var textAppearance = DocumentAppearance.followSystem
+    @AppStorage(DocumentAppearance.imageKey) private var imageAppearance = DocumentAppearance.followSystem
+    let onShowTextBoxSettings: () -> Void
+    @Environment(AppCoordinator.self) private var coordinator
+
+    private func appearancePicker(_ title: String, selection: Binding<DocumentAppearance>) -> some View {
+        Picker(title, selection: selection) {
+            ForEach(DocumentAppearance.allCases) { appearance in Text(appearance.title).tag(appearance) }
+        }
+        .pickerStyle(.segmented)
+    }
+
+    var body: some View {
+        Form {
+            Section("Default Document Views") {
+                Picker("Markdown View Mode", selection: coordinator.settingBinding(\.defaultMarkdownViewMode)) {
+                    ForEach(MarkdownViewMode.allCases) { mode in
+                        Text(mode.displayName).tag(mode)
+                    }
+                }
+
+                Picker("PDF Page Layout", selection: coordinator.settingBinding(\.defaultPDFDisplayMode)) {
+                    ForEach(DefaultPDFDisplayMode.allCases) { mode in
+                        Text(mode.displayName).tag(mode)
+                    }
+                }
+
+                Toggle("Show PDF Page Thumbnails Rail by Default", isOn: coordinator.settingBinding(\.defaultShowPDFThumbnails))
+            }
+
+            Section("Appearance") {
+                appearancePicker("PDF pages", selection: $pdfAppearance)
+                appearancePicker("Markdown", selection: $markdownAppearance)
+                appearancePicker("Text, RTF and JSON", selection: $textAppearance)
+                appearancePicker("Images", selection: $imageAppearance)
+                appearancePicker("EPUB books", selection: Binding(
+                    get: { coordinator.epubDefaultAppearance },
+                    set: { coordinator.epubDefaultAppearance = $0 }
+                ))
+                Text("A PDF tab or book whose look you changed keeps it. For images this is the space around the picture.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
+            Section("Default PDF Open Zoom") {
+                Picker("Portrait", selection: coordinator.settingBinding(\.portraitPDFOpenZoom)) {
+                    ForEach(PDFOpenZoom.allCases) { zoom in Text(zoom.title).tag(zoom) }
+                }
+                Picker("Landscape", selection: coordinator.settingBinding(\.landscapePDFOpenZoom)) {
+                    ForEach(PDFOpenZoom.allCases) { zoom in Text(zoom.title).tag(zoom) }
+                }
+                Text("Original Size estimates the page’s physical size on this display.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
+            Section("Annotations") {
+                Button("Text Box Defaults…", action: onShowTextBoxSettings)
+            }
+
+            ApplyDefaultsSection { coordinator.applyViewDefaultsToOpenWindows() }
+        }
+        .formStyle(.grouped)
+        .scrollContentBackground(.hidden)
+    }
+}
+
+private struct AISettingsTab: View {
+    @Environment(AppCoordinator.self) private var coordinator
+    @State private var clearedTranslations = false
+
+    var body: some View {
+        Form {
+            Section("AI Features") {
+                Toggle("Enable AI Features", isOn: Binding(
+                    get: { coordinator.appSettings.isAIEnabled },
+                    set: { coordinator.setAskEnabled($0) }
+                ))
+                if coordinator.appSettings.isAIEnabled {
+                    Picker("Ask opens", selection: Binding(
+                        get: { coordinator.askProvider ?? .chatGPT },
+                        set: { coordinator.chooseAskProvider($0) }
+                    )) {
+                        ForEach(AskProvider.allCases) { provider in Text(provider.displayName).tag(provider) }
+                    }
+                }
+                LabeledContent("Saved translations") {
+                    Button("Clear") {
+                        coordinator.clearSavedTranslations()
+                        clearedTranslations = true
+                    }
+                    .disabled(clearedTranslations)
+                }
+                Text("Documents are translated on your Mac. Text that was translated once is kept in the app's database, so it opens faster next time.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                Text("Ask copies your document, or the chapter if it is long, together with the text you selected, and opens the site in your browser. Nothing is sent until you paste it.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .formStyle(.grouped)
+        .scrollContentBackground(.hidden)
+    }
+}
+
+private struct ApplyDefaultsSection: View {
+    let apply: () -> Void
+    @State private var appliedBanner = false
+
+    var body: some View {
+        Section {
+            HStack {
+                Button("Apply Defaults to Open Windows") {
+                    apply()
+                    appliedBanner = true
+                    Task {
+                        try? await Task.sleep(for: .seconds(2))
+                        appliedBanner = false
+                    }
+                }
+                if appliedBanner {
+                    Text("Applied")
+                        .font(.caption)
+                        .foregroundStyle(.green)
+                }
+            }
+        }
+    }
+}
+
+private extension AppCoordinator {
+    func settingBinding<Value>(_ keyPath: WritableKeyPath<AppSettings, Value>) -> Binding<Value> {
+        Binding(
+            get: { self.appSettings[keyPath: keyPath] },
+            set: { newValue in
+                self.updateAppSettings { $0[keyPath: keyPath] = newValue }
+            }
+        )
     }
 }
 
@@ -709,7 +768,7 @@ struct AboutPreviewSectionView: View {
     @Environment(\.colorScheme) private var colorScheme
 
     private var appVersion: String {
-        (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "2.1"
+        (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "2.2.0"
     }
 
     private var buildNumber: String {
@@ -723,6 +782,19 @@ struct AboutPreviewSectionView: View {
             return image
         }
         return NSApp.applicationIconImage
+    }
+
+    private func linked(_ title: String, _ address: String) -> AttributedString {
+        var text = AttributedString(title)
+        text.link = URL(string: address)
+        return text
+    }
+
+    /// One credit line. The list is written out here, not fetched, so About works offline.
+    private func contributor(_ name: String, _ profile: String, _ work: AttributedString) -> some View {
+        Text(AttributedString("\u{2022}  ") + linked(name, profile) + AttributedString(": ") + work)
+            .font(.system(size: 12))
+            .foregroundStyle(.secondary)
     }
 
     var body: some View {
@@ -749,9 +821,19 @@ struct AboutPreviewSectionView: View {
                     .background(Color.primary.opacity(0.07), in: Capsule())
             }
 
-            Text("Built by Vaasu Changotra")
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(.primary)
+            VStack(spacing: 3) {
+                Text("Built by Vaasu Changotra")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(.primary)
+                Text("and Contributors:")
+                    .font(.system(size: 12))
+                    .foregroundStyle(.secondary)
+                contributor("Eugene Moy", "https://github.com/wushugene",
+                            AttributedString("translation, pods, and intense bug hunting"))
+                contributor("Akram", "https://github.com/M-Akram-H",
+                            AttributedString("maintaining the ")
+                                + linked("Windows and Linux version", "https://github.com/M-Akram-H/PreviewPlusPlus-Rust"))
+            }
 
             VStack(spacing: 4) {
                 if let websiteURL = URL(string: "https://cptchangotra.github.io") {

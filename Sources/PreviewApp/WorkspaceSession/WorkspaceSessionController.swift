@@ -170,7 +170,10 @@ public final class WorkspaceSessionController {
     @ObservationIgnored public var epubLiveCFIs: [UUID: String] = [:]
     @ObservationIgnored public var epubLiveScrollOffsets: [UUID: Double] = [:]
     @ObservationIgnored public var epubLiveScrollRatios: [UUID: Double] = [:]
-    public var epubGlobalAppearance: EPUBAppearanceSettings = .default
+    public var epubGlobalAppearance: EPUBAppearanceSettings {
+        get { coordinator.epubGlobalAppearance }
+        set { coordinator.epubGlobalAppearance = newValue }
+    }
     public var epubAnnotationsByTab: [UUID: [EPUBAnnotation]] = [:]
     @ObservationIgnored var epubSelectionStates: [UUID: Bool] = [:]
     @ObservationIgnored var epubSelectedTexts: [UUID: String] = [:]
@@ -186,6 +189,8 @@ public final class WorkspaceSessionController {
     public var pdfAnnotationRevisions: [UUID: Int] = [:]
     public internal(set) var newPDFTabIDs: Set<UUID> = []
     public var pdfZoomRevisions: [UUID: Int] = [:]
+    /// Goes up when the reader switches a tab's dark pages, so its canvas plays the wave.
+    public var pdfDarkPagesRevisions: [UUID: Int] = [:]
     public var pdfFitRevisions: [UUID: Int] = [:]
     public var pdfFitWidthRevisions: [UUID: Int] = [:]
     public var pdfFitHeightRevisions: [UUID: Int] = [:]
@@ -404,7 +409,6 @@ public final class WorkspaceSessionController {
             ? settings.defaultIndependentSidebarSpace
             : settings.defaultWorkspaceSidebarSpace
         self.markdownContentWidthOverridesByPath = (try? coordinator.store.fetchAllMarkdownContentWidths()) ?? [:]
-        self.epubGlobalAppearance = (try? coordinator.store.fetchEPUBGlobalAppearance()) ?? .default
 
         restoreTabSelection()
         refreshFileTree()
@@ -456,7 +460,7 @@ public final class WorkspaceSessionController {
         statusTask?.cancel()
     }
 
-    public func applySettingsDefaults(_ settings: AppSettings) {
+    public func applyViewDefaults(_ settings: AppSettings) {
         defaultMarkdownViewMode = settings.defaultMarkdownViewMode
         defaultPDFDisplayMode = settings.defaultPDFDisplayMode
         let isContinuous = Self.mapPDFDisplayMode(defaultPDFDisplayMode).isContinuous
@@ -470,6 +474,10 @@ public final class WorkspaceSessionController {
         }
         persistTabsAndUI()
         isPDFThumbnailsVisible = settings.defaultShowPDFThumbnails
+        saveUIState()
+    }
+
+    public func applyPanelDefaults(_ settings: AppSettings) {
         uiState.isLeftSidebarVisible = settings.defaultShowLeftSidebar
         uiState.isRightInspectorVisible = settings.defaultShowRightInspector
         sidebarSpace = isTemporaryWindow

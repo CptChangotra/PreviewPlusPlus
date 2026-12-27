@@ -326,3 +326,45 @@ struct KeycapTokenChip: View {
         }
     }
 }
+
+/// The Settings choices for Markdown, text and image documents, read live by every view that shows one.
+struct DocumentAppearanceChoices: DynamicProperty {
+    @AppStorage(DocumentAppearance.markdownKey) private var markdown = DocumentAppearance.followSystem
+    @AppStorage(DocumentAppearance.textKey) private var text = DocumentAppearance.followSystem
+    @AppStorage(DocumentAppearance.imageKey) private var image = DocumentAppearance.followSystem
+
+    /// The light or dark a document of this kind is fixed to. Nil follows macOS. PDF pages and
+    /// EPUB themes are chosen elsewhere.
+    func colorScheme(for kind: DocumentKind?) -> ColorScheme? {
+        let choice: DocumentAppearance = switch kind {
+        case .markdown: markdown
+        case .text, .rtf, .json: text
+        case .image: image
+        default: .followSystem
+        }
+        return switch choice {
+        case .alwaysLight: .light
+        case .alwaysDark: .dark
+        case .followSystem: nil
+        }
+    }
+}
+
+extension View {
+    /// Shows a document in a fixed light or dark, on a sheet of the same. This reaches the AppKit
+    /// text and web views inside, which take their colours from it. Nil leaves the view as it is.
+    ///
+    /// The document gets a glass container of its own: the window's container draws all the glass
+    /// inside it in the window's light or dark, which would leave the pills unreadable.
+    func documentColorScheme(_ fixed: ColorScheme?) -> some View {
+        GlassEffectContainer(spacing: AppGlassLayout.islandGap) { self }
+        .background {
+            if fixed != nil {
+                Color(nsColor: AppSurfaceColors.contentIslandBackground)
+            }
+        }
+        .transformEnvironment(\.colorScheme) { scheme in
+            if let fixed { scheme = fixed }
+        }
+    }
+}

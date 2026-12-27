@@ -33,9 +33,26 @@ extension AppCoordinator {
         saveOrWarn("Could not save your settings.") { try store.saveSettings(next) }
     }
 
+    /// The light or dark choice of the default book theme.
+    var epubDefaultAppearance: DocumentAppearance {
+        get { DocumentAppearance(epubTheme: epubGlobalAppearance.theme) }
+        set {
+            guard newValue != epubDefaultAppearance else { return }
+            epubGlobalAppearance.theme = newValue.epubTheme
+            epubGlobalAppearance.useBookStyles = false
+            saveOrWarn("Could not save your settings.") { try store.saveEPUBGlobalAppearance(epubGlobalAppearance) }
+        }
+    }
+
+    public func applyPanelDefaultsToOpenWindows() {
+        for session in sessions.values {
+            session.applyPanelDefaults(appSettings)
+        }
+    }
+
     public func applyViewDefaultsToOpenWindows() {
         for session in sessions.values {
-            session.applySettingsDefaults(appSettings)
+            session.applyViewDefaults(appSettings)
         }
     }
 

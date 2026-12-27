@@ -107,7 +107,7 @@ struct LeftSidebarView: View {
                     ContentUnavailableView(
                         "No Left Pane Spaces",
                         systemImage: "sidebar.left",
-                        description: Text("Enable a space in Settings → Panels & Views.")
+                        description: Text("Enable a space in Settings → Panels.")
                     )
                 }
             }

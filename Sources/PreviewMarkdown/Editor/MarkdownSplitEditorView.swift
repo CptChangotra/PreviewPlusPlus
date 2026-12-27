@@ -418,6 +418,7 @@ struct MarkdownSplitEditorView: NSViewRepresentable {
             splitPreview.loadHTML(into: webView, coordinator: context.coordinator.previewCoordinator, immediate: true)
         }
 
+        context.coordinator.appearanceWave = SystemAppearanceWave(over: scrollView)
         context.coordinator.observeViewportResize(in: scrollView)
         context.coordinator.editorCoordinator.observeScrollView(scrollView)
         context.coordinator.editorCoordinator.observeUndoManager(textView.isolatedUndoManager)
@@ -509,6 +510,7 @@ struct MarkdownSplitEditorView: NSViewRepresentable {
         let editorCoordinator: MarkdownEditorView.Coordinator
         let previewCoordinator: MarkdownWebPreviewView.Coordinator
         weak var contentView: MarkdownSplitContentView?
+        var appearanceWave: SystemAppearanceWave?
         /// A parked view on its way back to the screen, between `makeCoordinator` and `makeNSView`.
         var resumed: NSScrollView?
         nonisolated(unsafe) private var resizeObserver: NSObjectProtocol?

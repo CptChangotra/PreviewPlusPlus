@@ -93,6 +93,40 @@ final class MarkdownViewModeCommandTests: XCTestCase {
         XCTAssertEqual(try store.fetchTabs(for: ws.id).map(\.pdfDarkPages), [false, nil])
     }
 
+    func testDarkPagesRevisionMarksOnlyRealChangesAndToggleLeavesFileClean() throws {
+        let store = try WorkspaceStore(inMemory: true)
+        let ws = Workspace(name: "Wave", rootPath: FileManager.default.temporaryDirectory.path)
+        try store.saveWorkspace(ws)
+        let coordinator = AppCoordinator(store: store)
+        defer { withExtendedLifetime(coordinator) {} }
+        let session = coordinator.session(for: ws.id)
+        session.tabs = [
+            TabState(workspaceID: ws.id, filePath: "/tmp/wave.pdf", kind: .pdf, orderIndex: 0),
+            TabState(workspaceID: ws.id, filePath: "/tmp/wave.md", kind: .markdown, orderIndex: 1)
+        ]
+        let pdf = session.tabs[0].id, note = session.tabs[1].id
+        let wasDark = session.usesDarkPDFPages(for: session.tabs[0], default: .alwaysLight, systemIsDark: false)
+        XCTAssertFalse(wasDark)
+
+        session.uiState.activeTabID = note
+        session.setActivePDFDarkPages(true)
+        XCTAssertTrue(session.pdfDarkPagesRevisions.isEmpty)
+
+        session.uiState.activeTabID = pdf
+        session.setActivePDFDarkPages(false)   // Already light.
+        XCTAssertNil(session.pdfDarkPagesRevisions[pdf])
+        session.setActivePDFDarkPages(true)
+        session.setActivePDFDarkPages(true)
+        XCTAssertEqual(session.pdfDarkPagesRevisions[pdf], 1)
+        session.setActivePDFDarkPages(false)
+        XCTAssertEqual(session.pdfDarkPagesRevisions[pdf], 2)
+        XCTAssertFalse(session.pdfDirtyTabs.contains(pdf))
+        XCTAssertFalse(session.pdfUndoManagers[pdf]?.canUndo ?? false)
+
+        session.closeTab(pdf)
+        XCTAssertNil(session.pdfDarkPagesRevisions[pdf])
+    }
+
     func testLinkedMentionRowsKeepIndexOrderAndUniqueIDs() {
         func mention(_ path: String, _ location: Int) -> BacklinkMention {
             BacklinkMention(
