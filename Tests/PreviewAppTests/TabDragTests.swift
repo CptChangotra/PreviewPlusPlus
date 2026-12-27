@@ -253,4 +253,48 @@ final class TabDragTests: XCTestCase {
         XCTAssertTrue(session.moveTabStep(b, direction: 1))
         XCTAssertEqual(session.tabs.map(\.id), [c, a, b, d])
     }
+
+    @MainActor
+    func testSelectAdjacentTabFollowsTabBarOrderAndWraps() throws {
+        let folder = FileManager.default.temporaryDirectory
+            .appendingPathComponent("preview-adjacent-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+
+        let store = try WorkspaceStore(databaseURL: folder.appendingPathComponent("ws.sqlite"))
+        let coordinator = AppCoordinator(store: store)
+        let ws = Workspace(name: "Study", rootPath: folder.path)
+        let session = WorkspaceSessionController(workspace: ws, coordinator: coordinator)
+
+        var ids: [UUID] = []
+        for name in ["A", "B", "C", "D"] {
+            let url = folder.appendingPathComponent("\(name).md")
+            try Data("# \(name)".utf8).write(to: url)
+            session.openFile(url, inNewTab: true)
+            ids.append(try XCTUnwrap(session.tabs.last?.id))
+            if ids.count == 1 {
+                session.selectAdjacentTab(by: 1)
+                XCTAssertEqual(session.uiState.activeTabID, ids[0], "A lone tab stays selected")
+            }
+        }
+        let (a, b, c, d) = (ids[0], ids[1], ids[2], ids[3])
+
+        session.selectTab(a)
+        session.selectAdjacentTab(by: -1)
+        XCTAssertEqual(session.uiState.activeTabID, d)
+        session.selectAdjacentTab(by: 1)
+        XCTAssertEqual(session.uiState.activeTabID, a)
+
+        // Both panes of a split are stops of their own.
+        session.selectTab(b)
+        session.splitFocusedPane(withTabID: d)
+        session.selectTab(a)
+        var visited: [UUID?] = []
+        for _ in 0..<4 {
+            session.selectAdjacentTab(by: 1)
+            visited.append(session.uiState.activeTabID)
+        }
+        XCTAssertEqual(visited, [b, d, c, a])
+        XCTAssertEqual(session.tabs.count, 4)
+    }
 }

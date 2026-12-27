@@ -141,7 +141,7 @@ struct RightInspectorView: View {
                 compactActionRow(
                     icon: session.pdfDisplayMode.symbolName,
                     title: "Change View",
-                    shortcut: "⌘⌥←/→",
+                    shortcut: "⌘⌥↑/↓",
                     helpText: "Now: \(session.pdfDisplayModeName). Click for the next one."
                 ) {
                     session.cyclePDFDisplayMode(by: 1)
@@ -375,7 +375,7 @@ struct RightInspectorView: View {
             HStack {
                 sectionHeader("Markdown Mode")
                 Spacer()
-                KeycapShortcutView(shortcut: "⌘⌥←/→")
+                KeycapShortcutView(shortcut: "⌘⌥↑/↓")
             }
             HStack(spacing: 4) {
                 ForEach(MarkdownViewMode.allCases) { mode in
@@ -386,7 +386,7 @@ struct RightInspectorView: View {
                     ) {
                         session.setMarkdownViewMode(mode, for: tab.id)
                     }
-                    .help("\(mode.displayName) (⌘⌥←/→ to switch)")
+                    .help("\(mode.displayName) (⌘⌥↑/↓ to switch)")
                 }
             }
 

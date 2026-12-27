@@ -488,6 +488,10 @@ public struct EPUBReaderView: View {
 final class EPUBPageView: WKWebView {
     var hasSelection = false
     var onCopyWithSource: (() -> Void)?
+    var onScrollerStyleChange: (() -> Void)?
+
+    /// Plugging in or removing a mouse changes how every scroll bar on the Mac behaves.
+    @objc func scrollerStyleDidChange() { onScrollerStyleChange?() }
 
     override func willOpenMenu(_ menu: NSMenu, with event: NSEvent) {
         super.willOpenMenu(menu, with: event)
@@ -549,6 +553,14 @@ struct EPUBWebView: NSViewRepresentable {
         context.coordinator.clickMonitor = DocumentClickMonitor(view: webView, onClick: onDocumentClick)
         webView.navigationDelegate = context.coordinator
         webView.setValue(false, forKey: "drawsBackground")
+        webView.onScrollerStyleChange = { [weak coordinator = context.coordinator, weak webView] in
+            if let webView { coordinator?.applyTypographyCSS(to: webView) }
+        }
+        // A selector-based observer goes away with its view.
+        NotificationCenter.default.addObserver(
+            webView, selector: #selector(EPUBPageView.scrollerStyleDidChange),
+            name: NSScroller.preferredScrollerStyleDidChangeNotification, object: nil
+        )
         return webView
     }
 
@@ -953,7 +965,8 @@ struct EPUBWebView: NSViewRepresentable {
                 annotations: isOutsideChapters ? [] : annotations,
                 activeTool: isOutsideChapters ? nil : activeTool,
                 highlightColor: highlightColor,
-                topInset: topInset
+                topInset: topInset,
+                usesOverlayScrollers: NSScroller.preferredScrollerStyle == .overlay
             )
             webView.evaluateJavaScript(
                 Self.typographyScript(config),

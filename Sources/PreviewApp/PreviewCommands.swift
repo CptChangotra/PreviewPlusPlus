@@ -554,14 +554,14 @@ struct PreviewCommands: Commands {
                 if activeKind == .markdown { activeSession?.cycleMarkdownViewMode(by: -1) }
                 else { activeSession?.cyclePDFDisplayMode(by: -1) }
             }
-            .keyboardShortcut(.leftArrow, modifiers: [.command, .option])
+            .keyboardShortcut(.upArrow, modifiers: [.command, .option])
             .disabled(activeKind != .pdf && activeKind != .markdown)
 
             Button("Next View Mode") {
                 if activeKind == .markdown { activeSession?.cycleMarkdownViewMode(by: 1) }
                 else { activeSession?.cyclePDFDisplayMode(by: 1) }
             }
-            .keyboardShortcut(.rightArrow, modifiers: [.command, .option])
+            .keyboardShortcut(.downArrow, modifiers: [.command, .option])
             .disabled(activeKind != .pdf && activeKind != .markdown)
 
             Button("Single Page") {
@@ -597,6 +597,18 @@ struct PreviewCommands: Commands {
             .disabled(!(activeSession?.canGoForward ?? false))
 
             Divider()
+
+            Button("Previous Tab") {
+                activeSession?.selectAdjacentTab(by: -1)
+            }
+            .keyboardShortcut(.leftArrow, modifiers: [.command, .option])
+            .disabled((activeSession?.tabs.count ?? 0) < 2)
+
+            Button("Next Tab") {
+                activeSession?.selectAdjacentTab(by: 1)
+            }
+            .keyboardShortcut(.rightArrow, modifiers: [.command, .option])
+            .disabled((activeSession?.tabs.count ?? 0) < 2)
 
             ForEach(0..<9, id: \.self) { index in
                 Button("Tab \(index + 1)") {

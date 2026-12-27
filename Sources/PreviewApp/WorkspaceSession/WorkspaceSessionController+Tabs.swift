@@ -161,6 +161,14 @@ extension WorkspaceSessionController {
         selectTab(tabs[index].id)
     }
 
+    /// Selects the tab beside the active one, as the tab bar orders them, wrapping at either end.
+    public func selectAdjacentTab(by delta: Int) {
+        let order = TabBarEntry.build(from: tabs).flatMap(\.tabIDs)
+        guard order.count > 1, let activeID = uiState.activeTabID,
+              let index = order.firstIndex(of: activeID) else { return }
+        selectTab(order[((index + delta) % order.count + order.count) % order.count])
+    }
+
     public func requestCloseTab(_ tabID: UUID) {
         closeTab(tabID)
     }

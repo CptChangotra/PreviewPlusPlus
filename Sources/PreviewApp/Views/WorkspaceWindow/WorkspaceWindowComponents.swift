@@ -109,7 +109,7 @@ struct WorkspaceDocumentControls: View {
             isCompact: isCompact,
             title: \.displayName,
             symbol: \.symbolName,
-            shortcut: "⌘⌥←/→",
+            shortcut: "⌘⌥↑/↓",
             select: { session.setMarkdownViewMode($0, for: tab.id) }
         )
         .padding(.horizontal, 3)

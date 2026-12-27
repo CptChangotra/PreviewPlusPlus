@@ -213,6 +213,7 @@ Edits autosave automatically across documents.
 | `⌃Tab` / `⌃⇧Tab` | Open Tab Switcher (Next / Previous Tab) |
 | `W` / `S` in the Tab Switcher | Close the Highlighted Tab / Open It in a Split Pane |
 | `⌃⇧←` / `⌃⇧→` | Move Active Tab or Split Group Left / Right |
+| `⌘⌥←` / `⌘⌥→` | Previous / Next Tab |
 | `⌘←` / `⌘→` *(also `⌘ö` / `⌘ä`)* | Navigate Back / Forward (per-tab page, chapter & section history) |
 | `⌘\` / `⌘⇧\` | Split Focused Pane / Close Focused Split Pane |
 | `⌃⌘G` | New Group from Current Context |
@@ -246,7 +247,7 @@ Edits autosave automatically across documents.
 | `⌘↑` / `⌘↓` | Previous / Next PDF Page *(or EPUB Chapter)* |
 | `←` / `→` | Previous / Next PDF Page |
 | `↑` / `↓` | Scroll up / down in continuous layouts, previous / next page in paginated layouts |
-| `⌘⌥←` / `⌘⌥→` | Change View: single, continuous, two pages, two pages continuous *(or Previous / Next EPUB Chapter)* |
+| `⌘⌥↑` / `⌘⌥↓` | Change View: single, continuous, two pages, two pages continuous |
 | `⌃⌘⇧D` | Toggle Dark PDF Pages (this tab only) |
 | `⌘⇧H` / `⌘⇧U` / `⌘⇧X` | Highlight / Underline / Strikethrough |
 | `⌘⇧M` / `⌃⌘T` / `⌘⇧D` | Sticky Note / Text Box / Freehand Ink |
@@ -262,7 +263,7 @@ Edits autosave automatically across documents.
 ### Markdown Editor
 | Shortcut | Action |
 | --- | --- |
-| `⌘⌥←` / `⌘⌥→` *(or `⌘⇧P`)* | Switch Edit / Read Only |
+| `⌘⌥↑` / `⌘⌥↓` *(or `⌘⇧P`)* | Switch Edit / Read Only |
 | `⌘⌥⇧F` | Auto-Format Document |
 | `⌘⇧B` / `⌘I` / `⌘⇧C` | Bold / Italic / Inline Code |
 | `⌘⇧L` / `⌘⇧K` | Insert Checklist (`- [ ] `) / Table |
