@@ -16,6 +16,7 @@ struct WorkspaceWindowView: View {
     @Environment(\.colorScheme) var colorScheme
     @AppStorage("markdown.breadcrumb") var showMarkdownBreadcrumb = true
     @AppStorage(PDFPageAppearance.defaultsKey) var pdfPageAppearance = PDFPageAppearance.defaultAppearance
+    var documentAppearances = DocumentAppearanceChoices()
     @Bindable var session: WorkspaceSessionController
 
     @State var showNewWorkspaceSheet = false

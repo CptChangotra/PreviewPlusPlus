@@ -211,7 +211,7 @@ final class SuggestionPanel: NSPanel, NSTableViewDataSource, NSTableViewDelegate
                 }
             }
         }
-        appearance = window.effectiveAppearance
+        appearance = (window.firstResponder as? NSView)?.effectiveAppearance ?? window.effectiveAppearance
         orderFront(nil)
         invalidateShadow()
     }

@@ -7,6 +7,7 @@ struct TopTabBarView: View {
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.controlActiveState) private var activeState
     @Environment(\.colorScheme) private var colorScheme
+    private var documentAppearances = DocumentAppearanceChoices()
     static let barHeight = AppGlassLayout.headerHeight
     static let tabHeight: CGFloat = 29
     static let standardTabWidth: CGFloat = 200
@@ -334,6 +335,8 @@ struct TopTabBarView: View {
         let liveMembers = session.splitTabs(in: groupID)
         let dragController = session.tabDragController
         let palette = isActive ? session.epubPalette(for: session.activeTab, systemIsDark: colorScheme == .dark) : nil
+        let fixedScheme = isActive ? documentAppearances.colorScheme(for: session.activeTab?.kind) : nil
+        let contentScheme = palette?.colorScheme ?? fixedScheme ?? colorScheme
 
         return ZStack {
             if isActive {
@@ -343,6 +346,7 @@ struct TopTabBarView: View {
                         ChromeTabOutlineShape()
                             .stroke(AppSurfaceColors.tabOutlineStroke, lineWidth: 1)
                     )
+                    .environment(\.colorScheme, contentScheme)
             }
 
             HStack(spacing: Self.splitSlotInnerGap) {
@@ -366,7 +370,7 @@ struct TopTabBarView: View {
             }
             .padding(.horizontal, Self.splitSlotInnerPadding)
             .offset(y: -Self.contentLift)
-            .environment(\.colorScheme, palette?.colorScheme ?? colorScheme)
+            .environment(\.colorScheme, contentScheme)
         }
         .frame(width: width, height: Self.tabHeight)
         .zIndex(isClusterDragged ? 100 : (isActive ? 2 : 0))
@@ -463,7 +467,8 @@ struct TopTabBarView: View {
         let isDirty = session.pdfDirtyTabs.contains(tab.id) || session.markdownDirtyTabs.contains(tab.id)
         let tag = session.tag(for: tab.filePath)
         let palette = isActive ? session.epubPalette(for: tab, systemIsDark: colorScheme == .dark) : nil
-        let contentScheme = palette?.colorScheme ?? colorScheme
+        let contentScheme = palette?.colorScheme
+            ?? (isActive ? documentAppearances.colorScheme(for: tab.kind) : nil) ?? colorScheme
 
         return ZStack(alignment: .trailing) {
             Button {
@@ -518,6 +523,7 @@ struct TopTabBarView: View {
                                     ChromeTabOutlineShape()
                                         .stroke(AppSurfaceColors.tabOutlineStroke, lineWidth: 1)
                                 )
+                                .environment(\.colorScheme, contentScheme)
                         } else if isHovered || isDragged {
                             RoundedRectangle(cornerRadius: 6, style: .continuous)
                                 .fill(AppSurfaceColors.sidebarButtonHoverFill)

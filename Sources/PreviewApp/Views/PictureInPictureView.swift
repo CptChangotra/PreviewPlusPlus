@@ -11,6 +11,7 @@ import SwiftUI
 struct PictureInPictureView: View {
     @Environment(\.colorScheme) private var colorScheme
     @AppStorage(PDFPageAppearance.defaultsKey) private var pdfPageAppearance = PDFPageAppearance.defaultAppearance
+    private var documentAppearances = DocumentAppearanceChoices()
     let picture: PictureInPicture
     let session: WorkspaceSessionController
 
@@ -33,13 +34,15 @@ struct PictureInPictureView: View {
 
     var body: some View {
         let palette = session.epubPalette(for: picture.tab, systemIsDark: colorScheme == .dark)
+        let fixedScheme = documentAppearances.colorScheme(for: picture.tab.kind)
         document
             .environment(\.isPictureInPicture, true)
             // Text starts below the controls. Pages and pictures use the whole window.
             .environment(\.documentTopInset, picture.tab.kind == .image || picture.tab.kind == .pdf ? 0 : Self.barHeight)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(palette?.background ?? Color(nsColor: AppSurfaceColors.contentIslandBackground))
-            .overlay(alignment: .top) { controls.environment(\.colorScheme, palette?.colorScheme ?? colorScheme) }
+            .documentColorScheme(fixedScheme)
+            .overlay(alignment: .top) { controls.environment(\.colorScheme, palette?.colorScheme ?? fixedScheme ?? colorScheme) }
             .clipShape(Self.shape)
             .overlay { Self.shape.strokeBorder(AppSurfaceColors.tabOutlineStroke, lineWidth: 1).allowsHitTesting(false) }
             .ignoresSafeArea()

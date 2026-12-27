@@ -104,7 +104,12 @@ extension WorkspaceWindowView {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             // Behind the document only, so the glass tab strip has the window behind it.
-            .background(Color(nsColor: AppSurfaceColors.contentIslandBackground))
+            .background {
+                // The sheet of the document in front, so the toolbar row matches it.
+                Color(nsColor: AppSurfaceColors.contentIslandBackground)
+                    .documentColorScheme(documentAppearances.colorScheme(for: session.activeTab?.kind))
+                    .ignoresSafeArea()
+            }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         // One shape whose radius goes to nothing, so the corners glide too.
@@ -160,7 +165,8 @@ extension WorkspaceWindowView {
                     .layoutPriority(1)
             }
         }
-        .environment(\.colorScheme, session.epubPalette(for: session.activeTab, systemIsDark: colorScheme == .dark)?.colorScheme ?? colorScheme)
+        .environment(\.colorScheme, session.epubPalette(for: session.activeTab, systemIsDark: colorScheme == .dark)?.colorScheme
+            ?? documentAppearances.colorScheme(for: session.activeTab?.kind) ?? colorScheme)
         .padding(.horizontal, 10)
         .padding(.top, AppGlassLayout.toolbarMargin)
     }

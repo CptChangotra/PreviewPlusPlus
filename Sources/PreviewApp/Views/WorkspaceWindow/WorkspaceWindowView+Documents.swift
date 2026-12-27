@@ -75,6 +75,7 @@ extension WorkspaceWindowView {
                         .environment(\.vimCursorColor, NSColor(session.headerColor.swiftUIColor))
                 }
             }
+            .documentColorScheme(documentAppearances.colorScheme(for: tab.kind))
         } else {
             emptyWelcomeCanvas
         }

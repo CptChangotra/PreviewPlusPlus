@@ -579,6 +579,33 @@ final class DocumentPersistenceTests: XCTestCase {
         XCTAssertEqual(session.tabs.first(where: { $0.id == existing })?.zoomMode, .fitHeight)
     }
 
+    /// Settings has a button under Panels and another under Views. Neither may undo what the other is about.
+    @MainActor
+    func testApplyingPanelDefaultsAndViewDefaultsEachLeaveTheOtherAlone() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: folder) }
+
+        let coordinator = AppCoordinator(store: try WorkspaceStore(inMemory: true))
+        coordinator.updateAppSettings {
+            $0.defaultMarkdownViewMode = .edit
+            $0.defaultShowRightInspector = true
+        }
+        let session = coordinator.session(for: coordinator.createTemporaryWindowID())
+        let note = try openMarkdownTabs(["Note"], in: session, folder: folder)[0]
+        session.setMarkdownViewMode(.readOnly, for: note)
+        session.uiState.isRightInspectorVisible = false
+
+        coordinator.applyPanelDefaultsToOpenWindows()
+        XCTAssertTrue(session.uiState.isRightInspectorVisible)
+        XCTAssertEqual(session.markdownViewMode(for: note), .readOnly, "the tab keeps the view it was given")
+
+        session.uiState.isRightInspectorVisible = false
+        coordinator.applyViewDefaultsToOpenWindows()
+        XCTAssertEqual(session.markdownViewMode(for: note), .edit)
+        XCTAssertFalse(session.uiState.isRightInspectorVisible, "panels stay as they are")
+    }
+
     @MainActor
     func testOpeningMarkdownInAnExistingWindowUsesTheLatestDefault() throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)

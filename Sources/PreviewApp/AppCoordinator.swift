@@ -27,6 +27,8 @@ public final class AppCoordinator {
     /// Every workspace's Pods, so all windows showing a workspace agree on which folders it trusts.
     var pods: [WorkspacePod] = []
     public var appSettings: AppSettings
+    /// The theme of books that have none of their own, shared by every window.
+    public var epubGlobalAppearance: EPUBAppearanceSettings = .default
     public var savedSignatures: [SavedSignature] = []
     public var defaultWorkspaceID: UUID
     public var closedRestoreHistory: [ClosedRestoreEntry] = []
@@ -120,6 +122,7 @@ public final class AppCoordinator {
             self.store = loadedStore
             self.libraryError = nil
             self.appSettings = settings
+            self.epubGlobalAppearance = (try? loadedStore.fetchEPUBGlobalAppearance()) ?? .default
             self.aiGatekeeper = AIGatekeeper(isAIEnabled: settings.isAIEnabled)
             self.workspaces = loadedWorkspaces
             self.groups = loadedGroups
