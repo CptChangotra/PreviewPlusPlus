@@ -605,6 +605,9 @@ private struct PDFPageGridCardView: View {
             Button("Go to Page \(index + 1)") {
                 session.goToPDFPage(index)
             }
+            Button(session.isPDFPageBookmarked(index, in: tab.id) ? "Remove Bookmark" : "Add Bookmark") {
+                session.toggleBookmark(on: page, in: tab.id)
+            }
             Divider()
             Button("Add Blank Page After") {
                 session.goToPDFPage(index)

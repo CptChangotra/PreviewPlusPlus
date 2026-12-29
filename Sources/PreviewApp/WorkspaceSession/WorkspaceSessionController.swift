@@ -272,6 +272,10 @@ public final class WorkspaceSessionController {
     @ObservationIgnored public var largeImagePasteCompletion: (() -> Void)?
 
     public var imageRotations: [UUID: Double] = [:]
+    /// Goes up whenever the app itself rewrites a picture, so that its views load it again.
+    var imageRevisions: [UUID: Int] = [:]
+    var croppingImageTabID: UUID?
+    @ObservationIgnored var editingImageTabIDs: Set<UUID> = []
 
     public internal(set) var isNewDocumentPanelPresented = false
     /// A panel with a text field is open over the document, which must leave clicks and keys to it.
@@ -336,6 +340,10 @@ public final class WorkspaceSessionController {
     /// The find bar was opened with Vim's `/` or `?`, so matches count from the cursor and Enter returns to the text.
     var vimSearch: VimSearch?
     public internal(set) var findFocusRequest = 0
+    /// The find bar also shows its Replace row, for text that can be edited.
+    var isReplacePresented = false
+    var replacementText = ""
+    var goToPageRequest = 0
     public var findMatchCount = 0
     public var findMatchIndex = 0
 

@@ -78,8 +78,9 @@ extension WorkspaceSessionController {
             }
             return
         }
-        if kind == .unsupported || kind == .rtf {
-            let shouldOpen = kind == .rtf && (openInTab || targetPaneID != nil)
+        // Copied, never moved: code dropped here still belongs to its own project.
+        if kind == .unsupported || kind == .rtf || DocumentKind.isSourceText(file) {
+            let shouldOpen = kind != .unsupported && (openInTab || targetPaneID != nil)
             func openDroppedDocument(_ url: URL) {
                 openFile(url, inNewTab: targetPaneID == nil && openInTab,
                          allowOutsideWorkspacePrompt: false, targetPaneID: targetPaneID)

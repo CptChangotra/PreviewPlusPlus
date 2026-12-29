@@ -2,6 +2,25 @@
 
 All notable changes to **Preview++** are documented in this file.
 
+## [Unreleased]
+
+### The basics, now complete
+- **PDF forms are saved**: What you type or tick in a form is now kept in the file. Before, it was lost when you closed the tab. — by [Vaasu Changotra](https://github.com/CptChangotra)
+- **Find and Replace (`⌥⌘F`)**: Replace one match or all of them in notes, text, RTF and JSON files. — by [Vaasu Changotra](https://github.com/CptChangotra)
+- **Go to Page (`⌃G`)**: Type a page number, or click it in the page control. — by [Vaasu Changotra](https://github.com/CptChangotra)
+- **PDF bookmarks (`⌃⌘⇧B`)**: Mark a page and find it in the Table of Sections. Other PDF readers show them too. — by [Vaasu Changotra](https://github.com/CptChangotra)
+- **Password-protected PDFs**: Annotate them once unlocked, if their author allows it. The password stays. — by [Vaasu Changotra](https://github.com/CptChangotra)
+- **Crop images**, or rotate one and press `⌘S` to keep it that way. `⌘Z` brings the original back. — by [Vaasu Changotra](https://github.com/CptChangotra)
+- **Open Recent** is in the File menu. — by [Vaasu Changotra](https://github.com/CptChangotra)
+- **Code and CSV files** open as plain text. — by [Vaasu Changotra](https://github.com/CptChangotra)
+
+### Changed & Fixed
+- `⌘P` prints EPUB chapters, text and JSON files. — by [Vaasu Changotra](https://github.com/CptChangotra)
+- `⌘S` now answers with "Saved" in PDFs and notes. — by [Vaasu Changotra](https://github.com/CptChangotra)
+- `⌘F` starts with the text you selected. — by [Vaasu Changotra](https://github.com/CptChangotra) [#53](https://github.com/CptChangotra/PreviewPlusPlus/issues/53)
+- A note no longer jumps to the bottom when its file changes on disk. — by [Vaasu Changotra](https://github.com/CptChangotra) [#52](https://github.com/CptChangotra/PreviewPlusPlus/issues/52)
+- The pointer no longer flickers over checkboxes in notes. — by [Vaasu Changotra](https://github.com/CptChangotra)
+
 ## [2.2.0] - 27-12-2026 (Build 1)
 
 ### Now on Windows and Linux too

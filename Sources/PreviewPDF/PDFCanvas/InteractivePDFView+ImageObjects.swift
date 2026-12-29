@@ -255,8 +255,7 @@ extension InteractivePDFView {
     }
 
     var isReadOnlyPDF: Bool {
-        guard let document else { return true }
-        return document.isEncrypted || document.isLocked || !document.allowsCommenting
+        document?.canBeAnnotated != true
     }
 
     var currentImageObjectDraft: (annotation: PDFAnnotation, page: PDFPage, draft: ImageObjectDraft, isCropping: Bool)? {

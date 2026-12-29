@@ -157,6 +157,8 @@ extension WorkspaceSessionController {
         epubLiveScrollRatios.removeAll()
         epubSearchReveals.removeAll()
         imageRotations.removeAll()
+        imageRevisions.removeAll()
+        croppingImageTabID = nil
         pdfDocuments.removeAll()
         tabHistories.removeAll()
         newPDFTabIDs.removeAll()

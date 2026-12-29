@@ -160,6 +160,23 @@ extension WorkspaceSessionController {
         setEPUBChapter(next, for: tab.id)
     }
 
+    /// Goes to a page by its number in the file, or by the number printed on it, such as "iv".
+    func goToPDFPage(named name: String) -> Bool {
+        guard let (_, doc) = activePDFDocument() else { return false }
+        let name = name.trimmingCharacters(in: .whitespaces)
+        let index: Int? = if let number = Int(name) {
+            (1...max(1, doc.pageCount)).contains(number) ? number - 1 : nil
+        } else {
+            name.isEmpty ? nil : (0..<doc.pageCount).first { doc.page(at: $0)?.label?.caseInsensitiveCompare(name) == .orderedSame }
+        }
+        guard let index else {
+            showStatus("There is no page “\(name)”.")
+            return false
+        }
+        goToPDFPage(index)
+        return true
+    }
+
     public func goToPDFPage(_ index: Int) {
         guard let (tab, doc) = activePDFDocument(), let idx = activeTabIndex else { return }
         let clamped = min(max(0, index), max(0, doc.pageCount - 1))

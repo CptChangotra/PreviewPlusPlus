@@ -48,6 +48,9 @@ extension WorkspaceSessionController {
 
     /// Returns the event to carry on with, which can be an arrow key in place of a letter, or nil once handled.
     func handleVimKey(_ event: NSEvent, in window: NSWindow) -> NSEvent? {
+        // Globe-Control letters are macOS's window shortcuts, such as Fill, not Vim's ⌃F. Arrow keys always
+        // carry the Globe flag, so only letters are told apart by it.
+        if event.modifierFlags.isSuperset(of: [.function, .control]), event.specialKey == nil { return event }
         let modifiers = event.modifierFlags.intersection([.command, .option, .control])
         guard isVimEnabled, window.attachedSheet == nil, !isPaletteOpen,
               !modifiers.contains(.command),

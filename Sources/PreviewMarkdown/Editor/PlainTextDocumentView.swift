@@ -39,6 +39,8 @@ public struct PlainTextEditorView: NSViewRepresentable {
     public var controller: MarkdownEditorController?
     public var onDocumentClick: (() -> Void)?
     var onEditReadOnly: (() -> Void)?
+    /// Code and data are left exactly as typed.
+    var checksSpelling = true
     @Environment(\.documentTopInset) private var topInset
     @Environment(\.vimCursorColor) private var vimCursorColor
     @AppStorage("markdown.vim") private var vim = false
@@ -73,6 +75,12 @@ public struct PlainTextEditorView: NSViewRepresentable {
         return view
     }
 
+    func checksSpelling(_ checks: Bool) -> Self {
+        var view = self
+        view.checksSpelling = checks
+        return view
+    }
+
     public func makeCoordinator() -> Coordinator {
         Coordinator(parent: self)
     }
@@ -96,8 +104,8 @@ public struct PlainTextEditorView: NSViewRepresentable {
         textView.isAutomaticQuoteSubstitutionEnabled = false
         textView.isAutomaticDashSubstitutionEnabled = false
         textView.isAutomaticTextReplacementEnabled = false
-        textView.isAutomaticSpellingCorrectionEnabled = !isJSON
-        textView.isContinuousSpellCheckingEnabled = !isJSON
+        textView.isAutomaticSpellingCorrectionEnabled = checksSpelling && !isJSON
+        textView.isContinuousSpellCheckingEnabled = checksSpelling && !isJSON
         textView.layoutManager?.allowsNonContiguousLayout = true
         textView.layoutManager?.delegate = textView
         textView.textContainerInset = NSSize(width: 28, height: 24)
@@ -160,15 +168,15 @@ public struct PlainTextEditorView: NSViewRepresentable {
         let textChanged = !textView.string.utf16.elementsEqual(text.utf16)
 
         if textChanged {
-            let selected = textView.selectedRange()
-            if let controller, textView.isEditable {
-                controller.replaceTextFromModel(in: textView, with: text)
-            } else {
-                textView.string = text
+            textView.keepingPlace {
+                if let controller, textView.isEditable {
+                    controller.replaceTextFromModel(in: textView, with: text)
+                } else {
+                    textView.string = text
+                }
+            } restyle: { _ in
+                context.coordinator.applyStyling(to: textView)
             }
-            context.coordinator.applyStyling(to: textView)
-            let clamped = min(selected.location, (text as NSString).length)
-            textView.setSelectedRange(NSRange(location: clamped, length: 0))
         } else if appearanceChanged || wasJSON != isJSON {
             context.coordinator.applyStyling(to: textView)
         }
@@ -331,6 +339,7 @@ final class PlainTextNSTextView: VimTextView, @preconcurrency NSLayoutManagerDel
 public struct PlainTextWorkspaceView: View {
     @Binding public var text: String
     public let isJSON: Bool
+    private let isSource: Bool
     @ObservedObject public var controller: MarkdownEditorController
     public var onDocumentClick: (() -> Void)?
 
@@ -339,11 +348,13 @@ public struct PlainTextWorkspaceView: View {
     public init(
         text: Binding<String>,
         isJSON: Bool,
+        isSource: Bool = false,
         controller: MarkdownEditorController,
         onDocumentClick: (() -> Void)? = nil
     ) {
         self._text = text
         self.isJSON = isJSON
+        self.isSource = isSource
         self.controller = controller
         self.onDocumentClick = onDocumentClick
     }
@@ -413,6 +424,7 @@ public struct PlainTextWorkspaceView: View {
                 controller: controller,
                 onDocumentClick: onDocumentClick
             )
+            .checksSpelling(!isSource)
         }
     }
 

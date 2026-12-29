@@ -118,7 +118,7 @@ public final class MarkdownSyntaxHighlighter: @unchecked Sendable {
             (.horizontalRule, #"^([-*_]){3,}\s*$"#, [.anchorsMatchLines], true),
             (.blockquote, #"^>\s?.*$"#, [.anchorsMatchLines], true),
             (.callout, #"^>\s?\[![A-Za-z]+\].*$"#, [.anchorsMatchLines], true),
-            (.checkbox, #"^[ \t]*[-*+][ \t]+\[[ xX]\]"#, [.anchorsMatchLines], true),
+            (.checkbox, #"^[ \t]*[-*+][ \t]+(\[[ xX]\]|\[\](?=[ \t]))"#, [.anchorsMatchLines], true),
             (.listMarker, #"^[ \t]*(?:[-*+]|\d+\.)[ \t]+"#, [.anchorsMatchLines], true),
             (.highlight, "==[^=\\n]+==", [], false),
             (.image, #"!\[[^\]\n]*\]\([^\)\n]+\)|!\[\[[^\]\n]+\]\]"#, [], false),

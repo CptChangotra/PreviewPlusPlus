@@ -91,16 +91,45 @@ extension WorkspaceSessionController {
         return [clickedPage]
     }
 
+    // MARK: - Bookmarks
+
+    /// Read by views, so it follows the edits that move or remove pages.
+    func isPDFPageBookmarked(_ index: Int, in tabID: UUID) -> Bool {
+        _ = pdfAnnotationRevisions[tabID]
+        guard let doc = pdfDocuments[tabID], let page = doc.page(at: index) else { return false }
+        return PDFDocumentEngine.bookmarks(in: doc).contains { $0.page === page }
+    }
+
+    func toggleBookmarkOnCurrentPDFPage() {
+        guard let (tab, doc) = activePDFDocument(), let page = doc.page(at: tab.pdfPageIndex) else { return }
+        toggleBookmark(on: page, in: tab.id)
+    }
+
+    func toggleBookmark(on page: PDFPage, in tabID: UUID) {
+        guard let (tab, doc) = editablePDFDocument(), tab.id == tabID, doc.index(for: page) != NSNotFound else { return }
+        let added = !PDFDocumentEngine.bookmarks(in: doc).contains { $0.page === page }
+        setBookmark(added, on: page, doc: doc, tabID: tabID)
+        showStatus("\(added ? "Bookmarked" : "Removed the bookmark from") page \(doc.index(for: page) + 1)")
+    }
+
+    private func setBookmark(_ isOn: Bool, on page: PDFPage, doc: PDFDocument, tabID: UUID) {
+        PDFDocumentEngine.setBookmark(isOn, on: page, in: doc)
+        registerUndoStep(in: tabID, actionName: isOn ? "Add Bookmark" : "Remove Bookmark") { target in
+            target.setBookmark(!isOn, on: page, doc: doc, tabID: tabID)
+        }
+        refreshPDFDirtyBySnapshot(tabID)
+    }
+
     // MARK: - Reorder, Slide In, Merge (Copy Never Move)
 
     public func movePDFPage(from sourceIndex: Int, to destinationIndex: Int) {
-        guard let (tab, doc) = editablePDFDocument(),
+        guard let (tab, doc) = editablePDFDocument(changingPages: true),
               let page = doc.page(at: sourceIndex) else { return }
         movePDFPage(page, to: destinationIndex, in: tab.id)
     }
 
     public func movePDFPage(_ page: PDFPage, to destinationIndex: Int, in tabID: UUID) {
-        guard let (tab, doc) = editablePDFDocument(), tab.id == tabID else { return }
+        guard let (tab, doc) = editablePDFDocument(changingPages: true), tab.id == tabID else { return }
         let sourceIndex = doc.index(for: page)
         guard sourceIndex != NSNotFound,
               sourceIndex != destinationIndex,
@@ -131,13 +160,14 @@ extension WorkspaceSessionController {
             let doc = pdfDocuments[targetTabID] {
             (tab, doc)
         } else {
-            editablePDFDocument()
+            editablePDFDocument(changingPages: true)
         }
         guard let (tab, doc) = resolvedTabAndDoc else { return 0 }
-        guard !doc.isEncrypted && !doc.isLocked && doc.allowsCommenting else {
+        guard doc.canBeAnnotated, doc.allowsDocumentAssembly else {
             showStatus("This PDF is read-only or locked.")
             return 0
         }
+        PDFDocumentEngine.resolveOutline(of: doc)
 
         let normalizedURLs = sourceURLs.map { (($0 as NSURL).filePathURL ?? $0).standardizedFileURL }
         let pdfURLs = normalizedURLs.filter { DocumentKind.detect(for: $0) == .pdf }
@@ -185,7 +215,7 @@ extension WorkspaceSessionController {
     }
 
     public func addStyledPage(_ style: PDFBlankPageStyle) {
-        guard let (tab, doc) = editablePDFDocument() else { return }
+        guard let (tab, doc) = editablePDFDocument(changingPages: true) else { return }
         let insertionIndex = min(doc.pageCount, tab.pdfPageIndex + 1)
         do {
             let page = try coordinator.pdfEngine.addPage(style: style, at: insertionIndex, in: doc)
@@ -205,13 +235,13 @@ extension WorkspaceSessionController {
     // MARK: - Rotate / Duplicate / Extract / Delete (Identity-Based)
 
     public func rotateCurrentPDFPage(by degrees: Int) {
-        guard let (tab, doc) = editablePDFDocument(),
+        guard let (tab, doc) = editablePDFDocument(changingPages: true),
               let page = doc.page(at: tab.pdfPageIndex) else { return }
         rotatePDFPages([page], by: degrees, in: tab.id)
     }
 
     public func rotatePDFPages(_ pages: [PDFPage], by degrees: Int, in tabID: UUID) {
-        guard let (tab, doc) = editablePDFDocument(), tab.id == tabID else { return }
+        guard let (tab, doc) = editablePDFDocument(changingPages: true), tab.id == tabID else { return }
         let rotated = coordinator.pdfEngine.rotatePages(pages, by: degrees, in: doc)
         guard !rotated.isEmpty else { return }
         registerPageRotationUndo(pages: rotated, deltaDegrees: degrees, doc: doc, tabID: tab.id)
@@ -220,7 +250,7 @@ extension WorkspaceSessionController {
     }
 
     public func duplicatePDFPages(_ pages: [PDFPage], in tabID: UUID) {
-        guard let (tab, doc) = editablePDFDocument(), tab.id == tabID else { return }
+        guard let (tab, doc) = editablePDFDocument(changingPages: true), tab.id == tabID else { return }
         let inserted = coordinator.pdfEngine.duplicatePages(pages, in: doc)
         guard !inserted.isEmpty else { return }
         let insertedPages = inserted.map(\.page)
@@ -268,7 +298,7 @@ extension WorkspaceSessionController {
     }
 
     public func deleteCurrentPDFPage() {
-        guard let (tab, doc) = editablePDFDocument(),
+        guard let (tab, doc) = editablePDFDocument(changingPages: true),
               let page = doc.page(at: tab.pdfPageIndex) else {
             showStatus("Cannot delete the only page in a PDF")
             return
@@ -277,7 +307,7 @@ extension WorkspaceSessionController {
     }
 
     public func deletePDFPages(_ pages: [PDFPage], in tabID: UUID) {
-        guard let (tab, doc) = editablePDFDocument(), tab.id == tabID else { return }
+        guard let (tab, doc) = editablePDFDocument(changingPages: true), tab.id == tabID else { return }
         guard doc.pageCount > 1 else {
             showStatus("Cannot delete the only page in a PDF")
             return
@@ -309,7 +339,7 @@ extension WorkspaceSessionController {
     }
 
     public func mergePDFPanel(passwordProvider: ((URL) -> String?)? = nil) {
-        guard let (tab, doc) = editablePDFDocument() else { return }
+        guard let (tab, doc) = editablePDFDocument(changingPages: true) else { return }
         let panel = NSOpenPanel()
         panel.canChooseFiles = true
         panel.allowsMultipleSelection = true
@@ -320,7 +350,7 @@ extension WorkspaceSessionController {
     }
 
     public func slideInPages(from sourceDoc: PDFDocument, indices: IndexSet, afterCurrentPage: Bool = true) {
-        guard let (tab, doc) = editablePDFDocument() else { return }
+        guard let (tab, doc) = editablePDFDocument(changingPages: true) else { return }
         guard !sourceDoc.isLocked else {
             showStatus("Source PDF is locked.")
             return
@@ -418,6 +448,8 @@ extension WorkspaceSessionController {
     }
 
     func registerPageReplacementUndo(oldPage: PDFPage, newPage: PDFPage, at fallbackIndex: Int, actionName: String, doc: PDFDocument, tabID: UUID) {
+        // `newPage` stands where `oldPage` was, so bookmarks and sections must lead to it.
+        PDFDocumentEngine.retargetOutline(of: doc, from: oldPage, to: newPage)
         registerUndoStep(in: tabID, actionName: actionName) { target in
             let currentIdx = doc.index(for: newPage)
             let idx = currentIdx != NSNotFound ? currentIdx : min(fallbackIndex, max(0, doc.pageCount - 1))

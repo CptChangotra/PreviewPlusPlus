@@ -113,8 +113,26 @@ extension WorkspaceSessionController {
 
     public func saveActiveDocument() {
         guard let tabID = activeTab?.id else { return }
+        if activeTab?.kind == .image { return saveImageRotation() }
         if activeFreeTextSession?.tabID == tabID { finishFreeTextEditing() }
-        _ = saveDocument(tabID)
+        // Autosave has usually been here first. Writing the same file again would only give it a new date.
+        guard isDocumentDirty(tabID) || requiresSaveAs(for: tabID) || documentConflicts.contains(tabID) else {
+            showStatus("Saved")
+            return
+        }
+        let namesItself = requiresSaveAs(for: tabID)
+        if saveDocument(tabID), !namesItself { showStatus("Saved") }
+    }
+
+    var canSaveActiveDocument: Bool {
+        guard let tab = activeTab else { return false }
+        return switch tab.kind {
+        case .pdf: pdfDocuments[tab.id]?.isLocked == false
+        case .rtf: canEditActiveRTF
+        case .markdown, .text, .json: true
+        case .image: canEditActiveImage && isImageTurned(tab.id)
+        case .epub, .graph, .translation, .unsupported: false
+        }
     }
 
     public func requiresSaveAs(for tabID: UUID) -> Bool {
@@ -241,7 +259,7 @@ extension WorkspaceSessionController {
             panel.allowedContentTypes = [.rtf]
         case .markdown, .text, .json:
             guard markdownTexts[tab.id] != nil else { return false }
-            let ext = tab.kind == .json ? "json" : (tab.kind == .text ? "txt" : "md")
+            let ext = tab.kind == .json ? "json" : (tab.kind == .text ? tab.fileURL.pathExtension : "md")
             panel.allowedContentTypes = [UTType(filenameExtension: ext) ?? .plainText]
         default:
             return false

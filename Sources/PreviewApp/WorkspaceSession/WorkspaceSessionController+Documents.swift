@@ -33,6 +33,9 @@ extension WorkspaceSessionController {
             showStatus("Unsupported file type: \(standardized.lastPathComponent)")
             return
         }
+        defer {
+            if tabs.contains(where: { $0.filePath == standardized.path }) { coordinator.noteRecentDocument(standardized) }
+        }
 
         // If inside a persistent folder workspace (not a group or temporary window),
         // opening a file outside that folder prompts whether to leave or add persistently.
@@ -417,6 +420,8 @@ extension WorkspaceSessionController {
         documentSaveErrors.removeValue(forKey: tabID)
         documentConflicts.remove(tabID)
         imageRotations.removeValue(forKey: tabID)
+        imageRevisions.removeValue(forKey: tabID)
+        if croppingImageTabID == tabID { croppingImageTabID = nil }
         if let tempFolder = untitledAssetFolders.removeValue(forKey: tabID) {
             try? FileManager.default.removeItem(at: tempFolder)
         }
@@ -722,7 +727,7 @@ extension WorkspaceSessionController {
         panel.allowsMultipleSelection = true
         panel.prompt = "Open"
         panel.message = "Open documents or images"
-        var types: [UTType] = [.pdf, .image, .plainText, .rtf]
+        var types: [UTType] = [.pdf, .image, .text, .rtf] + DocumentKind.otherTextTypes
         if let mdType = UTType(filenameExtension: "md") {
             types.append(mdType)
         }
@@ -737,11 +742,24 @@ extension WorkspaceSessionController {
             panel.directoryURL = root
         }
         if panel.runModal() == .OK {
-            if coordinator.openFilesWithWorkspaceChoice(panel.urls, from: self) { return }
-            for (idx, url) in panel.urls.enumerated() {
-                openFile(url, inNewTab: idx > 0)
-            }
+            openChosenFiles(panel.urls)
         }
+    }
+
+    private func openChosenFiles(_ urls: [URL]) {
+        if coordinator.openFilesWithWorkspaceChoice(urls, from: self) { return }
+        for (idx, url) in urls.enumerated() {
+            openFile(url, inNewTab: idx > 0)
+        }
+    }
+
+    func openRecentDocument(_ url: URL) {
+        guard FileManager.default.fileExists(atPath: url.path) else {
+            showStatus("“\(url.lastPathComponent)” was moved or deleted.")
+            coordinator.forgetRecentDocument(url)
+            return
+        }
+        openChosenFiles([url])
     }
 
     public func openFolderPanel() {

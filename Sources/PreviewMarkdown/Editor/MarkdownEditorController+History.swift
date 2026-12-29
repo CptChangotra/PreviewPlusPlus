@@ -75,7 +75,7 @@ extension MarkdownEditorController {
         }
         if !documentStorage.isEqual(to: document.storage) {
             if let textView {
-                replaceTextFromModel(in: textView, with: document.storage)
+                textView.keepingPlace { replaceTextFromModel(in: textView, with: document.storage) }
             } else {
                 let temporary = PlainTextNSTextView()
                 temporary.isolatedUndoManager = documentUndoManager

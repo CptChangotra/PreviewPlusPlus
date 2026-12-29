@@ -25,6 +25,11 @@ struct PreviewCommands: Commands {
         activeSession?.activeTab?.kind
     }
 
+    private var isCurrentPageBookmarked: Bool {
+        guard let session = activeSession, let tab = session.activeTab, tab.kind == .pdf else { return false }
+        return session.isPDFPageBookmarked(tab.pdfPageIndex, in: tab.id)
+    }
+
     private var canPerformUndo: Bool {
         _ = activeSession?.undoStateVersion
         if let tv = NSApp.keyWindow?.firstResponder as? NSTextView,
@@ -92,6 +97,18 @@ struct PreviewCommands: Commands {
             }
             .keyboardShortcut("o", modifiers: .command)
 
+            Menu("Open Recent") {
+                let recents = coordinator.recentDocuments
+                let titles = AppCoordinator.recentDocumentTitles(for: recents)
+                ForEach(Array(zip(recents, titles)), id: \.0) { url, title in
+                    Button(title) { activeSession?.openRecentDocument(url) }
+                }
+                Divider()
+                Button("Clear Menu") { coordinator.clearRecentDocuments() }
+                    .disabled(recents.isEmpty)
+            }
+            .disabled(activeSession == nil)
+
             Button("Open Workspace Folder…") {
                 activeSession?.openFolderPanel()
             }
@@ -133,12 +150,17 @@ struct PreviewCommands: Commands {
                         .keyboardShortcut("s", modifiers: [.command, .shift])
                 }
                 .disabled(activeSession?.canEditActiveRTF != true)
-            } else if activeKind != .markdown {
-                Button("Export as PDF…") {
-                    activeSession?.exportActiveDocumentAsPDF()
+            } else {
+                Button("Save") { activeSession?.saveActiveDocument() }
+                    .keyboardShortcut("s", modifiers: .command)
+                    .disabled(activeSession?.canSaveActiveDocument != true)
+                if activeKind != .markdown {
+                    Button("Export as PDF…") {
+                        activeSession?.exportActiveDocumentAsPDF()
+                    }
+                    .keyboardShortcut("e", modifiers: [.command, .shift])
+                    .disabled(activeKind != .pdf)
                 }
-                .keyboardShortcut("e", modifiers: [.command, .shift])
-                .disabled(activeKind != .pdf)
             }
 
             if coordinator.appSettings.isAIEnabled {
@@ -169,11 +191,11 @@ struct PreviewCommands: Commands {
         }
 
         CommandGroup(replacing: .printItem) {
-            Button("Print…") {
+            Button(activeKind == .epub ? "Print Chapter…" : "Print…") {
                 activeSession?.printActiveDocument()
             }
             .keyboardShortcut("p", modifiers: .command)
-            .disabled(activeSession?.activeTab == nil)
+            .disabled(activeKind == nil || activeKind == .graph || activeKind == .translation || activeKind == .unsupported)
         }
 
         CommandGroup(replacing: .undoRedo) {
@@ -213,6 +235,12 @@ struct PreviewCommands: Commands {
             }
             .keyboardShortcut("f", modifiers: .command)
             .disabled(activeKind?.supportsDocumentFind != true)
+
+            Button("Find and Replace…") {
+                activeSession?.openReplace()
+            }
+            .keyboardShortcut("f", modifiers: [.command, .option])
+            .disabled(activeSession?.canReplaceInActiveDocument != true)
 
             Button("Find in Workspace…") {
                 activeSession?.toggleWorkspaceContentSearch()
@@ -434,6 +462,12 @@ struct PreviewCommands: Commands {
             .keyboardShortcut("r", modifiers: [.command, .option])
             .disabled(activeKind != .pdf || activeSession?.activeTab.flatMap { activeSession?.selectedPDFImageAnnotation(in: $0.id) } == nil)
 
+            Button(isCurrentPageBookmarked ? "Remove Bookmark" : "Add Bookmark") {
+                activeSession?.toggleBookmarkOnCurrentPDFPage()
+            }
+            .keyboardShortcut("b", modifiers: [.control, .command, .shift])
+            .disabled(activeKind != .pdf || activeSession?.isActivePDFReadOnly == true)
+
             Button("Add Blank Page") {
                 activeSession?.addStyledPage(.blank)
             }
@@ -625,6 +659,12 @@ struct PreviewCommands: Commands {
 
             Divider()
 
+            Button("Go to Page…") {
+                activeSession?.goToPageRequest += 1
+            }
+            .keyboardShortcut("g", modifiers: .control)
+            .disabled(activeKind != .pdf)
+
             Button(activeKind == .epub ? "Previous Chapter" : "Previous Page") {
                 if activeKind == .epub { activeSession?.stepEPUBChapter(by: -1) }
                 else { activeSession?.stepPDFPage(by: -1) }
@@ -652,6 +692,11 @@ struct PreviewCommands: Commands {
             }
             .keyboardShortcut("r", modifiers: .command)
             .disabled(activeKind != .pdf && activeKind != .image)
+
+            Button("Crop Image") {
+                activeSession?.toggleImageCropping()
+            }
+            .disabled(activeSession?.canEditActiveImage != true)
 
             Divider()
 

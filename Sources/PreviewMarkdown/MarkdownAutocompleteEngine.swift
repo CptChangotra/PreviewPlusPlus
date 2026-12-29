@@ -162,7 +162,7 @@ public struct MarkdownAutocompleteEngine: Sendable {
         let rest = String(linePrefix.dropFirst(indent.count))
 
         // Checklist item: - [ ] or - [x] or * [ ]
-        for marker in ["- [ ] ", "- [x] ", "- [X] ", "* [ ] ", "* [x] "] {
+        for marker in ["- [ ] ", "- [x] ", "- [X] ", "- [] ", "* [ ] ", "* [x] ", "* [] "] {
             if rest.hasPrefix(marker) {
                 let content = rest.dropFirst(marker.count).trimmingCharacters(in: .whitespaces)
                 if content.isEmpty {

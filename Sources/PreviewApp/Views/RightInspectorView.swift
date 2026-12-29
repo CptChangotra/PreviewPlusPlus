@@ -644,6 +644,16 @@ struct RightInspectorView: View {
             compactActionRow(icon: "rotate.right", title: "Rotate Right", shortcut: "⌘R") {
                 session.rotateActiveDocument(by: 90)
             }
+            if session.canEditActiveImage {
+                if session.isImageTurned(tab.id) {
+                    compactActionRow(icon: "square.and.arrow.down", title: "Save Rotation", shortcut: "⌘S") {
+                        session.saveImageRotation()
+                    }
+                }
+                compactActionRow(icon: "crop", title: "Crop", isActive: session.croppingImageTabID == tab.id) {
+                    session.toggleImageCropping()
+                }
+            }
         }
     }
 

@@ -375,9 +375,9 @@ extension MarkdownHTMLRenderer {
         while index < lines.count, let item = listMarker(lines[index]),
               item.indentation == marker.indentation, item.tag == marker.tag {
             let text = item.content
-            if text.hasPrefix("[ ] ") || text.lowercased().hasPrefix("[x] ") {
-                let checked = text.hasPrefix("[ ] ") ? "" : " checked"
-                result.append("<li class=\"task-item\"><input type=\"checkbox\"\(checked) disabled>\(renderInline(String(text.dropFirst(4)), references: references, detailsCounter: detailsCounter))")
+            if let box = ["[ ] ", "[] ", "[x] ", "[X] "].first(where: text.hasPrefix) {
+                let checked = box.lowercased() == "[x] " ? " checked" : ""
+                result.append("<li class=\"task-item\"><input type=\"checkbox\"\(checked) disabled>\(renderInline(String(text.dropFirst(box.count)), references: references, detailsCounter: detailsCounter))")
             } else {
                 result.append("<li>\(renderInline(text, references: references, detailsCounter: detailsCounter))")
             }

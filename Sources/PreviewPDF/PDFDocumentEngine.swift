@@ -34,13 +34,16 @@ public final class PDFDocumentEngine: @unchecked Sendable {
     public func save(
         _ document: PDFDocument, to url: URL, flattenAnnotations: Bool = false, beforeCommit: () throws -> Void = {}
     ) throws {
-        guard !document.isEncrypted else { throw PDFEngineError.encryptedWriteUnsupported }
         let dir = url.deletingLastPathComponent()
         let tempURL = dir.appendingPathComponent(".\(UUID().uuidString).pdf.tmp")
         defer { try? FileManager.default.removeItem(at: tempURL) }
         let options: [PDFDocumentWriteOption: Any]? = flattenAnnotations ? [.burnInAnnotationsOption: true] : nil
         guard document.write(to: tempURL, withOptions: options) else {
             throw PDFEngineError.failedToWriteDocument(url)
+        }
+        // PDFKit writes a protected PDF back with its passwords and permissions. Never replace one with an open copy.
+        if document.isEncrypted, PDFDocument(url: tempURL)?.isEncrypted != true {
+            throw PDFEngineError.encryptedWriteUnsupported
         }
         try beforeCommit()
         do {
@@ -53,4 +56,9 @@ public final class PDFDocumentEngine: @unchecked Sendable {
             throw CocoaError(.fileWriteUnknown, userInfo: [NSURLErrorKey: url, NSUnderlyingErrorKey: error])
         }
     }
+}
+
+public extension PDFDocument {
+    /// A PDF opened with its password can be marked up like any other, unless its author forbids it.
+    var canBeAnnotated: Bool { !isLocked && allowsCommenting }
 }

@@ -34,7 +34,7 @@ extension InteractivePDFView {
     }
 
     func positionTextBoxGrips() {
-        guard [.browse, .freeText].contains(interactionMode), document?.isEncrypted == false,
+        guard [.browse, .freeText].contains(interactionMode), document?.canBeAnnotated == true,
               let box = editableTextBox, let overlay = coordinator?.overlay(for: box.page) else {
             coordinator?.hideTextBoxResizeGrips()
             return
@@ -60,7 +60,7 @@ extension InteractivePDFView {
     }
 
     private func beginTextBoxResize(_ handle: PDFTextBoxResizeHandle, event: NSEvent) {
-        guard let box = editableTextBox, document?.isEncrypted == false else { return }
+        guard let box = editableTextBox, document?.canBeAnnotated == true else { return }
         let startPoint = convert(convert(event.locationInWindow, from: nil), to: box.page)
         activeTextBoxResize = TextBoxResize(
             annotation: box.annotation, editingID: coordinator?.parent.textBoxEditing?.id,

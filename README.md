@@ -117,6 +117,9 @@ Use the [Homebrew commands](#quick-install) above, or build from source:
 
 ### PDF
 - **Annotate**: Highlights, notes, text boxes, ink, shapes, images and signatures, all with undo.
+- **Fill in forms**: Type into fields and tick boxes. What you enter is saved in the PDF.
+- **Bookmarks (`⌃⌘⇧B`)**: Mark pages to come back to. They are saved in the PDF, so other readers show them too.
+- **Password-protected PDFs**: Unlock one to annotate it, if its author allows that. It keeps its password.
 - **Edit pages**: Merge, reorder, rotate or delete pages, or add blank, ruled and grid ones.
 - **True redaction**: Exports a copy with the marked content actually removed. The original stays untouched.
 - **Search scans**: On-device OCR finds text in scanned PDFs and images.
@@ -131,6 +134,8 @@ Use the [Homebrew commands](#quick-install) above, or build from source:
 
 ### And more
 - **EPUBs and images**: Read and view them in the same window. Books can't run scripts or go online.
+- **Crop and rotate images**: Crop in the right island, or rotate and press `⌘S`. `⌘Z` brings the original back.
+- **Code and CSV files**: Open as plain text.
 - **Status tags**: Mark files `todo`, `doing` or `done`.
 - **Ask ChatGPT, Claude or Gemini**: Copies your document's text and opens the site. No API key, and nothing is sent until you paste. Can be turned off in **Settings**.
 - **Translate a PDF, note, text file or RTF**: Opens the translation in its own tab, made on your Mac by Apple's translator. Put it beside the original and the two scroll together. Nothing is saved as a file unless you choose **Save…**. Turn on AI features in **Settings** to see it.
@@ -208,7 +213,8 @@ Edits autosave automatically across documents.
 | `⌘T` | Quick Open in New Tab (`⌫` switches to Mac-wide search) |
 | `⌘W` | Close Active Tab *(closes Solo window on last tab; closes window if empty)* |
 | `⌘⇧T` | Reopen Closed Tab or Closed Window |
-| `⌘P` | Print… |
+| `⌘S` | Save now (documents also save themselves; keeps the rotation of an image) |
+| `⌘P` | Print… (in an EPUB, the chapter) |
 | `⌘⇧E` | Export a PDF document as PDF… |
 | `⌘1`–`⌘9` | Switch to Tab 1–9 |
 | `⌃Tab` / `⌃⇧Tab` | Open Tab Switcher (Next / Previous Tab) |
@@ -233,10 +239,11 @@ Edits autosave automatically across documents.
 | `⌘0` / `⌘⌥W` | Zoom to Fit Width (100% in Markdown & EPUB) |
 | `⌘⌥0` / `⌘⌥H` | Fit Height |
 | `⌘L` / `⌘R` | Rotate Left / Rotate Right (PDF & Image) |
-| `⌘F` / `⌘G` / `⌘⇧G` | Find / Find Next / Find Previous |
+| `⌘F` / `⌘G` / `⌘⇧G` | Find (starts with the selected text) / Find Next / Find Previous |
+| `⌥⌘F` | Find and Replace (notes, text, RTF and JSON) |
 | `⌘⇧F` | Find in Workspace. Filter by format, select with ↑/↓, open with Return or use ⌘Return for a new tab |
 | `⌃⌘C` | Copy a PDF or EPUB selection or the selected search result as Markdown with its source |
-| `⌘Z` / `⌘⇧Z` | Undo / Redo (Markdown editor, PDF annotations/pages & Trash) |
+| `⌘Z` / `⌘⇧Z` | Undo / Redo (Markdown editor, PDF annotations/pages, image crops & Trash) |
 | `↩` | Open Selected File in Sidebar |
 | `⌃⌘N` / `⌘D` / `⌘⌫` | New Folder / Duplicate / Move Selected Sidebar Items to Trash |
 | `⌘C` / `⌘V` | Copy / Paste Selected Sidebar Files (Finder compatible) |
@@ -247,6 +254,8 @@ Edits autosave automatically across documents.
 | --- | --- |
 | `⌘↑` / `⌘↓` | Previous / Next PDF Page *(or EPUB Chapter)* |
 | `←` / `→` | Previous / Next PDF Page |
+| `⌃G` | Go to Page |
+| `⌃⌘⇧B` | Add / Remove Bookmark on This Page |
 | `↑` / `↓` | Scroll up / down in continuous layouts, previous / next page in paginated layouts |
 | `⌘⌥↑` / `⌘⌥↓` | Change View: single, continuous, two pages, two pages continuous |
 | `⌃⌘⇧D` | Toggle Dark PDF Pages (this tab only) |

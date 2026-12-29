@@ -14,7 +14,7 @@ final class WorkspaceWindow: NSWindow, NSWindowDelegate {
     var onTitleBarChanged: (() -> Void)?
     var onLayoutCompleted: (() -> Void)?
     private var consumesTextBoxDismissal = false
-    private var titleBarDrag: (mouse: NSPoint, origin: NSPoint)?
+    private let titleBarDragBlocker = TitleBarDragBlocker()
 
     /// Focus Mode fades the window buttons away with the tab strip. They end up `isHidden`, which is
     /// what places them and answers clicks, not just transparent.
@@ -57,18 +57,36 @@ final class WorkspaceWindow: NSWindow, NSWindowDelegate {
     }
 
     override var styleMask: NSWindow.StyleMask {
-        didSet { onTitleBarChanged?() }
+        didSet {
+            keepTitleBarFromDragging()
+            onTitleBarChanged?()
+        }
     }
 
     override func layoutIfNeeded() {
         super.layoutIfNeeded()
+        keepTitleBarFromDragging()
         onLayoutCompleted?()
     }
+
+    /// Stops macOS dragging the window by its title bar. The tab strip lies there, so a dragged tab took the
+    /// window with it; `sendEvent` starts the drag on empty space instead. `isMovable = false` stops it too,
+    /// but then macOS also switches off Fill, Center and Move & Resize.
+    func keepTitleBarFromDragging() {
+        guard let titleBar = standardWindowButton(.closeButton)?.superview,
+              titleBarDragBlocker.superview !== titleBar else { return }
+        titleBarDragBlocker.frame = titleBar.bounds
+        titleBarDragBlocker.autoresizingMask = [.width, .height]
+        titleBar.addSubview(titleBarDragBlocker, positioned: .below, relativeTo: nil)
+    }
+
+    /// Only `sendEvent` drags the window, through `super`. Being movable, SwiftUI and AppKit would also start a
+    /// drag of their own for a click near the top that no control takes.
+    override func performDrag(with event: NSEvent) {}
 
     override func sendEvent(_ event: NSEvent) {
         switch event.type {
         case .leftMouseDown:
-            titleBarDrag = nil
             consumesTextBoxDismissal = false
             let point = NSPoint(x: event.locationInWindow.x, y: frame.height - event.locationInWindow.y)
             if handleTextBoxClickAway(event, workspacePoint: point) {
@@ -90,8 +108,9 @@ final class WorkspaceWindow: NSWindow, NSWindowDelegate {
                 }
                 if event.clickCount == 1, !styleMask.contains(.fullScreen),
                    session?.canDragWindow(at: point) == true {
-                    titleBarDrag = (convertPoint(toScreen: event.locationInWindow), frame.origin)
                     makeKeyAndOrderFront(nil)
+                    // The system's own drag, so the window also tiles at the screen's edges.
+                    super.performDrag(with: event)
                     return
                 }
             }
@@ -108,12 +127,6 @@ final class WorkspaceWindow: NSWindow, NSWindowDelegate {
                 )
                 return
             }
-            if let drag = titleBarDrag {
-                let point = convertPoint(toScreen: event.locationInWindow)
-                setFrameOrigin(NSPoint(x: drag.origin.x + point.x - drag.mouse.x,
-                                       y: drag.origin.y + point.y - drag.mouse.y))
-                return
-            }
         case .leftMouseUp:
             if consumesTextBoxDismissal {
                 consumesTextBoxDismissal = false
@@ -121,10 +134,6 @@ final class WorkspaceWindow: NSWindow, NSWindowDelegate {
             }
             if let session, session.tabDragController.isTrackingMouse {
                 session.tabDragController.handleMouseUp(session: session)
-                return
-            }
-            if titleBarDrag != nil {
-                titleBarDrag = nil
                 return
             }
         default:
@@ -199,4 +208,10 @@ final class WorkspaceWindow: NSWindow, NSWindowDelegate {
     func windowDidFailToExitFullScreen(_ window: NSWindow) {
         onFullScreenTransitionFailed?()
     }
+}
+
+/// Covers the title bar only to tell macOS it isn't for dragging. Clicks pass through it.
+private final class TitleBarDragBlocker: NSView {
+    override var mouseDownCanMoveWindow: Bool { false }
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
 }

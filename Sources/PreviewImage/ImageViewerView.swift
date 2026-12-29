@@ -15,6 +15,12 @@ public struct ImageViewerView: View {
     @State private var pinchBaseScale: Double?
     @State private var recognition: (url: URL, lines: [RecognizedTextLine])?
 
+    /// Changes when the file has new contents.
+    private var revision: Int
+    @Binding private var isCropping: Bool
+    private var onCrop: ((CGRect) -> Void)?
+    @State private var crop = CropSelection()
+
     public var searchQuery: String
     public var searchOptions: DocumentFindOptions
     public var selectedMatch: Int
@@ -38,6 +44,9 @@ public struct ImageViewerView: View {
         zoomScale: Binding<Double>,
         zoomMode: Binding<TabZoomMode> = .constant(.fitPage),
         rotationDegrees: Binding<Double>,
+        revision: Int = 0,
+        isCropping: Binding<Bool> = .constant(false),
+        onCrop: ((CGRect) -> Void)? = nil,
         searchQuery: String = "",
         searchOptions: DocumentFindOptions = DocumentFindOptions(),
         selectedMatch: Int = 0,
@@ -47,6 +56,9 @@ public struct ImageViewerView: View {
         self._zoomScale = zoomScale
         self._zoomMode = zoomMode
         self._rotationDegrees = rotationDegrees
+        self.revision = revision
+        self._isCropping = isCropping
+        self.onCrop = onCrop
         self.searchQuery = searchQuery
         self.searchOptions = searchOptions
         self.selectedMatch = selectedMatch
@@ -69,7 +81,8 @@ public struct ImageViewerView: View {
 
             if let image = loadedImage {
                 GeometryReader { proxy in
-                    let viewport = CGSize(width: proxy.size.width, height: max(1, proxy.size.height - topInset))
+                    // While cropping, the picture's bottom edge stays clear of the bar.
+                    let viewport = CGSize(width: proxy.size.width, height: max(1, proxy.size.height - topInset - cropBarSpace))
                     let natural = effectiveNaturalSize(for: image)
                     let resolvedScale = resolvedScale(for: viewport, imageSize: natural)
                     let displayWidth = max(40, natural.width * resolvedScale)
@@ -94,8 +107,10 @@ public struct ImageViewerView: View {
                             .frame(width: rotated ? displayHeight : displayWidth, height: rotated ? displayWidth : displayHeight)
                             .rotationEffect(.degrees(rotationDegrees))
                             .frame(width: displayWidth, height: displayHeight)
+                            .overlay { if isCropping { ImageCropOverlay(selection: $crop) } }
                             .frame(minWidth: viewport.width, minHeight: viewport.height)
                             .padding(.top, topInset)
+                            .padding(.bottom, cropBarSpace)
                     }
                     .gesture(
                         MagnifyGesture()
@@ -116,6 +131,9 @@ public struct ImageViewerView: View {
                     .onChange(of: viewport) { _, newSize in
                         syncFitScaleIfNeeded(viewport: newSize, imageSize: natural)
                     }
+                    .onChange(of: natural) { _, newSize in
+                        syncFitScaleIfNeeded(viewport: viewport, imageSize: newSize)
+                    }
                     .onChange(of: zoomMode) { _, _ in
                         syncFitScaleIfNeeded(viewport: viewport, imageSize: natural)
                     }
@@ -128,7 +146,9 @@ public struct ImageViewerView: View {
                 )
             }
 
-            if let metadata, !isPictureInPicture {
+            if isCropping, loadedImage != nil {
+                cropBar
+            } else if let metadata, !isPictureInPicture {
                 Text("\(metadata.pixelWidth) × \(metadata.pixelHeight) px • \(ByteCountFormatter.string(fromByteCount: metadata.fileSizeBytes, countStyle: .file))")
                     .font(.caption)
                     .foregroundStyle(.secondary)
@@ -141,15 +161,16 @@ public struct ImageViewerView: View {
         .onChange(of: matches, initial: true) { _, matches in onSearchMatchCount?(matches.count) }
         .task(id: url) {
             if recognition?.url != url { recognition = nil }
-            if let result = loader.loadImage(at: url) {
-                loadedImage = result.0
-                metadata = result.1
-            } else {
-                loadedImage = nil
-                metadata = nil
-            }
+            load()
         }
-        .task(id: searchQuery.isEmpty ? nil : url) {
+        // Not in a task: the old picture would show for a moment, already turned back.
+        .onChange(of: revision) {
+            recognition = nil
+            load()
+        }
+        .onChange(of: isCropping) { crop = CropSelection() }
+        .onChange(of: rotationDegrees) { crop = CropSelection() }
+        .task(id: searchQuery.isEmpty ? nil : RecognitionRequest(url: url, revision: revision)) {
             guard !searchQuery.isEmpty, recognition?.url != url else { return }
             do { try await Task.sleep(for: .milliseconds(150)) } catch { return }
             let source = url
@@ -157,6 +178,48 @@ public struct ImageViewerView: View {
             let lines = await withTaskCancellationHandler { await worker.value } onCancel: { worker.cancel() }
             if !Task.isCancelled { recognition = (source, lines) }
         }
+    }
+
+    private var cropBarSpace: CGFloat { isCropping ? 72 : 0 }
+
+    private struct RecognitionRequest: Equatable {
+        let url: URL
+        let revision: Int
+    }
+
+    private func load() {
+        let result = loader.loadImage(at: url)
+        loadedImage = result?.0
+        metadata = result?.1
+    }
+
+    private var cropBar: some View {
+        HStack(spacing: 12) {
+            Button("Cancel") { isCropping = false }
+                .keyboardShortcut(.cancelAction)
+            Text(crop.isWhole ? "Drag over the part to keep" : cropSize)
+                .monospacedDigit()
+                .foregroundStyle(.secondary)
+            Button("Crop") { onCrop?(crop.rect) }
+                .keyboardShortcut(.defaultAction)
+                .disabled(crop.isWhole)
+        }
+        .font(.callout)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 8)
+        .glassEffect(.regular, in: Capsule())
+        .padding(14)
+        .frame(maxWidth: .infinity)
+    }
+
+    /// In the picture's pixels, as it is shown.
+    private var cropSize: String {
+        guard let metadata, let image = loadedImage else { return "" }
+        let shown = effectiveNaturalSize(for: image)
+        let long = max(metadata.pixelWidth, metadata.pixelHeight), short = min(metadata.pixelWidth, metadata.pixelHeight)
+        let size = shown.width >= shown.height ? CGSize(width: long, height: short) : CGSize(width: short, height: long)
+        let pixels = ImageEditor.pixelRect(for: crop.rect, in: size)
+        return "\(Int(pixels.width)) × \(Int(pixels.height)) px"
     }
 
     private func resolvedScale(for viewport: CGSize, imageSize: CGSize) -> Double {

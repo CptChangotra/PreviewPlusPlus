@@ -24,10 +24,59 @@ extension WorkspaceWindowView {
     }
 
     var documentFindBar: some View {
+        let showsReplace = session.isReplacePresented && session.canReplaceInActiveDocument
+        // A capsule's round ends would cut into two rows.
+        let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
+        return VStack(alignment: .leading, spacing: 6) {
+            findRow
+            if showsReplace { replaceRow }
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 6)
+        .glassEffect(.regular, in: shape)
+        .overlay(shape.strokeBorder(AppSurfaceColors.islandBorderStroke, lineWidth: 1))
+        .shadow(color: .black.opacity(0.08), radius: 8, y: 2)
+    }
+
+    private var replaceRow: some View {
         HStack(spacing: 8) {
-            Image(systemName: "magnifyingglass")
-                .font(.caption)
-                .foregroundStyle(.secondary)
+            TextField("Replace with…", text: $session.replacementText)
+                .focused($isReplaceFieldFocused)
+                .textFieldStyle(.plain)
+                .font(.callout)
+                .frame(width: 180)
+                .onSubmit {
+                    session.replaceMatches(all: false)
+                    isReplaceFieldFocused = true
+                }
+                .padding(.leading, 20)
+            Button("Replace") { session.replaceMatches(all: false) }
+                .help("Replace this match and go to the next (↩)")
+            Button("Replace All") { session.replaceMatches(all: true) }
+        }
+        .buttonStyle(.borderless)
+        .font(.callout)
+        .disabled(session.findMatchCount == 0)
+    }
+
+    private var findRow: some View {
+        HStack(spacing: 8) {
+            if session.canReplaceInActiveDocument {
+                Button {
+                    session.isReplacePresented.toggle()
+                } label: {
+                    Image(systemName: session.isReplacePresented ? "chevron.down" : "chevron.right")
+                        .font(.caption)
+                        .frame(width: 12)
+                }
+                .buttonStyle(.borderless)
+                .accessibilityLabel(session.isReplacePresented ? "Hide Replace" : "Show Replace")
+                .help(session.isReplacePresented ? "Hide Replace" : "Replace… (⌥⌘F)")
+            } else {
+                Image(systemName: "magnifyingglass")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
             TextField("Find in Document…", text: $session.findQuery)
                 .focused($isFindFieldFocused)
                 .onChange(of: session.findFocusRequest, initial: true) { _, _ in
@@ -93,14 +142,9 @@ extension WorkspaceWindowView {
             }
             .buttonStyle(.plain)
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 6)
-        .glassEffect(.regular, in: Capsule())
-        .overlay(Capsule().strokeBorder(AppSurfaceColors.islandBorderStroke, lineWidth: 1))
-        .shadow(color: .black.opacity(0.08), radius: 8, y: 2)
     }
 
-    func pdfPagePill(currentPage: Int, totalPages: Int, zoomScale: Double, usesDarkPages: Bool) -> some View {
+    func pdfPagePill(paneID: UUID, tabID: UUID, currentPage: Int, totalPages: Int, zoomScale: Double, usesDarkPages: Bool) -> some View {
         HStack(spacing: 8) {
             Button {
                 session.stepPDFPage(by: -1)
@@ -111,9 +155,14 @@ extension WorkspaceWindowView {
             .buttonStyle(.plain)
             .disabled(currentPage <= 0)
 
-            Text("Page \(currentPage + 1) of \(max(1, totalPages))")
-                .font(.caption.monospacedDigit())
-                .foregroundStyle(.secondary)
+            PDFPageNumberField(
+                currentPage: currentPage, totalPages: totalPages, request: session.goToPageRequest,
+                takesRequests: session.uiState.focusedPaneID == paneID,
+                onEnd: { session.focusDocument() }
+            ) { name in
+                session.focusPane(paneID)
+                return session.goToPDFPage(named: name)
+            }
 
             Button {
                 session.stepPDFPage(by: 1)
@@ -123,6 +172,20 @@ extension WorkspaceWindowView {
             }
             .buttonStyle(.plain)
             .disabled(currentPage + 1 >= totalPages)
+
+            if session.pdfDocuments[tabID]?.canBeAnnotated == true {
+                let isBookmarked = session.isPDFPageBookmarked(currentPage, in: tabID)
+                Button {
+                    session.focusPane(paneID)
+                    session.toggleBookmarkOnCurrentPDFPage()
+                } label: {
+                    Image(systemName: isBookmarked ? "bookmark.fill" : "bookmark")
+                        .font(.caption2.weight(.semibold))
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(isBookmarked ? "Remove Bookmark" : "Add Bookmark")
+                .help(isBookmarked ? "Remove Bookmark (⌃⇧⌘B)" : "Bookmark This Page (⌃⇧⌘B)")
+            }
 
             Text("• \(Int((zoomScale * 100).rounded()))%")
                 .font(.caption2.monospacedDigit())
@@ -143,5 +206,59 @@ extension WorkspaceWindowView {
         }
         .padding(.horizontal, 11)
         .modifier(ToolbarGlassPill())
+    }
+}
+
+/// "Page 3 of 20". A click, or Go to Page in the menu, turns the number into a field to type another in.
+struct PDFPageNumberField: View {
+    let currentPage: Int
+    let totalPages: Int
+    let request: Int
+    /// Only the pane in use answers the menu.
+    let takesRequests: Bool
+    let onEnd: () -> Void
+    /// Returns whether there is such a page.
+    let onGo: (String) -> Bool
+    @State private var typed: String?
+    @FocusState private var isFocused: Bool
+
+    var body: some View {
+        HStack(spacing: 4) {
+            Text("Page")
+            if typed != nil {
+                TextField("", text: Binding(get: { typed ?? "" }, set: { typed = $0 }))
+                    .textFieldStyle(.plain)
+                    .multilineTextAlignment(.center)
+                    .frame(width: 34)
+                    .background(Color.primary.opacity(0.1), in: RoundedRectangle(cornerRadius: 4))
+                    .focused($isFocused)
+                    .onSubmit { if onGo(typed ?? "") { end() } }
+                    .onExitCommand(perform: end)
+                    .onChange(of: isFocused) { _, focused in if !focused { typed = nil } }
+                    .accessibilityLabel("Page number")
+            } else {
+                Text("\(currentPage + 1)")
+            }
+            Text("of \(max(1, totalPages))")
+        }
+        .font(.caption.monospacedDigit())
+        .foregroundStyle(.secondary)
+        .contentShape(Rectangle())
+        .onTapGesture(perform: edit)
+        .help("Go to Page… (⌃G)")
+        .accessibilityAddTraits(.isButton)
+        .onChange(of: request) { _, _ in if takesRequests { edit() } }
+    }
+
+    private func end() {
+        typed = nil
+        onEnd()
+    }
+
+    private func edit() {
+        guard typed == nil else { return }
+        typed = ""
+        // The field takes the keyboard once it is on screen.
+        Task { isFocused = true }
     }
 }

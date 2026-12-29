@@ -688,7 +688,7 @@ public final class ImageObjectController {
     ) -> [PDFAnnotation] {
         guard !payloads.isEmpty,
               phase != .committing,
-              !document.isEncrypted, !document.isLocked, document.allowsCommenting,
+              document.canBeAnnotated,
               (0..<document.pageCount).contains(pageIndex),
               let page = document.page(at: pageIndex) else {
             return []
@@ -769,7 +769,7 @@ public final class ImageObjectController {
         displayBox: PDFDisplayBox
     ) -> Bool {
         guard phase != .committing, activeSession == nil,
-              !document.isEncrypted, !document.isLocked, document.allowsCommenting,
+              document.canBeAnnotated,
               let page = annotation.page, page.document === document else {
             return false
         }
@@ -867,7 +867,7 @@ public final class ImageObjectController {
         mutate: (inout ImageObjectDraft, CGRect) -> Void
     ) {
         guard phase != .committing, activeSession == nil,
-              !document.isEncrypted, !document.isLocked, document.allowsCommenting,
+              document.canBeAnnotated,
               let page = annotation.page, page.document === document else {
             return
         }
@@ -903,7 +903,7 @@ public final class ImageObjectController {
         undoManager: UndoManager,
         onChange: @escaping () -> Void
     ) {
-        guard !document.isEncrypted, !document.isLocked, document.allowsCommenting,
+        guard document.canBeAnnotated,
               let page = annotation.page, page.document === document else {
             return
         }

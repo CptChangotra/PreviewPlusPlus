@@ -135,8 +135,20 @@ final class MarkdownNSTextView: VimTextView {
         showCopyButton(at: convert(event.locationInWindow, from: nil))
         let point = convert(event.locationInWindow, from: nil)
         onLinkHover?(point, event.modifierFlags.contains(.command))
-        super.mouseMoved(with: event)
-        if renderedLink(at: point) != nil || renderedTag(at: point) != nil { NSCursor.pointingHand.set() }
+        if isClickable(at: point) { NSCursor.pointingHand.set() } else { super.mouseMoved(with: event) }
+    }
+
+    /// NSTextView shows its text pointer here as well as on movement. Unless both agree, the hand flickers.
+    override func cursorUpdate(with event: NSEvent) {
+        if isClickable(at: convert(event.locationInWindow, from: nil)) {
+            NSCursor.pointingHand.set()
+        } else {
+            super.cursorUpdate(with: event)
+        }
+    }
+
+    private func isClickable(at point: NSPoint) -> Bool {
+        renderedLink(at: point) != nil || renderedTag(at: point) != nil || taskState(at: point) != nil
     }
 
     override func mouseExited(with event: NSEvent) {
@@ -494,12 +506,48 @@ final class MarkdownNSTextView: VimTextView {
         movingHorizontally = true
         defer { movingHorizontally = false }
         super.moveRight(sender)
+        leaveListMarks()
     }
 
     override func moveLeft(_ sender: Any?) {
         movingHorizontally = true
         defer { movingHorizontally = false }
+        let old = selectedRange().location
         super.moveLeft(sender)
+        leaveListMarks(backward: selectedRange().location < old)
+    }
+
+    override func moveUp(_ sender: Any?) {
+        super.moveUp(sender)
+        leaveListMarks()
+    }
+
+    override func moveDown(_ sender: Any?) {
+        super.moveDown(sender)
+        leaveListMarks()
+    }
+
+    override func moveToBeginningOfParagraph(_ sender: Any?) {
+        super.moveToBeginningOfParagraph(sender)
+        leaveListMarks()
+    }
+
+    /// The caret can land among a list item's hidden marks, such as `- [ ]`, where typing would break the item.
+    /// It goes on to the item's text, or from there back to the line above, so the marks are a single step.
+    private func leaveListMarks(backward: Bool = false) {
+        let caret = selectedRange(), text = string as NSString
+        guard caret.length == 0, let storage = textStorage, caret.location < storage.length,
+              storage.attribute(.markdownHidden, at: caret.location, effectiveRange: nil) != nil else { return }
+        let line = text.lineRange(for: caret)
+        guard let item = MarkdownList(text.substring(with: line)), caret.location < line.location + item.length else { return }
+        var location = caret.location
+        if backward, line.location > 0 {
+            location = VimText(string).line(at: line.location - 1).end
+        } else {
+            while location < line.location + item.length,
+                  storage.attribute(.markdownHidden, at: location, effectiveRange: nil) != nil { location += 1 }
+        }
+        setSelectedRange(NSRange(location: location, length: 0))
     }
 
     private func isBehindHiddenLineStart(_ location: Int) -> Bool {
@@ -716,5 +764,78 @@ extension NSTextView {
         let y = layout.lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil).minY + textContainerOrigin.y + position.offset
         scroll.contentView.scroll(to: NSPoint(x: 0, y: y > 0 ? y : scroll.topOrigin.y))
         scroll.reflectScrolledClipView(scroll.contentView)
+    }
+}
+
+extension NSTextView {
+    /// Takes in a change made outside the editor, such as a file another Mac saved through iCloud, without
+    /// moving what is being read: the line at the top stays there and the cursor stays in its line.
+    /// `insertText` would otherwise scroll to the end of what it inserted, which is the end of the document.
+    func keepingPlace(_ replace: () -> Void, restyle: (_ cursor: Int) -> Void = { _ in }) {
+        let old = string
+        let selection = selectedRange().location
+        let scroll = enclosingScrollView
+        let top = scroll?.contentView.bounds.minY ?? 0
+        let wasAtTop = scroll.map { top <= $0.topOrigin.y + 0.5 } ?? true
+        let anchor = scrollPosition.map { (character: $0.character, y: lineTop(at: $0.character)) }
+        replace()
+        let cursor = Self.location(selection, movedFrom: old, to: string)
+        restyle(cursor)
+        setSelectedRange(NSRange(location: cursor, length: 0))
+        guard let scroll else { return }
+        var target = top
+        if wasAtTop {
+            // Lines added above the first one should show up, not slide in out of sight.
+            target = scroll.topOrigin.y
+        } else if let anchor {
+            target += lineTop(at: Self.location(anchor.character, movedFrom: old, to: string)) - anchor.y
+        }
+        let clip = scroll.contentView
+        let bounds = NSRect(origin: NSPoint(x: clip.bounds.minX, y: target), size: clip.bounds.size)
+        clip.scroll(to: clip.constrainBoundsRect(bounds).origin)
+        scroll.reflectScrolledClipView(clip)
+    }
+
+    private func lineTop(at character: Int) -> CGFloat {
+        guard let layout = layoutManager, layout.numberOfGlyphs > 0 else { return 0 }
+        let index = min(character, (string as NSString).length)
+        let glyph = min(layout.numberOfGlyphs - 1, layout.glyphIndexForCharacter(at: index))
+        return layout.lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil).minY
+    }
+
+    /// Where the place at UTF-16 offset `location` of `old` is in `new`: the same column of the same line,
+    /// counting the lines added and removed above it.
+    static func location(_ location: Int, movedFrom old: String, to new: String) -> Int {
+        let before = old.components(separatedBy: "\n"), after = new.components(separatedBy: "\n")
+        var line = 0, column = max(0, location)
+        while line < before.count - 1, column > before[line].utf16.count {
+            column -= before[line].utf16.count + 1
+            line += 1
+        }
+        // Comparing two long, unrelated texts would stall the window, so those keep the line number.
+        if before.count + after.count < 20_000 {
+            let changes = after.difference(from: before)
+            let removed = Set(changes.removals.map(\.offset)), inserted = Set(changes.insertions.map(\.offset))
+            // The nearest line at or above this one that is in both texts tells how far it moved.
+            var kept = line
+            while kept >= 0, removed.contains(kept) { kept -= 1 }
+            var moved = -1
+            if kept >= 0 {
+                let rank = kept - removed.filter { $0 < kept }.count
+                moved = after.indices.lazy.filter { !inserted.contains($0) }.dropFirst(rank).first ?? kept
+            }
+            line = moved + line - kept
+        }
+        line = min(max(0, line), after.count - 1)
+        let start = after[..<line].reduce(0) { $0 + $1.utf16.count + 1 }
+        return start + min(column, after[line].utf16.count)
+    }
+}
+
+private extension CollectionDifference.Change {
+    var offset: Int {
+        switch self {
+        case .insert(let offset, _, _), .remove(let offset, _, _): offset
+        }
     }
 }

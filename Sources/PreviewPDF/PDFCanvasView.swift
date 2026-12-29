@@ -99,6 +99,8 @@ public struct PDFCanvasView: NSViewRepresentable {
     public var onTextBoxDraftResized: ((CGRect) -> Void)?
     public var onTextBoxSelectionChanged: ((PDFAnnotation?, Bool) -> Void)?
     public var onAnnotationMoved: ((PDFAnnotation, Int, CGRect, Int, CGRect) -> Void)?
+    /// The reader typed in a form field, or changed a checkbox or a choice. PDFKit has already updated the document.
+    public var onFormChanged: (() -> Void)?
     public var onViewRegistered: ((InteractivePDFView?) -> Void)?
 
     public init(
@@ -176,6 +178,7 @@ public struct PDFCanvasView: NSViewRepresentable {
         onTextBoxDraftResized: ((CGRect) -> Void)? = nil,
         onTextBoxSelectionChanged: ((PDFAnnotation?, Bool) -> Void)? = nil,
         onAnnotationMoved: ((PDFAnnotation, Int, CGRect, Int, CGRect) -> Void)? = nil,
+        onFormChanged: (() -> Void)? = nil,
         onViewRegistered: ((InteractivePDFView?) -> Void)? = nil,
         isFocused: Bool = false,
         onDocumentClick: (() -> Void)? = nil
@@ -251,6 +254,7 @@ public struct PDFCanvasView: NSViewRepresentable {
         self.onEscapePressed = onEscapePressed
         self.onFitMetricsChanged = onFitMetricsChanged
         self.onAnnotationMoved = onAnnotationMoved
+        self.onFormChanged = onFormChanged
         self.onTextBoxChanged = onTextBoxChanged
         self.onTextBoxDraftResized = onTextBoxDraftResized
         self.onTextBoxSelectionChanged = onTextBoxSelectionChanged

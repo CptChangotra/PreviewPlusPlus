@@ -23,11 +23,11 @@ extension WorkspaceSessionController {
         }
         guard !activeMarkdownIsReadOnly, let tab = activeTab else { return false }
         switch tab.kind {
-        case .pdf, .epub:
+        case .pdf, .epub, .image:
             return pdfUndoManagers[tab.id]?.canUndo ?? false
         case .markdown, .text, .rtf, .json:
             return markdownController(for: tab.id).canUndo
-        case .image, .graph, .translation, .unsupported:
+        case .graph, .translation, .unsupported:
             return false
         }
     }
@@ -44,11 +44,11 @@ extension WorkspaceSessionController {
         }
         guard !activeMarkdownIsReadOnly, let tab = activeTab else { return false }
         switch tab.kind {
-        case .pdf, .epub:
+        case .pdf, .epub, .image:
             return pdfUndoManagers[tab.id]?.canRedo ?? false
         case .markdown, .text, .rtf, .json:
             return markdownController(for: tab.id).canRedo
-        case .image, .graph, .translation, .unsupported:
+        case .graph, .translation, .unsupported:
             return false
         }
     }
@@ -62,19 +62,20 @@ extension WorkspaceSessionController {
         guard !activeMarkdownIsReadOnly else { return }
         if hasDocumentUndo, let tab = activeTab {
             switch tab.kind {
-            case .pdf, .epub:
+            case .pdf, .epub, .image:
                 guard let manager = pdfUndoManagers[tab.id], manager.canUndo else { return }
                 let actionName = manager.undoActionName
                 manager.undo()
                 undoStateVersion += 1
                 if tab.kind == .pdf { markPDFDirty(tab.id) }
-                showStatus("Undid \(actionName.isEmpty ? "action" : actionName)")
+                // A picture reports for itself: its file may have changed since.
+                if tab.kind != .image { showStatus("Undid \(actionName.isEmpty ? "action" : actionName)") }
                 return
             case .markdown, .text, .rtf, .json:
                 markdownController(for: tab.id).undo()
                 undoStateVersion += 1
                 return
-            case .image, .graph, .translation, .unsupported:
+            case .graph, .translation, .unsupported:
                 break
             }
         }
@@ -89,17 +90,17 @@ extension WorkspaceSessionController {
         }
         guard !activeMarkdownIsReadOnly, let tab = activeTab else { return }
         switch tab.kind {
-        case .pdf, .epub:
+        case .pdf, .epub, .image:
             guard let manager = pdfUndoManagers[tab.id], manager.canRedo else { return }
             let actionName = manager.redoActionName
             manager.redo()
             undoStateVersion += 1
             if tab.kind == .pdf { markPDFDirty(tab.id) }
-            showStatus("Redid \(actionName.isEmpty ? "action" : actionName)")
+            if tab.kind != .image { showStatus("Redid \(actionName.isEmpty ? "action" : actionName)") }
         case .markdown, .text, .rtf, .json:
             markdownController(for: tab.id).redo()
             undoStateVersion += 1
-        case .image, .graph, .translation, .unsupported:
+        case .graph, .translation, .unsupported:
             break
         }
     }

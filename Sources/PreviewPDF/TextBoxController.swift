@@ -202,7 +202,7 @@ public final class TextBoxController {
         if holdSnapshots.isEmpty {
             beginCoalescedFormatHold(in: document)
         }
-        guard !holdSnapshots.isEmpty, !document.isLocked, !document.isEncrypted, document.allowsCommenting else { return }
+        guard !holdSnapshots.isEmpty, document.canBeAnnotated else { return }
         for item in holdSnapshots {
             var draft = TextBoxDraft(annotation: item.annotation)
             let prev = draft
@@ -278,7 +278,7 @@ public final class TextBoxController {
         in document: PDFDocument, displayBox: PDFDisplayBox, undoManager: UndoManager,
         apply: (inout TextBoxStyle) -> Void, onChange: @escaping () -> Void
     ) {
-        guard let selection, !document.isLocked, !document.isEncrypted, document.allowsCommenting else { return }
+        guard let selection, document.canBeAnnotated else { return }
         undoManager.beginUndoGrouping()
         defer { undoManager.endUndoGrouping() }
         for annotation in selection.annotations {
@@ -305,8 +305,7 @@ public final class TextBoxController {
         tabID: UUID, document: PDFDocument, pageIndex: Int, displayBox: PDFDisplayBox,
         annotation: PDFAnnotation? = nil, bounds: CGRect = .zero, style: TextBoxStyle = TextBoxStyle()
     ) -> Bool {
-        guard phase != .committing, editing == nil, !document.isEncrypted, !document.isLocked,
-              document.allowsCommenting, (0..<document.pageCount).contains(pageIndex),
+        guard phase != .committing, editing == nil, document.canBeAnnotated, (0..<document.pageCount).contains(pageIndex),
               let page = document.page(at: pageIndex) else { return false }
         if let annotation, annotation.page !== page || annotation.type != "FreeText" { return false }
         let initial = annotation.map(TextBoxDraft.init(annotation:))
@@ -380,8 +379,7 @@ public final class TextBoxController {
         undoManager: UndoManager, onChange: @escaping () -> Void
     ) {
         guard let sourcePage = annotation.page, let document = sourcePage.document,
-              targetPage.document === document, !document.isLocked, !document.isEncrypted,
-              document.allowsCommenting, annotation.type == "FreeText" else { return }
+              targetPage.document === document, document.canBeAnnotated, annotation.type == "FreeText" else { return }
         let initial = TextBoxDraft(annotation: annotation)
         let before = Snapshot(page: sourcePage, draft: initial)
         let after = bounds.map { bounds in

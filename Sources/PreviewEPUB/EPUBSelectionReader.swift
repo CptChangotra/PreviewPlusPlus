@@ -39,6 +39,24 @@ public final class EPUBSelectionReader {
         }
         return EPUBLiveSelection(text: text, pageURL: pageURL, opening: opening)
     }
+
+    /// Asks how to print the chapter on screen, then prints it.
+    public func printChapter(title: String) {
+        guard let window = webView?.window, let operation = printOperation(title: title) else { return }
+        // WebKit lays out its pages while the panel is up, which a plain `run()` would block.
+        operation.runModal(for: window, delegate: nil, didRun: nil, contextInfo: nil)
+    }
+
+    func printOperation(title: String, info shared: NSPrintInfo = .shared) -> NSPrintOperation? {
+        guard let webView else { return nil }
+        let info = shared.copy() as? NSPrintInfo ?? shared
+        info.isVerticallyCentered = false
+        let operation = webView.printOperation(with: info)
+        // WebKit gives its print view no size, and AppKit then finds no pages.
+        operation.view?.frame = NSRect(origin: .zero, size: info.paperSize)
+        operation.jobTitle = title
+        return operation
+    }
 }
 
 extension EPUBDocument {

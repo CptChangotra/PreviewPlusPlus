@@ -102,6 +102,7 @@ Distraction-free Markdown + LaTeX editor and offline WebKit preview renderer:
 
 ### `PreviewImage` ([Sources/PreviewImage/](Sources/PreviewImage))
 - `ImageDocumentLoader`, `ImageViewerView` (auto-fit & rotation), and `SelectableImageView`.
+- `ImageEditor` writes a crop or rotation back in the picture's own format with `ImageIO`, and `ImageCropView` holds the crop overlay.
 
 ### `PreviewAI` ([Sources/PreviewAI/](Sources/PreviewAI))
 - [PreviewAI.swift](Sources/PreviewAI/PreviewAI.swift) defines `AIGatekeeper` (`isAIEnabled` global kill-switch), `AIProviderConfig`, `LLMProviderKind`, `MarkitdownConversionProvider`, and `LLMAssistanceProvider`.

@@ -23,6 +23,20 @@ public enum DocumentKind: String, Codable, Sendable {
         searchableKinds.flatMap { kind in kind.filenameExtensions.map { ($0, kind) } }
     )
 
+    /// Source and data files whose type macOS doesn't know, or, like `.ts`, takes for something else.
+    private static let otherTextExtensions: Set<String> = [
+        "bib", "cfg", "clj", "cls", "cmake", "conf", "dart", "env", "erl", "ex", "exs", "go", "gradle", "hs", "ini", "ipynb",
+        "jl", "jsx", "kt", "kts", "less", "lock", "lua", "ml", "nim", "properties", "proto", "r", "rs", "sass", "scala",
+        "scss", "sol", "srt", "sty", "svelte", "tex", "toml", "ts", "tsx", "vb", "vtt", "vue", "zig"
+    ]
+
+    public static var otherTextTypes: [UTType] { otherTextExtensions.compactMap { UTType(filenameExtension: $0) } }
+
+    /// A text file other than a plain `.txt`, such as code or CSV. It is shown as written: no spelling corrections.
+    public static func isSourceText(_ url: URL) -> Bool {
+        detect(for: url) == .text && !DocumentKind.text.filenameExtensions.contains(url.pathExtension.lowercased())
+    }
+
     public var isEditableText: Bool {
         self == .markdown || self == .text || self == .rtf || self == .json
     }
@@ -86,11 +100,15 @@ public enum DocumentKind: String, Codable, Sendable {
         if let kind = kindsByExtension[ext] {
             return kind
         }
+        if otherTextExtensions.contains(ext) { return .text }
+        // Text to macOS as well, but a double-click runs them. A link must never lead to one.
+        if ext == "command" || ext == "tool" { return .unsupported }
         if let type = UTType(filenameExtension: ext) {
             if type.conforms(to: .pdf) { return .pdf }
             if type.conforms(to: .json) { return .json }
             if type.conforms(to: .epub) { return .epub }
             if type.conforms(to: .image) { return .image }
+            if type.conforms(to: .text), !type.conforms(to: .rtf) { return .text }
         }
         return .unsupported
     }

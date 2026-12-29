@@ -236,6 +236,22 @@ enum EPUBPaginationScript {
         \(bookStyleReset)
         \(boldOverrides)
         \(focusOverrides)
+        @media print {
+            :root {
+                color-scheme: light;
+                --pp-bg: #ffffff;
+                --pp-text: #000000;
+                --pp-link: #000000;
+            }
+            html, body {
+                height: auto !important;
+                max-width: none !important;
+                overflow: visible !important;
+                margin: 0 !important;
+                padding: 0 !important;
+            }
+            p, li, blockquote { opacity: 1 !important; }
+        }
         """
 
         let escapedThemeCSS = themeStyleCSS
@@ -743,12 +759,14 @@ enum EPUBPaginationScript {
             if (layoutStyle) {
                 layoutStyle.textContent = `
                     html { scroll-padding-top: ${24 + cfg.topInset}px !important; }
-                    body {
-                        max-width: 720px !important;
-                        margin: ${28 + cfg.topInset}px auto 28px !important;
-                        padding: 0 ${cfg.hPadding}px !important;
-                        box-sizing: border-box !important;
-                        font-size: ${cfg.computedFontPx}px !important;
+                    body { font-size: ${cfg.computedFontPx}px !important; }
+                    @media screen {
+                        body {
+                            max-width: 720px !important;
+                            margin: ${28 + cfg.topInset}px auto 28px !important;
+                            padding: 0 ${cfg.hPadding}px !important;
+                            box-sizing: border-box !important;
+                        }
                     }
                 `;
             }

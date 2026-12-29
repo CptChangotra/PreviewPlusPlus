@@ -120,7 +120,7 @@ extension WorkspaceSessionController {
         let resolvedTabID = tabID ?? activeTab?.id
         guard let resolvedTabID,
               let doc = pdfDocuments[resolvedTabID],
-              !doc.isEncrypted, !doc.isLocked, doc.allowsCommenting,
+              doc.canBeAnnotated,
               annotation.type == "Text",
               let page = annotation.page, page.document === doc else { return }
         page.removeAnnotation(annotation)

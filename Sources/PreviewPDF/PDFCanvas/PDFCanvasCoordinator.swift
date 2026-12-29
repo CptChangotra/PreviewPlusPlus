@@ -115,6 +115,18 @@ extension PDFCanvasView {
                 name: .PDFViewDisplayModeChanged,
                 object: pdfView
             )
+            NotificationCenter.default.addObserver(
+                self,
+                selector: #selector(handleFormFieldTyping(_:)),
+                name: NSText.didChangeNotification,
+                object: nil
+            )
+            NotificationCenter.default.addObserver(
+                self,
+                selector: #selector(handleAnnotationHit(_:)),
+                name: .PDFViewAnnotationHit,
+                object: pdfView
+            )
             pdfView.postsFrameChangedNotifications = true
             NotificationCenter.default.addObserver(
                 self,
@@ -434,6 +446,20 @@ extension PDFCanvasView {
             guard commandSelector == #selector(NSResponder.cancelOperation(_:)) else { return false }
             parent.onEscapePressed?()
             return true
+        }
+
+        /// PDFKit edits a text field in a text view of its own and doesn't report the change.
+        @objc func handleFormFieldTyping(_ notification: Notification) {
+            guard let textView = notification.object as? NSTextView, let pdfView = observedPDFView,
+                  textView !== pdfView.inlineTextEditor?.textView, textView.isDescendant(of: pdfView) else { return }
+            parent.onFormChanged?()
+        }
+
+        @objc func handleAnnotationHit(_ notification: Notification) {
+            guard let annotation = notification.userInfo?["PDFAnnotationHit"] as? PDFAnnotation,
+                  annotation.type == "Widget", annotation.widgetFieldType != .text else { return }
+            // A Reset button changes its fields only after this.
+            Task { [weak self] in self?.parent.onFormChanged?() }
         }
 
         @objc func handleSelectionChange(_ notification: Notification) {

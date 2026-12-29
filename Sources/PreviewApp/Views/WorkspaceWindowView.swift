@@ -21,6 +21,7 @@ struct WorkspaceWindowView: View {
 
     @State var showNewWorkspaceSheet = false
     @FocusState var isFindFieldFocused: Bool
+    @FocusState var isReplaceFieldFocused: Bool
     @State var dropTargetFrames = DropTargetFramesBox()
     /// The panes as they were when the divider between them was grabbed.
     @State var splitDragStart: [ResolvedSplitPane]?
@@ -367,7 +368,7 @@ struct WorkspaceWindowView: View {
                         session.shortcutGuideEntries = nil
                         return true
                     }
-                    if session.isFindPresented && isFindFieldFocused {
+                    if session.isFindPresented && (isFindFieldFocused || isReplaceFieldFocused) {
                         session.closeFind()
                         return true
                     }
@@ -393,6 +394,10 @@ struct WorkspaceWindowView: View {
                     }
                     if session.isWorkspaceAutoOpenActive {
                         session.stayIndependentWindow()
+                        return true
+                    }
+                    if session.croppingImageTabID != nil {
+                        session.croppingImageTabID = nil
                         return true
                     }
                     if session.pdfInteractionMode != .browse

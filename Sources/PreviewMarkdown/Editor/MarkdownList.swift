@@ -66,10 +66,14 @@ struct MarkdownList {
         let rest = line.dropFirst(indent.count)
         guard let first = rest.first else { return nil }
         if "-+*".contains(first), rest.dropFirst().first == " " {
-            if rest.count >= 5, rest.dropFirst(2).first == "[", rest.dropFirst(4).first == "]",
-               let state = rest.dropFirst(3).first, " xX".contains(state) {
+            let box = rest.dropFirst(2)
+            // Many type `- []` for an empty box, so it is one here once a space follows. Until then `- [` with
+            // its closing bracket is still being typed.
+            let empty = box.hasPrefix("[] ")
+            if empty || ["[ ]", "[x]", "[X]"].contains(where: box.hasPrefix) {
+                let length = empty ? 4 : 5
                 check = indent.utf16.count + 3
-                marker = String(rest.prefix(rest.dropFirst(5).first == " " ? 6 : 5))
+                marker = String(rest.prefix(rest.dropFirst(length).first == " " ? length + 1 : length))
             } else {
                 marker = String(rest.prefix(2))
                 check = nil
@@ -86,7 +90,12 @@ struct MarkdownList {
     func style(in storage: NSTextStorage, line: NSRange, font: NSFont, color: NSColor) {
         let p = NSMutableParagraphStyle()
         p.minimumLineHeight = font.pointSize * 1.5
-        p.paragraphSpacing = font.pointSize * 0.25
+        // Items sit close together. There is a small gap after the last one.
+        let text = storage.string as NSString
+        let next = line.upperBound < text.length
+            ? MarkdownList(text.substring(with: text.lineRange(for: NSRange(location: line.upperBound, length: 0)))) : nil
+        let joins = next.map { $0.marker.first?.isNumber != true || !$0.indent.isEmpty } ?? false
+        p.paragraphSpacing = joins ? 0 : font.pointSize * 0.25
         let step = font.pointSize * 1.5
         let ordered = marker.first?.isNumber == true
         p.firstLineHeadIndent = CGFloat(depth) * step + (ordered ? 0 : step)
@@ -95,9 +104,13 @@ struct MarkdownList {
         let prefix = NSRange(location: line.location, length: length)
         storage.addAttribute(.foregroundColor, value: color, range: prefix)
         let hidden = NSRange(location: line.location, length: ordered ? indent.utf16.count : length)
-        if hidden.length > 0 { storage.addAttribute(.markdownHidden, value: true, range: hidden) }
+        if hidden.length > 0 {
+            storage.addAttribute(.markdownHidden, value: true, range: hidden)
+            // Without this TextKit lays `- [ ]` out at the end of the line above, and a cursor among it shows there.
+            if !ordered { storage.addAttribute(.markdownLineStart, value: true, range: NSRange(location: hidden.location, length: 1)) }
+        }
         guard !ordered else { return }
-        let symbol = check == nil ? ["•", "◦", "▪"][depth % 3] : (marker.contains("[ ]") ? "☐" : "☑")
+        let symbol = check == nil ? ["•", "◦", "▪"][depth % 3] : (marker.lowercased().contains("[x]") ? "☑" : "☐")
         storage.addAttribute(.markdownBullet, value: symbol, range: prefix)
     }
 }
@@ -128,21 +141,33 @@ extension MarkdownNSTextView {
         return true
     }
 
-    func toggleTask(at point: NSPoint) -> Bool {
-        guard isEditable, let layout = layoutManager else { return false }
+    /// What is between the brackets of the checkbox drawn under `point`. It is empty in `- []`.
+    func taskState(at point: NSPoint) -> NSRange? {
+        guard isEditable, let layout = layoutManager else { return nil }
         let ns = string as NSString
         let index = characterIndexForInsertion(at: point)
         let line = ns.lineRange(for: NSRange(location: min(index, ns.length), length: 0))
         guard let item = MarkdownList(ns.substring(with: line)), let check = item.check,
-              textStorage?.attribute(.markdownBullet, at: line.location, effectiveRange: nil) != nil else { return false }
+              textStorage?.attribute(.markdownBullet, at: line.location, effectiveRange: nil) != nil else { return nil }
         let rect = layout.lineFragmentUsedRect(forGlyphAt: layout.glyphIndexForCharacter(at: min(line.location + item.length, ns.length - 1)), effectiveRange: nil)
         let end = rect.minX + textContainerOrigin.x
-        guard point.x >= end - 26, point.x < end, point.y >= rect.minY + textContainerOrigin.y,
-              point.y <= rect.maxY + textContainerOrigin.y else { return false }
-        let saved = selectedRanges
-        let range = NSRange(location: line.location + check, length: 1)
-        insertText(ns.substring(with: range) == " " ? "x" : " ", replacementRange: range)
-        selectedRanges = saved
+        // The box grows with the text, and fills the indent in front of it.
+        guard point.x >= end - max(26, bodySize * 1.5), point.x < end, point.y >= rect.minY + textContainerOrigin.y,
+              point.y <= rect.maxY + textContainerOrigin.y else { return nil }
+        let start = line.location + check
+        return NSRange(location: start, length: ns.substring(with: NSRange(location: start, length: 1)) == "]" ? 0 : 1)
+    }
+
+    func toggleTask(at point: NSPoint) -> Bool {
+        guard let state = taskState(at: point) else { return false }
+        let new = ["x", "X"].contains((string as NSString).substring(with: state)) ? " " : "x"
+        // Filling `[]` adds a character, which moves whatever is selected after it.
+        let added = 1 - state.length
+        let saved = selectedRanges.map(\.rangeValue).map {
+            NSRange(location: $0.location > state.location ? $0.location + added : $0.location, length: $0.length)
+        }
+        insertText(new, replacementRange: state)
+        selectedRanges = saved.map(NSValue.init(range:))
         return true
     }
 }

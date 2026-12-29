@@ -39,7 +39,7 @@ extension WorkspaceSessionController {
             deactivateCurrentPDFTool()
             return
         }
-        guard editablePDFDocument() != nil else { return }
+        guard editablePDFDocument(changingPages: true) != nil else { return }
         if let first = coordinator.savedSignatures.first {
             armSignaturePlacement(first)
         } else {
@@ -73,7 +73,7 @@ extension WorkspaceSessionController {
     }
 
     public func armSignaturePlacement(_ signature: SavedSignature) {
-        guard editablePDFDocument() != nil else { return }
+        guard editablePDFDocument(changingPages: true) != nil else { return }
         if activeFreeTextSession != nil { finishFreeTextEditing() }
         pendingSignatureForPlacement = signature
         pendingImageForPlacement = nil
@@ -89,15 +89,22 @@ extension WorkspaceSessionController {
 
     public var isActivePDFReadOnly: Bool {
         guard let (_, doc) = activePDFDocument() else { return false }
-        return doc.isEncrypted || doc.isLocked || !doc.allowsCommenting
+        return !doc.canBeAnnotated
     }
 
-    func editablePDFDocument() -> (tab: TabState, doc: PDFDocument)? {
+    /// `changingPages` covers whatever adds, removes, turns or replaces a page. A protected PDF can allow notes but
+    /// not that, and PDFKit then drops the page without an error.
+    func editablePDFDocument(changingPages: Bool = false) -> (tab: TabState, doc: PDFDocument)? {
         guard let active = activePDFDocument() else { return nil }
-        guard !active.doc.isEncrypted && !active.doc.isLocked && active.doc.allowsCommenting else {
+        guard active.doc.canBeAnnotated else {
             showStatus("This PDF is read-only or locked.")
             return nil
         }
+        guard !changingPages || active.doc.allowsDocumentAssembly else {
+            showStatus("This PDF doesn’t allow changes to its pages.")
+            return nil
+        }
+        if changingPages { PDFDocumentEngine.resolveOutline(of: active.doc) }
         return active
     }
 
@@ -122,6 +129,10 @@ extension WorkspaceSessionController {
     public func armPDFInteractionMode(_ mode: PDFInteractionMode) {
         if mode != .browse, isActivePDFReadOnly {
             showStatus("This PDF is read-only or locked.")
+            return
+        }
+        if mode == .redact, activePDFDocument()?.doc.isEncrypted == true {
+            showStatus("A password-protected PDF can’t be redacted.")
             return
         }
         if mode != .freeText, activeFreeTextSession != nil {
@@ -218,7 +229,7 @@ extension WorkspaceSessionController {
         tabID: UUID
     ) {
         guard let doc = pdfDocuments[tabID],
-              !doc.isLocked, !doc.isEncrypted,
+              doc.canBeAnnotated,
               let sourcePage = doc.page(at: fromPageIndex),
               let targetPage = doc.page(at: toPageIndex) else { return }
         coordinator.pdfEngine.moveAnnotation(annotation, from: sourcePage, to: targetPage, newBounds: finalBounds)
@@ -264,7 +275,7 @@ extension WorkspaceSessionController {
         tabID: UUID
     ) {
         guard let doc = pdfDocuments[tabID],
-              !doc.isLocked, !doc.isEncrypted, doc.allowsCommenting,
+              doc.canBeAnnotated,
               let page = doc.page(at: pageIndex) else { return }
         registerInkEraseUndo(
             on: page,
@@ -290,7 +301,7 @@ extension WorkspaceSessionController {
     }
 
     public func embedImage(_ image: NSImage, onPageAt pageIndex: Int, rect: CGRect) {
-        guard let (tab, doc) = editablePDFDocument(),
+        guard let (tab, doc) = editablePDFDocument(changingPages: true),
               let previousPage = doc.page(at: pageIndex) else { return }
         do {
             let newPage = try coordinator.pdfEngine.embedImage(image, onPageAt: pageIndex, pageRect: rect, in: doc)
@@ -307,7 +318,7 @@ extension WorkspaceSessionController {
             deactivateCurrentPDFTool()
             return
         }
-        guard editablePDFDocument() != nil else { return }
+        guard editablePDFDocument(changingPages: true) != nil else { return }
         let panel = NSOpenPanel()
         panel.canChooseFiles = true
         panel.canChooseDirectories = false
@@ -335,7 +346,7 @@ extension WorkspaceSessionController {
     }
 
     public func placeSignature(_ signature: SavedSignature, at point: CGPoint, onPageAt pageIndex: Int) {
-        guard let (tab, doc) = editablePDFDocument(),
+        guard let (tab, doc) = editablePDFDocument(changingPages: true),
               let previousPage = doc.page(at: pageIndex) else { return }
         let pixels = NSBitmapImageRep(data: signature.pngData).map { CGSize(width: $0.pixelsWide, height: $0.pixelsHigh) } ?? .zero
         let size = SignatureImage.placementSize(for: pixels)
@@ -359,6 +370,23 @@ extension WorkspaceSessionController {
         }
     }
 
+    /// Leaves the annotation revision alone: redrawing the page would take the cursor out of the field being typed in.
+    func pdfFormDidChange(in tabID: UUID) {
+        guard let doc = pdfDocuments[tabID], !doc.isLocked else { return }
+        if let baseline = cleanPDFSnapshots[tabID], PDFDocumentContentSnapshot(document: doc) == baseline {
+            pdfDirtyTabs.remove(tabID)
+            autosaveTasks.removeValue(forKey: tabID)?.cancel()
+        } else {
+            pdfDirtyTabs.insert(tabID)
+            scheduleAutosave(tabID)
+        }
+    }
+
+    func didUnlockPDF(_ tabID: UUID) {
+        captureCleanPDFSnapshot(for: tabID)
+        pdfRevisions[tabID, default: 0] += 1
+    }
+
     // MARK: - PDF Image Objects
 
     public func pastePDFImages(
@@ -369,7 +397,7 @@ extension WorkspaceSessionController {
         tabID: UUID
     ) {
         guard let doc = pdfDocuments[tabID],
-              !doc.isLocked, !doc.isEncrypted, doc.allowsCommenting else {
+              doc.canBeAnnotated else {
             showStatus("This PDF does not allow editing.")
             return
         }
@@ -537,13 +565,15 @@ public struct PDFDocumentContentSnapshot: Equatable {
         let fontName: String?
         let fontSize: CGFloat?
         let fontColor: NSColor?
-        let color: NSColor
+        let color: NSColor?
         let interiorColor: NSColor?
         let borderWidth: CGFloat?
         let borderStyle: Int?
         let borderDash: [Double]?
         let alignment: Int
         let pppImageMeta: String?
+        let fieldValue: String?
+        let fieldState: Int?
 
         init(_ ann: PDFAnnotation) {
             self.type = ann.type
@@ -552,19 +582,25 @@ public struct PDFDocumentContentSnapshot: Equatable {
             self.fontName = ann.font?.fontName
             self.fontSize = ann.font?.pointSize
             self.fontColor = ann.fontColor
-            self.color = ann.color
+            // PDFKit makes up a colour for a form field without one, and it never equals itself.
+            self.color = ann.type == "Widget" ? nil : ann.color
             self.interiorColor = ann.interiorColor
             self.borderWidth = ann.border?.lineWidth
             self.borderStyle = ann.border?.style.rawValue
             self.borderDash = ann.border?.dashPattern?.compactMap { ($0 as? NSNumber)?.doubleValue }
             self.alignment = ann.alignment.rawValue
             self.pppImageMeta = ann.value(forAnnotationKey: ImageObjectMetadata.annotationKey) as? String
+            let field = ann.type == "Widget" ? ann.widgetFieldType : nil
+            self.fieldValue = field == .text || field == .choice ? ann.widgetStringValue : nil
+            self.fieldState = field == .button ? ann.buttonWidgetState.rawValue : nil
         }
     }
 
     let pages: [PageSnapshot]
+    let bookmarkedPages: [ObjectIdentifier]
 
     init(document: PDFDocument) {
+        bookmarkedPages = PDFDocumentEngine.bookmarks(in: document).map { ObjectIdentifier($0.page) }
         var list: [PageSnapshot] = []
         list.reserveCapacity(document.pageCount)
         for idx in 0..<document.pageCount {

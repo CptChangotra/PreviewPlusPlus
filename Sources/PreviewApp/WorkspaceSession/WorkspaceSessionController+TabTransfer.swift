@@ -132,7 +132,8 @@ extension WorkspaceSessionController {
             take(\.epubAnnotationsByTab, tabID), take(\.epubTabsOutsideChapters, tabID),
             take(\.markdownTexts, tabID), take(\.rtfDocuments, tabID), take(\.markdownControllers, tabID),
             take(\.remoteContentApprovedTabs, tabID), take(\.untitledMarkdownContentWidths, tabID),
-            take(\.untitledAssetFolders, tabID), take(\.untitledPastedImages, tabID), take(\.imageRotations, tabID)
+            take(\.untitledAssetFolders, tabID), take(\.untitledPastedImages, tabID), take(\.imageRotations, tabID),
+            take(\.imageRevisions, tabID)
         ]
     }
 

@@ -166,7 +166,6 @@ extension AppCoordinator {
         window.collectionBehavior.insert(.fullScreenPrimary)
         window.isReleasedWhenClosed = false
         window.isRestorable = false
-        window.isMovable = false
         window.isMovableByWindowBackground = false
         window.backgroundColor = AppSurfaceColors.windowCanvasBackground
         window.title = winSession.dockWindowTitle
@@ -174,6 +173,7 @@ extension AppCoordinator {
         window.titlebarAppearsTransparent = true
         window.titlebarSeparatorStyle = .none
         window.contentViewController = content
+        window.keepTitleBarFromDragging()
         // The minimum is for the area below the title bar.
         let titleBarHeight = window.frame.height - window.contentLayoutRect.height
         window.minSize = NSSize(width: minimumSize.width, height: minimumSize.height + titleBarHeight)

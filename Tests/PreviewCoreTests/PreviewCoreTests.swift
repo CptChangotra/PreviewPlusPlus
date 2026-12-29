@@ -1298,11 +1298,23 @@ final class PreviewCoreTests: XCTestCase {
         XCTAssertEqual(fetched[0].noteText, "Updated note")
     }
 
-    func testDocumentKindDetectsTextAndJSONWithoutCatchingSourceCode() {
+    func testDocumentKindDetectsTextJSONAndSourceCode() {
+        for name in ["run.command", "run.tool"] {
+            XCTAssertEqual(DocumentKind.detect(for: URL(fileURLWithPath: "/tmp/\(name)")), .unsupported, name)
+        }
         XCTAssertEqual(DocumentKind.detect(for: URL(fileURLWithPath: "/tmp/notes.txt")), .text)
         XCTAssertEqual(DocumentKind.detect(for: URL(fileURLWithPath: "/tmp/readme.text")), .text)
         XCTAssertEqual(DocumentKind.detect(for: URL(fileURLWithPath: "/tmp/data.json")), .json)
-        XCTAssertEqual(DocumentKind.detect(for: URL(fileURLWithPath: "/tmp/App.swift")), .unsupported)
+        for name in ["App.swift", "main.PY", "data.csv", "run.sh", "page.html", "config.yaml", "paper.tex", "index.ts", "Cargo.toml"] {
+            XCTAssertEqual(DocumentKind.detect(for: URL(fileURLWithPath: "/tmp/" + name)), .text, name)
+            XCTAssertTrue(DocumentKind.isSourceText(URL(fileURLWithPath: "/tmp/" + name)), name)
+        }
+        for name in ["movie.mov", "archive.zip", "Letter.docx", "Rich.rtfd", "LICENSE", "App.app"] {
+            XCTAssertEqual(DocumentKind.detect(for: URL(fileURLWithPath: "/tmp/" + name)), .unsupported, name)
+        }
+        XCTAssertEqual(DocumentKind.detect(for: URL(fileURLWithPath: "/tmp/logo.svg")), .image)
+        XCTAssertFalse(DocumentKind.isSourceText(URL(fileURLWithPath: "/tmp/notes.txt")))
+        XCTAssertFalse(DocumentKind.isSourceText(URL(fileURLWithPath: "/tmp/notes.md")))
         XCTAssertTrue(DocumentKind.markdown.isEditableText)
         XCTAssertTrue(DocumentKind.text.isEditableText)
         XCTAssertTrue(DocumentKind.json.isEditableText)

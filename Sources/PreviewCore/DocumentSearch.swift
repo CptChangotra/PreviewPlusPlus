@@ -39,31 +39,66 @@ public struct DocumentSearchPattern: Sendable {
 
     public func ranges(in text: String, limit: Int = .max) -> [NSRange] {
         guard limit > 0 else { return [] }
-        if !options.relaxed { return matches(in: text, limit: limit) }
+        guard options.relaxed else { return matches(in: text, limit: limit).map(\.range) }
+        guard let (normalized, original) = relaxedText(text) else { return [] }
+        return matches(in: normalized, limit: limit).map { original.range(of: $0.range) }
+    }
+
+    /// Every match, with the text that takes its place. In a regular expression, `$1` stands for its first group.
+    public func replacements(in text: String, with template: String) -> [(range: NSRange, text: String)] {
+        guard options.regularExpression else { return ranges(in: text).map { ($0, template) } }
+        let results: [NSTextCheckingResult]
+        if options.relaxed {
+            guard let (normalized, original) = relaxedText(text) else { return [] }
+            // The groups are read from the text as written, so accents survive.
+            results = matches(in: normalized, limit: .max).map { result in
+                var ranges = (0..<result.numberOfRanges).map { original.range(of: result.range(at: $0)) }
+                return .regularExpressionCheckingResult(ranges: &ranges, count: ranges.count, regularExpression: regex)
+            }
+        } else {
+            results = matches(in: text, limit: .max)
+        }
+        return results.map { ($0.range, regex.replacementString(for: $0, in: text, offset: 0, template: template)) }
+    }
+
+    /// Where each UTF-16 unit of the relaxed text comes from in the original.
+    private struct Offsets {
+        var sources: [NSRange] = []
+        var end = 0
+
+        func range(of range: NSRange) -> NSRange {
+            guard range.location != NSNotFound else { return range }
+            guard range.length > 0 else {
+                return NSRange(location: range.location < sources.count ? sources[range.location].location : end, length: 0)
+            }
+            return NSUnionRange(sources[range.location], sources[range.upperBound - 1])
+        }
+    }
+
+    private func relaxedText(_ text: String) -> (String, Offsets)? {
         var normalized = ""
-        var offsets: [NSRange] = []
-        var originalOffset = 0
+        var offsets = Offsets()
         for character in text {
-            if Task.isCancelled { return [] }
+            if Task.isCancelled { return nil }
             let original = String(character)
-            let source = NSRange(location: originalOffset, length: original.utf16.count)
-            originalOffset = source.upperBound
+            let source = NSRange(location: offsets.end, length: original.utf16.count)
+            offsets.end = source.upperBound
             if !options.regularExpression && !options.wholeWord && character.isWhitespace { continue }
             let folded = original.folding(options: .diacriticInsensitive, locale: nil)
             normalized += folded
-            offsets.append(contentsOf: repeatElement(source, count: folded.utf16.count))
+            offsets.sources.append(contentsOf: repeatElement(source, count: folded.utf16.count))
         }
-        return matches(in: normalized, limit: limit).map { NSUnionRange(offsets[$0.location], offsets[$0.upperBound - 1]) }
+        return (normalized, offsets)
     }
 
-    private func matches(in text: String, limit: Int) -> [NSRange] {
-        var ranges: [NSRange] = []
+    private func matches(in text: String, limit: Int) -> [NSTextCheckingResult] {
+        var results: [NSTextCheckingResult] = []
         regex.enumerateMatches(in: text, options: .reportProgress, range: NSRange(location: 0, length: text.utf16.count)) { result, _, stop in
             if Task.isCancelled { stop.pointee = true; return }
-            guard let range = result?.range, range.length > 0 else { return }
-            ranges.append(range)
-            if ranges.count >= limit { stop.pointee = true }
+            guard let result, result.range.length > 0 else { return }
+            results.append(result)
+            if results.count >= limit { stop.pointee = true }
         }
-        return ranges
+        return results
     }
 }

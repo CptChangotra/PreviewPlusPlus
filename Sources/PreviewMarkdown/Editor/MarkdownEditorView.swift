@@ -243,15 +243,15 @@ public struct MarkdownEditorView: NSViewRepresentable {
         guard !textView.hasMarkedText() else { return }
 
         if !textView.string.utf16.elementsEqual(text.utf16) {
-            let selected = textView.selectedRange()
-            if let controller, textView.isEditable {
-                controller.replaceTextFromModel(in: textView, with: text)
-            } else {
-                textView.string = text
+            textView.keepingPlace {
+                if let controller, textView.isEditable {
+                    controller.replaceTextFromModel(in: textView, with: text)
+                } else {
+                    textView.string = text
+                }
+            } restyle: { cursor in
+                coordinator.applyHighlighting(to: textView, cursor: cursor)
             }
-            coordinator.applyHighlighting(to: textView, cursor: selected.location)
-            let clampedLoc = min(selected.location, (text as NSString).length)
-            textView.setSelectedRange(NSRange(location: clampedLoc, length: 0))
         } else if needsLiveRelayout || appearanceChanged {
             let selected = textView.selectedRange()
             coordinator.applyHighlighting(to: textView, cursor: selected.location)

@@ -538,8 +538,7 @@ final class VimKeys {
         return pastBullet(index)
     }
 
-    /// The `- ` behind a drawn bullet is hidden, and the editor shows a cursor inside it at the end of
-    /// the line above. So the cursor rests on the item's text instead.
+    /// The `- ` behind a drawn bullet is hidden, so the cursor rests on the item's text instead.
     private func pastBullet(_ location: Int) -> Int {
         guard let storage = view.textStorage, location < storage.length,
               storage.attribute(.markdownBullet, at: location, effectiveRange: nil) != nil else { return location }

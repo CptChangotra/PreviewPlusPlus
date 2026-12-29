@@ -767,6 +767,11 @@ public final class TerminalView: NSView {
             keyDown(with: event)
             return true
         }
+        // Control with a letter is for the shell, such as ⌃E and ⌃G, before any menu item with the same keys.
+        if modifiers == .control, let key = event.charactersIgnoringModifiers?.first, key.isLetter {
+            keyDown(with: event)
+            return true
+        }
         guard modifiers == .command || modifiers == [.command, .shift] else { return false }
         switch (event.charactersIgnoringModifiers?.lowercased(), modifiers) {
         case ("c", .command): copy(nil)

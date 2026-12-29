@@ -33,6 +33,8 @@ public final class AppCoordinator {
     public var defaultWorkspaceID: UUID
     public var closedRestoreHistory: [ClosedRestoreEntry] = []
     public var recentIndependentFiles: [RecentIndependentFile] = []
+    /// Every file opened lately, in any window, newest first. macOS keeps the list, and shows it in the Dock menu too.
+    private(set) var recentDocuments: [URL] = []
     public var recentEPUBBooks: [RecentEPUBBook] = []
     public weak var focusedSession: WorkspaceSessionController?
     public var onRequestOpenWindow: ((UUID) -> Void)?
@@ -244,6 +246,39 @@ public final class AppCoordinator {
     public func refreshRecentWelcomeLists() {
         recentIndependentFiles = (try? store.fetchRecentIndependentFiles()) ?? []
         recentEPUBBooks = (try? store.fetchRecentEPUBBooks()) ?? []
+    }
+
+    func loadRecentDocuments() {
+        guard usesPersistentAppServices else { return }
+        recentDocuments = NSDocumentController.shared.recentDocumentURLs
+    }
+
+    func noteRecentDocument(_ url: URL) {
+        if usesPersistentAppServices { NSDocumentController.shared.noteNewRecentDocumentURL(url) }
+        guard recentDocuments.first != url else { return }
+        recentDocuments = Array(([url] + recentDocuments.filter { $0 != url }).prefix(10))
+    }
+
+    /// macOS can only clear its whole list, so the other files are added again, oldest first.
+    func forgetRecentDocument(_ url: URL) {
+        recentDocuments.removeAll { $0 == url }
+        guard usesPersistentAppServices else { return }
+        NSDocumentController.shared.clearRecentDocuments(nil)
+        for url in recentDocuments.reversed() { NSDocumentController.shared.noteNewRecentDocumentURL(url) }
+    }
+
+    func clearRecentDocuments() {
+        recentDocuments = []
+        if usesPersistentAppServices { NSDocumentController.shared.clearRecentDocuments(nil) }
+    }
+
+    /// The names for the Open Recent menu. Files with the same name also show their folder.
+    static func recentDocumentTitles(for urls: [URL]) -> [String] {
+        let names = Dictionary(grouping: urls, by: \.lastPathComponent)
+        return urls.map { url in
+            names[url.lastPathComponent, default: []].count > 1
+                ? "\(url.lastPathComponent) — \(url.deletingLastPathComponent().lastPathComponent)" : url.lastPathComponent
+        }
     }
 
     public func recordRecentIndependentFile(at url: URL, kind: DocumentKind) {

@@ -207,7 +207,10 @@ struct TableOfSectionsSpaceView: View {
     private func buildSectionTree(for tab: TabState) -> [SectionNode] {
         switch tab.kind {
         case .pdf:
+            // Bookmarks are part of the outline, and change without the document being replaced.
+            _ = session.pdfAnnotationRevisions[tab.id]
             guard let doc = session.pdfDocuments[tab.id] else { return [] }
+            var bookmarks: [SectionNode] = []
             if let root = doc.outlineRoot, root.numberOfChildren > 0 {
                 func buildChildren(from outline: PDFOutline, prefix: String, level: Int) -> [SectionNode] {
                     var result: [SectionNode] = []
@@ -233,9 +236,14 @@ struct TableOfSectionsSpaceView: View {
                     return result
                 }
                 let outlineNodes = buildChildren(from: root, prefix: "pdf", level: 0)
-                if !outlineNodes.isEmpty { return outlineNodes }
+                // With nothing but bookmarks, the pages are still listed below them.
+                if outlineNodes.count > 1 || PDFDocumentEngine.bookmarksNode(in: doc) == nil {
+                    if !outlineNodes.isEmpty { return outlineNodes }
+                } else {
+                    bookmarks = outlineNodes
+                }
             }
-            return (0..<doc.pageCount).map { idx in
+            return bookmarks + (0..<doc.pageCount).map { idx in
                 SectionNode(id: "page-\(idx)", title: "Page \(idx + 1)", level: 0, pageIndex: idx, chapterIndex: nil)
             }
 

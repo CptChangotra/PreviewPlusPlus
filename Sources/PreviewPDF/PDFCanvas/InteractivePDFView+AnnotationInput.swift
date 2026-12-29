@@ -48,7 +48,7 @@ extension InteractivePDFView {
         let pageIndex = doc.index(for: page)
         let extendingTextBoxSelection = event.modifierFlags.contains(.shift)
         let hitTextBox = page.annotation(at: pagePoint).flatMap { $0.type == "FreeText" ? $0 : nil }
-        if [.browse, .freeText].contains(interactionMode), document?.isEncrypted == false,
+        if [.browse, .freeText].contains(interactionMode), document?.canBeAnnotated == true,
            let hitTextBox, extendingTextBoxSelection, event.clickCount == 1 {
             coordinator?.parent.onTextBoxSelectionChanged?(hitTextBox, true)
             window?.makeFirstResponder(self)

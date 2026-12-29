@@ -97,6 +97,7 @@ final class PreviewAppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         ThinScroller.installEverywhere()
+        Self.coordinator?.loadRecentDocuments()
         let pressure = DispatchSource.makeMemoryPressureSource(eventMask: [.warning, .critical], queue: .main)
         pressure.setEventHandler {
             MainActor.assumeIsolated {

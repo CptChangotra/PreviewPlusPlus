@@ -115,9 +115,74 @@ extension WorkspaceSessionController {
     }
 
     public func openFind() {
+        openFind(usingSelection: true)
+    }
+
+    private func openFind(usingSelection: Bool) {
         guard let tab = activeTab, tab.kind.supportsDocumentFind else { return }
+        if usingSelection, tab.kind.isEditableText { searchForSelection(in: tab) }
         isFindPresented = true
         findFocusRequest += 1
+    }
+
+    // MARK: - Replace
+
+    var canReplaceInActiveDocument: Bool {
+        guard let tab = activeTab else { return false }
+        return switch tab.kind {
+        case .markdown: canEditActiveMarkdown
+        case .rtf: canEditActiveRTF
+        case .text, .json: true
+        default: false
+        }
+    }
+
+    func openReplace() {
+        guard canReplaceInActiveDocument else { return }
+        isReplacePresented = true
+        openFind()
+    }
+
+    /// Replaces the match being shown and goes on to the next one, or replaces them all.
+    func replaceMatches(all: Bool) {
+        guard isFindPresented, canReplaceInActiveDocument, let controller = activeMarkdownController,
+              let pattern = try? DocumentSearchPattern(findQuery, options: findOptions) else { return }
+        guard controller.canReplaceText, let text = controller.textView?.string else {
+            showStatus("Click Raw to change the file as it is written.")
+            return
+        }
+        let edits = pattern.replacements(in: text, with: replacementText)
+        guard !edits.isEmpty else { return }
+        vimSearch = nil
+        if all {
+            guard controller.replaceText(edits) else { return }
+            findMatchIndex = 0
+            showStatus(edits.count == 1 ? "Replaced 1 match" : "Replaced \(edits.count) matches")
+            return
+        }
+        let edit = edits[min(findMatchIndex, edits.count - 1)]
+        guard controller.replaceText([edit]) else { return }
+        // The new text can itself match, as when "a" becomes "aa". The search goes on after it.
+        let place = edit.range.location + edit.text.utf16.count
+        let remaining = pattern.ranges(in: controller.textView?.string ?? "")
+        guard !remaining.isEmpty else { return }
+        findMatchIndex = remaining.firstIndex { $0.location >= place } ?? 0
+        controller.revealTextMatch(remaining[findMatchIndex])
+    }
+
+    /// Searches for what is selected in the text, so it need not be typed again. The selected place becomes the
+    /// current match, so nothing scrolls.
+    private func searchForSelection(in tab: TabState) {
+        guard let (text, range) = markdownController(for: tab.id).selectionForFind else { return }
+        func matches() -> [NSRange] {
+            (try? DocumentSearchPattern(findQuery, options: findOptions))?.ranges(in: text) ?? []
+        }
+        // A query that already finds the selection, such as a regex, is left as typed.
+        if !matches().contains(range) {
+            let selected = (text as NSString).substring(with: range)
+            findQuery = findOptions.regularExpression ? NSRegularExpression.escapedPattern(for: selected) : selected
+        }
+        if let index = matches().firstIndex(of: range) { findMatchIndex = index }
     }
 
     /// Esc in the find bar or its close button. A search begun with Vim's `/` puts the cursor back, as Vim does.
@@ -141,7 +206,8 @@ extension WorkspaceSessionController {
     }
 
     func openVimSearch(_ search: VimSearch) {
-        openFind()
+        // Vim's `/` searches for what is typed next, not for a visual selection.
+        openFind(usingSelection: false)
         if isFindPresented { vimSearch = search }
     }
 
@@ -166,7 +232,7 @@ extension WorkspaceSessionController {
     public func findPrevious() { stepFind(by: -1) }
 
     private func stepFind(by delta: Int) {
-        guard findMatchCount > 0 else { openFind(); return }
+        guard findMatchCount > 0 else { openFind(usingSelection: false); return }
         findMatchIndex = (findMatchIndex + delta + findMatchCount) % findMatchCount
     }
 

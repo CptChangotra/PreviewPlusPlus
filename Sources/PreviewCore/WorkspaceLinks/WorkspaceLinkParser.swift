@@ -533,10 +533,12 @@ public enum WorkspaceLinkParser {
     private static func parseTask(_ line: String, lineNumber: Int, location: Int) -> MarkdownTaskInfo? {
         let start = line.drop(while: \.isWhitespace)
         guard start.hasPrefix("- [") || start.hasPrefix("* [") || start.hasPrefix("+ ["),
-              let marker = start.dropFirst(3).first, marker == " " || marker == "x" || marker == "X",
-              start.dropFirst(4).hasPrefix("] ") else { return nil }
+              let first = start.dropFirst(3).first else { return nil }
+        // `- []` is a box too, with nothing between its brackets yet.
+        let marker = first == "]" ? "" : String(first)
+        guard ["", " ", "x", "X"].contains(marker), start.dropFirst(3 + marker.count).hasPrefix("] ") else { return nil }
         return MarkdownTaskInfo(
-            title: start.dropFirst(6).trimmingCharacters(in: .whitespaces), marker: String(marker),
+            title: start.dropFirst(5 + marker.count).trimmingCharacters(in: .whitespaces), marker: marker,
             markerLocation: location + start.startIndex.utf16Offset(in: line) + 3, lineNumber: lineNumber
         )
     }

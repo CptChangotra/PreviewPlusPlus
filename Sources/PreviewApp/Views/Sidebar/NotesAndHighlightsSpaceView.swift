@@ -236,7 +236,7 @@ struct NotesAndHighlightsSpaceView: View {
             switch item {
             case .task(let task):
                 Toggle(isOn: Binding(
-                    get: { task.marker != " " },
+                    get: { task.marker.lowercased() == "x" },
                     set: { _ in
                         let controller = session.markdownController(for: tab.id)
                         guard controller.textView?.string == session.markdownTexts[tab.id] else { return }

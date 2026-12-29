@@ -26,7 +26,13 @@ extension WorkspaceSessionController {
             }
         case .rtf:
             markdownController(for: tab.id).printDocument()
-        case .text, .json, .epub, .graph, .translation, .unsupported:
+        case .text, .json:
+            // JSON prints as it is shown: neatly indented, or as written.
+            guard let text = markdownController(for: tab.id).readingText ?? markdownTexts[tab.id] else { return }
+            PlainTextPrinting.operation(for: text, title: tab.title).run()
+        case .epub:
+            epubSelectionReader(for: tab.id).printChapter(title: tab.title)
+        case .graph, .translation, .unsupported:
             break
         }
     }

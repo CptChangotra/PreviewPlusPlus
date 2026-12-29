@@ -87,7 +87,7 @@ extension WorkspaceWindowView {
         case .pdf:
             let revision = session.pdfRevisions[tab.id, default: 0]
             if let document = session.pdfDocuments[tab.id], document.isLocked {
-                LockedPDFView(document: document) { session.pdfRevisions[tab.id, default: 0] += 1 }
+                LockedPDFView(document: document) { session.didUnlockPDF(tab.id) }
             } else {
                 let scan = session.searchScan(for: tab, focused: isFocusedPane)
                 pdfPane(tab, pane: pane, isFocusedPane: isFocusedPane, revision: revision, scan: scan)
@@ -212,6 +212,7 @@ extension WorkspaceWindowView {
                     PlainTextWorkspaceView(
                         text: textBinding,
                         isJSON: tab.kind == .json,
+                        isSource: DocumentKind.isSourceText(tab.fileURL),
                         controller: controller,
                         onDocumentClick: { focusClickedPane(pane.id) }
                     )
@@ -260,6 +261,12 @@ extension WorkspaceWindowView {
                 zoomScale: zoomBinding,
                 zoomMode: zoomModeBinding,
                 rotationDegrees: rotationBinding,
+                revision: session.imageRevisions[tab.id, default: 0],
+                isCropping: Binding(
+                    get: { session.croppingImageTabID == tab.id },
+                    set: { session.croppingImageTabID = $0 ? tab.id : nil }
+                ),
+                onCrop: { crop in Task { await session.editImage(tab.id, crop: crop) } },
                 searchQuery: isFocusedPane && session.isFindPresented ? session.findQuery : "",
                 searchOptions: session.findOptions,
                 selectedMatch: session.findMatchIndex,
@@ -425,10 +432,7 @@ extension WorkspaceWindowView {
                     zoomScale: zoomBinding,
                     zoomMode: zoomModeBinding,
                     displayMode: session.pdfDisplayMode(for: tab),
-                    interactionMode: isFocusedPane && {
-                        guard let doc = session.pdfDocuments[tab.id] else { return false }
-                        return !doc.isEncrypted && !doc.isLocked && doc.allowsCommenting
-                    }()
+                    interactionMode: isFocusedPane && session.pdfDocuments[tab.id]?.canBeAnnotated == true
                         ? session.pdfInteractionMode : .browse,
                     inkColor: session.pdfHighlightColor.solidNSColor,
                     cursorColor: isFocusedPane ? session.annotationIndicatorColor(usesDarkPages: usesDarkPages) : .clear,
@@ -639,10 +643,11 @@ extension WorkspaceWindowView {
                             tabID: tab.id
                         )
                     },
+                    onFormChanged: { session.pdfFormDidChange(in: tab.id) },
                     onViewRegistered: { pdfView in
                         session.registerPDFView(pdfView, for: tab.id)
                     },
-                    isFocused: isFocusedPane && !session.isSidebarFocused && !isFindFieldFocused && !session.isEntryPanelOpen && session.shortcutGuideEntries == nil
+                    isFocused: isFocusedPane && !session.isSidebarFocused && !isFindFieldFocused && !isReplaceFieldFocused && !session.isEntryPanelOpen && session.shortcutGuideEntries == nil
                         && !session.isWorkspaceSwitcherPresented && !session.isTabSwitcherPresented
                         && !session.isWorkspaceContentSearchPresented
                         && !session.isWorkspaceAutoOpenActive,
@@ -655,6 +660,8 @@ extension WorkspaceWindowView {
 
                 if let doc = session.pdfDocuments[tab.id] {
                     pdfPagePill(
+                        paneID: pane.id,
+                        tabID: tab.id,
                         currentPage: pageBinding.wrappedValue,
                         totalPages: doc.pageCount,
                         zoomScale: zoomBinding.wrappedValue,

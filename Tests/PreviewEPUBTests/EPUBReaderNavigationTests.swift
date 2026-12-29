@@ -1,4 +1,5 @@
 import AppKit
+import PDFKit
 import PreviewCore
 import WebKit
 @testable import PreviewEPUB
@@ -121,6 +122,39 @@ final class EPUBReaderNavigationTests: XCTestCase {
             "document.getElementById('previewpp-scroller-style')?.textContent ?? ''"
         ) as? String
         XCTAssertTrue(try XCTUnwrap(css).contains("body::-webkit-scrollbar-track { margin-top: 52.0px; }"))
+    }
+
+    /// The reader scrolls one long page in the theme's colours. Paper gets every paragraph, in black.
+    @MainActor
+    func testPrintingAChapterInDarkModePrintsAllOfItInBlack() async throws {
+        let (webView, _) = try await openLongChapter(topInset: 52)
+        try await apply(isSystemDark: true, topInset: 52, to: webView)
+        let window = NSWindow(contentRect: webView.frame, styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = webView
+        defer { window.contentView = nil; window.close() }
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID()).pdf")
+        defer { try? FileManager.default.removeItem(at: file) }
+        let info = NSPrintInfo()
+        info.jobDisposition = .save
+        info.dictionary()[NSPrintInfo.AttributeKey.jobSavingURL] = file
+        let reader = EPUBSelectionReader()
+        reader.webView = webView
+        let operation = try XCTUnwrap(reader.printOperation(title: "Book", info: info))
+        operation.showsPrintPanel = false
+        operation.showsProgressPanel = false
+        operation.runModal(for: window, delegate: nil, didRun: nil, contextInfo: nil)
+        for _ in 0..<200 where PDFDocument(url: file) == nil { try await Task.sleep(for: .milliseconds(25)) }
+
+        let printed = try XCTUnwrap(PDFDocument(url: file))
+        XCTAssertGreaterThan(printed.pageCount, 1)
+        XCTAssertLessThan(printed.pageCount, 12)
+        let text = try XCTUnwrap(printed.string)
+        XCTAssertEqual(text.components(separatedBy: "A paragraph of the chapter.").count - 1, 100)
+        // Each character of the first page: its colour as printed.
+        let page = try XCTUnwrap(printed.page(at: 0)?.attributedString)
+        let color = try XCTUnwrap(page.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor)
+        XCTAssertLessThan(try XCTUnwrap(color.usingColorSpace(.deviceGray)).whiteComponent, 0.2)
     }
 
     @MainActor

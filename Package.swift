@@ -87,7 +87,7 @@ let package = Package(
         ),
         .testTarget(
             name: "PreviewAppTests",
-            dependencies: ["PreviewApp", "PreviewCore", "PreviewPDF", "PreviewEPUB"]
+            dependencies: ["PreviewApp", "PreviewCore", "PreviewPDF", "PreviewEPUB", "PreviewImage"]
         ),
         .testTarget(
             name: "PreviewMarkdownTests",

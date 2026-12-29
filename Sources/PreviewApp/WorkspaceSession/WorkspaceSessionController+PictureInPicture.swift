@@ -105,7 +105,15 @@ final class PictureInPicture: NSObject, Identifiable, NSWindowDelegate {
         panel.delegate = self
         let host = NSHostingView(rootView: PictureInPictureView(picture: self, session: session).environment(session.coordinator))
         host.sizingOptions = []
-        panel.contentView = host
+        let handles = PictureInPictureResizeView()
+        handles.onResizeEnd = { [weak self] in self?.rememberSize() }
+        let content = NSView(frame: NSRect(origin: .zero, size: size))
+        for view in [host, handles] {
+            view.frame = content.bounds
+            view.autoresizingMask = [.width, .height]
+            content.addSubview(view)
+        }
+        panel.contentView = content
         panel.setFrame(frame, display: true)
         self.panel = panel
         panel.orderFrontRegardless()
@@ -165,7 +173,9 @@ final class PictureInPicture: NSObject, Identifiable, NSWindowDelegate {
         coordinator.keyPictureID = nil
     }
 
-    func windowDidEndLiveResize(_ notification: Notification) {
+    func windowDidEndLiveResize(_ notification: Notification) { rememberSize() }
+
+    private func rememberSize() {
         guard let panel else { return }
         UserDefaults.standard.set(NSStringFromSize(panel.frame.size), forKey: sizeKey)
     }
@@ -206,6 +216,122 @@ final class PictureInPicturePanel: NSPanel {
             return true
         }
         return super.performKeyEquivalent(with: event)
+    }
+}
+
+/// Resize handles along the edges of the floating window. AppKit takes only the outer 3 points of a
+/// borderless window, where the document sets its own pointer, so in practice only the corners could be grabbed.
+final class PictureInPictureResizeView: NSView {
+    static let edgeWidth: CGFloat = 6
+    static let cornerSize: CGFloat = 16
+
+    struct Edges: OptionSet {
+        let rawValue: Int
+        static let left = Edges(rawValue: 1), right = Edges(rawValue: 2), top = Edges(rawValue: 4), bottom = Edges(rawValue: 8)
+    }
+
+    var onResizeEnd: (() -> Void)?
+    private var drag: (edges: Edges, frame: NSRect, mouse: NSPoint)?
+
+    /// The edges a press at `point` moves: two in a corner, one along a side, none further in.
+    static func edges(at point: NSPoint, in size: NSSize) -> Edges {
+        let nearLeft = point.x < cornerSize, nearRight = point.x > size.width - cornerSize
+        let nearBottom = point.y < cornerSize, nearTop = point.y > size.height - cornerSize
+        if (nearLeft || nearRight) && (nearBottom || nearTop) {
+            return [nearLeft ? .left : .right, nearBottom ? .bottom : .top]
+        }
+        if point.x < edgeWidth { return .left }
+        if point.x > size.width - edgeWidth { return .right }
+        if point.y < edgeWidth { return .bottom }
+        if point.y > size.height - edgeWidth { return .top }
+        return []
+    }
+
+    /// The window frame after the pointer moved `delta`. The opposite edges stay where they are.
+    static func frame(from start: NSRect, dragging edges: Edges, by delta: NSSize, minimum: NSSize) -> NSRect {
+        var frame = start
+        if edges.contains(.right) { frame.size.width = max(minimum.width, start.width + delta.width) }
+        if edges.contains(.left) {
+            frame.size.width = max(minimum.width, start.width - delta.width)
+            frame.origin.x = start.maxX - frame.width
+        }
+        if edges.contains(.top) { frame.size.height = max(minimum.height, start.height + delta.height) }
+        if edges.contains(.bottom) {
+            frame.size.height = max(minimum.height, start.height - delta.height)
+            frame.origin.y = start.maxY - frame.height
+        }
+        return frame
+    }
+
+    private static func cursor(for edges: Edges) -> NSCursor {
+        let position: NSCursor.FrameResizePosition = switch edges {
+        case .left: .left
+        case .right: .right
+        case .top: .top
+        case .bottom: .bottom
+        case [.left, .top]: .topLeft
+        case [.right, .top]: .topRight
+        case [.left, .bottom]: .bottomLeft
+        default: .bottomRight
+        }
+        return .frameResize(position: position, directions: .all)
+    }
+
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        let local = convert(point, from: superview)
+        guard bounds.contains(local), !Self.edges(at: local, in: bounds.size).isEmpty else { return nil }
+        // A scroll bar against the edge stays usable, as in any Mac window.
+        let isScrollBar = superview?.subviews.contains { $0 !== self && $0.hitTest(point) is NSScroller } ?? false
+        return isScrollBar ? nil : self
+    }
+
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    override func resetCursorRects() {
+        let width = bounds.width, height = bounds.height
+        let edge = Self.edgeWidth, corner = Self.cornerSize
+        let zones: [(Edges, NSRect)] = [
+            (.left, NSRect(x: 0, y: corner, width: edge, height: height - corner * 2)),
+            (.right, NSRect(x: width - edge, y: corner, width: edge, height: height - corner * 2)),
+            (.bottom, NSRect(x: corner, y: 0, width: width - corner * 2, height: edge)),
+            (.top, NSRect(x: corner, y: height - edge, width: width - corner * 2, height: edge)),
+            ([.left, .bottom], NSRect(x: 0, y: 0, width: corner, height: corner)),
+            ([.right, .bottom], NSRect(x: width - corner, y: 0, width: corner, height: corner)),
+            ([.left, .top], NSRect(x: 0, y: height - corner, width: corner, height: corner)),
+            ([.right, .top], NSRect(x: width - corner, y: height - corner, width: corner, height: corner))
+        ]
+        for (edges, rect) in zones { addCursorRect(rect, cursor: Self.cursor(for: edges)) }
+    }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        trackingAreas.forEach(removeTrackingArea)
+        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseMoved, .activeAlways, .inVisibleRect], owner: self))
+    }
+
+    // The document below sets its own pointer as the mouse moves, so this sets it again along the edges.
+    override func mouseMoved(with event: NSEvent) {
+        let edges = Self.edges(at: convert(event.locationInWindow, from: nil), in: bounds.size)
+        if !edges.isEmpty { Self.cursor(for: edges).set() }
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        guard let window else { return }
+        let edges = Self.edges(at: convert(event.locationInWindow, from: nil), in: bounds.size)
+        drag = (edges, window.frame, NSEvent.mouseLocation)
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        guard let window, let drag else { return }
+        let mouse = NSEvent.mouseLocation
+        let delta = NSSize(width: mouse.x - drag.mouse.x, height: mouse.y - drag.mouse.y)
+        window.setFrame(Self.frame(from: drag.frame, dragging: drag.edges, by: delta, minimum: window.minSize), display: true)
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        guard drag != nil else { return }
+        drag = nil
+        onResizeEnd?()
     }
 }
 

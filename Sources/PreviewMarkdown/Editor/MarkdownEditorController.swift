@@ -67,6 +67,15 @@ public final class MarkdownEditorController: ObservableObject {
         guard range.length > 0, isValidRange(range, in: (view.string as NSString).length) else { return nil }
         return (view.string as NSString).substring(with: range)
     }
+    /// The whole text on screen and the part of it Find can take as its query: one line, selected in the text.
+    public var selectionForFind: (text: String, range: NSRange)? {
+        guard let view = textView ?? readingTextView, let selected = selectedText,
+              !selected.contains(where: \.isNewline),
+              !selected.trimmingCharacters(in: .whitespaces).isEmpty else { return nil }
+        // While the find field or another field has the keyboard, what is typed there counts.
+        if let field = view.window?.firstResponder as? NSTextView, field !== view { return nil }
+        return (view.string, view.selectedRange())
+    }
     public weak var webView: WKWebView?
     public var onUndoStateChanged: (() -> Void)?
     public var onEditingEnded: (() -> Void)?
@@ -150,13 +159,47 @@ public final class MarkdownEditorController: ObservableObject {
     public func toggleTask(_ task: MarkdownTaskInfo) {
         guard let textView, textView.isEditable, !textView.hasMarkedText() else { return }
         let source = textView.string as NSString
-        let range = NSRange(location: task.markerLocation, length: 1)
+        let range = NSRange(location: task.markerLocation, length: task.marker.utf16.count)
         guard isValidRange(range, in: source.length), source.substring(with: range) == task.marker else { return }
         let selection = textView.selectedRanges
-        replaceTextUndoably(in: textView, range: range, with: task.marker == " " ? "x" : " ")
+        replaceTextUndoably(in: textView, range: range, with: ["x", "X"].contains(task.marker) ? " " : "x")
         textView.selectedRanges = selection
         textView.breakUndoCoalescing()
         onUndoStateChanged?()
+    }
+
+    public var canReplaceText: Bool { textView?.isEditable == true }
+
+    /// Puts in new text at several places, in order, as one step to undo.
+    @discardableResult
+    public func replaceText(_ edits: [(range: NSRange, text: String)]) -> Bool {
+        guard let textView, textView.isEditable, !textView.hasMarkedText(), let storage = textView.textStorage,
+              let first = edits.first, let last = edits.last,
+              edits.allSatisfy({ isValidRange($0.range, in: storage.length) }) else { return false }
+        textView.breakUndoCoalescing()
+        if textView.isRichText {
+            // Each place keeps its own fonts and colours.
+            guard textView.shouldChangeText(inRanges: edits.map { NSValue(range: $0.range) },
+                                            replacementStrings: edits.map(\.text)) else { return false }
+            storage.beginEditing()
+            for edit in edits.reversed() { storage.replaceCharacters(in: edit.range, with: edit.text) }
+            storage.endEditing()
+        } else {
+            // The highlighter follows one edit at a time, so this is one edit from the first place to the last.
+            let span = NSUnionRange(first.range, last.range)
+            let text = NSMutableString(string: (storage.string as NSString).substring(with: span))
+            for edit in edits.reversed() {
+                text.replaceCharacters(in: NSRange(location: edit.range.location - span.location, length: edit.range.length),
+                                       with: edit.text)
+            }
+            guard textView.shouldChangeText(in: span, replacementString: text as String) else { return false }
+            storage.replaceCharacters(in: span, with: text as String)
+        }
+        textView.didChangeText()
+        textView.breakUndoCoalescing()
+        textView.undoManager?.setActionName(edits.count > 1 ? "Replace All" : "Replace")
+        onUndoStateChanged?()
+        return true
     }
 
     public func revealTextMatch(_ range: NSRange) {
