@@ -2,26 +2,19 @@
 
 All notable changes to **Preview++** are documented in this file.
 
-## [Unreleased]
+## [2.2.0] - 29-12-2026 (Build 2)
 
-### The basics, now complete
-- **PDF forms are saved**: What you type or tick in a form is now kept in the file. Before, it was lost when you closed the tab. — by [Vaasu Changotra](https://github.com/CptChangotra)
+### New in Build 2: the basics, now complete
+- **PDF forms are saved**: What you type or tick in a form is now kept in the file. Before, it was lost when you closed the tab. Fields are shaded light blue so you can see where to type; the shading is never saved or printed. — by [Vaasu Changotra](https://github.com/CptChangotra)
+- **Forms with switches**: Buttons that show or hide parts of a PDF now work, such as the holidays in a calendar. They keep working after you save, also in other PDF readers. Fields under such a part can be typed into directly. — by [Vaasu Changotra](https://github.com/CptChangotra)
 - **Find and Replace (`⌥⌘F`)**: Replace one match or all of them in notes, text, RTF and JSON files. — by [Vaasu Changotra](https://github.com/CptChangotra)
 - **Go to Page (`⌃G`)**: Type a page number, or click it in the page control. — by [Vaasu Changotra](https://github.com/CptChangotra)
-- **PDF bookmarks (`⌃⌘⇧B`)**: Mark a page and find it in the Table of Sections. Other PDF readers show them too. — by [Vaasu Changotra](https://github.com/CptChangotra)
+- **Bookmarks**: Right-click a PDF page or a paragraph in a book to mark it, then find it in Highlights & Notes (`⌥3`). `⌃⌘⇧B` marks the current PDF page. PDF bookmarks are saved in the file, so other readers show them too. — by [Vaasu Changotra](https://github.com/CptChangotra)
 - **Password-protected PDFs**: Annotate them once unlocked, if their author allows it. The password stays. — by [Vaasu Changotra](https://github.com/CptChangotra)
 - **Crop images**, or rotate one and press `⌘S` to keep it that way. `⌘Z` brings the original back. — by [Vaasu Changotra](https://github.com/CptChangotra)
 - **Open Recent** is in the File menu. — by [Vaasu Changotra](https://github.com/CptChangotra)
 - **Code and CSV files** open as plain text. — by [Vaasu Changotra](https://github.com/CptChangotra)
-
-### Changed & Fixed
-- `⌘P` prints EPUB chapters, text and JSON files. — by [Vaasu Changotra](https://github.com/CptChangotra)
-- `⌘S` now answers with "Saved" in PDFs and notes. — by [Vaasu Changotra](https://github.com/CptChangotra)
-- `⌘F` starts with the text you selected. — by [Vaasu Changotra](https://github.com/CptChangotra) [#53](https://github.com/CptChangotra/PreviewPlusPlus/issues/53)
-- A note no longer jumps to the bottom when its file changes on disk. — by [Vaasu Changotra](https://github.com/CptChangotra) [#52](https://github.com/CptChangotra/PreviewPlusPlus/issues/52)
-- The pointer no longer flickers over checkboxes in notes. — by [Vaasu Changotra](https://github.com/CptChangotra)
-
-## [2.2.0] - 27-12-2026 (Build 1)
+- **Translate notes and text files**: Markdown, text and RTF files can now be translated beside the original, like PDFs. — thanks to [Eugene Moy](https://github.com/wushugene) [#50](https://github.com/CptChangotra/PreviewPlusPlus/pull/50)
 
 ### Now on Windows and Linux too
 - **A Rust version of Preview++**: [Get it here](https://github.com/M-Akram-H/PreviewPlusPlus-Rust). — thanks to [Akram](https://github.com/M-Akram-H)
@@ -31,7 +24,7 @@ All notable changes to **Preview++** are documented in this file.
 
 ### Read a PDF in another language
 - **Translate PDF**: The translation opens in its own tab, made on your Mac with Apple's translator. Drag it beside the original and the two scroll together. Turn AI features on first, in **Settings → AI**. — thanks to [Eugene Moy](https://github.com/wushugene) [#29](https://github.com/CptChangotra/PreviewPlusPlus/pull/29)
-- **Coming in 2.2.1**: Translation for Markdown, EPUB and other formats.
+- **Coming in 2.2.1**: Translation for EPUB and other formats.
 
 ### Books, notes and folders stay connected
 - **Pods**: Add a trusted folder from outside your workspace. Search and Quick Open include it, and your notes can link into it. Click **Add Pod** at the top of the sidebar. — thanks to [Eugene Moy](https://github.com/wushugene) [#26](https://github.com/CptChangotra/PreviewPlusPlus/pull/26)
@@ -57,6 +50,11 @@ All notable changes to **Preview++** are documented in this file.
 - **Search from the terminal**: `ppp search` finds text across a folder, and `ppp annotations` now lists book highlights too. — thanks to [Eugene Moy](https://github.com/wushugene) [#16](https://github.com/CptChangotra/PreviewPlusPlus/pull/16)
 
 ### Changed & Fixed
+- `⌘P` prints EPUB chapters, text and JSON files. — by [Vaasu Changotra](https://github.com/CptChangotra)
+- `⌘S` now answers with "Saved" in PDFs and notes. — by [Vaasu Changotra](https://github.com/CptChangotra)
+- `⌘F` starts with the text you selected. — by [Vaasu Changotra](https://github.com/CptChangotra) [#53](https://github.com/CptChangotra/PreviewPlusPlus/issues/53)
+- A note no longer jumps to the bottom when its file changes on disk. — by [Vaasu Changotra](https://github.com/CptChangotra) [#52](https://github.com/CptChangotra/PreviewPlusPlus/issues/52)
+- The pointer no longer flickers over checkboxes in notes, or over fields and pictures in PDFs. — by [Vaasu Changotra](https://github.com/CptChangotra)
 - **Settings are tidier**: Panels and Views are now separate, and AI has its own tab. — by [Vaasu Changotra](https://github.com/CptChangotra)
 - **About** lists the people who built Preview++. — by [Vaasu Changotra](https://github.com/CptChangotra)
 - Pages no longer flicker when a side pane opens or closes. — by [Vaasu Changotra](https://github.com/CptChangotra) [a0a66c8](https://github.com/CptChangotra/PreviewPlusPlus/commit/a0a66c8)

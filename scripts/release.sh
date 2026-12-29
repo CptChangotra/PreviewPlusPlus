@@ -8,17 +8,17 @@ set -euo pipefail
 #   PREVIEW_BUILD_NUMBER=<N> ./scripts/release.sh [VERSION] [--universal]
 #
 # Options & Arguments:
-#   VERSION[,BUILD]   Release version (default: 2.2.0), optionally with comma build (e.g. 2.2.0,1)
-#   BUILD             Optional second positional positive-integer build number (e.g. 2.2.0 1)
+#   VERSION[,BUILD]   Release version (default: 2.2.0), optionally with comma build (e.g. 2.2.0,2)
+#   BUILD             Optional second positional positive-integer build number (e.g. 2.2.0 2)
 #   --universal       Build universal arm64 + x86_64 binary via install.sh --universal
 #
 # Environment:
 #   PREVIEW_BUILD_NUMBER   Alternative way to pass the build number (e.g. 5)
 #
 # Examples:
-#   ./scripts/release.sh 2.2.0,1 --universal
-#   ./scripts/release.sh 2.2.0 1 --universal
-#   PREVIEW_BUILD_NUMBER=1 ./scripts/release.sh 2.2.0 --universal
+#   ./scripts/release.sh 2.2.0,2 --universal
+#   ./scripts/release.sh 2.2.0 2 --universal
+#   PREVIEW_BUILD_NUMBER=2 ./scripts/release.sh 2.2.0 --universal
 #   ./scripts/release.sh 2.2.0
 #
 # Output:
@@ -65,7 +65,7 @@ elif [[ -n "${PREVIEW_BUILD_NUMBER:-}" ]]; then
     EXPLICIT_BUILD_NUMBER=true
 else
     APP_VERSION="${RAW_VERSION}"
-    BUILD_NUMBER="1"
+    BUILD_NUMBER="2"
     EXPLICIT_BUILD_NUMBER=false
 fi
 
