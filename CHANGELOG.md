@@ -2,7 +2,11 @@
 
 All notable changes to **Preview++** are documented in this file.
 
-## [2.2.0] - 29-12-2026 (Build 2)
+## [2.2.0] - 29-12-2026 (Build 3)
+
+### New in Build 3: a new icon
+- **A new app icon**: The `++` now sits inside a bigger, all-metal magnifying glass, in light and dark. — by [Vaasu Changotra](https://github.com/CptChangotra)
+- **No more icon inside an icon**: macOS 26 drew the old one as a small tile on a bigger tile. The new one fills the whole tile. — by [Vaasu Changotra](https://github.com/CptChangotra)
 
 ### New in Build 2: the basics, now complete
 - **PDF forms are saved**: What you type or tick in a form is now kept in the file. Before, it was lost when you closed the tab. Fields are shaded light blue so you can see where to type; the shading is never saved or printed. — by [Vaasu Changotra](https://github.com/CptChangotra)
