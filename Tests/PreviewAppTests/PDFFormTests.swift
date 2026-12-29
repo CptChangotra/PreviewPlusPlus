@@ -135,7 +135,164 @@ final class PDFFormTests: XCTestCase {
         XCTAssertEqual(session.pdfInteractionMode, .browse)
     }
 
+    // MARK: - Switches and covered fields
+
+    func testASwitchShowsAndHidesItsLayerOnEveryPage() async throws {
+        let (url, view) = try open(try writeCalendar())
+        let tabID = try XCTUnwrap(session.activeTab?.id)
+        XCTAssertFalse(session.isDocumentDirty(tabID), "opening changes nothing")
+        XCTAssertEqual(shown(in: view.document), ["Feste.1", "Feste.2", "Schalter für Feste.Aus", "Tag"])
+
+        try click(try field("Schalter für Feste.Aus", in: view.document), in: view)
+        XCTAssertEqual(shown(in: view.document), ["Schalter für Feste.Ein", "Tag"])
+        try await waitUntil { self.session.isDocumentDirty(tabID) }
+        XCTAssertTrue(session.saveDocument(tabID))
+
+        // The saved file still has working switches, and so has a copy of the copy.
+        for _ in 0..<2 {
+            let saved = try coordinator.pdfEngine.openDocument(at: url)
+            XCTAssertEqual(shown(in: saved), ["Schalter für Feste.Ein", "Tag"])
+            XCTAssertEqual(
+                PDFFormActions.hideSteps(of: try field("Schalter für Feste.Ein", in: saved)).map { "\($0.names) \($0.hides)" },
+                [#"["Feste"] false"#, #"["Schalter für Feste.Aus"] false"#, #"["Schalter für Feste.Ein"] true"#]
+            )
+            XCTAssertEqual(try field("Schalter für Feste.Ein", in: saved).action?.type, "Hide", "for other readers")
+            try coordinator.pdfEngine.save(saved, to: url)
+        }
+
+        try click(try field("Schalter für Feste.Ein", in: view.document), in: view)
+        XCTAssertEqual(shown(in: view.document), ["Feste.1", "Feste.2", "Schalter für Feste.Aus", "Tag"])
+    }
+
+    func testAFieldUnderAPictureCanBeTypedInto() throws {
+        let (url, view) = try open(try writeCalendar())
+        let day = try field("Tag", in: view.document)
+        XCTAssertEqual(day.page?.annotation(at: CGPoint(x: day.bounds.midX, y: day.bounds.midY))?.fieldName, "Feste.1")
+        try type("Zahnarzt", into: day, in: view)
+        XCTAssertEqual(shown(in: view.document), ["Feste.1", "Feste.2", "Schalter für Feste.Aus", "Tag"], "the picture is back")
+        let tabID = try XCTUnwrap(session.activeTab?.id)
+        XCTAssertTrue(session.saveDocument(tabID))
+        XCTAssertEqual(try field("Tag", in: PDFDocument(url: url)).widgetStringValue, "Zahnarzt")
+    }
+
+    func testClickingASwitchFinishesTyping() throws {
+        let (_, view) = try open(try writeCalendar())
+        try type("Zug", into: try field("Tag", in: view.document), in: view)
+        try click(try field("Schalter für Feste.Aus", in: view.document), in: view)
+        XCTAssertEqual(try field("Tag", in: view.document).widgetStringValue, "Zug")
+        XCTAssertEqual(shown(in: view.document), ["Schalter für Feste.Ein", "Tag"])
+        XCTAssertFalse(window.firstResponder is NSTextView)
+    }
+
+    func testThePointerIsSetOncePerMoveAndFitsTheField() throws {
+        let (_, view) = try open(try writeCalendar())
+        let page = try XCTUnwrap(view.document?.page(at: 0))
+        CursorLog.start()
+        defer { CursorLog.stop() }
+        func pointers(at point: CGPoint) throws -> Set<NSCursor> {
+            CursorLog.cursors = []
+            // PDFKit changes its mind only when the pointer stays in the same place or field.
+            for x in [0, 0, 0, 1, 2, 2] {
+                view.mouseMoved(with: try XCTUnwrap(NSEvent.mouseEvent(
+                    with: .mouseMoved, location: view.convert(view.convert(CGPoint(x: point.x + CGFloat(x), y: point.y), from: page), to: nil),
+                    modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                    context: nil, eventNumber: 0, clickCount: 0, pressure: 0
+                )))
+            }
+            return Set(CursorLog.cursors)
+        }
+        let day = CGPoint(x: 100, y: 215)
+        XCTAssertEqual(try pointers(at: day), [.iBeam], "a field under a picture")
+        XCTAssertEqual(try pointers(at: CGPoint(x: 300, y: 100)), [.arrow], "only a picture")
+        XCTAssertEqual(try pointers(at: CGPoint(x: 312, y: 355)), [.pointingHand], "a switch")
+        try type("Zug", into: try field("Tag", in: view.document), in: view)
+        XCTAssertEqual(try pointers(at: day), [.iBeam], "while typing")
+        window.makeFirstResponder(view)
+        try click(try field("Schalter für Feste.Aus", in: view.document), in: view)
+        XCTAssertEqual(try pointers(at: day), [.iBeam], "a field with nothing over it")
+        view.interactionMode = .redact
+        XCTAssertEqual(try pointers(at: CGPoint(x: 312, y: 355)), [.crosshair])
+    }
+
+    func testFieldsToFillInAreShadedOnScreenOnly() throws {
+        let (url, view) = try open(try writeCalendar())
+        let page = try XCTUnwrap(view.document?.page(at: 0))
+        let overlay = try XCTUnwrap(view.coordinator?.overlay(for: page))
+        let image = try XCTUnwrap(overlay.bitmapImageRepForCachingDisplay(in: overlay.bounds))
+        overlay.cacheDisplay(in: overlay.bounds, to: image)
+        func shade(at point: CGPoint) throws -> CGFloat {
+            let place = overlay.convert(view.convert(point, from: page), from: view)
+            let y = overlay.isFlipped ? place.y : overlay.bounds.height - place.y
+            let scale = CGFloat(image.pixelsWide) / overlay.bounds.width
+            return try XCTUnwrap(image.colorAt(x: Int(place.x * scale), y: Int(y * scale))).alphaComponent
+        }
+        XCTAssertGreaterThan(try shade(at: CGPoint(x: 100, y: 215)), 0.05, "the field")
+        XCTAssertEqual(try shade(at: CGPoint(x: 300, y: 100)), 0, "a picture")
+        XCTAssertEqual(try shade(at: CGPoint(x: 315, y: 355)), 0, "a switch shows what it is by itself")
+        XCTAssertEqual(PDFDocument(url: url)?.page(at: 0)?.annotations.count, page.annotations.count)
+        XCTAssertFalse(session.isDocumentDirty(try XCTUnwrap(session.activeTab?.id)))
+    }
+
+    func testLettingGoOutsideASwitchDoesNothing() throws {
+        let (_, view) = try open(try writeCalendar())
+        let button = try field("Schalter für Feste.Aus", in: view.document)
+        try click(button, in: view, releasingAt: CGPoint(x: 350, y: 20))
+        XCTAssertEqual(shown(in: view.document), ["Feste.1", "Feste.2", "Schalter für Feste.Aus", "Tag"])
+    }
+
     // MARK: - Helpers
+
+    private func field(_ name: String, in document: PDFDocument?) throws -> PDFAnnotation {
+        try XCTUnwrap(fields(in: document).first { $0.fieldName == name }, name)
+    }
+
+    private func fields(in document: PDFDocument?) -> [PDFAnnotation] {
+        guard let document else { return [] }
+        return (0..<document.pageCount).flatMap { document.page(at: $0)?.annotations ?? [] }
+    }
+
+    private func shown(in document: PDFDocument?) -> [String] {
+        fields(in: document).filter(\.shouldDisplay).compactMap(\.fieldName).sorted()
+    }
+
+    /// A text field under a full-page picture on two pages, with a pair of switches for it. Written by hand, because
+    /// PDFKit can't make such actions.
+    private func writeCalendar() throws -> URL {
+        func hex(_ text: String) -> String { "<FEFF" + text.utf16.map { String(format: "%04X", $0) }.joined() + ">" }
+        let group = hex("Schalter für Feste")
+        func full(_ part: String) -> String { hex("Schalter für Feste." + part) }
+        func hide(_ target: String, _ hides: String, then next: String = "") -> String {
+            "<< /S /Hide /T \(target) \(hides) \(next.isEmpty ? "" : "/Next \(next)") >>"
+        }
+        let off = hide("(Feste)", "", then: hide(full("Aus"), "/H true", then: hide("[\(full("Ein"))]", "/H false")))
+        let on = hide("(Feste)", "/H false", then: "[\(hide("9 0 R", "/H false")) \(hide(full("Ein"), "/H true"))]")
+        let button = "/Type /Annot /Subtype /Widget /FT /Btn /Ff 65536"
+        let objects = [
+            "<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [5 0 R 6 0 R 8 0 R] /DA (/Helv 0 Tf 0 g) >> >>",
+            "<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>",
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 400 400] /Annots [5 0 R 7 0 R 9 0 R 10 0 R] >>",
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 400 400] /Annots [11 0 R] >>",
+            "<< /Type /Annot /Subtype /Widget /FT /Tx /T (Tag) /Rect [40 200 240 230] /F 4 /DA (/Helvetica 10 Tf 0 g) /P 3 0 R >>",
+            "<< /T (Feste) /FT /Btn /Ff 65536 /Kids [7 0 R 11 0 R] >>",
+            "<< \(button) /Parent 6 0 R /T (1) /Rect [20 20 380 300] /F 4 /P 3 0 R >>",
+            "<< /T \(group) /Kids [9 0 R 10 0 R] >>",
+            "<< \(button) /Parent 8 0 R /T (Aus) /Rect [300 340 330 370] /F 4 /P 3 0 R /A \(off) >>",
+            "<< \(button) /Parent 8 0 R /T (Ein) /Rect [300 340 330 370] /F 36 /P 3 0 R /A \(on) >>",
+            "<< \(button) /Parent 6 0 R /T (2) /Rect [20 20 380 300] /F 4 /P 4 0 R >>"
+        ]
+        var file = "%PDF-1.7\n", offsets: [Int] = []
+        for (index, object) in objects.enumerated() {
+            offsets.append(file.utf8.count)
+            file += "\(index + 1) 0 obj\n\(object)\nendobj\n"
+        }
+        let table = file.utf8.count
+        file += "xref\n0 \(objects.count + 1)\n0000000000 65535 f \n"
+        for offset in offsets { file += String(format: "%010d 00000 n \n", offset) }
+        file += "trailer\n<< /Size \(objects.count + 1) /Root 1 0 R >>\nstartxref\n\(table)\n%%EOF\n"
+        let url = root.appendingPathComponent("Kalender.pdf")
+        try Data(file.utf8).write(to: url)
+        return url
+    }
 
     private func writeForm(options: [PDFDocumentWriteOption: Any] = [:]) throws -> URL {
         let document = PDFDocument()
@@ -157,8 +314,9 @@ final class PDFFormTests: XCTestCase {
         return url
     }
 
-    private func openForm() throws -> (URL, InteractivePDFView) {
-        let url = try writeForm()
+    private func openForm() throws -> (URL, InteractivePDFView) { try open(try writeForm()) }
+
+    private func open(_ url: URL) throws -> (URL, InteractivePDFView) {
         session.openFile(url, inNewTab: false, allowOutsideWorkspacePrompt: false)
         let session = try XCTUnwrap(session)
         let tabID = try XCTUnwrap(session.activeTab?.id)
@@ -181,16 +339,20 @@ final class PDFFormTests: XCTestCase {
         return (url, view)
     }
 
-    private func click(_ annotation: PDFAnnotation, in view: InteractivePDFView) throws {
+    private func click(_ annotation: PDFAnnotation, in view: InteractivePDFView, releasingAt end: CGPoint? = nil) throws {
         let page = try XCTUnwrap(annotation.page)
         let middle = CGPoint(x: annotation.bounds.midX, y: annotation.bounds.midY)
-        let point = view.convert(view.convert(middle, from: page), to: nil)
+        let start = view.convert(view.convert(middle, from: page), to: nil)
+        let release = end.map { view.convert(view.convert($0, from: page), to: nil) } ?? start
         func event(_ type: NSEvent.EventType) throws -> NSEvent {
-            try XCTUnwrap(NSEvent.mouseEvent(
+            let point = type == .leftMouseUp ? release : start
+            return try XCTUnwrap(NSEvent.mouseEvent(
                 with: type, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
                 windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1
             ))
         }
+        // Not every kind of field takes the release out of the queue, and a stale one would end this click early.
+        while NSApp.nextEvent(matching: .leftMouseUp, until: .distantPast, inMode: .default, dequeue: true) != nil {}
         NSApp.postEvent(try event(.leftMouseUp), atStart: false)
         view.mouseDown(with: try event(.leftMouseDown))
         view.mouseUp(with: try event(.leftMouseUp))
@@ -205,5 +367,30 @@ final class PDFFormTests: XCTestCase {
     private func waitUntil(_ condition: () -> Bool) async throws {
         for _ in 0..<100 where !condition() { try await Task.sleep(for: .milliseconds(10)) }
         XCTAssertTrue(condition())
+    }
+}
+
+/// Notes every pointer that is set, also those replaced at once.
+@MainActor
+private enum CursorLog {
+    /// Pointers are only ever set on the main thread.
+    nonisolated(unsafe) static var cursors: [NSCursor] = []
+    private static var isOn = false
+
+    static func start() { if !isOn { swap() } }
+    static func stop() { if isOn { swap() } }
+
+    private static func swap() {
+        guard let original = class_getInstanceMethod(NSCursor.self, #selector(NSCursor.set)),
+              let logging = class_getInstanceMethod(NSCursor.self, #selector(NSCursor.setAndLog)) else { return }
+        method_exchangeImplementations(original, logging)
+        isOn.toggle()
+    }
+}
+
+private extension NSCursor {
+    @objc func setAndLog() {
+        CursorLog.cursors.append(self)
+        setAndLog()
     }
 }

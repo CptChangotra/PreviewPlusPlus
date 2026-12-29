@@ -66,8 +66,10 @@ final class PDFThumbnailCache {
         let key = "\(identifier)#\(pageIdentity)#r\(page.rotation)#\(crop)#\(size.width)x\(size.height)#\(usesDarkPages)" as NSString
         if let cached = images.object(forKey: key) { return cached }
 
-        let image = usesDarkPages
-            ? darkThumbnail(for: page, crop: crop, size: size)
+        // PDFKit's own thumbnails also show the fields a form has hidden.
+        let hidesFields = page.annotations.contains { $0.type == "Widget" && !$0.shouldDisplay }
+        let image = usesDarkPages || hidesFields
+            ? drawnThumbnail(for: page, crop: crop, size: size, isDark: usesDarkPages)
             : page.thumbnail(of: size, for: .cropBox)
         // Gallery and Retina thumbnails vary dramatically in size. Charge pixels, not points.
         let cost = image.representations.reduce(0) { total, rep in
@@ -83,7 +85,7 @@ final class PDFThumbnailCache {
         return image
     }
 
-    private func darkThumbnail(for page: PDFPage, crop: CGRect, size: CGSize) -> NSImage {
+    private func drawnThumbnail(for page: PDFPage, crop: CGRect, size: CGSize, isDark: Bool) -> NSImage {
         let paper = crop.applying(page.transform(for: .cropBox))
         guard paper.width > 0, paper.height > 0, size.width > 0, size.height > 0 else {
             return page.thumbnail(of: size, for: .cropBox)
@@ -101,7 +103,7 @@ final class PDFThumbnailCache {
         }
         context.scaleBy(x: pixels.width / paper.width, y: pixels.height / paper.height)
         context.translateBy(x: -paper.minX, y: -paper.minY)
-        PDFPageRendering(isDark: true).draw(page, to: context)
+        PDFPageRendering(isDark: isDark).draw(page, to: context)
         guard let image = context.makeImage() else { return page.thumbnail(of: size, for: .cropBox) }
         return NSImage(cgImage: image, size: CGSize(width: paper.width * scale, height: paper.height * scale))
     }

@@ -6,6 +6,8 @@ public enum EPUBAnnotationKind: String, Codable, CaseIterable, Sendable {
     case underline
     case strikeOut
     case note
+    /// Marks the start of a paragraph to come back to. Nothing is drawn on the page.
+    case bookmark
 
     public var displayName: String {
         switch self {
@@ -13,6 +15,7 @@ public enum EPUBAnnotationKind: String, Codable, CaseIterable, Sendable {
         case .underline: "Underline"
         case .strikeOut: "Strikethrough"
         case .note: "Note"
+        case .bookmark: "Bookmark"
         }
     }
 
@@ -22,11 +25,12 @@ public enum EPUBAnnotationKind: String, Codable, CaseIterable, Sendable {
         case .underline: "underline"
         case .strikeOut: "strikethrough"
         case .note: "note.text"
+        case .bookmark: "bookmark.fill"
         }
     }
 
     public var usesFixedInkColor: Bool {
-        self == .underline || self == .strikeOut
+        self == .underline || self == .strikeOut || self == .bookmark
     }
 }
 

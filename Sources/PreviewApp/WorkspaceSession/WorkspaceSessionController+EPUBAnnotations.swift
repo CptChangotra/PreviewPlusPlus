@@ -81,6 +81,8 @@ extension WorkspaceSessionController {
         var list = epubAnnotationsByTab[tabID] ?? []
         list.append(annotation)
         epubAnnotationsByTab[tabID] = sortedEPUBAnnotations(list)
+        // Nothing on the page shows it, so this says that it worked.
+        if annotation.kind == .bookmark { showStatus("Added a bookmark") }
         storeEPUBAnnotation(annotation, for: tabID)
         registerEPUBInsertUndo(annotation, actionName: annotation.kind.displayName, tabID: tabID)
     }
@@ -103,6 +105,7 @@ extension WorkspaceSessionController {
         guard let idx = list.firstIndex(where: { $0.id == annotation.id }) else { return }
         let removed = list.remove(at: idx)
         epubAnnotationsByTab[resolvedTabID] = list
+        if removed.kind == .bookmark { showStatus("Removed the bookmark") }
         removeStoredEPUBAnnotation(removed)
         registerEPUBDeleteUndo(removed, actionName: "Delete \(removed.kind.displayName)", tabID: resolvedTabID)
     }

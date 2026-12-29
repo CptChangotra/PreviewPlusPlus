@@ -50,6 +50,19 @@ final class PDFBookmarkTests: XCTestCase {
         PDFDocumentEngine.bookmarks(in: document).map { document.index(for: $0.page) }
     }
 
+    func testThePanelListsBookmarksInPageOrder() throws {
+        let (_, tabID, document) = try open(contents: true)
+        XCTAssertEqual(session.activePDFBookmarks().count, 0)
+        for index in [3, 1] { session.toggleBookmark(on: try XCTUnwrap(document.page(at: index)), in: tabID) }
+        XCTAssertEqual(session.activePDFBookmarks().map(\.pageIndex), [1, 3])
+        XCTAssertEqual(session.activePDFBookmarks().map(\.title), ["Page 2", "Page 4"])
+        XCTAssertEqual(session.activePDFAnnotations().count, 0)
+        session.toggleBookmark(on: try XCTUnwrap(session.activePDFBookmarks().first).page, in: tabID)
+        XCTAssertEqual(session.activePDFBookmarks().map(\.pageIndex), [3])
+        session.undoManager(for: tabID).undo()
+        XCTAssertEqual(session.activePDFBookmarks().map(\.pageIndex), [1, 3])
+    }
+
     func testBookmarksAreSavedInTheFileBesideItsContents() throws {
         let (url, tabID, document) = try open(contents: true)
         for index in [3, 1] {

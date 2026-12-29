@@ -383,6 +383,7 @@ extension WorkspaceSessionController {
     }
 
     func didUnlockPDF(_ tabID: UUID) {
+        if let document = pdfDocuments[tabID] { PDFDocumentEngine.keepFormActions(in: document) }
         captureCleanPDFSnapshot(for: tabID)
         pdfRevisions[tabID, default: 0] += 1
     }
@@ -574,6 +575,7 @@ public struct PDFDocumentContentSnapshot: Equatable {
         let pppImageMeta: String?
         let fieldValue: String?
         let fieldState: Int?
+        let isFieldShown: Bool?
 
         init(_ ann: PDFAnnotation) {
             self.type = ann.type
@@ -593,6 +595,7 @@ public struct PDFDocumentContentSnapshot: Equatable {
             let field = ann.type == "Widget" ? ann.widgetFieldType : nil
             self.fieldValue = field == .text || field == .choice ? ann.widgetStringValue : nil
             self.fieldState = field == .button ? ann.buttonWidgetState.rawValue : nil
+            self.isFieldShown = field == nil ? nil : ann.shouldDisplay
         }
     }
 

@@ -282,7 +282,9 @@ enum EPUBPaginationScript {
             scrollRatio: 0,
             isRestoring: false,
             lastSelectionNonEmpty: false,
-            selectionTextTimer: 0
+            selectionTextTimer: 0,
+            bookmarks: [],
+            menuSpot: null
         };
 
         function applyScrollerStyle(css) {
@@ -538,11 +540,17 @@ enum EPUBPaginationScript {
 
         function renderAnnotations(annotations) {
             unwrapAllAnnotations();
+            state.bookmarks = [];
             if (!Array.isArray(annotations) || annotations.length === 0) return;
             // Compute corpus ranges before wrapping so stacked annotations never invalidate each other.
             const resolved = [];
             for (const ann of annotations) {
                 const r = resolveAnnotationRange(ann);
+                if (ann.kind === 'bookmark') {
+                    // Kept as a place in the text, which stays right when highlights split the nodes around it.
+                    state.bookmarks.push({ id: ann.id, start: (r && rangeToCorpusOffsets(r))?.startOffset ?? null });
+                    continue;
+                }
                 if (!r) continue;
                 const offsets = rangeToCorpusOffsets(r);
                 if (offsets) {
@@ -588,6 +596,31 @@ enum EPUBPaginationScript {
             r.setStart(node, Math.max(0, leading));
             r.setEnd(node, Math.min(node.length, leading + Math.min(trimmed.length, 48)));
             return r;
+        }
+
+        // The first words of the paragraph at a point, or `null` on a page without text, such as a cover.
+        function bookmarkSpotAt(x, y) {
+            const nodes = collectTextNodes(document.body);
+            const hasWords = ({ node }) => node.data.trim() && !node.parentElement?.closest('script, style');
+            const caret = document.caretRangeFromPoint(x, y);
+            let at = caret?.startContainer || document.body;
+            if (at.nodeType === Node.ELEMENT_NODE) at = at.childNodes[caret?.startOffset ?? 0] || at;
+            let block = at.nodeType === Node.ELEMENT_NODE ? at : at.parentElement;
+            while (block && block !== document.body && getComputedStyle(block).display.startsWith('inline')) block = block.parentElement;
+            // Text directly in the body has no paragraph around it.
+            const root = !block || block === document.body ? at : block;
+            let index = nodes.findIndex(entry => hasWords(entry)
+                && (root.contains(entry.node) || (root.compareDocumentPosition(entry.node) & Node.DOCUMENT_POSITION_FOLLOWING)));
+            if (index < 0) index = nodes.findLastIndex(hasWords);
+            if (index < 0) return null;
+            const lead = nodes[index].node.data.search(/\S/);
+            const startOffset = nodes[index].start + lead;
+            let words = nodes[index].node.data.slice(lead);
+            for (let i = index + 1; i < nodes.length && words.length <= 120 && root.contains(nodes[i].node); i++) {
+                words += nodes[i].node.data;
+            }
+            if (words.length > 120) words = words.slice(0, 120).replace(/\s+\S*$/, '');
+            return { startOffset, endOffset: startOffset + words.trimEnd().length };
         }
 
         function findVisibleFirstRange() {
@@ -691,8 +724,30 @@ enum EPUBPaginationScript {
             return true;
         };
 
+        // WebKit opens the menu after this, so the app already knows whether to offer "Add" or "Remove".
+        window.addEventListener('contextmenu', (event) => {
+            state.menuSpot = bookmarkSpotAt(event.clientX, event.clientY);
+            const start = state.menuSpot?.startOffset ?? null;
+            postBridge({ type: 'contextMenu', bookmark: state.bookmarks.find(entry => entry.start === start)?.id || '' });
+        }, true);
+
+        window.__ppAddBookmark = function() {
+            const spot = state.menuSpot;
+            const range = spot && rangeFromCorpusOffsets(spot.startOffset, spot.endOffset);
+            const top = 'epubcfi(/4!:0)';
+            const payload = canonicalRangePayloadForSelectionRange(range) || { startCFI: top, endCFI: top, quotedText: '' };
+            postBridge({ type: 'createAnnotation', kind: 'bookmark', color: 'yellow', ...payload });
+        };
+
         window.__ppScrollToAnnotation = function(annotationID) {
             const marks = [...document.querySelectorAll('mark.pp-epub-ann')].filter(el => el.dataset.ppAnnId === annotationID);
+            const bookmark = state.bookmarks.find(entry => entry.id === annotationID);
+            if (bookmark) {
+                const range = bookmark.start === null ? null : rangeFromCorpusOffsets(bookmark.start, bookmark.start + 1);
+                const top = range ? window.scrollY + range.getBoundingClientRect().top - 24 - (state.cfg?.topInset || 0) : 0;
+                window.scrollTo({ top: Math.max(0, top), behavior: 'smooth' });
+                return true;
+            }
             if (marks.length === 0) return false;
             marks[0].scrollIntoView({ behavior: 'smooth', block: 'center' });
             for (const m of marks) {

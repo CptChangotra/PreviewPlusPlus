@@ -35,7 +35,8 @@ extension DocumentCommands {
            let path = try url.resolvingSymlinksInPath().resourceValues(forKeys: [.canonicalPathKey]).canonicalPath {
             saved = try store.fetchEPUBAnnotations(forFilePath: path)
         }
-        return saved.map { annotation in
+        // A PDF's bookmarks are not among its annotations either.
+        return saved.filter { $0.kind != .bookmark }.map { annotation in
             let note = annotation.noteText?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             return BookAnnotation(
                 chapter: annotation.chapterIndex + 1,

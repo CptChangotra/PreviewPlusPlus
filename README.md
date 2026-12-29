@@ -111,14 +111,14 @@ Use the [Homebrew commands](#quick-install) above, or build from source:
 - **Pods**: Add a folder from outside a workspace, such as your book library, to search it and link to its files.
 - **Finder previews**: Press space on a Markdown file or an EPUB in Finder. Notes show formatted, with math and diagrams. Books show their cover, title, author and first chapter. Open Preview++ once after installing to turn this on.
 - **Terminal (`⌘J`)**: Your own shell below or beside the document, with `ppp` ready for coding agents.
-- **All your highlights in one list (`⌥3`)**: Search the highlights and notes from every PDF and EPUB in a workspace, and copy them with links back to the source.
+- **All your highlights in one list (`⌥3`)**: Search the highlights, notes and bookmarks from every PDF and EPUB in a workspace, and copy them with links back to the source.
 - **Picture in Picture (`⌃⌘P`)**: Float any document while you work elsewhere.
 - **Picks up where you left off**: `⌘⇧T` reopens closed tabs and windows, even after a restart.
 
 ### PDF
 - **Annotate**: Highlights, notes, text boxes, ink, shapes, images and signatures, all with undo.
-- **Fill in forms**: Type into fields and tick boxes. What you enter is saved in the PDF.
-- **Bookmarks (`⌃⌘⇧B`)**: Mark pages to come back to. They are saved in the PDF, so other readers show them too.
+- **Fill in forms**: Type into fields, tick boxes and use switches that show or hide parts of a page. It is all saved in the PDF.
+- **Bookmarks (`⌃⌘⇧B`)**: Right-click a page to mark it, and find it again in Highlights & Notes (`⌥3`). Bookmarks are saved in the PDF, so other readers show them too. In an EPUB, right-click a paragraph.
 - **Password-protected PDFs**: Unlock one to annotate it, if its author allows that. It keeps its password.
 - **Edit pages**: Merge, reorder, rotate or delete pages, or add blank, ruled and grid ones.
 - **True redaction**: Exports a copy with the marked content actually removed. The original stays untouched.
@@ -255,7 +255,7 @@ Edits autosave automatically across documents.
 | `⌘↑` / `⌘↓` | Previous / Next PDF Page *(or EPUB Chapter)* |
 | `←` / `→` | Previous / Next PDF Page |
 | `⌃G` | Go to Page |
-| `⌃⌘⇧B` | Add / Remove Bookmark on This Page |
+| `⌃⌘⇧B` | Add / Remove Bookmark on This PDF Page |
 | `↑` / `↓` | Scroll up / down in continuous layouts, previous / next page in paginated layouts |
 | `⌘⌥↑` / `⌘⌥↓` | Change View: single, continuous, two pages, two pages continuous |
 | `⌃⌘⇧D` | Toggle Dark PDF Pages (this tab only) |

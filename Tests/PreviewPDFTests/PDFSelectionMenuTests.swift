@@ -7,6 +7,48 @@ import XCTest
 
 @MainActor
 final class PDFSelectionMenuTests: XCTestCase {
+    func testBookmarkIsForTheClickedPage() throws {
+        let document = PDFDocument()
+        for index in 0..<2 {
+            let page = PDFPage()
+            page.setBounds(CGRect(x: 0, y: 0, width: 200, height: 200), for: .mediaBox)
+            document.insert(page, at: index)
+        }
+        var toggled: [PDFPage] = []
+        let coordinator = PDFCanvasView(
+            document: document, currentPageIndex: .constant(0), zoomScale: .constant(1), onToggleBookmark: { toggled.append($0) }
+        ).makeCoordinator()
+        let plain = PDFCanvasView(document: document, currentPageIndex: .constant(0), zoomScale: .constant(1)).makeCoordinator()
+        defer { withExtendedLifetime((coordinator, plain)) {} }
+        let view = InteractivePDFView(frame: CGRect(x: 0, y: 0, width: 300, height: 500))
+        view.displayMode = .singlePageContinuous
+        view.document = document
+        view.layoutDocumentView()
+        view.coordinator = coordinator
+        let second = try XCTUnwrap(document.page(at: 1))
+        func menu(on page: PDFPage) throws -> [NSMenuItem] {
+            let point = view.convert(view.convert(CGPoint(x: 100, y: 100), from: page), to: nil)
+            let click = try XCTUnwrap(NSEvent.mouseEvent(
+                with: .rightMouseDown, location: point, modifierFlags: [], timestamp: 1,
+                windowNumber: 0, context: nil, eventNumber: 1, clickCount: 1, pressure: 1
+            ))
+            return view.menu(for: click)?.items ?? []
+        }
+        let item = try XCTUnwrap(menu(on: second).first { $0.title == "Add Bookmark" })
+        XCTAssertTrue(view.validateMenuItem(item))
+        _ = view.perform(try XCTUnwrap(item.action), with: item)
+        XCTAssertEqual(toggled, [second])
+
+        PDFDocumentEngine.setBookmark(true, on: second, in: document)
+        XCTAssertTrue(try menu(on: second).contains { $0.title == "Remove Bookmark" })
+        XCTAssertTrue(try menu(on: XCTUnwrap(document.page(at: 0))).contains { $0.title == "Add Bookmark" })
+
+        view.coordinator = plain
+        let items = try menu(on: second)
+        XCTAssertFalse(items.contains { $0.title.hasSuffix("Bookmark") })
+        XCTAssertNotEqual(items.last?.isSeparatorItem, true)
+    }
+
     func testAppActionsFollowCopyWithSourceAndReceiveTheSelection() throws {
         let data = NSMutableData()
         var box = CGRect(x: 0, y: 0, width: 300, height: 200)

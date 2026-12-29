@@ -479,20 +479,120 @@ final class EPUBLinkChapterTests: XCTestCase {
             page.willOpenMenu(menu, with: event)
             return menu.items
         }
-        XCTAssertEqual(menu().map(\.title), ["Copy"], "nothing is selected")
+        XCTAssertEqual(menu().map(\.title), ["Copy", "", "Add Bookmark"], "nothing is selected")
         try await run("getSelection().selectAllChildren(document.getElementById('a')); 0")
         try await wait("the selection is known") { page.hasSelection }
         let items = menu()
-        XCTAssertEqual(items.map(\.title), ["Copy with Source", "Copy"])
+        XCTAssertEqual(items.map(\.title), ["Copy with Source", "Copy", "", "Add Bookmark"])
         let pasteboard = NSPasteboard(name: .init("link-\(book.id)"))
         defer { pasteboard.releaseGlobally() }
         _ = page.perform(try XCTUnwrap(items[0].action), with: items[0])
         try await wait("it is copied") { pasteboard.string(forType: .string)?.hasPrefix("> Words of one\n\n") == true }
         try await follow("to-three", to: "three")
-        XCTAssertEqual(menu().map(\.title), ["Copy"], "the selection went with its page")
+        XCTAssertEqual(menu().map(\.title), ["Copy", "", "Add Bookmark"], "the selection went with its page")
         page.hasSelection = true
         page.onCopyWithSource = nil
-        XCTAssertEqual(menu().map(\.title), ["Copy"], "a picture has no command")
+        XCTAssertEqual(menu().map(\.title), ["Copy", "", "Add Bookmark"], "a picture has no command")
+    }
+
+    // MARK: - Bookmarks
+
+    private var bookmarks: [EPUBAnnotation] { session.activeEPUBAnnotations().filter { $0.kind == .bookmark } }
+
+    /// Right-clicks an element where it can be seen, and returns the reader's own command, if the menu has one.
+    private func bookmarkItem(on id: String) async throws -> NSMenuItem? {
+        try await run("""
+        (() => {
+            const box = document.getElementById('\(id)').getBoundingClientRect();
+            document.getElementById('\(id)').dispatchEvent(new MouseEvent('contextmenu', {
+                bubbles: true, clientX: box.left + Math.min(20, box.width / 2), clientY: Math.min(box.top + box.height / 2, innerHeight - 20)
+            }));
+        })(); 0
+        """)
+        try await Task.sleep(for: .milliseconds(100))
+        let event = try XCTUnwrap(NSEvent.mouseEvent(
+            with: .rightMouseDown, location: .zero, modifierFlags: [], timestamp: 1, windowNumber: 0,
+            context: nil, eventNumber: 1, clickCount: 1, pressure: 1
+        ))
+        let menu = NSMenu()
+        try XCTUnwrap(webView as? EPUBPageView).willOpenMenu(menu, with: event)
+        return menu.items.first { $0.title.hasSuffix("Bookmark") }
+    }
+
+    private func choose(_ item: NSMenuItem?) async throws {
+        let item = try XCTUnwrap(item)
+        _ = (item.target as? NSObject)?.perform(try XCTUnwrap(item.action), with: item)
+        try await Task.sleep(for: .milliseconds(200))
+    }
+
+    func testARightClickBookmarksTheParagraph() async throws {
+        try await run("document.getElementById('spot').scrollIntoView({ block: 'center' }); 0")
+        try await Task.sleep(for: .milliseconds(200))
+        let before = try await run("scrollY") as? Double
+        let add = try await bookmarkItem(on: "spot")
+        XCTAssertEqual(add?.title, "Add Bookmark")
+        try await choose(add)
+
+        let made = try XCTUnwrap(bookmarks.first)
+        XCTAssertEqual(made.quotedText, "Spot")
+        XCTAssertEqual(made.chapterIndex, 0)
+        XCTAssertEqual(try coordinator.store.fetchEPUBAnnotations(forFilePath: book.fileURL.path).map(\.kind), [.bookmark])
+        let marks = try await run("document.querySelectorAll('mark').length") as? Int
+        XCTAssertEqual(marks, 0, "it is not drawn as a highlight")
+        let after = try await run("scrollY") as? Double
+        XCTAssertEqual(after, before)
+
+        // From another chapter, and with a highlight splitting the text before it.
+        try await run("scrollTo(0, 0); 0")
+        try await highlight()
+        session.setEPUBChapter(2, for: book.id)
+        try await waitForPage("three")
+        session.jumpToEPUBAnnotation(made)
+        try await waitForPage("one")
+        try await wait("the bookmark is reached") {
+            let top = try await spotTop()
+            return top >= 40 && top < 120
+        }
+
+        let remove = try await bookmarkItem(on: "spot")
+        XCTAssertEqual(remove?.title, "Remove Bookmark")
+        try await choose(remove)
+        XCTAssertEqual(bookmarks, [])
+        XCTAssertEqual(session.activeEPUBAnnotations().count, 1, "the highlight stays")
+        session.undoManager(for: book.id).undo()
+        XCTAssertEqual(bookmarks, [made])
+        let other = try await bookmarkItem(on: "to-top")
+        XCTAssertEqual(other?.title, "Add Bookmark", "only the bookmarked paragraph offers to remove it")
+    }
+
+    func testABookmarkQuotesTheStartOfTheWholeParagraph() async throws {
+        session.setEPUBChapter(1, for: book.id)
+        try await waitForPage("two")
+        for id in ["next", "tall"] {
+            try await run("document.getElementById('\(id)').scrollIntoView(); 0")
+            try await choose(bookmarkItem(on: id))
+        }
+        let quotes = bookmarks.map(\.quotedText)
+        XCTAssertEqual(quotes.first, "Starts (again) & costs 100% more, \"sure\"?")
+        let sentence = "Long running text without a break. "
+        XCTAssertEqual(quotes.last, String(repeating: sentence, count: 3) + "Long running", "cut between words")
+    }
+
+    func testAPageWithoutTextCanBeBookmarked() async throws {
+        try await run("document.body.innerHTML = '<div id=\"cover\" style=\"height: 200px\"></div>'; 0")
+        try await choose(bookmarkItem(on: "cover"))
+        XCTAssertEqual(bookmarks.map(\.displayExcerpt), ["Bookmark"])
+        let item = try await bookmarkItem(on: "cover")
+        XCTAssertEqual(item?.title, "Remove Bookmark")
+    }
+
+    func testAPageOutsideTheChaptersHasNoBookmarkCommand() async throws {
+        try await follow("to-notes", to: "notes")
+        let outside = try await bookmarkItem(on: "a")
+        XCTAssertNil(outside)
+        try await follow("to-one", to: "one")
+        let inside = try await bookmarkItem(on: "a")
+        XCTAssertNotNil(inside)
     }
 
     func testAPageOutsideTheChaptersSavesNothing() async throws {
@@ -584,7 +684,8 @@ private struct Reader: View {
                 onOutsideChapters: { session.setEPUBOutsideChapters($0, for: tabID) },
                 selectionReader: session.epubSelectionReader(for: tabID),
                 onCopyWithSource: { Task { await session.copyEPUBSelection(in: session.tabs[0], pasteboard: .init(name: .init("link-\(tabID)"))) } },
-                onCreateAnnotation: { session.addEPUBAnnotation($0, for: tabID) }
+                onCreateAnnotation: { session.addEPUBAnnotation($0, for: tabID) },
+                onDeleteAnnotation: { session.deleteEPUBAnnotation($0, for: tabID) }
             )
             .environment(\.documentTopInset, 40)
         }

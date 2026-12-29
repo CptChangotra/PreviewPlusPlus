@@ -33,12 +33,14 @@ struct WorkspaceHighlightsView: View {
     let session: WorkspaceSessionController
     @Bindable var model: WorkspaceHighlightsModel
 
+    @AppStorage("sidebarShowBookmarks") private var showBookmarks = true
     @AppStorage("sidebarShowHighlights") private var showHighlights = true
     @AppStorage("sidebarShowNotes") private var showNotes = true
     @AppStorage("sidebarShowTextBoxes") private var showTextBoxes = true
 
     private var filter: WorkspaceHighlightsModel.Filter {
         var categories: Set<WorkspaceHighlight.Category> = []
+        if showBookmarks { categories.insert(.bookmark) }
         if showHighlights { categories.insert(.markup) }
         if showNotes { categories.insert(.note) }
         if showTextBoxes { categories.insert(.textBox) }
@@ -110,7 +112,7 @@ struct WorkspaceHighlightsView: View {
                     .labelStyle(.iconOnly)
             }
             .buttonStyle(.borderless)
-            .disabled(!model.visible.contains(where: \.canCopy))
+            .disabled(!model.visible.contains { $0.canCopy && $0.highlights.contains { !model.selection.isEmpty || $0.category != .bookmark } })
             .help(model.selection.isEmpty
                 ? "Copy visible highlights and notes with sources. ⌘-click entries to copy only those."
                 : "Copy selected highlights and notes with sources")
@@ -155,7 +157,7 @@ struct WorkspaceHighlightsView: View {
             ContentUnavailableView(
                 "No Highlights or Notes",
                 systemImage: "brain",
-                description: Text("Highlights, notes, and text boxes from the PDFs and EPUBs here will appear in this list.")
+                description: Text("Bookmarks, highlights, notes, and text boxes from the PDFs and EPUBs here will appear in this list.")
             )
         } else if model.query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             ContentUnavailableView(

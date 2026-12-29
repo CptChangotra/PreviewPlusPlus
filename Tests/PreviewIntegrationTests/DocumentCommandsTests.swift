@@ -108,6 +108,7 @@ final class DocumentCommandsTests: XCTestCase {
             let store = try WorkspaceStore(databaseURL: library)
             try store.saveEPUBAnnotation(annotation(book, chapter: 2, text: " Quoted words ", kind: .note, note: " My thought "))
             try store.saveEPUBAnnotation(annotation(book, chapter: 0, text: "Opening", kind: .highlight))
+            try store.saveEPUBAnnotation(annotation(book, chapter: 1, text: "Left out", kind: .bookmark))
             try store.saveEPUBAnnotation(annotation(file("Other.epub"), chapter: 0, text: "Elsewhere", kind: .highlight))
         }
         let expected = [

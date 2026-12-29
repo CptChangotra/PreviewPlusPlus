@@ -4,6 +4,23 @@ import PreviewCore
 import PreviewPDF
 import UniformTypeIdentifiers
 
+struct PDFPageBookmark: Identifiable {
+    let page: PDFPage
+    let pageIndex: Int
+    let title: String
+
+    var id: ObjectIdentifier { ObjectIdentifier(page) }
+
+    static func all(in document: PDFDocument) -> [PDFPageBookmark] {
+        var seen = Set<ObjectIdentifier>()
+        return PDFDocumentEngine.bookmarks(in: document).compactMap { page, entry in
+            guard seen.insert(ObjectIdentifier(page)).inserted else { return nil }
+            let index = document.index(for: page)
+            return PDFPageBookmark(page: page, pageIndex: index, title: entry.label ?? "Page \(index + 1)")
+        }
+    }
+}
+
 extension WorkspaceSessionController {
     // MARK: - Gallery Selection (Page Identity)
 
@@ -98,6 +115,14 @@ extension WorkspaceSessionController {
         _ = pdfAnnotationRevisions[tabID]
         guard let doc = pdfDocuments[tabID], let page = doc.page(at: index) else { return false }
         return PDFDocumentEngine.bookmarks(in: doc).contains { $0.page === page }
+    }
+
+    /// One for each bookmarked page of the active PDF, in page order.
+    func activePDFBookmarks() -> [PDFPageBookmark] {
+        guard let (tab, doc) = activePDFDocument() else { return [] }
+        _ = pdfAnnotationRevisions[tab.id]
+        _ = pdfRevisions[tab.id]
+        return PDFPageBookmark.all(in: doc)
     }
 
     func toggleBookmarkOnCurrentPDFPage() {

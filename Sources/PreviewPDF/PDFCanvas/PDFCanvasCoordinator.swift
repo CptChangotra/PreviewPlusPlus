@@ -458,6 +458,7 @@ extension PDFCanvasView {
         @objc func handleAnnotationHit(_ notification: Notification) {
             guard let annotation = notification.userInfo?["PDFAnnotationHit"] as? PDFAnnotation,
                   annotation.type == "Widget", annotation.widgetFieldType != .text else { return }
+            observedPDFView?.performFormSwitch(annotation)
             // A Reset button changes its fields only after this.
             Task { [weak self] in self?.parent.onFormChanged?() }
         }

@@ -31,7 +31,7 @@ final class PDFTextBoxResizeGrip: NSView {
     var onMouseUp: ((NSEvent) -> Void)?
     private var trackingArea: NSTrackingArea?
 
-    private var cursor: NSCursor {
+    var cursor: NSCursor {
         handle == .bottomRight ? .crosshair : .resizeLeftRight
     }
 

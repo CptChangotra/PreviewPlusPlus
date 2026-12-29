@@ -13,6 +13,7 @@ public final class PDFDocumentEngine: @unchecked Sendable {
         guard let document = PDFDocument(url: url), document.isLocked || document.pageCount > 0 else {
             throw PDFEngineError.unreadableDocument(url)
         }
+        PDFFormActions.keep(in: document)
         return document
     }
 
@@ -21,6 +22,7 @@ public final class PDFDocumentEngine: @unchecked Sendable {
         if document.isLocked {
             if let password = passwordProvider?(url), document.unlock(withPassword: password), !document.isLocked {
                 guard document.pageCount > 0 else { throw PDFEngineError.unreadableDocument(url) }
+                PDFFormActions.keep(in: document)
                 return document
             }
             throw PDFEngineError.lockedDocument(url)
@@ -41,6 +43,7 @@ public final class PDFDocumentEngine: @unchecked Sendable {
         guard document.write(to: tempURL, withOptions: options) else {
             throw PDFEngineError.failedToWriteDocument(url)
         }
+        try PDFFormActions.restoreNames(in: tempURL, of: document)
         // PDFKit writes a protected PDF back with its passwords and permissions. Never replace one with an open copy.
         if document.isEncrypted, PDFDocument(url: tempURL)?.isEncrypted != true {
             throw PDFEngineError.encryptedWriteUnsupported

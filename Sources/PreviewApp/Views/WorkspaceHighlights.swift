@@ -7,7 +7,7 @@ import SwiftUI
 /// One highlight or note in a workspace file. It holds only values, so it can leave the thread that read the file.
 struct WorkspaceHighlight: Identifiable, Sendable {
     /// Matches the switches in Settings, "Left Pane Contents".
-    enum Category: Sendable { case markup, note, textBox }
+    enum Category: Sendable { case bookmark, markup, note, textBox }
 
     let id: String
     let category: Category
@@ -89,7 +89,7 @@ enum WorkspaceHighlightScanner {
         }
         guard !isOffloaded(source.url) else { throw NotDownloaded() }
         guard let document = PDFDocument(url: source.url), !document.isLocked else { return nil }
-        var highlights: [WorkspaceHighlight] = []
+        var highlights = bookmarks(of: document, path: source.path)
         for page in 0..<document.pageCount {
             try Task.checkCancellation()
             autoreleasepool {
@@ -102,6 +102,16 @@ enum WorkspaceHighlightScanner {
             cache.setObject(CachedFile(version: version, file: file), forKey: key)
         }
         return file
+    }
+
+    static func bookmarks(of document: PDFDocument, path: String) -> [WorkspaceHighlight] {
+        PDFPageBookmark.all(in: document).map {
+            WorkspaceHighlight(
+                id: "\(path)#\($0.pageIndex):Bookmark", category: .bookmark, location: .page($0.pageIndex),
+                label: EPUBAnnotationKind.bookmark.displayName, symbolName: EPUBAnnotationKind.bookmark.symbolName,
+                excerpt: $0.title, color: Color.primary.opacity(0.6)
+            )
+        }
     }
 
     /// Links, ink, images, and shapes stay out: they have no text to search or quote.
@@ -171,9 +181,16 @@ enum WorkspaceHighlightScanner {
     }
 
     static func book(_ source: WorkspaceHighlightSource, annotations: [EPUBAnnotation]) -> WorkspaceHighlightFile {
-        WorkspaceHighlightFile(source: source, canCopy: true, highlights: annotations.map {
-            WorkspaceHighlight(
-                id: $0.id.uuidString, category: $0.kind == .note ? .note : .markup, location: .chapter($0.chapterIndex),
+        // Bookmarks first, as in a PDF.
+        let sorted = annotations.filter { $0.kind == .bookmark } + annotations.filter { $0.kind != .bookmark }
+        return WorkspaceHighlightFile(source: source, canCopy: true, highlights: sorted.map {
+            let category: WorkspaceHighlight.Category = switch $0.kind {
+            case .bookmark: .bookmark
+            case .note: .note
+            case .highlight, .underline, .strikeOut: .markup
+            }
+            return WorkspaceHighlight(
+                id: $0.id.uuidString, category: category, location: .chapter($0.chapterIndex),
                 epubAnnotationID: $0.id, label: $0.kind.displayName, symbolName: $0.kind.symbolName, excerpt: $0.displayExcerpt,
                 color: $0.kind.usesFixedInkColor ? Color.primary.opacity(0.6) : Color(nsColor: $0.color.solidNSColor)
             )

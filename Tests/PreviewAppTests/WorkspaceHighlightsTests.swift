@@ -530,6 +530,36 @@ final class WorkspaceHighlightsTests: XCTestCase {
         XCTAssertEqual(copied, two)
     }
 
+    func testBookmarksAreListedFirstAndOnlyCopiedWhenChosen() async throws {
+        let pdf = try makePDF("Herons.pdf", notes: [0: [note("One")]])
+        let document = try XCTUnwrap(PDFDocument(url: pdf))
+        PDFDocumentEngine.setBookmark(true, on: try XCTUnwrap(document.page(at: 2)), in: document)
+        XCTAssertTrue(document.write(to: pdf))
+        let book = try makeBook("Atlas.epub", quotes: [(0, "Three")])
+        try store.saveEPUBAnnotation(EPUBAnnotation(
+            filePath: book.path, chapterIndex: 1, startCFI: "a", endCFI: "b", quotedText: "Marked", kind: .bookmark
+        ))
+        let all: Set<WorkspaceHighlight.Category> = [.bookmark, .markup, .note]
+        await refresh(showing: all)
+        XCTAssertEqual(excerpts, ["Marked", "Three", "Page 3", "One"])
+        await session.copyWorkspaceHighlights(to: pasteboard)
+        XCTAssertEqual(copied?.contains("Marked"), false)
+        XCTAssertEqual(copied?.contains("Page 3"), false)
+        XCTAssertEqual(copied?.contains("> One"), true)
+        await session.copyWorkspaceHighlights([try entry("Marked").0.id], to: pasteboard)
+        XCTAssertEqual(copied, "> Marked\n\n[Atlas.epub · ch. 2](/Atlas.epub#chapter=2)")
+
+        // The same list once the PDF is open.
+        session.openFile(pdf, inNewTab: true)
+        await refresh(showing: all)
+        XCTAssertEqual(excerpts, ["Marked", "Three", "Page 3", "One"])
+        let (bookmark, file) = try entry("Page 3")
+        session.openWorkspaceHighlight(bookmark, in: file)
+        XCTAssertEqual(session.activeTab?.pdfPageIndex, 2)
+        await filter("", showing: [.markup, .note])
+        XCTAssertEqual(excerpts, ["Three", "One"])
+    }
+
     func testCopiesNameTheChapterAndLinkIntoAPod() async throws {
         let atlas = try makeTitledBook("Atlas.epub", quotes: [(0, "Zero"), (1, "One")])
         await refresh()

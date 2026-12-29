@@ -260,6 +260,9 @@ public struct EPUBReaderView: View {
                                 editingAnnotationID = match.id
                                 editingNoteDraft = match.noteText ?? ""
                             }
+                        },
+                        onRemoveBookmark: onDeleteAnnotation.map { delete in
+                            { id in annotations.first { $0.id == id }.map(delete) }
                         }
                     )
 
@@ -489,17 +492,29 @@ final class EPUBPageView: WKWebView {
     var hasSelection = false
     var onCopyWithSource: (() -> Void)?
     var onScrollerStyleChange: (() -> Void)?
+    /// Unset where the place has no chapter to keep a bookmark under.
+    var onToggleBookmark: (() -> Void)?
+    /// The bookmark on the paragraph that was right-clicked.
+    var clickedBookmarkID: UUID?
 
     /// Plugging in or removing a mouse changes how every scroll bar on the Mac behaves.
     @objc func scrollerStyleDidChange() { onScrollerStyleChange?() }
 
     override func willOpenMenu(_ menu: NSMenu, with event: NSEvent) {
         super.willOpenMenu(menu, with: event)
-        guard hasSelection, onCopyWithSource != nil else { return }
-        let item = NSMenuItem(title: "Copy with Source", action: #selector(copyWithSource), keyEquivalent: "")
-        item.target = self
-        menu.insertItem(item, at: 0)
+        if hasSelection, onCopyWithSource != nil {
+            let item = NSMenuItem(title: "Copy with Source", action: #selector(copyWithSource), keyEquivalent: "")
+            item.target = self
+            menu.insertItem(item, at: 0)
+        }
+        if onToggleBookmark != nil {
+            if !menu.items.isEmpty { menu.addItem(.separator()) }
+            let title = clickedBookmarkID == nil ? "Add Bookmark" : "Remove Bookmark"
+            menu.addItem(withTitle: title, action: #selector(toggleBookmark), keyEquivalent: "").target = self
+        }
     }
+
+    @objc private func toggleBookmark() { onToggleBookmark?() }
 
     @objc private func copyWithSource() { onCopyWithSource?() }
 }
@@ -538,6 +553,7 @@ struct EPUBWebView: NSViewRepresentable {
     var onSelectedTextChanged: ((String) -> Void)? = nil
     var onCreateAnnotation: ((EPUBAnnotationKind, EPUBAnnotationColor, String, String, String) -> Void)? = nil
     var onClickAnnotation: ((UUID) -> Void)? = nil
+    var onRemoveBookmark: ((UUID) -> Void)? = nil
 
     func makeCoordinator() -> Coordinator {
         let coordinator = Coordinator()
@@ -581,6 +597,8 @@ struct EPUBWebView: NSViewRepresentable {
         coordinator.onSelectedTextChanged = onSelectedTextChanged
         coordinator.onCreateAnnotation = onCreateAnnotation
         coordinator.onClickAnnotation = onClickAnnotation
+        coordinator.onRemoveBookmark = onRemoveBookmark
+        coordinator.updateBookmarkCommand(in: webView)
         let becameFocused = isFocused && !coordinator.isFocused
         coordinator.isFocused = isFocused
         let revealChanged = coordinator.revealRequest != revealRequest
@@ -727,6 +745,7 @@ struct EPUBWebView: NSViewRepresentable {
         var onSelectedTextChanged: ((String) -> Void)?
         var onCreateAnnotation: ((EPUBAnnotationKind, EPUBAnnotationColor, String, String, String) -> Void)?
         var onClickAnnotation: ((UUID) -> Void)?
+        var onRemoveBookmark: ((UUID) -> Void)?
 
         /// A book is a web page written by a stranger: it gets no scripts, no network and no lasting storage.
         /// The reader's own scripts still run, in a content world the book cannot reach.
@@ -814,6 +833,8 @@ struct EPUBWebView: NSViewRepresentable {
                       let quotedText = body["quotedText"] as? String,
                       !startCFI.isEmpty, !endCFI.isEmpty else { return }
                 onCreateAnnotation?(kind, color, startCFI, endCFI, quotedText)
+            case "contextMenu":
+                (message.webView as? EPUBPageView)?.clickedBookmarkID = (body["bookmark"] as? String).flatMap(UUID.init)
             case "clickAnnotation":
                 if let idString = body["id"] as? String, let uuid = UUID(uuidString: idString) {
                     onClickAnnotation?(uuid)
@@ -851,6 +872,8 @@ struct EPUBWebView: NSViewRepresentable {
         /// The old page is gone, along with its selection and anything it reported late.
         func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
             (webView as? EPUBPageView)?.hasSelection = false
+            (webView as? EPUBPageView)?.clickedBookmarkID = nil
+            defer { updateBookmarkCommand(in: webView) }
             onSelectionChanged?(false)
             // `loadTask` or an unfinished `chapterNavigation` means the reader has since asked for another chapter.
             isLinkedPage = navigation !== chapterNavigation && chapterForPage != nil
@@ -918,6 +941,18 @@ struct EPUBWebView: NSViewRepresentable {
                 in: nil,
                 in: Self.readerWorld
             ) { _ in }
+        }
+
+        func updateBookmarkCommand(in webView: WKWebView) {
+            guard let page = webView as? EPUBPageView else { return }
+            page.onToggleBookmark = onRemoveBookmark == nil || isOutsideChapters ? nil : { [weak self, weak page] in
+                guard let self, let page else { return }
+                if let id = page.clickedBookmarkID {
+                    onRemoveBookmark?(id)
+                } else {
+                    page.callAsyncJavaScript("window.__ppAddBookmark?.();", arguments: [:], in: nil, in: Self.readerWorld) { _ in }
+                }
+            }
         }
 
         func scrollToAnnotation(id: UUID, in webView: WKWebView) {

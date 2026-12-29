@@ -110,6 +110,9 @@ public final class InteractivePDFView: PDFView, NSMenuItemValidation {
     var livePreviewImageLayer: CALayer?
     private var cursorTrackingArea: NSTrackingArea?
     var activeAnnotationDrag: AnnotationDragSession?
+    private var setAsideFormPictures: [PDFAnnotation] = []
+    /// Set while PDFKit handles a mouse move.
+    private var pointer: (location: CGPoint, own: NSCursor?)?
     var dragSelectionLayer: CAShapeLayer?
     var annotationSnapGuides: CAShapeLayer?
     var activeTextBoxResize: TextBoxResize?
@@ -324,14 +327,33 @@ public final class InteractivePDFView: PDFView, NSMenuItemValidation {
             }
         }
         appendImageContextMenuItems(to: menu, at: event.locationInWindow)
+        if !menu.items.isEmpty, coordinator?.parent.onFitPage != nil || coordinator?.parent.onToggleBookmark != nil {
+            menu.addItem(.separator())
+        }
+        appendBookmarkItem(to: menu, at: event.locationInWindow)
         if coordinator?.parent.onFitPage != nil {
-            if !menu.items.isEmpty { menu.addItem(.separator()) }
             let width = menu.addItem(withTitle: "Fit Page to Width", action: #selector(fitContextMenuWidth), keyEquivalent: "")
             width.target = self
             let height = menu.addItem(withTitle: "Fit Page to Height", action: #selector(fitContextMenuHeight), keyEquivalent: "")
             height.target = self
         }
         return menu
+    }
+
+    /// For the page under the pointer, which need not be the one the page number shows.
+    private func appendBookmarkItem(to menu: NSMenu, at location: CGPoint) {
+        guard coordinator?.parent.onToggleBookmark != nil, let document, document.canBeAnnotated,
+              let page = page(for: convert(location, from: nil), nearest: true) else { return }
+        let isBookmarked = PDFDocumentEngine.bookmarks(in: document).contains { $0.page === page }
+        let item = menu.addItem(
+            withTitle: isBookmarked ? "Remove Bookmark" : "Add Bookmark", action: #selector(toggleContextMenuBookmark), keyEquivalent: ""
+        )
+        item.target = self
+        item.representedObject = page
+    }
+
+    @objc private func toggleContextMenuBookmark(_ sender: NSMenuItem) {
+        if let page = sender.representedObject as? PDFPage { coordinator?.parent.onToggleBookmark?(page) }
     }
 
     public func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
@@ -400,33 +422,59 @@ public final class InteractivePDFView: PDFView, NSMenuItemValidation {
             return
         }
         hideEraserVisuals()
-        super.mouseMoved(with: event)
-        if interactionMode == .redact {
-            NSCursor.crosshair.set()
+        if let own = formCursor(at: viewPoint) {
+            // PDFKit shows an arrow over the fields of a form, and sets it past `setCursorFor`.
+            own.set()
             return
         }
+        let own = ownCursor(at: viewPoint)
+        pointer = (viewPoint, own)
+        super.mouseMoved(with: event)
+        pointer = nil
+        own?.set()
+    }
+
+    /// PDFKit chooses a pointer on every move. Overriding its choice afterwards would make the two flicker, so
+    /// everything that wants another one has its say here first.
+    public override func setCursorFor(_ area: PDFAreaOfInterest) {
+        let viewPoint = pointer?.location ?? window.map { convert($0.mouseLocationOutsideOfEventStream, from: nil) }
+        let own = pointer.map(\.own) ?? viewPoint.flatMap(ownCursor)
+        if let own { return own.set() }
+        super.setCursorFor(area)
+    }
+
+    private func formCursor(at viewPoint: CGPoint) -> NSCursor? {
+        guard interactionMode == .browse, let page = page(for: viewPoint, nearest: false) else { return nil }
+        // A field being typed in has an editor of its own over it, which sets this one too.
+        if hitTest(superview?.convert(viewPoint, from: self) ?? viewPoint) is NSTextView { return .iBeam }
+        let point = convert(viewPoint, to: page)
+        guard let top = page.annotation(at: point), top.type == "Widget" else { return nil }
+        let field = PDFFormActions.target(at: point, on: page)?.field ?? top
+        if PDFFormActions.isPicture(field) { return .arrow }
+        guard field.widgetFieldType == .button || PDFFormActions.canBeFilledIn(field) else { return .arrow }
+        return field.widgetFieldType == .text ? .iBeam : .pointingHand
+    }
+
+    /// The pointer for what PDFKit doesn't know about. Nil leaves it to PDFKit.
+    private func ownCursor(at viewPoint: CGPoint) -> NSCursor? {
+        if interactionMode == .redact { return .crosshair }
         if activeImageInteraction == nil,
            let current = currentImageObjectDraft,
            let handle = hitImageHandle(atViewPoint: viewPoint, draft: current.draft, on: current.page, isCropping: current.isCropping) {
-            (handle == .rotate ? NSCursor.crosshair : NSCursor.openHand).set()
-            return
+            return handle == .rotate ? .crosshair : .openHand
         }
-        if activeImageInteraction == nil, hitImageAnnotation(atViewPoint: viewPoint) != nil {
-            NSCursor.openHand.set()
-            return
-        }
+        if activeImageInteraction == nil, hitImageAnnotation(atViewPoint: viewPoint) != nil { return .openHand }
+        let hit = hitTest(superview?.convert(viewPoint, from: self) ?? viewPoint)
         if activeAnnotationDrag == nil,
-           interactionMode == .browse || interactionMode == .freeText || interactionMode == .stickyNote,
-           let grip = hitTest(viewPoint) as? PDFTextBoxResizeGrip {
-            grip.setResizeCursor()
-            return
+           interactionMode == .browse || interactionMode == .freeText || interactionMode == .stickyNote {
+            if let grip = hit as? PDFTextBoxResizeGrip { return grip.cursor }
+            if hit is NSTextView { return .iBeam }
+            if let page = page(for: viewPoint, nearest: false),
+               PDFDocumentEngine.movableAnnotation(at: convert(viewPoint, to: page), on: page) != nil {
+                return .openHand
+            }
         }
-        if activeAnnotationDrag == nil,
-           interactionMode == .browse || interactionMode == .freeText || interactionMode == .stickyNote,
-           let page = page(for: viewPoint, nearest: false),
-           PDFDocumentEngine.movableAnnotation(at: convert(viewPoint, to: page), on: page) != nil {
-            NSCursor.openHand.set()
-        }
+        return nil
     }
 
     public override func mouseEntered(with event: NSEvent) {
@@ -491,9 +539,37 @@ public final class InteractivePDFView: PDFView, NSMenuItemValidation {
     /// read adds the damaged action described at `linkAction`, so take it out again before a save can write it.
     private func pressPage(with event: NSEvent) {
         let page = page(for: convert(event.locationInWindow, from: nil), nearest: true)
+        if let pictures = formTarget(at: convert(event.locationInWindow, from: nil))?.pictures, !pictures.isEmpty {
+            // PDFKit gives a click to the topmost field only. It looks for that one at once and then follows the mouse
+            // until it is released, so the pictures are back before anything is drawn.
+            pictures.forEach { $0.shouldDisplay = false }
+            setAsideFormPictures = pictures
+            RunLoop.main.perform(inModes: [.common, .eventTracking]) { [weak self] in
+                MainActor.assumeIsolated { self?.putBackFormPictures() }
+            }
+        }
         let links = page?.annotations.filter { $0.type == "Link" && $0.value(forAnnotationKey: .action) == nil } ?? []
         super.mouseDown(with: event)
         links.forEach { $0.removeValue(forAnnotationKey: .action) }
+    }
+
+    private func putBackFormPictures() {
+        setAsideFormPictures.forEach { $0.shouldDisplay = true }
+        setAsideFormPictures = []
+    }
+
+    private func formTarget(at viewPoint: CGPoint) -> (field: PDFAnnotation, pictures: [PDFAnnotation])? {
+        guard interactionMode == .browse, let page = page(for: viewPoint, nearest: false) else { return nil }
+        return PDFFormActions.target(at: convert(viewPoint, to: page), on: page)
+    }
+
+    /// PDFKit follows the press and reports the click, but doesn't carry this kind of action out.
+    func performFormSwitch(_ button: PDFAnnotation) {
+        guard let document else { return }
+        for page in PDFFormActions.perform(PDFFormActions.hideSteps(of: button), in: document) {
+            annotationsChanged(on: page)
+            coordinator?.overlay(for: page)?.needsDisplay = true
+        }
     }
 
     public override func mouseDragged(with event: NSEvent) {

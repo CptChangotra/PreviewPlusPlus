@@ -460,6 +460,10 @@ extension WorkspaceWindowView {
                         if zoom == .fitWidth { session.zoomToFitWidth() }
                         else { session.zoomToFitHeight() }
                     },
+                    onToggleBookmark: { page in
+                        session.focusPane(pane.id)
+                        session.toggleBookmark(on: page, in: tab.id)
+                    },
                     onDisplayModeChanged: { mode in
                         session.focusPane(pane.id)
                         session.setPDFDisplayMode(mode)

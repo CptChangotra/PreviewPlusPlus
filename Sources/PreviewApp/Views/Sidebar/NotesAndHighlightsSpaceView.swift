@@ -10,6 +10,7 @@ import UniformTypeIdentifiers
 struct NotesAndHighlightsSpaceView: View {
     @Bindable var session: WorkspaceSessionController
 
+    @AppStorage("sidebarShowBookmarks") private var showBookmarks = true
     @AppStorage("sidebarShowHighlights") private var showHighlights = true
     @AppStorage("sidebarShowNotes") private var showNotes = true
     @AppStorage("sidebarShowTextBoxes") private var showTextBoxes = true
@@ -30,8 +31,11 @@ struct NotesAndHighlightsSpaceView: View {
     }
 
     private var epubEntries: [EPUBAnnotation] {
-        session.activeEPUBAnnotations().filter { entry in
+        let all = session.activeEPUBAnnotations()
+        // Bookmarks first, as in a PDF.
+        return (all.filter { $0.kind == .bookmark } + all.filter { $0.kind != .bookmark }).filter { entry in
             switch entry.kind {
+            case .bookmark: showBookmarks
             case .highlight, .underline, .strikeOut: showHighlights
             case .note: showNotes
             }
@@ -59,7 +63,9 @@ struct NotesAndHighlightsSpaceView: View {
     @ViewBuilder
     private var fileContent: some View {
         let pdf = session.activeTab?.kind == .pdf ? pdfEntries : []
+        let bookmarks = session.activeTab?.kind == .pdf && showBookmarks ? session.activePDFBookmarks() : []
         let epub = session.activeTab?.kind == .epub ? epubEntries : []
+        let epubQuotes = epub.filter { $0.kind != .bookmark }
         VStack(alignment: .leading, spacing: 0) {
             HStack {
                 Text(session.activeTab?.kind == .markdown ? "Outline & Tasks" : "Highlights & Notes")
@@ -67,7 +73,7 @@ struct NotesAndHighlightsSpaceView: View {
                     .foregroundStyle(AppSurfaceColors.sidebarLabel)
                 Spacer()
                 if session.activeTab?.kind == .pdf {
-                    Text("\(pdf.count)")
+                    Text("\(pdf.count + bookmarks.count)")
                         .font(.caption2.monospacedDigit())
                         .foregroundStyle(AppSurfaceColors.sidebarMetadata)
                 } else if session.activeTab?.kind == .epub {
@@ -75,12 +81,12 @@ struct NotesAndHighlightsSpaceView: View {
                         .font(.caption2.monospacedDigit())
                         .foregroundStyle(AppSurfaceColors.sidebarMetadata)
                 }
-                if let tab = session.activeTab, !epub.isEmpty ||
+                if let tab = session.activeTab, !epubQuotes.isEmpty ||
                     (session.pdfDocuments[tab.id]?.allowsCopying == true && pdf.contains(where: isTextEntry)) {
                     Button {
                         let source = session.citationSource(for: tab.fileURL)
                         let quotes = pdf.filter(isTextEntry).map { SourceLocation.page($0.pageIndex).markdown($0.excerpt, source: source) }
-                            + epub.map {
+                            + epubQuotes.map {
                                 SourceLocation.chapter($0.chapterIndex).markdown(
                                     $0.displayExcerpt, source: source, chapterTitle: session.epubChapterTitle($0.chapterIndex, in: tab.id)
                                 )
@@ -103,18 +109,26 @@ struct NotesAndHighlightsSpaceView: View {
                 switch tab.kind {
                 case .pdf:
                     let entries = pdf
-                    if entries.isEmpty {
+                    if entries.isEmpty && bookmarks.isEmpty {
                         ContentUnavailableView(
                             "No Highlights or Notes",
                             systemImage: "brain",
-                            description: Text("Highlights, underlines, sticky notes, text boxes, and ink strokes in this PDF will appear here.")
+                            description: Text("Bookmarks, highlights, underlines, sticky notes, text boxes, and ink strokes in this PDF will appear here.")
                         )
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                     } else {
-                        SidebarKeyList(session: session, ids: entries.map(\.id), onOpen: { id in
-                            entries.first { $0.id == id }.map(open)
+                        SidebarKeyList(session: session, ids: bookmarks.map(\.id) + entries.map(\.id), onOpen: { id in
+                            if let bookmark = bookmarks.first(where: { $0.id == id }) {
+                                session.goToPDFPage(bookmark.pageIndex)
+                            } else {
+                                entries.first { $0.id == id }.map(open)
+                            }
                         }) { cursor in
                             LazyVStack(alignment: .leading, spacing: 6) {
+                                ForEach(bookmarks) { bookmark in
+                                    pdfBookmarkRow(bookmark, in: tab.id)
+                                        .background(SidebarCursor(isShown: cursor == bookmark.id, color: session.headerColor.swiftUIColor))
+                                }
                                 ForEach(entries) { entry in
                                     pdfAnnotationRow(entry)
                                         .background(SidebarCursor(isShown: cursor == entry.id, color: session.headerColor.swiftUIColor))
@@ -174,7 +188,7 @@ struct NotesAndHighlightsSpaceView: View {
                         ContentUnavailableView(
                             "No Highlights or Notes",
                             systemImage: "brain",
-                            description: Text("Highlights, underlines, strikethroughs, and notes in this EPUB will appear here.")
+                            description: Text("Bookmarks, highlights, underlines, strikethroughs, and notes in this EPUB will appear here.")
                         )
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                     } else {
@@ -290,40 +304,64 @@ struct NotesAndHighlightsSpaceView: View {
         )
     }
 
+    private func card(color: Color, symbol: String, label: String, place: String, excerpt: String) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            HStack(spacing: 6) {
+                Circle()
+                    .fill(color)
+                    .frame(width: 7, height: 7)
+                Image(systemName: symbol)
+                    .font(.system(size: 10.5))
+                    .foregroundStyle(AppSurfaceColors.sidebarLabel)
+                Text(label)
+                    .font(.system(size: 10.5, weight: .semibold))
+                    .foregroundStyle(AppSurfaceColors.sidebarLabel)
+                Spacer()
+                Text(place)
+                    .font(.caption2.monospacedDigit())
+                    .foregroundStyle(AppSurfaceColors.sidebarMetadata)
+            }
+
+            Text(excerpt)
+                .font(.system(size: 12))
+                .foregroundStyle(AppSurfaceColors.sidebarLabel)
+                .lineLimit(3)
+                .multilineTextAlignment(.leading)
+        }
+        .padding(8)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .fill(AppSurfaceColors.sidebarButtonFill)
+        )
+        .contentShape(Rectangle())
+    }
+
+    private func pdfBookmarkRow(_ bookmark: PDFPageBookmark, in tabID: UUID) -> some View {
+        Button {
+            session.goToPDFPage(bookmark.pageIndex)
+        } label: {
+            card(
+                color: Color.primary.opacity(0.6), symbol: EPUBAnnotationKind.bookmark.symbolName,
+                label: EPUBAnnotationKind.bookmark.displayName, place: "p.\(bookmark.pageIndex + 1)", excerpt: bookmark.title
+            )
+        }
+        .buttonStyle(.plain)
+        .contextMenu {
+            Button("Jump to Page \(bookmark.pageIndex + 1)") { session.goToPDFPage(bookmark.pageIndex) }
+            Divider()
+            Button("Remove Bookmark", role: .destructive) { session.toggleBookmark(on: bookmark.page, in: tabID) }
+        }
+    }
+
     private func pdfAnnotationRow(_ entry: PDFAnnotationEntry) -> some View {
         Button {
             open(entry)
         } label: {
-            VStack(alignment: .leading, spacing: 5) {
-                HStack(spacing: 6) {
-                    Circle()
-                        .fill(Color(nsColor: entry.color.alphaComponent < 0.1 ? .secondaryLabelColor : entry.color))
-                        .frame(width: 7, height: 7)
-                    Image(systemName: entry.symbolName)
-                        .font(.system(size: 10.5))
-                        .foregroundStyle(AppSurfaceColors.sidebarLabel)
-                    Text(entry.kindLabel)
-                        .font(.system(size: 10.5, weight: .semibold))
-                        .foregroundStyle(AppSurfaceColors.sidebarLabel)
-                    Spacer()
-                    Text("p.\(entry.pageIndex + 1)")
-                        .font(.caption2.monospacedDigit())
-                        .foregroundStyle(AppSurfaceColors.sidebarMetadata)
-                }
-
-                Text(entry.excerpt)
-                    .font(.system(size: 12))
-                    .foregroundStyle(AppSurfaceColors.sidebarLabel)
-                    .lineLimit(3)
-                    .multilineTextAlignment(.leading)
-            }
-            .padding(8)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .fill(AppSurfaceColors.sidebarButtonFill)
+            card(
+                color: Color(nsColor: entry.color.alphaComponent < 0.1 ? .secondaryLabelColor : entry.color),
+                symbol: entry.symbolName, label: entry.kindLabel, place: "p.\(entry.pageIndex + 1)", excerpt: entry.excerpt
             )
-            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .contextMenu {
@@ -350,50 +388,27 @@ struct NotesAndHighlightsSpaceView: View {
         Button {
             session.jumpToEPUBAnnotation(entry, openEditor: false)
         } label: {
-            VStack(alignment: .leading, spacing: 5) {
-                HStack(spacing: 6) {
-                    Circle()
-                        .fill(entry.kind.usesFixedInkColor ? Color.primary.opacity(0.6) : Color(nsColor: entry.color.solidNSColor))
-                        .frame(width: 7, height: 7)
-                    Image(systemName: entry.kind.symbolName)
-                        .font(.system(size: 10.5))
-                        .foregroundStyle(AppSurfaceColors.sidebarLabel)
-                    Text(entry.kind.displayName)
-                        .font(.system(size: 10.5, weight: .semibold))
-                        .foregroundStyle(AppSurfaceColors.sidebarLabel)
-                    Spacer()
-                    Text("Ch. \(entry.chapterIndex + 1)")
-                        .font(.caption2.monospacedDigit())
-                        .foregroundStyle(AppSurfaceColors.sidebarMetadata)
-                }
-
-                Text(entry.displayExcerpt)
-                    .font(.system(size: 12))
-                    .foregroundStyle(AppSurfaceColors.sidebarLabel)
-                    .lineLimit(3)
-                    .multilineTextAlignment(.leading)
-            }
-            .padding(8)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .fill(AppSurfaceColors.sidebarButtonFill)
+            card(
+                color: entry.kind.usesFixedInkColor ? Color.primary.opacity(0.6) : Color(nsColor: entry.color.solidNSColor),
+                symbol: entry.kind.symbolName, label: entry.kind.displayName, place: "Ch. \(entry.chapterIndex + 1)",
+                excerpt: entry.displayExcerpt
             )
-            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .contextMenu {
-            if let tab = session.activeTab {
+            if let tab = session.activeTab, entry.kind != .bookmark {
                 Button("Copy with Source") { session.copyMarkdown(markdown(entry, tab: tab), from: tab.fileURL) }
             }
             Button("Jump to Chapter \(entry.chapterIndex + 1)") {
                 session.jumpToEPUBAnnotation(entry, openEditor: false)
             }
-            Button("Edit Note") {
-                session.jumpToEPUBAnnotation(entry, openEditor: true)
+            if entry.kind != .bookmark {
+                Button("Edit Note") {
+                    session.jumpToEPUBAnnotation(entry, openEditor: true)
+                }
             }
             Divider()
-            Button("Delete", role: .destructive) {
+            Button(entry.kind == .bookmark ? "Remove Bookmark" : "Delete", role: .destructive) {
                 session.deleteEPUBAnnotation(entry)
             }
         }

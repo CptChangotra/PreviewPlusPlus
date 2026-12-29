@@ -146,6 +146,7 @@ final class PDFPageOverlayView: NSView {
         }
         super.draw(dirtyRect)
         guard let page, let pdfView, let coordinator else { return }
+        drawFormFields(on: page, in: pdfView, dirtyRect: dirtyRect)
         for annotation in coordinator.parent.selectedTextBoxes where annotation.page === page {
             let frame = convert(pdfView.convert(annotation.bounds, from: page), from: pdfView)
             NSColor.controlAccentColor.setStroke()
@@ -178,6 +179,23 @@ final class PDFPageOverlayView: NSView {
             path.stroke()
         }
         drawImageObjectOverlay()
+    }
+
+    /// Shows where a form can be filled in. Only on screen: this view is no part of the PDF or of a printout.
+    private func drawFormFields(on page: PDFPage, in pdfView: PDFView, dirtyRect: NSRect) {
+        guard let document = pdfView.document, document.allowsFormFieldEntry || document.canBeAnnotated else { return }
+        let isDark = coordinator?.parent.usesDarkPages == true
+        let isHighContrast = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
+        NSColor.systemBlue.withAlphaComponent(isDark ? 0.2 : 0.13).setFill()
+        NSColor.systemBlue.setStroke()
+        for field in page.annotations where PDFFormActions.canBeFilledIn(field) {
+            // A hairline apart, so that rows of fields don't run together.
+            let frame = convert(pdfView.convert(field.bounds, from: page), from: pdfView).insetBy(dx: 0.5, dy: 0.5)
+            guard frame.intersects(dirtyRect) else { continue }
+            let shape = NSBezierPath(roundedRect: frame, xRadius: 2, yRadius: 2)
+            shape.fill()
+            if isHighContrast { shape.stroke() }
+        }
     }
 
     private func drawImageObjectOverlay() {

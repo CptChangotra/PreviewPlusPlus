@@ -182,7 +182,7 @@ extension WorkspaceSessionController {
         _ document: PDFDocument, key: WorkspaceHighlightScan.OpenPDF, path: String
     ) async -> [WorkspaceHighlight]? {
         if let known = workspaceHighlights.openPDFs[key] { return known }
-        var highlights: [WorkspaceHighlight] = []
+        var highlights = WorkspaceHighlightScanner.bookmarks(of: document, path: path)
         var page = 0
         var turnStart = ContinuousClock.now
         while page < document.pageCount {
@@ -238,7 +238,7 @@ extension WorkspaceSessionController {
             || files.contains { $0.standardizedFileURL.path == url.standardizedFileURL.path }
     }
 
-    /// Copies the given entries, or every visible one. A PDF that forbids copying is left out, and the status says so.
+    /// Copies the given entries, or every visible one that isn't a bookmark. A PDF that forbids copying is left out, and the status says so.
     func copyWorkspaceHighlights(_ ids: Set<String>? = nil, to pasteboard: NSPasteboard = .general) async {
         let model = workspaceHighlights
         let id = UUID()
@@ -247,7 +247,7 @@ extension WorkspaceSessionController {
         var quotes: [String] = []
         var blocked = 0
         for file in model.visible {
-            let chosen = file.highlights.filter { ids?.contains($0.id) ?? true }
+            let chosen = file.highlights.filter { ids?.contains($0.id) ?? ($0.category != .bookmark) }
             guard !chosen.isEmpty else { continue }
             guard file.canCopy else { blocked += chosen.count; continue }
             let source = citationSource(for: file.source.url)
