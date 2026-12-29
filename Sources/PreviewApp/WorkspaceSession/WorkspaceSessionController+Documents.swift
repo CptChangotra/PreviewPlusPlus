@@ -376,6 +376,7 @@ extension WorkspaceSessionController {
         newPDFTabIDs.remove(tabID)
         pdfRedactions.removeValue(forKey: tabID)
         translations.removeValue(forKey: tabID)?.stop()
+        documentTranslations.removeValue(forKey: tabID)?.stop()
         epubLoadTasks.removeValue(forKey: tabID)?.cancel()
         epubDocuments.removeValue(forKey: tabID)
         epubChapterIndices.removeValue(forKey: tabID)

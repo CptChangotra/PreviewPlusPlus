@@ -8,6 +8,8 @@ public struct MarkdownEditorView: NSViewRepresentable {
     @Binding public var text: String
     var renderHTML = true
     var readOnly = false
+    /// Leaves blank lines as tall as they are while editing, also in a read-only note.
+    var keepsBlankLines = false
     var style = MarkdownStyle()
     var onRename: ((String) -> String?)?
     public var inlineTitle: String?
@@ -38,6 +40,7 @@ public struct MarkdownEditorView: NSViewRepresentable {
         inlineTitle: String? = nil,
         onRename: ((String) -> String?)? = nil,
         readOnly: Bool = false,
+        keepsBlankLines: Bool = false,
         renderHTML: Bool = true,
         workspaceFileNames: [String] = [],
         controller: MarkdownEditorController? = nil,
@@ -66,6 +69,7 @@ public struct MarkdownEditorView: NSViewRepresentable {
         self.onRename = onRename
         self.renderHTML = renderHTML
         self.readOnly = readOnly
+        self.keepsBlankLines = keepsBlankLines
         self.workspaceFileNames = workspaceFileNames
         self.controller = controller
         self.armedFormat = armedFormat
@@ -100,6 +104,7 @@ public struct MarkdownEditorView: NSViewRepresentable {
             text: .constant(""),
             inlineTitle: inlineTitle,
             readOnly: readOnly,
+            keepsBlankLines: keepsBlankLines,
             renderHTML: renderHTML,
             workspaceFileNames: workspaceFileNames,
             isInsideWorkspace: isInsideWorkspace,
@@ -210,6 +215,7 @@ public struct MarkdownEditorView: NSViewRepresentable {
             coordinator.parent.style != style
             || coordinator.parent.renderHTML != renderHTML
             || coordinator.parent.readOnly != readOnly
+            || coordinator.parent.keepsBlankLines != keepsBlankLines
             || coordinator.parent.inlineTitle != inlineTitle
             || coordinator.parent.isInsideWorkspace != isInsideWorkspace
             || coordinator.parent.highlightMode != highlightMode

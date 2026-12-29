@@ -251,7 +251,7 @@ final class TabTransferTests: XCTestCase {
     func testAMovedTranslationKeepsItsPageAndAddsNoFileToTheGroup() throws {
         coordinator.setAIEnabled(true)
         let pdf = try open("Paper.pdf", in: source)
-        source.translateActivePDF()
+        source.translateActiveDocument()
         let index = try XCTUnwrap(source.tabs.firstIndex { $0.kind == .translation })
         source.tabs[index].pdfPageIndex = 1
         let id = source.tabs[index].id
@@ -264,7 +264,7 @@ final class TabTransferTests: XCTestCase {
         XCTAssertTrue(coordinator.moveTab(id, from: source, to: .window(destination)))
         XCTAssertEqual(destination.activeTab?.id, id)
         XCTAssertEqual(destination.activeTab?.pdfPageIndex, 1)
-        XCTAssertEqual(destination.pdfTab(for: try XCTUnwrap(destination.activeTab))?.id, pdf)
+        XCTAssertEqual(destination.originalTab(for: try XCTUnwrap(destination.activeTab))?.id, pdf)
         XCTAssertNil(source.translations[id])
         XCTAssertEqual(destination.activeGroup?.filePaths, [url("Paper.pdf").standardizedFileURL.path])
         destination.translations[id]?.stop()

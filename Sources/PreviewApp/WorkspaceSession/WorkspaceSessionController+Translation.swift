@@ -16,7 +16,7 @@ extension AppCoordinator {
     /// Stops or restarts every open translation, on screen or not, when the AI switch or the language changes.
     func refreshTranslations() {
         for session in sessions.values {
-            for tabID in session.translations.keys { session.refreshTranslation(tabID) }
+            for tabID in Array(session.translations.keys) + session.documentTranslations.keys { session.refreshTranslation(tabID) }
         }
     }
 
@@ -26,22 +26,31 @@ extension AppCoordinator {
 }
 
 extension WorkspaceSessionController {
-    var canTranslatePDF: Bool { activeTab?.kind == .pdf && coordinator.appSettings.isAIEnabled }
+    var canTranslate: Bool {
+        guard let tab = activeTab, !tab.isUntitled, coordinator.appSettings.isAIEnabled else { return false }
+        return [.pdf, .markdown, .text, .rtf].contains(tab.kind)
+    }
 
-    /// Opens the PDF's translation at the page being read, or goes back to the one already open.
-    func translateActivePDF() {
-        guard let tab = activeTab, canTranslatePDF else { return }
-        let path = TranslationTab.path(forPDF: tab.filePath)
+    /// Opens the document's translation at the place being read, or goes back to the one already open.
+    func translateActiveDocument() {
+        guard let tab = activeTab, canTranslate else { return }
+        let path = TranslationTab.path(for: tab.filePath)
+        let character = tab.kind == .pdf ? nil : characterAtTop(ofTab: tab.id)
         if let existing = tabs.first(where: { $0.filePath == path }) {
-            translation(for: existing).scrollTarget = tab.pdfPageIndex
+            if tab.kind == .pdf {
+                translation(for: existing).scrollTarget = tab.pdfPageIndex
+            } else {
+                documentTranslation(for: existing).scrollTarget = character
+            }
             selectTab(existing.id)
             return
         }
         let translation = TabState(
-            workspaceID: workspace.id, filePath: path, title: TranslationTab.title(forPDF: tab.filePath),
+            workspaceID: workspace.id, filePath: path, title: TranslationTab.title(for: tab.filePath),
             kind: .translation, pdfPageIndex: tab.pdfPageIndex, orderIndex: tabs.count
         )
         tabs.append(translation)
+        if let character { documentTranslation(for: translation).scrollTarget = character }
         activateTab(translation.id)
         persistTabsAndUI()
     }
@@ -53,15 +62,26 @@ extension WorkspaceSessionController {
         return translation
     }
 
-    /// The tab holding the PDF that a translation reads, when it is open in this window.
-    func pdfTab(for translation: TabState) -> TabState? {
-        guard let path = translation.translatedPDFPath else { return nil }
-        return tabs.first { $0.kind == .pdf && $0.filePath == path }
+    /// The tab holding the document that a translation reads, when it is open in this window.
+    func originalTab(for translation: TabState) -> TabState? {
+        guard let path = translation.translatedPath else { return nil }
+        return tabs.first { $0.kind.isFile && $0.filePath == path }
     }
 
-    /// Changes when the PDF opens, closes, is unlocked, edited, or renamed, or a setting changes.
+    func openTranslation(for tab: TabState) -> any OpenTranslation {
+        originalKind(of: tab) == .pdf ? translation(for: tab) : documentTranslation(for: tab)
+    }
+
+    /// Changes when the original opens, closes, is unlocked, edited, or renamed, or a setting changes.
     func translationSource(for tab: TabState) -> [AnyHashable] {
-        let pdf = pdfTab(for: tab)
+        let pdf = originalTab(for: tab)
+        if originalKind(of: tab) != .pdf {
+            let rich = pdf.flatMap { rtfDocuments[$0.id] }
+            return [
+                tab.filePath, pdf?.id, pdf.flatMap { markdownTexts[$0.id] }, rich.map(ObjectIdentifier.init), rich?.edits,
+                coordinator.appSettings.isAIEnabled, coordinator.appSettings.translationLanguageID
+            ]
+        }
         return [
             tab.filePath, pdf.flatMap { pdfDocuments[$0.id] }.map(ObjectIdentifier.init),
             pdf.map { pdfRevisions[$0.id, default: 0] },
@@ -71,8 +91,9 @@ extension WorkspaceSessionController {
 
     /// Starts over only if something changed since the last time.
     func refreshTranslation(_ tabID: UUID) {
-        guard let tab = tabs.first(where: { $0.id == tabID }), let path = tab.translatedPDFPath else { return }
-        let pdf = pdfTab(for: tab)
+        guard let tab = tabs.first(where: { $0.id == tabID }), let path = tab.translatedPath else { return }
+        if originalKind(of: tab) != .pdf { return refreshDocumentTranslation(tab, path: path) }
+        let pdf = originalTab(for: tab)
         translation(for: tab).update(
             path: path, open: pdf.flatMap { pdfDocuments[$0.id] }, revision: pdf.map { pdfRevisions[$0.id, default: 0] } ?? 0,
             target: coordinator.translationTarget
@@ -107,7 +128,7 @@ extension WorkspaceSessionController {
         // A PDF that opens beside a translation being read comes to its place, not the other way around.
         if scrolled == .pdf, translation.leader == .translation, translation.gap == nil { return }
         translation.leader = leader
-        guard let pdf = pdfTab(for: tab), let view = visiblePDFView(for: tab) else {
+        guard let pdf = originalTab(for: tab), let view = visiblePDFView(for: tab) else {
             translation.gap = nil
             return
         }
@@ -157,44 +178,33 @@ extension WorkspaceSessionController {
             : PDFTranslation.distance(for: places.pdf, toMatch: places.list)
     }
 
-    /// How far down a PDF's pages rest at least, so they start level with the translation beside them.
+    /// How far down a document rests at least, so it starts level with the translation beside it.
     func leastTopInset(for tab: TabState) -> CGFloat {
-        guard tab.kind == .pdf,
-              let translated = tabs.first(where: { $0.kind == .translation && $0.translatedPDFPath == tab.filePath }),
-              isBesidePDF(translated) else { return 0 }
-        return translation(for: translated).topLine
+        guard tab.kind.isFile,
+              let translated = tabs.first(where: { $0.kind == .translation && $0.translatedPath == tab.filePath }),
+              isBesideOriginal(translated) else { return 0 }
+        return tab.kind == .pdf ? translation(for: translated).topLine : documentTranslation(for: translated).topLine
     }
 
-    func isBesidePDF(_ translation: TabState) -> Bool {
+    func isBesideOriginal(_ translation: TabState) -> Bool {
         let visible = Set(panes.compactMap(\.tabID))
-        guard let pdf = pdfTab(for: translation) else { return false }
-        return visible.contains(translation.id) && visible.contains(pdf.id)
+        guard let original = originalTab(for: translation) else { return false }
+        return visible.contains(translation.id) && visible.contains(original.id)
     }
 
     /// The PDF's view while both tabs are on screen.
     func visiblePDFView(for translation: TabState) -> InteractivePDFView? {
-        isBesidePDF(translation) ? pdfTab(for: translation).flatMap { registeredPDFView(for: $0.id) } : nil
+        isBesideOriginal(translation) ? originalTab(for: translation).flatMap { registeredPDFView(for: $0.id) } : nil
     }
 
     // MARK: - Saving
 
     /// Nothing is written unless the reader asks, and then only once every page is translated.
     func saveTranslation(_ tabID: UUID) {
-        guard let tab = tabs.first(where: { $0.id == tabID }), let path = tab.translatedPDFPath,
-              let translation = translations[tabID], translation.problem == nil else { return }
+        guard let tab = tabs.first(where: { $0.id == tabID }), let path = tab.translatedPath, openTranslation(for: tab).canSave else { return }
+        guard let translation = translations[tabID] else { return saveDocumentTranslation(tab) }
         let pdf = URL(fileURLWithPath: path)
-        let destination: URL?
-        if let onRequestSaveAsURL {
-            destination = onRequestSaveAsURL(tab)
-        } else {
-            let panel = NSSavePanel()
-            panel.allowedContentTypes = [UTType(filenameExtension: "md") ?? .plainText]
-            let language = PDFTranslation.name(of: translation.target)
-            panel.nameFieldStringValue = "\(pdf.deletingPathExtension().lastPathComponent) (\(language)).md"
-            panel.directoryURL = pdf.deletingLastPathComponent()
-            destination = panel.runModal() == .OK ? panel.url : nil
-        }
-        guard let destination else { return }
+        guard let destination = translationDestination(for: tab, original: pdf, fileExtension: "md") else { return }
         translation.save(title: pdf.deletingPathExtension().lastPathComponent) { [weak self] result in
             guard let self else { return }
             switch result {
@@ -210,5 +220,14 @@ extension WorkspaceSessionController {
                 showStatus("Not saved. Page \(error.page) could not be translated.", duration: 6)
             }
         }
+    }
+    func translationDestination(for tab: TabState, original: URL, fileExtension: String) -> URL? {
+        if let onRequestSaveAsURL { return onRequestSaveAsURL(tab) }
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [UTType(filenameExtension: fileExtension) ?? .plainText]
+        let language = PDFTranslation.name(of: openTranslation(for: tab).target)
+        panel.nameFieldStringValue = "\(original.deletingPathExtension().lastPathComponent) (\(language)).\(fileExtension)"
+        panel.directoryURL = original.deletingLastPathComponent()
+        return panel.runModal() == .OK ? panel.url : nil
     }
 }

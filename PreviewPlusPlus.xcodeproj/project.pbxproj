@@ -83,8 +83,13 @@
 		33813620BF1E452AB83B8C6D /* WorkspaceSessionController+Terminal.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2BFD8D2C33714C97A5DEF32A /* WorkspaceSessionController+Terminal.swift */; };
 		A8F3E98023284C03A8F900C2 /* WorkspaceSessionController+Ask.swift in Sources */ = {isa = PBXBuildFile; fileRef = A8F3E98023284C03A8F900C1 /* WorkspaceSessionController+Ask.swift */; };
 		A8F3E98023284C03A8F9A102 /* PDFTranslation.swift in Sources */ = {isa = PBXBuildFile; fileRef = A8F3E98023284C03A8F9A101 /* PDFTranslation.swift */; };
+		A8F3E98023284C03A8F9A2B2 /* DocumentTranslation.swift in Sources */ = {isa = PBXBuildFile; fileRef = A8F3E98023284C03A8F9A2B1 /* DocumentTranslation.swift */; };
+		A8F3E98023284C03A8F9A2C2 /* LinkedTexts.swift in Sources */ = {isa = PBXBuildFile; fileRef = A8F3E98023284C03A8F9A2C1 /* LinkedTexts.swift */; };
+		A8F3E98023284C03A8F9A2D2 /* OpenTranslation.swift in Sources */ = {isa = PBXBuildFile; fileRef = A8F3E98023284C03A8F9A2D1 /* OpenTranslation.swift */; };
 		A8F3E98023284C03A8F9A1F2 /* TranslationPlaces.swift in Sources */ = {isa = PBXBuildFile; fileRef = A8F3E98023284C03A8F9A1F1 /* TranslationPlaces.swift */; };
+		A8F3E98023284C03A8F9A2E2 /* DocumentTranslationView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A8F3E98023284C03A8F9A2E1 /* DocumentTranslationView.swift */; };
 		A8F3E98023284C03A8F9A104 /* TranslationView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A8F3E98023284C03A8F9A103 /* TranslationView.swift */; };
+		A8F3E98023284C03A8F9A2F2 /* WorkspaceSessionController+DocumentTranslation.swift in Sources */ = {isa = PBXBuildFile; fileRef = A8F3E98023284C03A8F9A2F1 /* WorkspaceSessionController+DocumentTranslation.swift */; };
 		A8F3E98023284C03A8F9A106 /* WorkspaceSessionController+Translation.swift in Sources */ = {isa = PBXBuildFile; fileRef = A8F3E98023284C03A8F9A105 /* WorkspaceSessionController+Translation.swift */; };
 		6EC70AB289B34CA29D785B72 /* WorkspaceSessionController+PictureInPicture.swift in Sources */ = {isa = PBXBuildFile; fileRef = A8F3E98023284C03A8F90089 /* WorkspaceSessionController+PictureInPicture.swift */; };
 		6EC70AB289B34CA29D785BA1 /* WorkspaceSessionController+VimNavigation.swift in Sources */ = {isa = PBXBuildFile; fileRef = A8F3E98023284C03A8F900A1 /* WorkspaceSessionController+VimNavigation.swift */; };
@@ -227,8 +232,13 @@
 		2BFD8D2C33714C97A5DEF32A /* WorkspaceSessionController+Terminal.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "WorkspaceSessionController+Terminal.swift"; sourceTree = "<group>"; };
 		A8F3E98023284C03A8F900C1 /* WorkspaceSessionController+Ask.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "WorkspaceSessionController+Ask.swift"; sourceTree = "<group>"; };
 		A8F3E98023284C03A8F9A101 /* PDFTranslation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PDFTranslation.swift; sourceTree = "<group>"; };
+		A8F3E98023284C03A8F9A2B1 /* DocumentTranslation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DocumentTranslation.swift; sourceTree = "<group>"; };
+		A8F3E98023284C03A8F9A2C1 /* LinkedTexts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LinkedTexts.swift; sourceTree = "<group>"; };
+		A8F3E98023284C03A8F9A2D1 /* OpenTranslation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OpenTranslation.swift; sourceTree = "<group>"; };
 		A8F3E98023284C03A8F9A1F1 /* TranslationPlaces.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TranslationPlaces.swift; sourceTree = "<group>"; };
+		A8F3E98023284C03A8F9A2E1 /* DocumentTranslationView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DocumentTranslationView.swift; sourceTree = "<group>"; };
 		A8F3E98023284C03A8F9A103 /* TranslationView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TranslationView.swift; sourceTree = "<group>"; };
+		A8F3E98023284C03A8F9A2F1 /* WorkspaceSessionController+DocumentTranslation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "WorkspaceSessionController+DocumentTranslation.swift"; sourceTree = "<group>"; };
 		A8F3E98023284C03A8F9A105 /* WorkspaceSessionController+Translation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "WorkspaceSessionController+Translation.swift"; sourceTree = "<group>"; };
 		A8F3E98023284C03A8F90089 /* WorkspaceSessionController+PictureInPicture.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "WorkspaceSessionController+PictureInPicture.swift"; sourceTree = "<group>"; };
 		A8F3E98023284C03A8F900A1 /* WorkspaceSessionController+VimNavigation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "WorkspaceSessionController+VimNavigation.swift"; sourceTree = "<group>"; };
@@ -348,6 +358,7 @@
 				BB0001010000000000000007 /* RightInspectorView.swift */,
 				E1A2B3C4D5E60718293A4B5C /* ChromeButton.swift */,
 				A8F3E98023284C03A8F900C3 /* AskButton.swift */,
+				A8F3E98023284C03A8F9A2E1 /* DocumentTranslationView.swift */,
 				A8F3E98023284C03A8F9A103 /* TranslationView.swift */,
 				A9D52CF4CDEB4AD6A2598CEE /* RightIslandView.swift */,
 				D9754A61E4604026A3BE79BE /* TerminalPanelView.swift */,
@@ -430,6 +441,7 @@
 				7B1E4C0A9D2F4E6A8C3B5D14 /* WorkspaceSessionController+Tutorial.swift */,
 				2BFD8D2C33714C97A5DEF32A /* WorkspaceSessionController+Terminal.swift */,
 				A8F3E98023284C03A8F900C1 /* WorkspaceSessionController+Ask.swift */,
+				A8F3E98023284C03A8F9A2F1 /* WorkspaceSessionController+DocumentTranslation.swift */,
 				A8F3E98023284C03A8F9A105 /* WorkspaceSessionController+Translation.swift */,
 				A8F3E98023284C03A8F90089 /* WorkspaceSessionController+PictureInPicture.swift */,
 				A8F3E98023284C03A8F900A1 /* WorkspaceSessionController+VimNavigation.swift */,
@@ -444,6 +456,9 @@
 			isa = PBXGroup;
 			children = (
 				A8F3E98023284C03A8F9A101 /* PDFTranslation.swift */,
+				A8F3E98023284C03A8F9A2B1 /* DocumentTranslation.swift */,
+				A8F3E98023284C03A8F9A2C1 /* LinkedTexts.swift */,
+				A8F3E98023284C03A8F9A2D1 /* OpenTranslation.swift */,
 				A8F3E98023284C03A8F9A1F1 /* TranslationPlaces.swift */,
 			);
 			path = Translation;
@@ -686,8 +701,13 @@
 				33813620BF1E452AB83B8C6D /* WorkspaceSessionController+Terminal.swift in Sources */,
 				A8F3E98023284C03A8F900C2 /* WorkspaceSessionController+Ask.swift in Sources */,
 				A8F3E98023284C03A8F9A102 /* PDFTranslation.swift in Sources */,
+				A8F3E98023284C03A8F9A2B2 /* DocumentTranslation.swift in Sources */,
+				A8F3E98023284C03A8F9A2C2 /* LinkedTexts.swift in Sources */,
+				A8F3E98023284C03A8F9A2D2 /* OpenTranslation.swift in Sources */,
 				A8F3E98023284C03A8F9A1F2 /* TranslationPlaces.swift in Sources */,
+				A8F3E98023284C03A8F9A2E2 /* DocumentTranslationView.swift in Sources */,
 				A8F3E98023284C03A8F9A104 /* TranslationView.swift in Sources */,
+				A8F3E98023284C03A8F9A2F2 /* WorkspaceSessionController+DocumentTranslation.swift in Sources */,
 				A8F3E98023284C03A8F9A106 /* WorkspaceSessionController+Translation.swift in Sources */,
 				6EC70AB289B34CA29D785B72 /* WorkspaceSessionController+PictureInPicture.swift in Sources */,
 				6EC70AB289B34CA29D785BA1 /* WorkspaceSessionController+VimNavigation.swift in Sources */,

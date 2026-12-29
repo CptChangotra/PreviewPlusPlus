@@ -680,14 +680,14 @@ private struct AISettingsTab: View {
                         ForEach(AskProvider.allCases) { provider in Text(provider.displayName).tag(provider) }
                     }
                 }
-                LabeledContent("Saved PDF translations") {
+                LabeledContent("Saved translations") {
                     Button("Clear") {
                         coordinator.clearSavedTranslations()
                         clearedTranslations = true
                     }
                     .disabled(clearedTranslations)
                 }
-                Text("PDFs are translated on your Mac. Text that was translated once is kept in the app's database, so it opens faster next time.")
+                Text("Documents are translated on your Mac. Text that was translated once is kept in the app's database, so it opens faster next time.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 Text("Ask copies your document, or the chapter if it is long, together with the text you selected, and opens the site in your browser. Nothing is sent until you paste it.")
