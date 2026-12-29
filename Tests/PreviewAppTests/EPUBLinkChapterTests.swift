@@ -509,6 +509,8 @@ final class EPUBLinkChapterTests: XCTestCase {
             }));
         })(); 0
         """)
+        // Whatever the page reported before this answer has arrived by now, also on a slow machine.
+        try await run("0")
         try await Task.sleep(for: .milliseconds(100))
         let event = try XCTUnwrap(NSEvent.mouseEvent(
             with: .rightMouseDown, location: .zero, modifierFlags: [], timestamp: 1, windowNumber: 0,
@@ -521,7 +523,10 @@ final class EPUBLinkChapterTests: XCTestCase {
 
     private func choose(_ item: NSMenuItem?) async throws {
         let item = try XCTUnwrap(item)
+        let count = bookmarks.count
         _ = (item.target as? NSObject)?.perform(try XCTUnwrap(item.action), with: item)
+        try await wait("\(item.title) takes effect") { bookmarks.count != count }
+        // The page hears of it next, and then draws again.
         try await Task.sleep(for: .milliseconds(200))
     }
 
@@ -582,8 +587,9 @@ final class EPUBLinkChapterTests: XCTestCase {
         try await run("document.body.innerHTML = '<div id=\"cover\" style=\"height: 200px\"></div>'; 0")
         try await choose(bookmarkItem(on: "cover"))
         XCTAssertEqual(bookmarks.map(\.displayExcerpt), ["Bookmark"])
-        let item = try await bookmarkItem(on: "cover")
-        XCTAssertEqual(item?.title, "Remove Bookmark")
+        try await wait("the page knows its bookmark") {
+            try await bookmarkItem(on: "cover")?.title == "Remove Bookmark"
+        }
     }
 
     func testAPageOutsideTheChaptersHasNoBookmarkCommand() async throws {
