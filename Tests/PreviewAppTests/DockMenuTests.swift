@@ -11,7 +11,8 @@ final class DockMenuTests: XCTestCase {
         for workspace in workspaces { try store.saveWorkspace(workspace) }
         let coordinator = AppCoordinator(store: store)
         coordinator.onRequestOpenWindow = { _ in }
-        PreviewAppDelegate.attachCoordinator(coordinator)
+        // Not attachCoordinator: it also registers the app's Markdown preview, which stays for every later test.
+        PreviewAppDelegate.coordinator = coordinator
         return coordinator
     }
 

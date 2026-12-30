@@ -8,7 +8,7 @@ import SwiftUI
 
 @MainActor
 final class PreviewAppDelegate: NSObject, NSApplicationDelegate {
-    private static weak var coordinator: AppCoordinator?
+    static weak var coordinator: AppCoordinator?
     private var memoryPressure: DispatchSourceMemoryPressure?
     private static var pendingServiceURLs: [URL] = []
     private static var pendingFinderOpenURLs: [URL] = []
