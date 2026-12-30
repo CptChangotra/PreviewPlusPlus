@@ -68,7 +68,7 @@ final class PDFPageRenderingTests: XCTestCase {
         XCTAssertFalse(redTextPixels(light).isEmpty)
         XCTAssertFalse(redTextPixels(dark).isEmpty)
         XCTAssertEqual(pixel(in: dark, x: 5, y: 30), [30, 30, 30])
-        XCTAssertEqual(pixel(in: dark, x: 15, y: 30), [232, 232, 232])
+        XCTAssertEqual(pixel(in: dark, x: 15, y: 30), [255, 255, 255])
 
         let reopened = try XCTUnwrap(PDFDocument(data: XCTUnwrap(document.dataRepresentation())))
         let rotatedPage = try XCTUnwrap(reopened.page(at: 0))
@@ -351,14 +351,14 @@ final class PDFPageRenderingTests: XCTestCase {
             XCTAssertEqual(pixel(in: light, x: 5, y: 30, scale: scale), [255, 255, 255])
             XCTAssertEqual(pixel(in: light, x: 15, y: 30, scale: scale), [0, 0, 0])
             XCTAssertEqual(pixel(in: dark, x: 5, y: 30, scale: scale), [30, 30, 30])
-            XCTAssertEqual(pixel(in: dark, x: 15, y: 30, scale: scale), [232, 232, 232])
+            XCTAssertEqual(pixel(in: dark, x: 15, y: 30, scale: scale), [255, 255, 255])
             // The one-point-wide mark retains the same edge after color inversion.
             for x in 14 * Int(scale)..<17 * Int(scale) {
                 let lightChannel = Double(pixel(in: light, x: x, y: 30 * Int(scale))[0])
                 let darkChannel = Double(pixel(in: dark, x: x, y: 30 * Int(scale))[0])
-                XCTAssertEqual(darkChannel, 30 + 202 * (1 - lightChannel / 255), accuracy: 1)
+                XCTAssertEqual(darkChannel, 30 + 225 * (1 - lightChannel / 255), accuracy: 1)
             }
-            XCTAssertEqual(Double(pixel(in: dark, x: 9, y: 30, scale: scale)[0]), 131, accuracy: 1)
+            XCTAssertEqual(Double(pixel(in: dark, x: 9, y: 30, scale: scale)[0]), 143, accuracy: 1)
         }
     }
 
@@ -383,7 +383,7 @@ final class PDFPageRenderingTests: XCTestCase {
             XCTAssertFalse(imageRegions.contains(CGPoint(x: x, y: 30)))
             XCTAssertEqual(pixel(in: dark, x: x, y: 30), [30, 30, 30])
         }
-        XCTAssertEqual(pixel(in: dark, x: 38, y: 30), [232, 232, 232])
+        XCTAssertEqual(pixel(in: dark, x: 38, y: 30), [255, 255, 255])
     }
 
     @MainActor
@@ -501,7 +501,7 @@ final class PDFPageRenderingTests: XCTestCase {
             exportedPage.draw(with: .cropBox, to: context)
         }
 
-        XCTAssertEqual(pixel(in: screen, x: 15, y: 30), [232, 232, 232])
+        XCTAssertEqual(pixel(in: screen, x: 15, y: 30), [255, 255, 255])
         XCTAssertEqual(pixel(in: original, x: 15, y: 30), [0, 0, 0])
         XCTAssertEqual(try Data(contentsOf: sourceURL), source)
     }
@@ -523,7 +523,7 @@ final class PDFPageRenderingTests: XCTestCase {
         let page = try XCTUnwrap(locked.page(at: 0))
         let image = try render(scale: 1) { view.draw(page, to: $0) }
         XCTAssertEqual(pixel(in: image, x: 5, y: 30), [30, 30, 30])
-        XCTAssertEqual(pixel(in: image, x: 15, y: 30), [232, 232, 232])
+        XCTAssertEqual(pixel(in: image, x: 15, y: 30), [255, 255, 255])
     }
 
     private func makeImageFixture() throws -> PDFDocument {

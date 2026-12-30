@@ -4,11 +4,11 @@ import Foundation
 ///
 /// Only lightness is inverted, in OKLab, where equal steps look equal. A plain RGB inversion also
 /// flips every hue, so red links become cyan and yellow highlights become blue. Here white becomes
-/// the paper, black becomes a soft off-white, and everything else keeps its hue.
+/// the paper, black becomes white, and everything else keeps its hue.
 enum PDFDarkPalette {
     static let paper = 30.0 / 255.0
-    /// Short of pure white, which glares in long passages of text.
-    static let ink = 232.0 / 255.0
+    /// Pure white: a softer gray made small text look washed out.
+    static let ink = 1.0
 
     typealias RGB = SIMD3<Double>
 
