@@ -2,7 +2,11 @@
 
 All notable changes to **Preview++** are documented in this file.
 
-## [2.2.0] - 29-12-2026 (Build 3)
+## [2.2.0] - 30-12-2026 (Build 4)
+
+### New in Build 4: your workspaces in the Dock
+- **Open a workspace from the Dock**: Right-click the Dock icon and pick a workspace, even while Preview++ is closed. Choose which ones appear in **Settings → Workspaces**. For the closed app, keep Preview++ in the Dock; after updating, the menu can take until your next login to appear. — by [Vaasu Changotra](https://github.com/CptChangotra)
+- **Blue glass in the app icon**, in light and dark. — by [Vaasu Changotra](https://github.com/CptChangotra)
 
 ### New in Build 3: a new icon
 - **A new app icon**: The `++` now sits inside a bigger, all-metal magnifying glass, in light and dark. — by [Vaasu Changotra](https://github.com/CptChangotra)
