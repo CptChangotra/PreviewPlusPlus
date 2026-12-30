@@ -1,4 +1,5 @@
 import AppKit
+import PreviewCore
 
 /// Suggestions for `[[` links, `/` commands and checkboxes, in the same list and with the same keys as those for math.
 @MainActor
@@ -23,7 +24,9 @@ final class CompletionAssist {
     private func currentMatch() -> MarkdownCompletionMatch? {
         guard let view, view.isEditable, !view.hasMarkedText(), view.selectedRanges.count == 1, view.selectedRange().length == 0 else { return nil }
         let caret = view.selectedRange().location
-        guard let match = coordinator.autocomplete.completions(in: view.string, cursorUTF16Offset: caret, workspaceFileNames: coordinator.parent.workspaceFileNames),
+        let source = coordinator.parent.controller?.suggestionSource
+        guard let match = coordinator.autocomplete.completions(in: view.string, cursorUTF16Offset: caret, workspaceFileNames: coordinator.parent.workspaceFileNames,
+                                                               noteText: source?.text, aliases: source?.aliases ?? { [] }, tags: source?.tags ?? { [] }),
               // `[[ -f x ]]` in a shell script is not a link.
               !coordinator.isInCode(caret), !coordinator.isInOpenCodeBlock(caret) else { return nil }
         return match
@@ -86,7 +89,18 @@ final class CompletionAssist {
         view.breakUndoCoalescing()
         view.insertText(edit.text, replacementRange: edit.range)
         view.breakUndoCoalescing()
-        let caret = max(0, edit.range.location + edit.text.utf16.count - item.cursorBacktrack)
+        var caret = max(0, edit.range.location + edit.text.utf16.count - item.cursorBacktrack)
+        if let block = item.newBlock {
+            if block.note.isEmpty {
+                // A block above the link was measured before the link was put in, one below has moved with it.
+                let moved = block.range.location > edit.range.location ? edit.text.utf16.count - edit.range.length : 0
+                let naming = MarkdownExcerpt.naming(NSRange(location: block.range.location + moved, length: block.range.length), id: block.id, in: view.string)
+                view.insertText(naming.text, replacementRange: NSRange(location: naming.location, length: 0))
+                if naming.location <= caret { caret += naming.text.utf16.count }
+            } else {
+                coordinator.parent.controller?.suggestionSource?.nameBlock(block)
+            }
+        }
         view.setSelectedRange(NSRange(location: caret, length: 0))
         view.scrollRangeToVisible(NSRange(location: caret, length: 0))
         isAccepting = false

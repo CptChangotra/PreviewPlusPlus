@@ -18,8 +18,9 @@ struct MarkdownPDFEmbed: Equatable, Sendable {
         guard markdown.localizedCaseInsensitiveContains(".pdf"), markdown.contains("![") else { return [] }
         let ignored = codeRanges ?? WorkspaceLinkParser.parse(markdown: markdown).codeBlockRanges
         let text = markdown as NSString
+        let hidden = markdown.contains("%%") ? MarkdownExcerpt.hiddenRanges(in: markdown, code: ignored) : []
         return syntax.matches(in: markdown, range: NSRange(location: 0, length: text.length)).compactMap { match in
-            guard !ignored.contains(where: { NSIntersectionRange($0, match.range).length > 0 }) else { return nil }
+            guard !(ignored + hidden).contains(where: { NSIntersectionRange($0, match.range).length > 0 }) else { return nil }
             let wiki = match.range(at: 1).location != NSNotFound
             var destination = text.substring(with: match.range(at: wiki ? 1 : 2))
             if destination.hasPrefix("<"), destination.hasSuffix(">") {

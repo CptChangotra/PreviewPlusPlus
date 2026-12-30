@@ -21,15 +21,19 @@
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
-	<string>2.2.0</string>
+	<string>2.3.0</string>
 	<key>CFBundleVersion</key>
-	<string>4</string>
+	<string>1</string>
 	<key>LSMinimumSystemVersion</key>
 	<string>$(MACOSX_DEPLOYMENT_TARGET)</string>
 	<key>NSDockTilePlugIn</key>
 	<string>PreviewDockTile.docktileplugin</string>
 	<key>NSHumanReadableCopyright</key>
 	<string>Open Source — Preview++</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Preview++ records audio into your notes when you choose Record Audio.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>Preview++ writes a transcript of your recordings on this Mac.</string>
 	<key>NSAppleEventsUsageDescription</key>
 	<string>Preview++ opens Finder’s Get Info window when you choose Get Info.</string>
 	<key>CFBundleDocumentTypes</key>

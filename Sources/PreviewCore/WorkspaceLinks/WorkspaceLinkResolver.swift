@@ -47,6 +47,7 @@ public struct IndexedFileEntry: Codable, Equatable, Sendable {
     public let embeddedImageDestinations: [String]
     public let headings: [MarkdownHeadingInfo]
     public let tags: [MarkdownParsedTag]
+    public let aliases: [String]
 
     /// The same file at another path. Its links and headings are kept.
     func moved(to path: String, relativePath: String) -> IndexedFileEntry {
@@ -54,7 +55,7 @@ public struct IndexedFileEntry: Codable, Equatable, Sendable {
         return IndexedFileEntry(
             path: path, relativePath: relativePath, fileName: url.lastPathComponent,
             stem: url.deletingPathExtension().lastPathComponent, kind: DocumentKind.detect(for: url), mtime: mtime,
-            outgoingLinks: outgoingLinks, embeddedImageDestinations: embeddedImageDestinations, headings: headings, tags: tags
+            outgoingLinks: outgoingLinks, embeddedImageDestinations: embeddedImageDestinations, headings: headings, tags: tags, aliases: aliases
         )
     }
 
@@ -93,6 +94,7 @@ public struct WorkspaceLinkResolverSnapshot: Sendable {
     private let entriesByUntaggedFilename: [String: [IndexedFileEntry]]
     private let entriesByUntaggedStem: [String: [IndexedFileEntry]]
     private let entriesByFoldedPath: [String: IndexedFileEntry]
+    private let entriesByAlias: [String: [IndexedFileEntry]]
     /// Files are looked up as if these moves had not happened. Empty except while links are updated.
     private let undoneMoves: WorkspaceMoveHistory
 
@@ -110,11 +112,13 @@ public struct WorkspaceLinkResolverSnapshot: Sendable {
         var untaggedFilenames: [String: [IndexedFileEntry]] = [:]
         var untaggedStems: [String: [IndexedFileEntry]] = [:]
         var foldedPaths: [String: IndexedFileEntry] = [:]
+        var aliases: [String: [IndexedFileEntry]] = [:]
         for entry in entriesByPath.values {
             let pathKey = Self.lookupKey(entry.path)
             if foldedPaths[pathKey] == nil { foldedPaths[pathKey] = entry }
 
-            guard entry.kind != .unsupported, entry.kind != .graph else { continue }
+            guard entry.kind != .graph else { continue }
+            for alias in Set(entry.aliases.map(Self.lookupKey)) { aliases[alias, default: []].append(entry) }
             let filenameKey = Self.lookupKey(entry.fileName)
             filenames[filenameKey, default: []].append(entry)
             let extensionlessKey = entry.kind == .markdown ? Self.lookupKey(entry.stem) : filenameKey
@@ -132,6 +136,7 @@ public struct WorkspaceLinkResolverSnapshot: Sendable {
         entriesByUntaggedFilename = untaggedFilenames
         entriesByUntaggedStem = untaggedStems
         entriesByFoldedPath = foldedPaths
+        entriesByAlias = aliases
     }
 
     private static func lookupKey(_ value: String) -> String {
@@ -226,7 +231,9 @@ public struct WorkspaceLinkResolverSnapshot: Sendable {
 
         let hasExtension = !(normalizedQuery as NSString).pathExtension.isEmpty
         // A cached target may have been replaced by a symlink since the previous scan.
-        let matches = matches(normalizedQuery, hasExtension: hasExtension).filter {
+        // A file's own name always wins over another note's alias.
+        let named = matches(normalizedQuery, hasExtension: hasExtension)
+        let matches = (named.isEmpty && isWikilink ? entriesByAlias[Self.lookupKey(normalizedQuery)] ?? [] : named).filter {
             WorkspaceScopeGate.isInsideWorkspace(fileURL: URL(fileURLWithPath: $0.path), workspaceRootURL: rootURL)
         }
 

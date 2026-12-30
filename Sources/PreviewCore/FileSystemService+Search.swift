@@ -111,7 +111,8 @@ extension FileSystemService {
         in roots: [URL],
         kinds: Set<DocumentKind>,
         limit: Int = 36,
-        maxDepth: Int = 4
+        maxDepth: Int = 4,
+        maxEntriesPerRoot: Int = 3_000
     ) -> [WorkspaceSearchResult] {
         guard !kinds.isEmpty, limit > 0 else { return [] }
         var seen = Set<String>()
@@ -132,7 +133,7 @@ extension FileSystemService {
             var scannedInRoot = 0
             for case let url as URL in enumerator {
                 scannedInRoot += 1
-                if scannedInRoot > 3000 { break }
+                if scannedInRoot > maxEntriesPerRoot || Task.isCancelled { break }
 
                 let isDirectory = (try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) ?? false
                 let name = url.lastPathComponent

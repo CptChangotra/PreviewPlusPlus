@@ -48,6 +48,39 @@ final class WorkspaceContentSearchTests: XCTestCase {
         XCTAssertTrue(session.tabs.allSatisfy(\.isUntitled))
     }
 
+    func testMacSearchReadsTextFilesAndFindsOthersByName() throws {
+        let home = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString).standardizedFileURL
+        let folder = home.appendingPathComponent("Projects/App")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: home) }
+        try Data("first\nthe needle here".utf8).write(to: folder.appendingPathComponent("Notes.md"))
+        try Data("nothing".utf8).write(to: folder.appendingPathComponent("Other.md"))
+        for name in ["Needle.pdf", "Report.pdf"] { try Data("%PDF".utf8).write(to: folder.appendingPathComponent(name)) }
+
+        let roots = MacSpotlightSearchRunner.accessibleRoots(home: home)
+        XCTAssertEqual(roots.map(\.lastPathComponent), ["Projects"])
+        let kinds = Set(DocumentKind.searchableKinds)
+        let files = try MacContentSearch.localFiles(for: "needle", options: .init(), kinds: kinds, in: roots, home: home)
+        XCTAssertEqual(Set(files.map(\.relativePath)), ["Projects/App/Notes.md", "Projects/App/Other.md", "Projects/App/Needle.pdf"])
+        let indexed = ["Projects/App/Notes.md", "Study/Thesis.pdf", "Study/Thesis.pdf", "Library/Hidden.pdf", "Study/photo.png"]
+        let merged = MacContentSearch.merge(indexed.map { home.path + "/" + $0 }, into: files, kinds: [.markdown, .pdf], home: home)
+        XCTAssertEqual(merged.dropFirst(files.count).map(\.relativePath), ["Study/Thesis.pdf"], "each file once, none from Library")
+
+        let matches = try WorkspaceContentSearch.search(
+            "needle", options: .init(), root: nil, additionalFiles: [], foundFiles: files, openMarkdown: [:], readsScans: false
+        )
+        XCTAssertEqual(matches.map(\.file.relativePath), ["Projects/App/Needle.pdf", "Projects/App/Notes.md"])
+        XCTAssertEqual(matches.last?.line, 2)
+    }
+
+    func testSpotlightQueryKeepsTypedMarksAsText() {
+        XCTAssertEqual(
+            MacContentSearch.spotlightQuery(for: #" a "b*" "#),
+            #"kMDItemTextContent == "a \"b\*\"*"cdw || kMDItemFSName == "*a \"b\*\"*"cd"#
+        )
+        XCTAssertNotNil(NSPredicate(fromMetadataQueryString: MacContentSearch.spotlightQuery(for: #"it's "50%" \ (x)"#)))
+    }
+
     func testMatchBudgetAndInvalidPattern() throws {
         let note = URL(fileURLWithPath: "/sample.md")
         let hits = try WorkspaceContentSearch.search(

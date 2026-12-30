@@ -49,6 +49,11 @@ extension MarkdownEditorView {
         var pdfEmbeds: [MarkdownPDFEmbed] = []
         private var activePDFBlocks: [Int: EmbeddedPDFBlockView] = [:]
         private var pdfBlockViewports: [Int: EmbeddedPDFViewport] = [:]
+        private(set) var fileEmbeds: [MarkdownFileEmbed] = []
+        var mediaBlocks: [Int: EmbeddedMediaView] = [:]
+        /// Where the headings start whose text is folded away.
+        var foldedHeadings: Set<Int> = []
+        var foldedRanges: [NSRange] = []
         private let pdfResolver = MarkdownPDFResolver()
         private let hoverPreview = FileHoverPreview()
         private var liveImages: [LiveImageEntry] = []
@@ -167,6 +172,7 @@ extension MarkdownEditorView {
                 block.removeFromSuperview()
             }
             activePDFBlocks.removeAll()
+            removeMediaBlocks()
             selectedSyntaxRange = nil
             liveRenderer.suspend()
             if let view = textView as? MarkdownNSTextView {
@@ -180,6 +186,16 @@ extension MarkdownEditorView {
                 view.setInlineTitle(parent.inlineTitle, size: parent.style.size)
             }
             parent = parent.detached()
+        }
+
+        var headingTokens: [MarkdownToken] {
+            cachedTokens.filter { [.heading1, .heading2, .heading3OrMore].contains($0.kind) }.sorted { $0.range.location < $1.range.location }
+        }
+
+        /// How much room the pictures and PDFs take below their paragraph.
+        func heightOfPicturesAndPDFs(below paragraph: NSRange, in view: NSTextView) -> CGFloat {
+            liveImages.filter { $0.paragraphRange.location == paragraph.location }.reduce(0) { $0 + $1.displaySize.height + 12 }
+                + pdfEmbeds.filter { NSLocationInRange($0.range.location, paragraph) }.reduce(0) { $0 + CGFloat($1.height) + 10 }
         }
 
         /// Code and links, where a dollar sign is only a dollar sign.
@@ -218,6 +234,7 @@ extension MarkdownEditorView {
                 block.removeFromSuperview()
             }
             activePDFBlocks.removeAll()
+            removeMediaBlocks()
             clearAllTableViews()
             clearAllCardViews()
             if let view = scrollView.documentView as? NSTextView {
@@ -240,6 +257,7 @@ extension MarkdownEditorView {
             storage.beginEditing()
             if storage.length <= 200_000 {
                 if !lastSource.utf16.elementsEqual(storage.string.utf16) {
+                    moveFolds(from: lastSource, to: storage.string)
                     lastSource = storage.string
                     cachedTokens = highlighter.tokenize(lastSource)
                 }
@@ -255,6 +273,7 @@ extension MarkdownEditorView {
                     roundedCodeBlocks: view is MarkdownNSTextView && parent.highlightMode == .livePreview,
                     mode: parent.highlightMode, parsedTokens: tokens
                 )
+                updateFolds(in: storage, selection: view.selectedRange())
                 updateMedia(in: storage.string)
                 prepareLiveElements(view, tokens: tokens, dark: isDark)
                 math.markGaps(in: storage)
@@ -263,6 +282,8 @@ extension MarkdownEditorView {
                 lastSource = ""
                 cachedTokens.removeAll()
                 placements.removeAll()
+                foldedHeadings.removeAll()
+                foldedRanges.removeAll()
                 lastSelection = nil
                 storage.setAttributes([.font: NSFont.monospacedSystemFont(ofSize: 14, weight: .regular)],
                     range: NSRange(location: 0, length: storage.length))
@@ -319,6 +340,7 @@ extension MarkdownEditorView {
                 let media = WorkspaceLinkParser.parse(markdown: text)
                 parsedMedia = media
                 pdfEmbeds = MarkdownPDFEmbed.parse(text, ignoring: media.codeBlockRanges)
+                fileEmbeds = MarkdownFileEmbed.parse(text, ignoring: media.codeBlockRanges)
                 parsedTables = text.contains("|") ? MarkdownParsedTable.parse(markdown: text) : []
             }
         }
@@ -341,7 +363,7 @@ extension MarkdownEditorView {
                 parent.isInsideWorkspace || (!$0.isWikilink && parent.onResolveImage != nil)
             } : []
             for img in activeImages {
-                guard img.rangeLocation < ns.length else { continue }
+                guard img.rangeLocation < ns.length, !isFolded(NSRange(location: img.rangeLocation, length: img.rangeLength)) else { continue }
                 if view.isEditable && view.selectedRanges.contains(where: {
                     $0.rangeValue.location <= img.rangeLocation + img.rangeLength && $0.rangeValue.upperBound >= img.rangeLocation
                 }) { continue }
@@ -388,7 +410,7 @@ extension MarkdownEditorView {
                     tableDark = isDark
                 }
                 var current: [String: MarkdownTableLayout] = [:]
-                for table in parsedTables {
+                for table in parsedTables where !isFolded(table.range) {
                     let key = ns.substring(with: table.range)
                     let known = (current[key] ?? tableLayouts[key]).flatMap { layout in
                         // Measure again once any of its formulas has arrived.
@@ -419,11 +441,19 @@ extension MarkdownEditorView {
                     let range = NSRange(location: entry.image.rangeLocation, length: entry.image.rangeLength)
                     storage.addAttribute(.foregroundColor, value: NSColor.clear, range: range)
                 }
-                for embed in pdfEmbeds where !isEditing(embed, in: view) {
+                for embed in pdfEmbeds where !isFolded(embed.range) && !isEditing(embed.range, in: view) {
                     let paragraph = ns.paragraphRange(for: embed.range)
                     let old = spacingByParagraph[paragraph.location]?.height ?? 0
                     spacingByParagraph[paragraph.location] = (paragraph, old + CGFloat(embed.height) + 10)
                     storage.addAttribute(.foregroundColor, value: NSColor.clear, range: embed.range)
+                }
+
+                for (embed, _) in shownMedia(in: view) {
+                    let paragraph = ns.paragraphRange(for: embed.range)
+                    let old = spacingByParagraph[paragraph.location]?.height ?? 0
+                    spacingByParagraph[paragraph.location] = (paragraph, old + EmbeddedMediaView.height(of: embed.kind, width: columnWidth) + 10)
+                    storage.addAttribute(.foregroundColor, value: NSColor.clear, range: embed.range)
+                    storage.removeAttribute(.underlineStyle, range: embed.range)
                 }
 
                 // Entering any row exposes every cell, including inline delimiters
@@ -472,6 +502,7 @@ extension MarkdownEditorView {
                 mutableStyle.paragraphSpacing = item.height + 6
                 storage.addAttribute(.paragraphStyle, value: mutableStyle, range: item.range)
             }
+            hideFoldedText(in: storage)
             storage.endEditing()
 
             DispatchQueue.main.async { [weak self] in
@@ -488,10 +519,12 @@ extension MarkdownEditorView {
                     block.removeFromSuperview()
                 }
                 activePDFBlocks.removeAll()
+                removeMediaBlocks()
                 return
             }
             if let textView { renderVisibleElements(in: textView) }
             layoutVisiblePDFBlocks()
+            layoutMediaBlocks()
             layoutVisibleTables()
             guard let textView, parent.livePreviewImages, !liveImages.isEmpty,
                   let layoutManager = textView.layoutManager,
@@ -585,11 +618,11 @@ extension MarkdownEditorView {
             }
         }
 
-        private func isEditing(_ embed: MarkdownPDFEmbed, in view: NSTextView) -> Bool {
+        func isEditing(_ embed: NSRange, in view: NSTextView) -> Bool {
             guard view.isEditable else { return false }
             let text = view.string as NSString
-            guard embed.range.upperBound <= text.length else { return false }
-            let paragraph = text.lineRange(for: embed.range)
+            guard embed.upperBound <= text.length else { return false }
+            let paragraph = text.lineRange(for: embed)
             let selection = view.selectedRange()
             return NSLocationInRange(selection.location, paragraph)
                 || (selection.location == text.length && paragraph.upperBound == text.length && !view.string.hasSuffix("\n"))
@@ -614,7 +647,7 @@ extension MarkdownEditorView {
         }
 
         private func pdfLink(at point: CGPoint, in view: NSTextView) -> (URL, CGRect)? {
-            guard let embed = pdfEmbeds.first(where: { NSLocationInRange(view.characterIndexForInsertion(at: point), $0.range) && isEditing($0, in: view) }),
+            guard let embed = pdfEmbeds.first(where: { NSLocationInRange(view.characterIndexForInsertion(at: point), $0.range) && isEditing($0.range, in: view) }),
                   let url = pdfResolver.resolve(embed), let layout = view.layoutManager, let container = view.textContainer else { return nil }
             let glyphs = layout.glyphRange(forCharacterRange: embed.range, actualCharacterRange: nil)
             let rect = layout.boundingRect(forGlyphRange: glyphs, in: container)
@@ -630,7 +663,7 @@ extension MarkdownEditorView {
             let band = viewport.insetBy(dx: 0, dy: -200)
             var placements: [(Int, MarkdownPDFEmbed, CGRect)] = []
             var paragraphOffsets: [Int: CGFloat] = [:]
-            for (index, embed) in pdfEmbeds.enumerated() where !isEditing(embed, in: view) {
+            for (index, embed) in pdfEmbeds.enumerated() where !isFolded(embed.range) && !isEditing(embed.range, in: view) {
                 guard embed.range.upperBound <= text.length else { continue }
                 let paragraph = text.paragraphRange(for: embed.range)
                 let glyphs = layout.glyphRange(forCharacterRange: paragraph, actualCharacterRange: nil)
@@ -789,7 +822,7 @@ extension MarkdownEditorView {
         private func updatePlainParagraph(in view: NSTextView, text: String, selection: NSRange) -> Bool {
             guard let edit = pendingEdit, let storage = view.textStorage, storage.length <= 200_000,
                   !parent.style.spelling, parent.highlightMode == .livePreview,
-                  placements.isEmpty, liveTables.isEmpty, liveImages.isEmpty, pdfEmbeds.isEmpty,
+                  placements.isEmpty, liveTables.isEmpty, liveImages.isEmpty, pdfEmbeds.isEmpty, fileEmbeds.isEmpty, foldedHeadings.isEmpty,
                   !lastSource.utf8.contains(60), !lastSource.hasPrefix("---"),
                   let lastSelection, lastSelection.length == 0, selection.length == 0,
                   edit.range.upperBound <= lastSource.utf16.count, edit.replacement.utf16.count < 128,
@@ -919,10 +952,15 @@ extension MarkdownEditorView {
                 completion.selectionChanged()
             }
             let selected = textView.selectedRange()
+            // Text that is found, jumped to or clicked into is no longer folded.
+            if foldedRanges.contains(where: { Self.hides($0, selected, in: textView) }) {
+                applyHighlighting(to: textView, cursor: selected.location)
+                return
+            }
             guard textView.isEditable else { return }
             if pendingEdit != nil && !lastSource.utf16.elementsEqual(textView.string.utf16) { return }
             if let previous = lastSelection, textView.selectedRanges.count == 1,
-               lastSource.utf16.elementsEqual(textView.string.utf16), placements.isEmpty, pdfEmbeds.isEmpty, !math.hasGaps,
+               lastSource.utf16.elementsEqual(textView.string.utf16), placements.isEmpty, pdfEmbeds.isEmpty, fileEmbeds.allSatisfy({ $0.kind == .note }), !math.hasGaps,
                MarkdownFrontMatter.range(in: lastSource) == nil {
                 func changed(_ range: NSRange) -> Bool {
                     func touches(_ selection: NSRange) -> Bool {

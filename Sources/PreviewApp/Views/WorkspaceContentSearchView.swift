@@ -12,6 +12,7 @@ struct WorkspaceContentSearchView: View {
     @State private var invalidPattern = false
     @State private var focusRequest = 0
     @State private var copiedID: UUID?
+    @State private var searchesMac = false
 
     private struct SearchRequest: Hashable {
         let query: String
@@ -19,16 +20,25 @@ struct WorkspaceContentSearchView: View {
         let kind: DocumentKind?
         let workspace: UUID
         let group: UUID?
+        let searchesMac: Bool
     }
 
     private var scopeName: String {
+        if searchesMac { return "Mac" }
         if let group = session.activeGroup { return group.name }
         return session.workspace.rootURL == nil ? "Open Tabs" : session.workspace.name
     }
 
+    /// Patterns can't be looked up in Spotlight, and one letter is in every file.
+    private var macSearchProblem: String? {
+        guard searchesMac else { return nil }
+        if session.findOptions.regularExpression { return "Turn off .* to search this Mac." }
+        return query.trimmingCharacters(in: .whitespaces).count < 2 ? "Type at least two letters to search this Mac." : nil
+    }
+
     var body: some View {
         let request = SearchRequest(query: query, options: session.findOptions, kind: kind,
-                                    workspace: session.workspace.id, group: session.activeGroup?.id)
+                                    workspace: session.workspace.id, group: session.activeGroup?.id, searchesMac: searchesMac)
         SearchPaletteOverlay(onDismiss: dismiss) {
             VStack(spacing: 0) {
                 searchBar
@@ -48,20 +58,24 @@ struct WorkspaceContentSearchView: View {
     }
 
     private var searchBar: some View {
-        let color = session.headerColor.swiftUIColor
+        let color = searchesMac ? Color.accentColor : session.headerColor.swiftUIColor
         return HStack(spacing: 10) {
-            Label(scopeName, systemImage: "text.magnifyingglass")
-                .font(.caption.weight(.semibold))
-                .lineLimit(1)
-                .truncationMode(.middle)
-                .frame(maxWidth: 130)
-                .fixedSize()
-                .padding(.horizontal, 9)
-                .padding(.vertical, 4)
-                .background(color.opacity(0.20), in: Capsule())
-                .overlay(Capsule().strokeBorder(color.opacity(0.85), lineWidth: 1.25))
+            Button(action: toggleMacSearch) {
+                Label(scopeName, systemImage: searchesMac ? "laptopcomputer" : "text.magnifyingglass")
+                    .font(.caption.weight(.semibold))
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .frame(maxWidth: 130)
+                    .fixedSize()
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 4)
+                    .background(color.opacity(0.20), in: Capsule())
+                    .overlay(Capsule().strokeBorder(color.opacity(0.85), lineWidth: 1.25))
+            }
+            .buttonStyle(.plain)
+            .help(searchesMac ? "Press ⌫ on empty query or click to return to workspace search" : "Press ⌫ on empty query or click to search this Mac")
             QuickOpenSearchField(
-                text: $query, placeholder: "Search text in files…", focusRequest: focusRequest,
+                text: $query, placeholder: searchesMac ? "Search text on this Mac…" : "Search text in files (⌫ for Mac)…", focusRequest: focusRequest,
                 isPresented: { session.isWorkspaceContentSearchPresented },
                 onStep: { delta in
                     guard !results.isEmpty else { return }
@@ -70,7 +84,8 @@ struct WorkspaceContentSearchView: View {
                 onSubmit: { newTab in
                     if results.indices.contains(selected) { open(results[selected], newTab: newTab) }
                 },
-                onCancel: dismiss
+                onCancel: dismiss,
+                onBackspaceOnEmpty: toggleMacSearch
             )
             .frame(maxWidth: .infinity)
             if searching { ProgressView().controlSize(.small) }
@@ -112,6 +127,8 @@ struct WorkspaceContentSearchView: View {
                 .buttonStyle(.plain)
                 .keyboardShortcut("c", modifiers: [.control, .command])
             }
+            Button(action: toggleMacSearch) { PaletteHint(keys: "⌫", label: searchesMac ? "Workspace" : "Search Mac") }
+                .buttonStyle(.plain)
             Spacer(minLength: 0)
             if !results.isEmpty {
                 Text(results.count == WorkspaceContentSearch.limit ? "First \(results.count)" :
@@ -150,11 +167,18 @@ struct WorkspaceContentSearchView: View {
         .padding(.vertical, 7)
     }
 
+    private func toggleMacSearch() {
+        searchesMac.toggle()
+        focusRequest += 1
+    }
+
     private func dismiss() { session.isWorkspaceContentSearchPresented = false }
 
     private var emptyState: some View {
         let (symbol, message) = if invalidPattern {
             ("exclamationmark.triangle", "Invalid pattern. Turn off .* for a literal search.")
+        } else if let macSearchProblem {
+            ("laptopcomputer", macSearchProblem)
         } else if query.isEmpty {
             ("text.magnifyingglass", "Search file names and text in \(scopeName), including scanned pages.")
         } else if searching {
@@ -242,19 +266,27 @@ struct WorkspaceContentSearchView: View {
         results = []
         selected = 0
         invalidPattern = false
-        searching = !request.query.isEmpty
+        searching = !request.query.isEmpty && macSearchProblem == nil
         guard searching else { return }
         do {
             try await Task.sleep(for: .milliseconds(180))
-            let (root, files, buffers) = session.workspaceContentSearchScope()
-            let pods = session.pods
+            var (root, files, buffers) = session.workspaceContentSearchScope()
+            var pods = session.pods, found: [WorkspaceSearchResult] = []
+            if request.searchesMac {
+                try await Task.sleep(for: .milliseconds(150))
+                (root, files, pods) = (nil, [], [])
+                found = try await MacContentSearch.files(
+                    for: request.query, options: request.options,
+                    kinds: request.kind.map { [$0] } ?? session.coordinator.appSettings.searchKinds
+                )
+            }
             let titles = Dictionary(uniqueKeysWithValues: session.tabs.filter(\.isUntitled).map { ($0.fileURL, $0.title) })
             let batches = AsyncThrowingStream<[WorkspaceContentMatch], Error> { continuation in
-                let worker = Task.detached(priority: .userInitiated) {
+                let worker = Task.detached(priority: .userInitiated) { [root, files, pods, buffers, found] in
                     do {
                         _ = try WorkspaceContentSearch.search(
-                            request.query, options: request.options, root: root, additionalFiles: files, pods: pods,
-                            openMarkdown: buffers, kind: request.kind, untitledTitles: titles
+                            request.query, options: request.options, root: root, additionalFiles: files, foundFiles: found, pods: pods,
+                            openMarkdown: buffers, kind: request.kind, untitledTitles: titles, readsScans: !request.searchesMac
                         ) { continuation.yield($0) }
                         continuation.finish()
                     } catch { continuation.finish(throwing: error) }

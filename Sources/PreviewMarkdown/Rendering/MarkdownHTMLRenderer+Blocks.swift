@@ -3,7 +3,7 @@ import PreviewCore
 
 extension MarkdownHTMLRenderer {
     public func renderBodyHTML(_ markdown: String) -> String {
-        let normalized = markdown
+        let normalized = MarkdownExcerpt.readable(markdown)
             .replacingOccurrences(of: "\r\n", with: "\n")
             .replacingOccurrences(of: "\r", with: "\n")
         var lines = normalized.components(separatedBy: "\n")
@@ -21,6 +21,7 @@ extension MarkdownHTMLRenderer {
         var footnotes: [(String, String)] = []
         var references: [String: String] = [:]
         var filteredLines: [String] = []
+        var inlineFootnoteLines: [Int] = []
         var activeFence: (marker: Character, length: Int)?
         for (index, line) in lines.enumerated() {
             if Task.isCancelled { return "" }
@@ -49,6 +50,16 @@ extension MarkdownHTMLRenderer {
             }
             lineNumbers.append(index + start)
             filteredLines.append(line)
+            if activeFence == nil, line.contains("^[") { inlineFootnoteLines.append(filteredLines.count - 1) }
+        }
+        // `^[Text]` is a footnote written where it belongs. It gets the next free number.
+        var number = 1
+        for index in inlineFootnoteLines {
+            filteredLines[index] = replacingInlineFootnotes(in: filteredLines[index]) { text in
+                while footnotes.contains(where: { $0.0 == String(number) }) { number += 1 }
+                footnotes.append((String(number), text))
+                return "[^\(number)]"
+            }
         }
 
         var headingOccurrences: [String: Int] = [:]
@@ -296,6 +307,12 @@ extension MarkdownHTMLRenderer {
                 continue
             }
 
+            if let embed = noteEmbedHTML(trimmed) {
+                html.append(embed)
+                i += 1
+                continue
+            }
+
             var paragraph: [String] = []
             var setextLevel: Int?
             var headingSource: [String] = []
@@ -310,7 +327,7 @@ extension MarkdownHTMLRenderer {
                         break
                     }
                     if text.isEmpty || text.hasPrefix("```") || text.hasPrefix("~~~") || text.hasPrefix(">") || text.hasPrefix("$$")
-                        || parseHeading(text) != nil || isHorizontalRule(text) || listMarker(source) != nil
+                        || parseHeading(text) != nil || isHorizontalRule(text) || noteEmbedHTML(text) != nil || listMarker(source) != nil
                         || (context.renderHTML && startsHTMLBlock(text)) {
                         break
                     }
@@ -394,6 +411,22 @@ extension MarkdownHTMLRenderer {
         }
         result.append("</\(marker.tag)>")
         return result.joined()
+    }
+
+    private static let inlineFootnote = try! NSRegularExpression(
+        pattern: #"(`+)[^`]*\1|\$[^$\n]+\$|\^\[((?:[^\[\]]|\[[^\[\]]*\](?:\([^()\s]*\))?|\[\[[^\[\]]*\]\])+)\]"#
+    )
+
+    private func replacingInlineFootnotes(in line: String, with reference: (String) -> String) -> String {
+        let source = line as NSString
+        var result = "", end = 0
+        for match in Self.inlineFootnote.matches(in: line, range: NSRange(location: 0, length: source.length))
+        where match.range(at: 2).location != NSNotFound {
+            result += source.substring(with: NSRange(location: end, length: match.range.location - end))
+            result += reference(source.substring(with: match.range(at: 2)))
+            end = match.range.upperBound
+        }
+        return result + source.substring(from: end)
     }
 
     func referenceKey(_ value: String) -> String {

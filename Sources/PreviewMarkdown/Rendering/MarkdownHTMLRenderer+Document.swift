@@ -165,6 +165,20 @@ extension MarkdownHTMLRenderer {
             padding: 0.05em 0.22em;
             border-radius: 3px;
         }
+        .note-embed {
+            margin: 1.1em 0;
+            padding: 1px 0 1px 16px;
+            border-left: 2px solid var(--accent);
+        }
+        .note-embed-title {
+            display: block;
+            margin: 2px 0 6px;
+            color: var(--muted);
+            font-size: 0.85em;
+            font-weight: 600;
+            text-decoration: none;
+        }
+        .note-embed > :last-child { margin-bottom: 0; }
         .tag {
             color: var(--accent);
             background: color-mix(in srgb, var(--accent) 10%, transparent);

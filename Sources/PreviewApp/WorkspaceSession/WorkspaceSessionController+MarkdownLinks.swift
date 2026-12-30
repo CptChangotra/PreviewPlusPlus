@@ -200,7 +200,7 @@ extension WorkspaceSessionController {
                 showStatus("Files in the Pod “\(pod.name)” can only link to other files in it.")
                 return
             }
-            if FileManager.default.fileExists(atPath: candidate.path), DocumentKind.detect(for: candidate) != .unsupported {
+            if FileManager.default.fileExists(atPath: candidate.path) {
                 navigateFromMarkdownLink(to: candidate, headingAnchor: anchor, openInNewTab: click.openInNewTab, from: sourceTab)
             } else {
                 showStatus("No file named “\(decoded)” was found.")
@@ -303,8 +303,9 @@ extension WorkspaceSessionController {
     ) {
         let canonical = WorkspaceScopeGate.resolveCanonicalURL(targetURL)
         let targetKind = DocumentKind.detect(for: canonical)
-        guard targetKind != .unsupported, targetKind != .graph else {
-            showStatus("Unsupported file type: \(canonical.lastPathComponent)")
+        guard targetKind != .graph else { return }
+        guard targetKind != .unsupported else {
+            openOutsidePreview(canonical)
             return
         }
 
@@ -463,6 +464,16 @@ extension WorkspaceSessionController {
             markdownController(for: tabID).revealTextMatch(range)
             return
         }
+        if anchor.hasPrefix("^") {
+            guard let text = markdownTexts[tabID], let block = MarkdownExcerpt.range(of: anchor, in: text) else {
+                showStatus("The linked paragraph is no longer in “\(tab.title)”.")
+                return
+            }
+            markdownController(for: tabID).revealTextMatch(block)
+            return
+        }
+        // `Note#Chapter#Section` names the way to the last heading.
+        let anchor = anchor.split(separator: "#").last.map(String.init) ?? anchor
         let slug = WorkspaceLinkParser.headingSlug(anchor)
         let heading = resolvedHeadingLocation(anchor: anchor, in: tab.fileURL, tabID: tabID)
         revealMarkdownHeading(heading, in: tabID, fallbackSlug: slug)

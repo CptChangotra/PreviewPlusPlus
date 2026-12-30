@@ -63,6 +63,7 @@ public final class AIGatekeeper: Sendable {
         var markitdownProvider: MarkitdownConversionProvider?
         var llmProvider: LLMAssistanceProvider?
         var translator: TextTranslator
+        var speechReader: SpeechReader
     }
 
     private let state: OSAllocatedUnfairLock<State>
@@ -71,13 +72,15 @@ public final class AIGatekeeper: Sendable {
         isAIEnabled: Bool = false,
         markitdownProvider: MarkitdownConversionProvider? = nil,
         llmProvider: LLMAssistanceProvider? = nil,
-        translator: TextTranslator = AppleTranslator()
+        translator: TextTranslator = AppleTranslator(),
+        speechReader: SpeechReader = AppleSpeechReader()
     ) {
         state = OSAllocatedUnfairLock(initialState: State(
             isEnabled: isAIEnabled,
             markitdownProvider: markitdownProvider,
             llmProvider: llmProvider,
-            translator: translator
+            translator: translator,
+            speechReader: speechReader
         ))
     }
 
@@ -99,6 +102,14 @@ public final class AIGatekeeper: Sendable {
 
     public func registerTranslator(_ translator: TextTranslator) {
         state.withLock { $0.translator = translator }
+    }
+
+    public func registerSpeechReader(_ reader: SpeechReader) {
+        state.withLock { $0.speechReader = reader }
+    }
+
+    public var speechReader: SpeechReader {
+        state.withLock { $0.speechReader }
     }
 
     public var translator: TextTranslator {

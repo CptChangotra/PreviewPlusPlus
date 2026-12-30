@@ -53,7 +53,7 @@ enum TutorialStep: Int, CaseIterable {
         case .split: "Hold ⌃, press Tab until the other file is highlighted, then press S. Or drag its tab to one side of the page."
         case .switcher: "Hold ⌃ and press Tab to move between open files. Let go to open the highlighted one."
         case .peek: "Hold ⌘ and hover over Study Tips, in the sidebar or in My Notes."
-        case .search: "Press ⌘⇧F and type “memory” to search every file here. Press Esc to close."
+        case .search: "Press ⌘O and type “memory” to search every file here. Press Esc to close."
         case .graph: "Press ⌘⌥⇧G to see your notes as a graph of their links. Close it with ⌘W before going on."
         case .picture: "Press ⌃⌘P to float the document in a small window. Press it again to put it back."
         case .terminal: "Press ⌥⌘J for a terminal on the right. ⌘J puts it below instead."

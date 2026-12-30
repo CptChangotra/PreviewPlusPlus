@@ -66,6 +66,7 @@ extension WorkspaceSessionController {
         controller.onTagClick = { [weak self] name, view, rect in
             self?.showNotes(tagged: name, from: view, at: rect, in: tabID)
         }
+        controller.suggestionSource = suggestionSource(for: tabID)
     }
 
     public func handleInlineImageContextAction(_ action: InlineImageContextAction, for tabID: UUID) {
@@ -118,11 +119,7 @@ extension WorkspaceSessionController {
 
         var linkedURLs: [URL] = []
         var failure: Error?
-        let imageURLs = urls.filter {
-            WorkspaceLinkParser.isImageExtension($0.pathExtension)
-                || UTType(filenameExtension: $0.pathExtension)?.conforms(to: .image) == true
-        }
-        for source in imageURLs {
+        for source in urls {
             if WorkspaceScopeGate.isInsideWorkspace(fileURL: source, workspaceRootURL: rootURL) {
                 linkedURLs.append(WorkspaceScopeGate.resolveCanonicalURL(source))
                 continue
@@ -145,11 +142,50 @@ extension WorkspaceSessionController {
         }
         guard !linkedURLs.isEmpty else { return nil }
         refreshFileTree()
+        let links = attachmentLinks(to: linkedURLs, from: tab.fileURL)
         activeLinkIndex?.scheduleRebuild()
         markdownAssetRevision += 1
-        return linkedURLs.map {
-            coordinator.fileSystem.formatAttachmentLink(to: $0, from: tab.fileURL, format: settings.markdownLinkFormat)
+        return links
+    }
+
+    /// Uses a file's name alone only where that leads to this file, not to another one with the same name.
+    func attachmentLinks(to files: [URL], from noteURL: URL) -> String {
+        for file in files { activeLinkIndex?.updateFile(at: file) }
+        let resolver = activeLinkIndex?.resolverSnapshot()
+        let format = coordinator.appSettings.markdownLinkFormat
+        func leads(_ target: String, to file: URL) -> Bool {
+            guard let resolver, case .resolved(let found, _, false, _) = resolver.resolveLink(
+                rawTarget: target, isWikilink: true, from: noteURL
+            ) else { return false }
+            return found.path == WorkspaceScopeGate.resolveCanonicalURL(file).path
+        }
+        return files.map { file in
+            let isNote = DocumentKind.detect(for: file) == .markdown
+            let name = isNote ? file.deletingPathExtension().lastPathComponent : file.lastPathComponent
+            guard format == .wikilink, let resolver, !leads(name, to: file) else {
+                return coordinator.fileSystem.formatAttachmentLink(to: file, from: noteURL, format: format)
+            }
+            let relative = resolver.relativePath(for: file)
+            let path = isNote ? (relative as NSString).deletingPathExtension : relative
+            return coordinator.fileSystem.formatAttachmentLink(
+                to: file, from: noteURL, format: leads(path, to: file) ? .wikilink : .markdown, wikiPath: path
+            )
         }.joined(separator: "\n")
+    }
+
+    /// A PDF or a player shows as source while the cursor is in its paragraph, so it gets its own line and the cursor goes below it.
+    private func insertAttachmentLinks(_ links: String, asBlock: Bool, in textView: NSTextView, at range: NSRange) {
+        guard asBlock else {
+            textView.insertText(links, replacementRange: range)
+            return
+        }
+        let text = textView.string as NSString
+        let lineStart = text.lineRange(for: NSRange(location: range.location, length: 0)).location
+        let before = text.substring(with: NSRange(location: lineStart, length: range.location - lineStart))
+        let startsLine = before.allSatisfy(\.isWhitespace)
+        let endsLine = range.upperBound < text.length && text.character(at: range.upperBound) == 10
+        textView.insertText((startsLine ? "" : "\n") + links + (endsLine ? "" : "\n"), replacementRange: range)
+        if endsLine { textView.setSelectedRange(NSRange(location: textView.selectedRange().upperBound + 1, length: 0)) }
     }
 
     public func handleAsyncMarkdownImageInsert(
@@ -166,29 +202,29 @@ extension WorkspaceSessionController {
             return
         }
 
-        let imageURLs = urls.filter {
-            WorkspaceLinkParser.isImageExtension($0.pathExtension)
-                || UTType(filenameExtension: $0.pathExtension)?.conforms(to: .image) == true
+        guard !urls.isEmpty || imageData != nil else { return }
+        // Pictures can sit in a line of text. PDFs, sound and video show as a block.
+        let embedsBlock = urls.contains {
+            WorkspaceLinkParser.isEmbeddableFile($0) && UTType(filenameExtension: $0.pathExtension)?.conforms(to: .image) != true
         }
-        guard !imageURLs.isEmpty || imageData != nil else { return }
 
         let largeThresholdBytes: Int64 = 5 * 1024 * 1024
         let isLargeTransfer = (imageData.map { Int64($0.count) > largeThresholdBytes } ?? false)
-            || imageURLs.contains { source in
+            || urls.contains { source in
                 guard !WorkspaceScopeGate.isInsideWorkspace(fileURL: source, workspaceRootURL: rootURL) else { return false }
-                let size = (try? source.resourceValues(forKeys: [.fileSizeKey]).fileSize).map(Int64.init) ?? 0
-                return size > largeThresholdBytes
+                let values = try? source.resourceValues(forKeys: [.fileSizeKey, .isDirectoryKey])
+                // The size of a package is not known without looking through it.
+                return values?.isDirectory == true || Int64(values?.fileSize ?? 0) > largeThresholdBytes
             }
 
         let settings = coordinator.appSettings
         let mode = settings.attachmentFolderMode
         let customFolder = settings.customAttachmentFolderName
-        let linkFormat = settings.markdownLinkFormat
         let noteURL = tab.fileURL
 
         if !isLargeTransfer {
-            if let linkText = insertMarkdownAttachments(urls: imageURLs, imageData: imageData, into: tabID) {
-                textView.insertText(linkText, replacementRange: insertionRange)
+            if let linkText = insertMarkdownAttachments(urls: urls, imageData: imageData, into: tabID) {
+                insertAttachmentLinks(linkText, asBlock: embedsBlock, in: textView, at: insertionRange)
                 updateMarkdownText(textView.string, for: tabID)
                 activeLinkIndex?.updateFile(at: noteURL, overrideMarkdownText: textView.string)
             }
@@ -196,7 +232,7 @@ extension WorkspaceSessionController {
         }
 
         let token = UUID()
-        let placeholder = "<!-- Uploading image… (\(token.uuidString.prefix(8))) -->"
+        let placeholder = "<!-- Adding attachment… (\(token.uuidString.prefix(8))) -->"
         pendingUploadTokens[placeholder] = token
         textView.insertText(placeholder, replacementRange: insertionRange)
         updateMarkdownText(textView.string, for: tabID)
@@ -211,7 +247,7 @@ extension WorkspaceSessionController {
             )
             var linkedURLs: [URL] = []
             var firstError: Error?
-            for source in imageURLs {
+            for source in urls {
                 if WorkspaceScopeGate.isInsideWorkspace(fileURL: source, workspaceRootURL: rootURL) {
                     linkedURLs.append(WorkspaceScopeGate.resolveCanonicalURL(source))
                     continue
@@ -229,24 +265,22 @@ extension WorkspaceSessionController {
                     if firstError == nil { firstError = error }
                 }
             }
-            let links = linkedURLs.map {
-                fileSystem.formatAttachmentLink(to: $0, from: noteURL, format: linkFormat)
-            }.joined(separator: "\n")
+            let (added, failure) = (linkedURLs, firstError)
 
             await MainActor.run { [weak self, weak textView] in
                 guard let self else { return }
                 let stillActive = self.pendingUploadTokens.removeValue(forKey: placeholder) == token
                 guard stillActive else { return }
-                if let firstError {
-                    self.showStatus("Could not save an attachment. \(firstError.localizedDescription)", duration: 6)
+                if let failure {
+                    self.showStatus("Could not save an attachment. \(failure.localizedDescription)", duration: 6)
                 }
-                guard !links.isEmpty else { return }
+                let links = self.attachmentLinks(to: added, from: noteURL)
                 if let tv = textView ?? self.markdownController(for: tabID).textView {
                     let nsText = tv.string as NSString
                     let foundRange = nsText.range(of: placeholder)
                     // If the user undid the placeholder (`⌘Z`), cancel completing the link insertion.
                     if foundRange.location == NSNotFound { return }
-                    tv.insertText(links, replacementRange: foundRange)
+                    self.insertAttachmentLinks(links, asBlock: embedsBlock, in: tv, at: foundRange)
                     self.updateMarkdownText(tv.string, for: tabID)
                     self.activeLinkIndex?.updateFile(at: noteURL, overrideMarkdownText: tv.string)
                 } else if let current = self.markdownTexts[tabID], current.contains(placeholder) {

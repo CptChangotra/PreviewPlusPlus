@@ -1,4 +1,5 @@
 import Foundation
+import UniformTypeIdentifiers
 
 // MARK: - Parsed Elements
 
@@ -108,6 +109,8 @@ public struct MarkdownDocumentParseResult: Sendable {
     public let images: [MarkdownParsedImage]
     public let headings: [MarkdownHeadingInfo]
     public let tags: [MarkdownParsedTag]
+    /// Other names for the note, from `aliases` in its properties.
+    public let aliases: [String]
     public let codeBlockRanges: [NSRange]
 }
 
@@ -185,7 +188,8 @@ public enum WorkspaceLinkParser {
     private static let mdLinkRegex = try! NSRegularExpression(pattern: #"(?<!!)\[([^\[\]\n]+)\]\((<[^<>\n]+>|[^\s\(\)\n]+(?:\([^\s\(\)\n]*\)[^\s\(\)\n]*)*)\)"#)
 
     /// The same pattern the editor styles, so every tag that looks like one can be found.
-    public static let tagPattern = #"(?<!\S)#([A-Za-z][A-Za-z0-9_/-]*)"#
+    /// `#0a0a0a` is a colour.
+    public static let tagPattern = #"(?<!\S)#(?!\p{Nd}(?:[0-9A-Fa-f]{2,3}|[0-9A-Fa-f]{5}|[0-9A-Fa-f]{7})(?![\p{L}\p{M}\p{N}_/-]))((?=[\p{N}_/-]*\p{L})[\p{L}\p{M}\p{N}_/-]+)"#
     private static let tagRegex = try! NSRegularExpression(pattern: tagPattern)
 
     private static let imageExtensions: Set<String> = [
@@ -206,6 +210,31 @@ public enum WorkspaceLinkParser {
         imageExtensions.contains(ext.lowercased())
     }
 
+    /// Whether a file dropped into a note is shown there. Others are linked to.
+    public static func isEmbeddableFile(_ url: URL) -> Bool {
+        let ext = url.pathExtension.lowercased()
+        return ext == "pdf" || isImageExtension(ext) || UTType(filenameExtension: ext)?.conforms(to: .image) == true
+            || isMediaExtension(ext)
+    }
+
+    /// Sound and video, which play inside a note.
+    public static func isMediaExtension(_ ext: String) -> Bool {
+        // A `.ts` file is far more often TypeScript than a video.
+        guard !ext.isEmpty, ext.lowercased() != "ts", let type = UTType(filenameExtension: ext) else { return false }
+        return type.conforms(to: .audio) || type.conforms(to: .movie)
+    }
+
+    /// Documents that can be folders on disk. What is inside them is not a file of the workspace.
+    static let folderDocuments: Set<String> = ["epub", "pages", "numbers", "key", "rtfd"]
+
+    /// A file Preview++ has no view for but notes link to by name, such as a Word document or a recording.
+    /// What macOS does not know, mostly build products, stays out of the index.
+    static func isKnownAttachment(_ url: URL) -> Bool {
+        let ext = url.pathExtension.lowercased()
+        guard !ext.isEmpty, ext != "command", ext != "tool", let type = UTType(filenameExtension: ext) else { return false }
+        return type.isDeclared && !type.conforms(to: .executable) && !type.conforms(to: .application)
+    }
+
     public static func headingSlug(_ text: String) -> String {
         let folded = text.precomposedStringWithCanonicalMapping
             .trimmingCharacters(in: .whitespacesAndNewlines)
@@ -221,7 +250,7 @@ public enum WorkspaceLinkParser {
         let ns = markdown as NSString
         let totalLength = ns.length
         guard totalLength > 0 else {
-            return MarkdownDocumentParseResult(tasks: [], links: [], images: [], headings: [], tags: [], codeBlockRanges: [])
+            return MarkdownDocumentParseResult(tasks: [], links: [], images: [], headings: [], tags: [], aliases: [], codeBlockRanges: [])
         }
 
         var codeRanges: [NSRange] = []
@@ -333,7 +362,7 @@ public enum WorkspaceLinkParser {
         }
 
         if outlineOnly {
-            return MarkdownDocumentParseResult(tasks: tasks, links: [], images: [], headings: headings, tags: [], codeBlockRanges: codeRanges)
+            return MarkdownDocumentParseResult(tasks: tasks, links: [], images: [], headings: headings, tags: [], aliases: [], codeBlockRanges: codeRanges)
         }
 
         // Inline backtick code spans per candidate line
@@ -383,8 +412,8 @@ public enum WorkspaceLinkParser {
                 let (rawTarget, label) = splitLabel(inner)
                 guard !rawTarget.isEmpty else { continue }
                 let (pathPart, anchor) = splitTargetAndHeading(rawTarget)
-                if (pathPart as NSString).pathExtension.lowercased() == "pdf" {
-                    // A PDF shown in a note is a link to it. The editor finds and draws these separately.
+                if !isImageExtension((pathPart as NSString).pathExtension) {
+                    // A PDF or another note shown in a note is a link to it. The editor finds and draws these separately.
                     links.append(MarkdownParsedLink(
                         rawTarget: rawTarget, targetPathPart: pathPart, headingAnchor: anchor, displayLabel: label ?? rawTarget,
                         isWikilink: true, lineNumber: item.lineNumber, snippet: snippet,
@@ -392,8 +421,6 @@ public enum WorkspaceLinkParser {
                     ))
                     continue
                 }
-                let ext = (rawTarget as NSString).pathExtension.lowercased()
-                guard isImageExtension(ext) else { continue }
                 let widthPt = label.flatMap(parseWidth)
                 let alt = widthPt == nil
                     ? label ?? URL(fileURLWithPath: rawTarget).deletingPathExtension().lastPathComponent
@@ -445,7 +472,6 @@ public enum WorkspaceLinkParser {
                 let (rawTarget, label) = splitLabel(inner)
                 guard !rawTarget.isEmpty else { continue }
                 let (pathPart, heading) = splitTargetAndHeading(rawTarget)
-                if let heading, heading.hasPrefix("^") { continue } // Block ref non-goal
                 guard !pathPart.isEmpty || heading != nil else { continue }
                 links.append(MarkdownParsedLink(
                     rawTarget: rawTarget,
@@ -494,13 +520,14 @@ public enum WorkspaceLinkParser {
             links: links,
             images: images,
             headings: headings,
-            tags: frontMatterTags(in: candidateLines) + tags,
+            tags: frontMatterValues(["tags", "tag"], in: candidateLines) + tags,
+            aliases: frontMatterValues(["aliases", "alias"], in: candidateLines).map(\.name),
             codeBlockRanges: allIgnored
         )
     }
 
     /// `tags: [a, b]`, `tags: a, b` and the one-per-line form at the very top of a note.
-    private static func frontMatterTags(in lines: [(lineNumber: Int, location: Int, text: String)]) -> [MarkdownParsedTag] {
+    private static func frontMatterValues(_ keys: Set<String>, in lines: [(lineNumber: Int, location: Int, text: String)]) -> [MarkdownParsedTag] {
         guard let first = lines.first, first.lineNumber == 1, first.text.trimmingCharacters(in: .whitespaces) == "---",
               let end = lines.dropFirst().firstIndex(where: { $0.text.trimmingCharacters(in: .whitespaces) == "---" }) else { return [] }
         var tags: [MarkdownParsedTag] = []
@@ -510,7 +537,7 @@ public enum WorkspaceLinkParser {
             var values: [Substring] = []
             if inList, trimmed.hasPrefix("- ") {
                 values = [trimmed.dropFirst(2)]
-            } else if let colon = trimmed.firstIndex(of: ":"), ["tags", "tag"].contains(trimmed[..<colon].lowercased()) {
+            } else if let colon = trimmed.firstIndex(of: ":"), keys.contains(trimmed[..<colon].lowercased()) {
                 let rest = trimmed[trimmed.index(after: colon)...].trimmingCharacters(in: CharacterSet(charactersIn: "[] "))
                 values = rest.split(separator: ",")[...].map { $0 }
                 inList = rest.isEmpty

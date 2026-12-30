@@ -88,6 +88,8 @@ public final class MarkdownEditorController: ObservableObject {
     public var onFindStep: ((VimSearch) -> Void)?
     /// A `#tag` was clicked: its name, the view it is drawn in and where.
     public var onTagClick: ((String, NSView, NSRect) -> Void)?
+    /// What to suggest from the rest of the workspace.
+    public var suggestionSource: MarkdownSuggestionSource?
     @Published public var headingScrollRequest: MarkdownHeadingScrollRequest?
     public var detailsOpenState: [Int: Bool] = [:]
     private let autocompleteEngine = MarkdownAutocompleteEngine()

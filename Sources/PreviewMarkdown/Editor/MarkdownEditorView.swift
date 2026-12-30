@@ -93,6 +93,12 @@ public struct MarkdownEditorView: NSViewRepresentable {
         self.onDocumentClick = onDocumentClick
     }
 
+    /// The same lookup for the web renderer, which works off the main actor. Links and pictures share one index.
+    var embeddedImageResolver: (@Sendable (String, Bool) -> URL?)? {
+        guard let resolveLinkMeta else { return nil }
+        return { path, isWikilink in resolveLinkMeta(path, isWikilink).url }
+    }
+
     public func makeCoordinator() -> Coordinator {
         Coordinator(parent: self)
     }

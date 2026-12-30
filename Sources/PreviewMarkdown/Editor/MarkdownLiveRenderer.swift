@@ -11,13 +11,14 @@ extension NSAttributedString.Key {
 @MainActor
 final class MarkdownLiveRenderer {
     struct Element: Hashable {
-        enum Kind: Hashable { case math, display, html, callout, properties }
+        enum Kind: Hashable { case math, display, html, callout, properties, embed }
         let source: String
         let kind: Kind
         let width: Int
         let size: CGFloat
         let dark: Bool
         let expanded: Bool?
+        var note: EmbeddedNote?
         var inline: Bool { kind == .math }
     }
     enum Result {
@@ -32,6 +33,11 @@ final class MarkdownLiveRenderer {
     private var pending: [Element] = []
     private var blankAttempts: [Element: Int] = [:]
     var didRender: (() -> Void)?
+    /// How the paths and links in an embedded note are looked up.
+    var embedContext = MarkdownHTMLRenderContext(isInsideWorkspace: false)
+    private let localImages = MarkdownLocalImages()
+    /// Taller notes fade out here. Opening the note shows the rest.
+    static let embedHeight = 640
 
     func value(for key: Element) -> Result? { cache[key] }
 
@@ -111,6 +117,7 @@ final class MarkdownLiveRenderer {
             let config = WKWebViewConfiguration()
             config.websiteDataStore = .nonPersistent()
             config.defaultWebpagePreferences.allowsContentJavaScript = false
+            config.setURLSchemeHandler(localImages, forURLScheme: MarkdownLocalImages.scheme)
             view = WKWebView(frame: .zero, configuration: config)
             view.setValue(false, forKey: "drawsBackground")
             web = view
@@ -121,6 +128,10 @@ final class MarkdownLiveRenderer {
         var context = MarkdownHTMLRenderContext(isInsideWorkspace: false)
         context.accent = MarkdownStyle.webAccent
         let renderer = MarkdownHTMLRenderer(context: context)
+        var embedContext = self.embedContext
+        embedContext.accent = context.accent
+        let embedRenderer = MarkdownHTMLRenderer(context: embedContext)
+        localImages.setAllowedRoots(embedContext.workspaceRootURL.map { [$0] } ?? [])
         let items = batch.map { item -> String in
             let body: String
             switch item.kind {
@@ -129,6 +140,8 @@ final class MarkdownLiveRenderer {
                 body = renderer.renderMath(String(item.source.dropFirst(n).dropLast(n)), display: !item.inline)
             case .properties:
                 body = MarkdownFrontMatter.html(item.source, expanded: item.expanded == true)
+            case .embed:
+                body = item.note.map { embedRenderer.html(for: $0, target: nil) } ?? ""
             case .callout, .html:
                 body = renderer.renderBodyHTML(item.source)
             }
@@ -138,6 +151,7 @@ final class MarkdownLiveRenderer {
         let html = renderer.renderDocument(bodyHTML: items.joined(), title: "")
             .replacingOccurrences(of: "</head>", with: """
             <style>body{padding:0}section{margin-bottom:16px}main{max-width:none}section>:first-child{margin-top:0}
+            section>.note-embed{max-height:\(Self.embedHeight)px;overflow:hidden;-webkit-mask-image:linear-gradient(#000 \(Self.embedHeight - 60)px,transparent \(Self.embedHeight)px)}
             section>:last-child{margin-bottom:0}.math-display{padding:2px;width:max-content}</style></head>
             """)
         let loader = OffscreenWebViewLoadDelegate()

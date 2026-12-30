@@ -91,6 +91,11 @@ final class MarkdownNSTextView: VimTextView {
         super.didChangeText()
     }
 
+    /// The heading the pointer is beside, which shows the mark that folds it.
+    var hoveredHeading: Int? {
+        didSet { if hoveredHeading != oldValue { needsDisplay = true } }
+    }
+
     private var pdfTrackingArea: NSTrackingArea?
     nonisolated(unsafe) private var pdfModifierMonitor: Any?
 
@@ -135,6 +140,7 @@ final class MarkdownNSTextView: VimTextView {
         showCopyButton(at: convert(event.locationInWindow, from: nil))
         let point = convert(event.locationInWindow, from: nil)
         onLinkHover?(point, event.modifierFlags.contains(.command))
+        hoveredHeading = heading(at: point)
         if isClickable(at: point) { NSCursor.pointingHand.set() } else { super.mouseMoved(with: event) }
     }
 
@@ -149,10 +155,12 @@ final class MarkdownNSTextView: VimTextView {
 
     private func isClickable(at point: NSPoint) -> Bool {
         renderedLink(at: point) != nil || renderedTag(at: point) != nil || taskState(at: point) != nil
+            || foldMark(at: point) != nil || isOverRenderedNote(point)
     }
 
     override func mouseExited(with event: NSEvent) {
         copyButton.removeFromSuperview()
+        hoveredHeading = nil
         onLinkHover?(.zero, false)
         super.mouseExited(with: event)
     }
@@ -197,6 +205,7 @@ final class MarkdownNSTextView: VimTextView {
     override func drawBackground(in rect: NSRect) {
         super.drawBackground(in: rect)
         drawLineNumbers(in: rect)
+        drawFoldMarks(in: rect)
         defer { drawBlockCursor() }
         guard let storage = textStorage, storage.length > 0,
               let layout = layoutManager, let container = textContainer else { return }
@@ -364,7 +373,13 @@ final class MarkdownNSTextView: VimTextView {
     }
 
     override func mouseDown(with event: NSEvent) {
-        if (delegate as? MarkdownEditorView.Coordinator)?.clickRendered(at: convert(event.locationInWindow, from: nil)) == true { return }
+        if (delegate as? MarkdownEditorView.Coordinator)?.clickRendered(
+            at: convert(event.locationInWindow, from: nil), command: event.modifierFlags.contains(.command)
+        ) == true { return }
+        if let heading = foldMark(at: convert(event.locationInWindow, from: nil)) {
+            (delegate as? MarkdownEditorView.Coordinator)?.toggleFold(ofHeadingAt: heading)
+            return
+        }
         if toggleTask(at: convert(event.locationInWindow, from: nil)) { return }
         let point = convert(event.locationInWindow, from: nil)
         let command = event.modifierFlags.contains(.command)
@@ -640,6 +655,8 @@ final class MarkdownNSTextView: VimTextView {
             return
         }
         guard route == .markdownImagePaste else {
+            let files = isEditable && isInsideWorkspace ? attachmentFiles(on: board) : []
+            if !files.isEmpty, handleImagePayload(files: files, imageData: nil, insertAt: selectedRange()) { return }
             super.paste(sender)
             return
         }
@@ -656,7 +673,7 @@ final class MarkdownNSTextView: VimTextView {
                 return
             }
         }
-        let files = imageFiles(on: board)
+        let files = attachmentFiles(on: board)
         if !files.isEmpty {
             handleImagePayload(files: files, imageData: nil, insertAt: selectedRange())
             return
@@ -669,22 +686,22 @@ final class MarkdownNSTextView: VimTextView {
     }
 
     override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
-        acceptsImageDrop(sender.draggingPasteboard) ? .copy : super.draggingEntered(sender)
+        acceptsAttachmentDrop(sender.draggingPasteboard) ? .copy : super.draggingEntered(sender)
     }
 
     override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation {
-        acceptsImageDrop(sender.draggingPasteboard) ? .copy : super.draggingUpdated(sender)
+        acceptsAttachmentDrop(sender.draggingPasteboard) ? .copy : super.draggingUpdated(sender)
     }
 
     override func prepareForDragOperation(_ sender: NSDraggingInfo) -> Bool {
-        acceptsImageDrop(sender.draggingPasteboard) || super.prepareForDragOperation(sender)
+        acceptsAttachmentDrop(sender.draggingPasteboard) || super.prepareForDragOperation(sender)
     }
 
     override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
         guard isEditable else { return false }
         let board = sender.draggingPasteboard
-        guard acceptsImageDrop(board) else { return super.performDragOperation(sender) }
-        let files = imageFiles(on: board)
+        guard acceptsAttachmentDrop(board) else { return super.performDragOperation(sender) }
+        let files = attachmentFiles(on: board)
         let imageData = files.isEmpty ? pastedImageData(from: board) : nil
         let point = convert(sender.draggingLocation, from: nil)
         let index = min(characterIndexForInsertion(at: point), (string as NSString).length)
@@ -707,9 +724,9 @@ final class MarkdownNSTextView: VimTextView {
         return true
     }
 
-    private func acceptsImageDrop(_ board: NSPasteboard) -> Bool {
+    private func acceptsAttachmentDrop(_ board: NSPasteboard) -> Bool {
         (onAsyncImageInsert != nil || onImageDrop != nil || !isInsideWorkspace) && (
-            !imageFiles(on: board).isEmpty ||
+            !attachmentFiles(on: board).isEmpty ||
             (board.availableType(from: [.fileURL]) == nil && board.availableType(from: [.png, .tiff, .init("public.jpeg")]) != nil)
         )
     }
@@ -723,12 +740,12 @@ final class MarkdownNSTextView: VimTextView {
         return nil
     }
 
-    private func imageFiles(on board: NSPasteboard) -> [URL] {
+    private func attachmentFiles(on board: NSPasteboard) -> [URL] {
         let files = board.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []
         return files.filter {
-            let ext = $0.pathExtension.lowercased()
-            return WorkspaceLinkParser.isImageExtension(ext)
-                || (UTType(filenameExtension: ext)?.conforms(to: .image) == true)
+            // A folder can't be copied into a note. A package such as a Pages document can.
+            let values = try? $0.resourceValues(forKeys: [.isDirectoryKey, .isPackageKey, .isApplicationKey])
+            return values?.isDirectory != true || (values?.isPackage == true && values?.isApplication != true)
         }
     }
 }

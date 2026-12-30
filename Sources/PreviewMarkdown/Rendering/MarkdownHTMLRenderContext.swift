@@ -29,6 +29,8 @@ public struct MarkdownHTMLRenderContext: Sendable {
     public let resolveImageURL: (@Sendable (String, Bool) -> URL?)?
     public let resolveLinkMeta: (@Sendable (String, Bool) -> MarkdownResolvedLinkMeta)?
     var onExternalDependency: (@Sendable () -> Void)?
+    /// The embedded notes around this text, so that notes which show each other come to an end.
+    var embedPath: [String] = []
 
     func linkMeta(for target: String, isWikilink: Bool) -> MarkdownResolvedLinkMeta? {
         onExternalDependency?()

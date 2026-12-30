@@ -4,7 +4,8 @@ import Observation
 private struct PersistedLinkIndexSnapshot: Codable, Sendable {
     // 1 held decoded destinations and could include out-of-root symlinks. 2 had no tags.
     // 3 missed links in nested lists and tables, and PDFs shown in notes.
-    static let currentFormat = 4
+    // 4 had no aliases, block links or embedded notes, and only tags in plain English letters.
+    static let currentFormat = 5
     var formatVersion = currentFormat
     let rootPath: String
     let entriesByPath: [String: IndexedFileEntry]
@@ -411,7 +412,7 @@ public final class WorkspaceLinkIndex {
                 let canonical = WorkspaceScopeGate.resolveCanonicalURL(item)
                 guard canonical.pathComponents.starts(with: rootComponents) else { continue }
                 let values = try? canonical.resourceValues(forKeys: [.isDirectoryKey, .contentModificationDateKey, .fileResourceIdentifierKey])
-                if values?.isDirectory == true && canonical.pathExtension.lowercased() != "epub" {
+                if values?.isDirectory == true && !WorkspaceLinkParser.folderDocuments.contains(canonical.pathExtension.lowercased()) {
                     if let resID = values?.fileResourceIdentifier as? NSObject,
                        !visitedDirectories.insert(resID).inserted { continue }
                     walk(canonical)
@@ -455,7 +456,7 @@ public final class WorkspaceLinkIndex {
         overrideText: String? = nil
     ) -> IndexedFileEntry? {
         let kind = DocumentKind.detect(for: fileURL)
-        guard kind != .unsupported && kind != .graph else { return nil }
+        guard kind != .graph, kind != .unsupported || WorkspaceLinkParser.isKnownAttachment(fileURL) else { return nil }
         let values = try? fileURL.resourceValues(forKeys: [.contentModificationDateKey])
         let mtime = values?.contentModificationDate?.timeIntervalSince1970 ?? 0
         let rootPath = root.path
@@ -467,6 +468,7 @@ public final class WorkspaceLinkIndex {
         var imageDestinations: [String] = []
         var headings: [MarkdownHeadingInfo] = []
         var tags: [MarkdownParsedTag] = []
+        var aliases: [String] = []
         if kind == .markdown {
             if let text = overrideText ?? (try? String(contentsOf: fileURL, encoding: .utf8)) {
                 let parsed = WorkspaceLinkParser.parse(markdown: text)
@@ -474,6 +476,7 @@ public final class WorkspaceLinkIndex {
                 imageDestinations = parsed.images.filter { !$0.isRemote }.map(\.destination)
                 headings = parsed.headings
                 tags = parsed.tags
+                aliases = parsed.aliases
             }
         }
         return IndexedFileEntry(
@@ -486,7 +489,8 @@ public final class WorkspaceLinkIndex {
             outgoingLinks: links,
             embeddedImageDestinations: imageDestinations,
             headings: headings,
-            tags: tags
+            tags: tags,
+            aliases: aliases
         )
     }
 }

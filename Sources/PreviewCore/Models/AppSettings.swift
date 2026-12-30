@@ -160,6 +160,16 @@ public struct AppSettings: Codable, Hashable, Sendable {
     public var livePreviewImagesInEditMode: Bool
     public var defaultMarkdownContentWidth: MarkdownContentWidth
     public var renderHTMLInMarkdown: Bool
+    /// Where today's note goes. Empty for the workspace folder itself.
+    public var dailyNoteFolder: String
+    /// Written as in Obsidian, such as `YYYY-MM-DD`. A slash makes a folder.
+    public var dailyNoteFormat: String
+    /// The name of a note in the templates folder. Empty for none.
+    public var dailyNoteTemplate: String
+    public var templatesFolder: String
+    /// The language spoken in recordings. Empty for the one of this Mac, `noTranscript` for none.
+    public var transcriptLanguage: String
+    public static let noTranscript = "none"
     /// Workspaces listed when the Dock icon is right-clicked.
     public var dockWorkspaceIDs: Set<UUID>
 
@@ -188,6 +198,11 @@ public struct AppSettings: Codable, Hashable, Sendable {
         livePreviewImagesInEditMode: Bool = true,
         defaultMarkdownContentWidth: MarkdownContentWidth = .readable,
         renderHTMLInMarkdown: Bool = true,
+        dailyNoteFolder: String = "",
+        dailyNoteFormat: String = AppSettings.standardDailyNoteFormat,
+        dailyNoteTemplate: String = "",
+        templatesFolder: String = "Templates",
+        transcriptLanguage: String = "",
         dockWorkspaceIDs: Set<UUID> = []
     ) {
         self.isAIEnabled = isAIEnabled
@@ -214,8 +229,15 @@ public struct AppSettings: Codable, Hashable, Sendable {
         self.livePreviewImagesInEditMode = livePreviewImagesInEditMode
         self.defaultMarkdownContentWidth = defaultMarkdownContentWidth
         self.renderHTMLInMarkdown = renderHTMLInMarkdown
+        self.dailyNoteFolder = dailyNoteFolder
+        self.dailyNoteFormat = dailyNoteFormat
+        self.dailyNoteTemplate = dailyNoteTemplate
+        self.templatesFolder = templatesFolder
+        self.transcriptLanguage = transcriptLanguage
         self.dockWorkspaceIDs = dockWorkspaceIDs
     }
+
+    public static let standardDailyNoteFormat = "YYYY-MM-DD"
 
     public var visibleSidebarSpaces: [SidebarSpace] {
         SidebarSpace.allCases.filter { !hiddenSidebarSpaces.contains($0) }

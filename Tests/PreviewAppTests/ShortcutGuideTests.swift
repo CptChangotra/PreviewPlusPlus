@@ -33,8 +33,12 @@ final class ShortcutGuideTests: XCTestCase {
 
         let entries = ShortcutGuideCatalog.entries(from: root)
         XCTAssertEqual(entries.filter { $0.section == "View" }, [
-            ShortcutGuideEntry(section: "View", title: "PDF Dark Mode", keys: "⌃⇧⌘D")
+            ShortcutGuideEntry(section: "View", title: "PDF Dark Mode", keys: "⌃⇧⌘D"),
+            ShortcutGuideEntry(section: "View", title: "No Shortcut", keys: "")
         ])
+        // Found by searching, but not in the way while browsing.
+        XCTAssertFalse(ShortcutGuideCatalog.sections(for: entries, matching: "").flatMap(\.entries).contains { $0.keys.isEmpty })
+        XCTAssertEqual(ShortcutGuideCatalog.sections(for: entries, matching: "no short").flatMap(\.entries).map(\.title), ["No Shortcut"])
         XCTAssertTrue(entries.contains { $0.title == "Open the Selected Result in a Split" && $0.keys == "⌘↩" })
     }
 
@@ -53,6 +57,29 @@ final class ShortcutGuideTests: XCTestCase {
         XCTAssertEqual(ShortcutGuideCatalog.entries(from: root).filter { $0.keys == "⇧⌘E" }.map(\.title), [
             "Export Current PDF…"
         ])
+    }
+
+    func testEntriesRunTheirMenuCommand() async throws {
+        // Menus only perform their commands through the app object.
+        _ = NSApplication.shared
+        let root = NSMenu(), item = NSMenuItem(title: "Markdown", action: nil, keyEquivalent: "")
+        root.addItem(item)
+        let submenu = NSMenu()
+        item.submenu = submenu
+        let target = MenuTarget()
+        for title in ["Fold All", "Off"] {
+            let command = NSMenuItem(title: title, action: #selector(MenuTarget.run(_:)), keyEquivalent: "")
+            command.target = target
+            submenu.addItem(command)
+        }
+        var unavailable = 0
+        for entry in ShortcutGuideCatalog.entries(from: root) where entry.section == "Markdown" && entry.keys.isEmpty {
+            ShortcutGuideCatalog.run(entry, in: root) { unavailable += 1 }
+        }
+        for _ in 0..<100 where unavailable == 0 || target.ran.isEmpty { try await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertEqual(target.ran, ["Fold All"])
+        XCTAssertEqual(unavailable, 1)
+        XCTAssertNil(ShortcutGuideCatalog.menuItem(for: ShortcutGuideEntry(section: "Graph", title: "Open the Selected Note", keys: "↩"), in: root))
     }
 
     func testGuideReusesOnePanelAfterClosing() throws {
@@ -143,4 +170,11 @@ final class ShortcutGuideTests: XCTestCase {
 
 private final class ShortcutGuideTestWindow: NSWindow {
     override var isKeyWindow: Bool { true }
+}
+
+@MainActor
+private final class MenuTarget: NSObject, NSMenuItemValidation {
+    var ran: [String] = []
+    @objc func run(_ sender: NSMenuItem) { ran.append(sender.title) }
+    func validateMenuItem(_ item: NSMenuItem) -> Bool { item.title != "Off" }
 }

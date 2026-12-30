@@ -508,7 +508,7 @@ struct QuickOpenSearchField: NSViewRepresentable {
 /// Searches user folders shallowly and pairs with a home-scoped Spotlight query that never crawls deep system trees.
 @MainActor
 @Observable
-private final class MacSpotlightSearchRunner {
+final class MacSpotlightSearchRunner {
     var results: [WorkspaceSearchResult] = []
     var blockedFolders: [URL] = []
 
@@ -552,29 +552,7 @@ private final class MacSpotlightSearchRunner {
             FileManager.default.fileExists(atPath: url.path) && !fs.checkDirectoryAccess(at: url)
         }
 
-        // Also include accessible top-level user folders (e.g. ~/Projects, ~/Study) skipping Library/hidden/build dirs.
-        var searchRoots = primaryRoots
-        if let topChildren = try? FileManager.default.contentsOfDirectory(
-            at: home,
-            includingPropertiesForKeys: [.isDirectoryKey],
-            options: [.skipsHiddenFiles, .skipsPackageDescendants]
-        ) {
-            for child in topChildren {
-                let isDir = (try? child.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) ?? false
-                guard isDir else { continue }
-                let name = child.lastPathComponent
-                guard !FileSystemService.skippedSearchFolderNames.contains(name),
-                      !searchRoots.contains(where: { $0.standardizedFileURL.path == child.standardizedFileURL.path }) else {
-                    continue
-                }
-                searchRoots.append(child)
-            }
-        }
-
-        let accessibleRoots = searchRoots.filter {
-            FileManager.default.fileExists(atPath: $0.path) && fs.checkDirectoryAccess(at: $0)
-        }
-
+        let accessibleRoots = Self.accessibleRoots(home: home, primary: primaryRoots)
         localResults = fs.searchFiles(query: trimmed, in: accessibleRoots, kinds: kinds, limit: 36, maxDepth: 4)
         results = localResults
 
@@ -619,6 +597,34 @@ private final class MacSpotlightSearchRunner {
         observerTokens = [finishToken, updateToken]
         activeQuery = mdQuery
         mdQuery.start()
+    }
+
+    /// Documents, Desktop, Downloads and the other folders of the home folder that can be read.
+    nonisolated static func accessibleRoots(home: URL, primary: [URL]? = nil) -> [URL] {
+        let primary = primary ?? ["Documents", "Desktop", "Downloads"].map { home.appendingPathComponent($0, isDirectory: true) }
+        // Also include accessible top-level user folders (e.g. ~/Projects, ~/Study) skipping Library/hidden/build dirs.
+        var searchRoots = primary
+        if let topChildren = try? FileManager.default.contentsOfDirectory(
+            at: home,
+            includingPropertiesForKeys: [.isDirectoryKey],
+            options: [.skipsHiddenFiles, .skipsPackageDescendants]
+        ) {
+            for child in topChildren {
+                let isDir = (try? child.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) ?? false
+                guard isDir else { continue }
+                let name = child.lastPathComponent
+                guard !FileSystemService.skippedSearchFolderNames.contains(name),
+                      !searchRoots.contains(where: { $0.standardizedFileURL.path == child.standardizedFileURL.path }) else {
+                    continue
+                }
+                searchRoots.append(child)
+            }
+        }
+
+        let fs = FileSystemService()
+        return searchRoots.filter {
+            FileManager.default.fileExists(atPath: $0.path) && fs.checkDirectoryAccess(at: $0)
+        }
     }
 
     private func applySpotlightResults(queryID: ObjectIdentifier, home: URL, query trimmed: String, kinds: Set<DocumentKind>) {

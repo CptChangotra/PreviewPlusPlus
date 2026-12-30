@@ -46,11 +46,8 @@ extension WorkspaceWindowView {
                     let id = coordinator.createEmptyWindowID()
                     coordinator.presentWindow(for: id)
                 }
-                shortcutHint("⌘O", label: "Open File") {
-                    session.openFilePanel()
-                }
-                shortcutHint("⌘⇧O", label: "Open Workspace") {
-                    session.openFolderPanel()
+                shortcutHint("⌘⇧O", label: "Open File or Workspace") {
+                    coordinator.openFileOrWorkspacePanel(from: session)
                 }
                 shortcutHint("⌘B", label: "Sidebar") {
                     session.toggleLeftSidebar()

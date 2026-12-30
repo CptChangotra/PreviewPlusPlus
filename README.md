@@ -108,7 +108,7 @@ Use the [Homebrew commands](#quick-install) above, or build from source:
 - **Split panes**: Drag a tab to the side of a document, or press `⌘\`. Three or four fit on a wide screen.
 - **Focus Mode (`⌃⌘B`)**: Hides everything but the document. Point at the top edge for your tabs and controls.
 - **Move tabs between windows**: Drag a tab onto another window, or pull it out into its own. Unsaved edits and undo history go with it. Also in the tab's right-click menu under **Move to Window**.
-- **Find anything**: Quick Open (`⌘T`), search inside every file (`⌘⇧F`), hold `⌘` over a file to preview it, or over a link in a PDF to see where it leads.
+- **Find anything**: Quick Open (`⌘T`), search inside every file (`⌘O`), hold `⌘` over a file to preview it, or over a link in a PDF to see where it leads.
 - **Pods**: Add a folder from outside a workspace, such as your book library, to search it and link to its files.
 - **Finder previews**: Press space on a Markdown file or an EPUB in Finder. Notes show formatted, with math and diagrams. Books show their cover, title, author and first chapter. Open Preview++ once after installing to turn this on.
 - **Terminal (`⌘J`)**: Your own shell below or beside the document, with `ppp` ready for coding agents.
@@ -131,6 +131,10 @@ Use the [Homebrew commands](#quick-install) above, or build from source:
 - **Vim motions**: Modes, counts, text objects and `.` in notes, text, RTF and JSON files, with a cursor in your workspace's colour. Off by default, like line numbers: **Settings → Markdown**.
 - **Works offline**: [MathJax](https://www.mathjax.org/) ([Apache-2.0](Sources/PreviewMarkdown/Resources/MathJax-LICENSE.txt)) math, [Mermaid](https://mermaid.js.org/) ([MIT](Sources/PreviewMarkdown/Resources/Mermaid-LICENSE.txt)) diagrams and embedded PDFs.
 - **Linked notes**: `[[wikilinks]]` with file suggestions at the cursor, backlinks, `#tags` and a knowledge graph (`⌘⌥⇧G`). Links keep working after you rename, move or tag a file in the app.
+- **Drop in any file**: PDFs, pictures, sound, video and other notes show inside the note. Other files become links.
+- **Links to a heading or paragraph**, note aliases, unlinked mentions, daily notes, templates, folding, comments and footnotes, all written the way Obsidian does.
+- **Record a lecture (`⌃⌘R`)**: The recording goes into your note with a timestamped transcript, made on your Mac. Ask a coding agent in the terminal (`⌘J`) to turn it into short notes; the recording stays.
+- **Present as Slides (`⌥⌘P`)**: Shows a note full screen, with a new slide at every `---` or heading.
 - **Copy with Source (`⌃⌘C`)**: Paste a quote into a note with a link back to its page, or to the passage in a book.
 
 ### And more
@@ -197,7 +201,7 @@ Add the completion directory to `fpath` in `~/.zshrc` before `compinit` or befor
 
 ## Keyboard Shortcuts
 
-Press `⌘K` or choose **Help → Keyboard Shortcuts** to open the searchable shortcut guide.
+Press `⌘K` or choose **Help → Keyboard Shortcuts** to search every command and shortcut, and press `↩` to run one.
 
 Edits autosave automatically across documents.
 
@@ -210,7 +214,7 @@ Edits autosave automatically across documents.
 | `⌘N` | New Window (with 5s workspace switcher) |
 | `⌘⇧N` | New Solo Window |
 | `⌘⌥N` | New Document (`.md` or `.pdf`) |
-| `⌘O` / `⌘⇧O` | Open File / Open Workspace Folder |
+| `⌘⇧O` | Open File or Workspace. Files open in Solo windows, a folder as a workspace |
 | `⌘T` | Quick Open in New Tab (`⌫` switches to Mac-wide search) |
 | `⌘W` | Close Active Tab *(closes Solo window on last tab; closes window if empty)* |
 | `⌘⇧T` | Reopen Closed Tab or Closed Window |
@@ -232,6 +236,8 @@ Edits autosave automatically across documents.
 | `⌘⌥⇧G` | Open Workspace Knowledge Graph |
 | `⌘J` / `⌥⌘J` / `⌥⌘T` | Terminal at the Bottom / Terminal on the Right / New Terminal Tab |
 | `⌃⌘P` | Picture in Picture |
+| `⌃⌘R` | Record Audio into the note / Stop Recording |
+| `⌥⌘P` | Present a note as slides (arrows, space or a click turn them, `Esc` ends) |
 
 ### Zoom, Find, Undo & Sidebar File Ops
 | Shortcut | Action |
@@ -242,7 +248,7 @@ Edits autosave automatically across documents.
 | `⌘L` / `⌘R` | Rotate Left / Rotate Right (PDF & Image) |
 | `⌘F` / `⌘G` / `⌘⇧G` | Find (starts with the selected text) / Find Next / Find Previous |
 | `⌥⌘F` | Find and Replace (notes, text, RTF and JSON) |
-| `⌘⇧F` | Find in Workspace. Filter by format, select with ↑/↓, open with Return or use ⌘Return for a new tab |
+| `⌘O` | Find in Workspace (`⌫` with an empty query searches this Mac). Filter by format, select with ↑/↓, open with Return or use ⌘Return for a new tab |
 | `⌃⌘C` | Copy a PDF or EPUB selection or the selected search result as Markdown with its source |
 | `⌘Z` / `⌘⇧Z` | Undo / Redo (Markdown editor, PDF annotations/pages, image crops & Trash) |
 | `↩` | Open Selected File in Sidebar |

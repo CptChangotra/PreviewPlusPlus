@@ -207,6 +207,31 @@ extension AppCoordinator {
         if failed { summary.failedNotes.append((update.path as NSString).lastPathComponent) }
     }
 
+    /// Changes one note, in its tab when it is open and otherwise on disk. `edit` returns nil to leave it alone.
+    @discardableResult
+    func editNote(at url: URL, _ edit: (String) -> String?) -> Bool {
+        let note = WorkspaceScopeGate.resolveCanonicalURL(url)
+        for (session, tab) in openNoteTabs() where Self.path(of: tab) == note.path { session.checkForExternalDocumentChange(tab.id) }
+        let open = openNoteTabs().filter { Self.path(of: $0.tab) == note.path }
+        // The tab with unsaved edits has the newest text. The others then pick up what it saved.
+        if let (session, tab) = open.first(where: { $0.session.isDocumentDirty($0.tab.id) }) ?? open.first {
+            guard let text = session.markdownTexts[tab.id], let changed = edit(text) else { return false }
+            session.updateMarkdownText(changed, for: tab.id)
+            guard session.saveDocument(tab.id, keepsMetadata: true) else { return false }
+            for (other, tab) in open where !other.isDocumentDirty(tab.id) { other.checkForExternalDocumentChange(tab.id) }
+        } else {
+            do {
+                let (text, version) = try DocumentFileVersion.checkedRead(at: note) { try FileSystemService().readMarkdown(at: note) }
+                guard let changed = edit(text) else { return false }
+                _ = try version.replacing(at: note) { try Self.replaceText(ofNoteAt: $0, with: changed) }
+            } catch {
+                return false
+            }
+        }
+        for index in linkIndices(containing: note) { index.updateFile(at: note) }
+        return true
+    }
+
     private func openNoteTabs() -> [(session: WorkspaceSessionController, tab: TabState)] {
         sessions.values.flatMap { session in
             session.tabs.filter {

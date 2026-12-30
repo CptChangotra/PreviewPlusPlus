@@ -1,4 +1,3 @@
-import CryptoKit
 import Foundation
 import UniformTypeIdentifiers
 
@@ -199,13 +198,12 @@ public extension FileSystemService {
         named rawStem: String,
         extension ext: String,
         in directory: URL,
-        sourceHashData: Data? = nil
+        isSameFile: (URL) -> Bool = { _ in false }
     ) -> (url: URL, reusedExisting: Bool) {
         let stem = sanitizeAttachmentStem(rawStem)
         let cleanExt = ext.trimmingCharacters(in: CharacterSet(charactersIn: "."))
             .trimmingCharacters(in: .whitespacesAndNewlines)
         let existingLower = existingNormalizedNames(in: directory)
-        let sourceDigest = sourceHashData.map { SHA256.hash(data: $0) }
 
         func candidateURL(suffix: Int?) -> URL {
             let fileStem = suffix.map { "\(stem) \($0)" } ?? stem
@@ -218,9 +216,7 @@ public extension FileSystemService {
         if !existingLower.contains(firstKey) && !FileManager.default.fileExists(atPath: first.path) {
             return (first, false)
         }
-        if let sourceDigest,
-           let existingData = try? Data(contentsOf: first),
-           SHA256.hash(data: existingData) == sourceDigest {
+        if isSameFile(first) {
             return (first, true)
         }
 
@@ -231,16 +227,14 @@ public extension FileSystemService {
             if !existingLower.contains(key) && !FileManager.default.fileExists(atPath: candidate.path) {
                 return (candidate, false)
             }
-            if let sourceDigest,
-               let existingData = try? Data(contentsOf: candidate),
-               SHA256.hash(data: existingData) == sourceDigest {
+            if isSameFile(candidate) {
                 return (candidate, true)
             }
             index += 1
         }
     }
 
-    /// Copies an image file atomically via a temporary file into `destinationFolder`.
+    /// Copies a file atomically via a temporary file into `destinationFolder`. A copy that is already there is used again.
     func copyAttachmentAtomically(from sourceURL: URL, to destinationFolder: URL) throws -> URL {
         let canonicalSource = WorkspaceScopeGate.resolveCanonicalURL(sourceURL)
         try FileManager.default.createDirectory(at: destinationFolder, withIntermediateDirectories: true)
@@ -249,10 +243,11 @@ public extension FileSystemService {
             return canonicalSource
         }
 
-        let data = try Data(contentsOf: canonicalSource)
-        let stem = canonicalSource.deletingPathExtension().lastPathComponent
-        let ext = canonicalSource.pathExtension
-        let (destination, reused) = uniqueAttachmentURL(named: stem, extension: ext, in: destinationFolder, sourceHashData: data)
+        // A video can be larger than memory, so the file is compared and copied without being read whole.
+        let (destination, reused) = uniqueAttachmentURL(
+            named: canonicalSource.deletingPathExtension().lastPathComponent, extension: canonicalSource.pathExtension,
+            in: destinationFolder, isSameFile: { FileManager.default.contentsEqual(atPath: canonicalSource.path, andPath: $0.path) }
+        )
         if reused {
             return destination
         }
@@ -277,7 +272,7 @@ public extension FileSystemService {
     ) throws -> URL {
         try FileManager.default.createDirectory(at: destinationFolder, withIntermediateDirectories: true)
         let stem = preferredStem.map { sanitizeAttachmentStem($0) } ?? pastedImageStem()
-        let (destination, reused) = uniqueAttachmentURL(named: stem, extension: ext, in: destinationFolder, sourceHashData: data)
+        let (destination, reused) = uniqueAttachmentURL(named: stem, extension: ext, in: destinationFolder, isSameFile: { (try? Data(contentsOf: $0)) == data })
         if reused {
             return destination
         }
@@ -293,24 +288,39 @@ public extension FileSystemService {
         }
     }
 
-    /// Formats an attachment embed link in either `![[filename.ext]]` or relative Markdown `![alt](<path>)` syntax.
+    /// Formats a link to a file: `![[name]]` or relative Markdown `![name](<path>)`, without the `!` for a file that
+    /// can't be shown in a note. `wikiPath` replaces the name in a wikilink when the name alone leads elsewhere.
     func formatAttachmentLink(
         to attachmentURL: URL,
         from noteURL: URL,
-        format: MarkdownAttachmentLinkFormat
+        format: MarkdownAttachmentLinkFormat,
+        wikiPath: String? = nil
     ) -> String {
+        let mark = WorkspaceLinkParser.isEmbeddableFile(attachmentURL) ? "!" : ""
+        let isNote = DocumentKind.detect(for: attachmentURL) == .markdown
+        let base = noteURL.standardizedFileURL.deletingLastPathComponent().pathComponents
+        let target = attachmentURL.standardizedFileURL.pathComponents
+        let shared = zip(base, target).prefix { $0 == $1 }.count
+        let relativePath = (Array(repeating: "..", count: max(0, base.count - shared)) + target.dropFirst(shared)).joined(separator: "/")
+        let shown = isNote ? attachmentURL.deletingPathExtension().lastPathComponent : attachmentURL.lastPathComponent
+        let wikiTarget = wikiPath ?? shown
+
+        // Such characters end a link early, as the `#` of a tag in the file's name does.
+        // Images keep the plain form, which their own parser reads.
+        let isImage = mark == "!" && WorkspaceLinkParser.isImageExtension(attachmentURL.pathExtension)
+        if !isImage, (format == .wikilink ? wikiTarget : relativePath).contains(where: { "[]#%|^".contains($0) || (format == .markdown && "()<>".contains($0)) }) {
+            let path = formatStandardMarkdownImageLink(to: attachmentURL, from: noteURL).dropFirst("![image]".count)
+            // A bracket in the label would end it.
+            let label = mark == "!" ? "" : shown.filter { !"[]".contains($0) }
+            return "\(mark)[\(label)]\(path)"
+        }
         switch format {
         case .wikilink:
-            return "![[\(attachmentURL.lastPathComponent)]]"
+            return mark.isEmpty && wikiTarget != shown ? "[[\(wikiTarget)|\(shown)]]" : "\(mark)[[\(wikiTarget)]]"
         case .markdown:
-            let base = noteURL.standardizedFileURL.deletingLastPathComponent().pathComponents
-            let target = attachmentURL.standardizedFileURL.pathComponents
-            let shared = zip(base, target).prefix { $0 == $1 }.count
-            let relativeComponents = Array(repeating: "..", count: max(0, base.count - shared)) + target.dropFirst(shared)
-            let relativePath = relativeComponents.joined(separator: "/")
             let wrappedPath = relativePath.contains(" ") ? "<\(relativePath)>" : relativePath
             let alt = attachmentURL.deletingPathExtension().lastPathComponent.replacingOccurrences(of: "]", with: "\\]")
-            return "![\(alt)](\(wrappedPath))"
+            return "\(mark)[\(alt)](\(wrappedPath))"
         }
     }
 

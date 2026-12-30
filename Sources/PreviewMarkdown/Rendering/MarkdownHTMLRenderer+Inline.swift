@@ -36,6 +36,11 @@ extension MarkdownHTMLRenderer {
         let withEmbedPlaceholders = NSMutableString(string: source)
         for embed in MarkdownPDFEmbed.parse(source).reversed() {
             let label = escapeHTML(URL(fileURLWithPath: embed.path).lastPathComponent)
+            // Only the PDFs of the note itself get a viewer laid over them.
+            if !context.embedPath.isEmpty {
+                withEmbedPlaceholders.replaceCharacters(in: embed.range, with: protect("<span>\(label)</span>"))
+                continue
+            }
             let syntax = escapeHTML(embed.source)
             let html = "<span data-preview-pdf-embed=\"\(syntax)\" style=\"height: \(embed.height)px\">\(label)</span>"
             withEmbedPlaceholders.replaceCharacters(in: embed.range, with: protect(html))
@@ -81,7 +86,9 @@ extension MarkdownHTMLRenderer {
             let parts = rawInner.split(separator: "|", maxSplits: 1, omittingEmptySubsequences: false)
             let target = String(parts[0]).trimmingCharacters(in: .whitespacesAndNewlines)
             let ext = (target as NSString).pathExtension.lowercased()
-            guard !target.isEmpty, WorkspaceLinkParser.isImageExtension(ext) else { return groups[0] }
+            guard !target.isEmpty else { return groups[0] }
+            // Another file that has no place inside a line is a link there.
+            guard WorkspaceLinkParser.isImageExtension(ext) else { return String(groups[0].dropFirst()) }
             guard context.isInsideWorkspace else {
                 return protect(groups[0])
             }
@@ -137,9 +144,10 @@ extension MarkdownHTMLRenderer {
         result = replacingRegex(#"\[\[([^\]]+)\]\]"#, in: result) { groups in
             let parts = groups[1].split(separator: "|", maxSplits: 1, omittingEmptySubsequences: false)
             let target = unescapeHTML(String(parts[0]))
-            let label = String(parts.last ?? parts[0])
+            var label = String(parts.last ?? parts[0])
+            // `Note#^id` names a block nobody has to read about.
+            if parts.count == 1, let id = label.range(of: "#^") { label = id.lowerBound == label.startIndex ? "^" + label[id.upperBound...] : String(label[..<id.lowerBound]) }
             guard !target.contains("\u{0007}") else { return groups[0] }
-            if target.contains("#^") { return groups[0] }
             if !context.isInsideWorkspace {
                 return protect("<a class=\"wikilink unresolved\" href=\"previewpp-note:\(anchorToken(target))\" title=\"Open a workspace to resolve links\">\(label)</a>")
             }
@@ -151,7 +159,7 @@ extension MarkdownHTMLRenderer {
             return protect("<a class=\"wikilink\" href=\"previewpp-note:\(anchorToken(target))\">\(label)</a>")
         }
         result = replacingRegex(#"==([^=]+)=="#, in: result) { "<mark>\($0[1])</mark>" }
-        result = replacingRegex(#"(?<!\S)#([A-Za-z][A-Za-z0-9_/-]*)"#, in: result) { "<span class=\"tag\">#\($0[1])</span>" }
+        result = replacingRegex(WorkspaceLinkParser.tagPattern, in: result) { "<span class=\"tag\">#\($0[1])</span>" }
         result = MarkdownStructure.renderEmphasis(result)
         // Fragments may contain earlier tokens, so expand references in reverse insertion order.
         for (index, fragment) in protected.enumerated().reversed() {

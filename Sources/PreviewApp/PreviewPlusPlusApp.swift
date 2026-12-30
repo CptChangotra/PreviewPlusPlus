@@ -114,6 +114,7 @@ final class PreviewAppDelegate: NSObject, NSApplicationDelegate {
             return
         }
         HomebrewUpdateService.checkForUpdates()
+        Task { await Self.coordinator?.recorder.recoverRecordings() }
 
         if let coordinator = Self.coordinator {
             coordinator.processPendingCLICommands()
@@ -135,11 +136,13 @@ final class PreviewAppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        guard let updates = Self.coordinator?.linkUpdateTask else { return Self.canQuit() ? .terminateNow : .terminateCancel }
-        // Quitting right after a rename would leave some links on the old name.
+        let updates = Self.coordinator?.linkUpdateTask, recorder = Self.coordinator?.recorder
+        guard updates != nil || recorder?.isBusyBeforeQuit == true else { return Self.canQuit() ? .terminateNow : .terminateCancel }
+        // Quitting right after a rename would leave some links on the old name. A running recording still goes into its note.
         Self.coordinator?.finishComposingText()
         Task {
-            await updates.value
+            await updates?.value
+            await recorder?.finishBeforeQuit()
             sender.reply(toApplicationShouldTerminate: Self.canQuit())
         }
         return .terminateLater

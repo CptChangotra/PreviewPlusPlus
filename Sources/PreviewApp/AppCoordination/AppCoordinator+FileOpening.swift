@@ -144,4 +144,55 @@ extension AppCoordinator {
         pendingFrontWindowID = id
         requestOpenWindow(id)
     }
+
+    /// One panel for both: files open in Solo windows, a folder opens as a workspace.
+    func openFileOrWorkspacePanel(from session: WorkspaceSessionController?) {
+        session?.cancelWorkspaceAutoOpen()
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = true
+        panel.canCreateDirectories = true
+        panel.allowsMultipleSelection = true
+        panel.prompt = "Open"
+        panel.message = "Files open in Solo windows. A folder opens as a workspace."
+        panel.allowedContentTypes = WorkspaceSessionController.openableTypes + [.folder]
+        panel.directoryURL = session?.workspace.rootURL
+        if panel.runModal() == .OK { openFilesOrWorkspaces(panel.urls, from: session) }
+    }
+
+    func openFilesOrWorkspaces(_ urls: [URL], from session: WorkspaceSessionController?) {
+        // An empty window is used first, so that it isn't left behind.
+        var empty = session.flatMap { $0.tabs.isEmpty && !isPersistedWorkspace($0.workspace.id) && $0.workspace.rootURL == nil ? $0 : nil }
+        for url in urls.map(\.standardizedFileURL) where url.isFileURL {
+            // A book can be a folder on disk.
+            let isFolder = (try? url.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true && DocumentKind.detect(for: url) == .unsupported
+            defer { empty = nil }
+            if isFolder {
+                openWorkspace(at: url, in: empty)
+            } else if let empty {
+                empty.becomeIndependentWindow()
+                empty.openFile(url, inNewTab: false, allowOutsideWorkspacePrompt: false)
+            } else {
+                openInNewIndependentWindow(url, from: session)
+            }
+        }
+    }
+
+    /// Never changes which folder an existing workspace belongs to.
+    private func openWorkspace(at folder: URL, in empty: WorkspaceSessionController?) {
+        let known = workspaces.first { $0.rootURL?.standardizedFileURL.path == folder.path }
+        let isOpen = known.map { known in
+            sessions.contains { openWindowsBySessionID[$0.key]?.window != nil && $0.value.workspace.id == known.id && !$0.value.isTemporaryWindow }
+        } ?? false
+        if let empty, !isOpen {
+            empty.setWorkspaceFolder(folder)
+            return
+        }
+        let granted = LocationPermissionPrompter.shared.requestAccessIfNeeded(
+            for: folder, isDirectory: true, reason: "Opening workspace folder.", forcePrompt: true
+        ) ?? folder
+        LocationPermissionPrompter.shared.saveBookmark(for: granted)
+        let workspace = known ?? createWorkspace(name: granted.lastPathComponent, color: .sage, rootURL: granted)
+        openWorkspaceByID(workspace.id, newWindow: !isOpen)
+    }
 }

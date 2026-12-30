@@ -353,7 +353,7 @@ struct LeftSidebarView: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Add File to Group")
-                .hoverLabel("Add File to Group", shortcut: "⌘O")
+                .hoverLabel("Add File to Group")
 
                 Button {
                     session.exitGroup()

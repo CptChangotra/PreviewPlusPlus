@@ -77,6 +77,7 @@ extension AppCoordinator {
         sessions[sessionID]?.focusBar.stop()
         sessions[sessionID]?.closeAllTerminals()
         sessions[sessionID]?.closeAllPictures()
+        sessions[sessionID]?.slidesWindow?.end()
         openWindowsBySessionID.removeValue(forKey: sessionID)
         sessions.removeValue(forKey: sessionID)
         foreignFileCache.purgeSession(sessionID)

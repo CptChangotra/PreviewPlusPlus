@@ -78,6 +78,13 @@ private struct MarkdownSettingsTab: View {
     @AppStorage("markdown.status") private var status = true
     @Environment(AppCoordinator.self) private var coordinator
 
+    private func setting(_ path: WritableKeyPath<AppSettings, String>) -> Binding<String> {
+        Binding(
+            get: { coordinator.appSettings[keyPath: path] },
+            set: { value in coordinator.updateAppSettings { $0[keyPath: path] = value } }
+        )
+    }
+
     var body: some View {
         Form {
             Section("Editor") {
@@ -154,6 +161,20 @@ private struct MarkdownSettingsTab: View {
                         Text(format.title).tag(format)
                     }
                 }
+            }
+
+            Section("Daily Notes & Templates") {
+                TextField("Daily note name", text: setting(\.dailyNoteFormat), prompt: Text(AppSettings.standardDailyNoteFormat))
+                    .help("YYYY, MM and DD stand for the date. A slash makes a folder, as in YYYY/MM/YYYY-MM-DD.")
+                TextField("Daily notes folder", text: setting(\.dailyNoteFolder), prompt: Text("Workspace folder"))
+                TextField("Templates folder", text: setting(\.templatesFolder), prompt: Text("Templates"))
+                TextField("Daily note template", text: setting(\.dailyNoteTemplate), prompt: Text("None"))
+                    .help("The name of a note in the templates folder. {{title}}, {{date}} and {{time}} are filled in.")
+            }
+
+            Section("Recordings") {
+                TranscriptLanguagePicker(coordinator: coordinator)
+                    .help("The language spoken in your recordings. Transcripts are made on this Mac.")
             }
 
             Section("Rendering & Privacy") {
@@ -773,11 +794,11 @@ struct AboutPreviewSectionView: View {
     @Environment(\.colorScheme) private var colorScheme
 
     private var appVersion: String {
-        (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "2.2.0"
+        (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "2.3.0"
     }
 
     private var buildNumber: String {
-        (Bundle.main.infoDictionary?["CFBundleVersion"] as? String) ?? "4"
+        (Bundle.main.infoDictionary?["CFBundleVersion"] as? String) ?? "1"
     }
 
     private var resolvedAppIcon: NSImage? {

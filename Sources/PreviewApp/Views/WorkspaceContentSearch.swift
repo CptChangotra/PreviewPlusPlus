@@ -56,6 +56,108 @@ struct WorkspaceContentMatch: Identifiable, Sendable {
     }
 }
 
+/// The files of this Mac that may contain a text. `WorkspaceContentSearch` then finds the lines and pages in them.
+enum MacContentSearch {
+    static let textKinds: Set<DocumentKind> = [.markdown, .text, .rtf, .json]
+
+    static func files(for query: String, options: DocumentFindOptions, kinds: Set<DocumentKind>) async throws -> [WorkspaceSearchResult] {
+        let home = FileManager.default.homeDirectoryForCurrentUser.standardizedFileURL
+        let scan = Task.detached(priority: .userInitiated) {
+            let roots = MacSpotlightSearchRunner.accessibleRoots(home: home)
+            return (roots, try localFiles(for: query, options: options, kinds: kinds, in: roots, home: home))
+        }
+        let (roots, local) = try await withTaskCancellationHandler { try await scan.value } onCancel: { scan.cancel() }
+        guard !roots.isEmpty else { return [] }
+        let indexed = await SpotlightTextQuery().paths(matching: spotlightQuery(for: query), in: roots)
+        return merge(indexed, into: local, kinds: kinds, home: home)
+    }
+
+    static func merge(_ indexed: [String], into local: [WorkspaceSearchResult], kinds: Set<DocumentKind>, home: URL) -> [WorkspaceSearchResult] {
+        var files = local, seen = Set(local.map(\.url.path))
+        for path in indexed where files.count < local.count + 300 {
+            let url = URL(fileURLWithPath: path).standardizedFileURL
+            guard kinds.contains(DocumentKind.detect(for: url)),
+                  !FileSystemService.shouldSkipSearchPath(url, relativeTo: home, maxDepth: 12),
+                  seen.insert(url.path).inserted else { continue }
+            files.append(result(url, home: home))
+        }
+        return files
+    }
+
+    /// Spotlight leaves out some folders, often those with code, so text files are read without it. Reading every PDF
+    /// and book would take too long: outside of Spotlight those are found by name.
+    static func localFiles(
+        for query: String, options: DocumentFindOptions, kinds: Set<DocumentKind>, in roots: [URL], home: URL
+    ) throws -> [WorkspaceSearchResult] {
+        guard let pattern = try DocumentSearchPattern(query, options: options) else { return [] }
+        let files = FileSystemService().searchFiles(query: "", in: roots, kinds: kinds, limit: 10_000, maxDepth: 8, maxEntriesPerRoot: 60_000)
+        return try files.filter { file in
+            try Task.checkCancellation()
+            if !pattern.ranges(in: file.fileName, limit: 1).isEmpty { return true }
+            guard textKinds.contains(file.kind) else { return false }
+            return ((try? file.url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? .max) < 5_000_000
+        }.map { result($0.url.standardizedFileURL, home: home) }
+    }
+
+    /// Words that start like the ones typed, in the text or in the name of a file.
+    static func spotlightQuery(for text: String) -> String {
+        let words = text.trimmingCharacters(in: .whitespacesAndNewlines).reduce(into: "") { result, character in
+            if #"\"*?"#.contains(character) { result.append("\\") }
+            result.append(character)
+        }
+        return "kMDItemTextContent == \"\(words)*\"cdw || kMDItemFSName == \"*\(words)*\"cd"
+    }
+
+    private static func result(_ url: URL, home: URL) -> WorkspaceSearchResult {
+        let path = url.path, prefix = home.path + "/"
+        return WorkspaceSearchResult(
+            url: url, relativePath: path.hasPrefix(prefix) ? String(path.dropFirst(prefix.count)) : path, kind: DocumentKind.detect(for: url)
+        )
+    }
+}
+
+/// One Spotlight search, newest files first.
+@MainActor
+private final class SpotlightTextQuery {
+    private let query = NSMetadataQuery()
+    private var observer: (any NSObjectProtocol)?
+    private var continuation: CheckedContinuation<[String], Never>?
+
+    func paths(matching text: String, in roots: [URL]) async -> [String] {
+        guard let predicate = NSPredicate(fromMetadataQueryString: text) else { return [] }
+        query.predicate = predicate
+        query.searchScopes = roots.map(\.path)
+        query.sortDescriptors = [NSSortDescriptor(key: kMDItemContentModificationDate as String, ascending: false)]
+        // Spotlight can be busy or off. What was found without it is then shown alone.
+        let timeout = Task {
+            try? await Task.sleep(for: .seconds(4))
+            finish()
+        }
+        defer { timeout.cancel() }
+        return await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                self.continuation = continuation
+                observer = NotificationCenter.default.addObserver(
+                    forName: .NSMetadataQueryDidFinishGathering, object: query, queue: .main
+                ) { [weak self] _ in MainActor.assumeIsolated { self?.finish() } }
+                if Task.isCancelled || !query.start() { finish() }
+            }
+        } onCancel: {
+            Task { @MainActor in self.finish() }
+        }
+    }
+
+    private func finish() {
+        guard let continuation else { return }
+        self.continuation = nil
+        query.stop()
+        if let observer { NotificationCenter.default.removeObserver(observer) }
+        continuation.resume(returning: (0..<min(query.resultCount, 2_000)).compactMap {
+            (query.result(at: $0) as? NSMetadataItem)?.value(forAttribute: NSMetadataItemPathKey) as? String
+        })
+    }
+}
+
 enum WorkspaceContentSearch {
     static let limit = 1_000
 
@@ -64,16 +166,18 @@ enum WorkspaceContentSearch {
         options: DocumentFindOptions,
         root: URL?,
         additionalFiles: [URL],
+        foundFiles: [WorkspaceSearchResult] = [],
         pods: [WorkspacePod] = [],
         openMarkdown: [URL: String],
         kind: DocumentKind? = nil,
         untitledTitles: [URL: String] = [:],
+        readsScans: Bool = true,
         onBatch: ([WorkspaceContentMatch]) -> Void = { _ in }
     ) throws -> [WorkspaceContentMatch] {
         try Task.checkCancellation()
         guard let pattern = try DocumentSearchPattern(query, options: options) else { return [] }
         let files = FileSystemService().searchWorkspaceFiles(
-            query: "", in: root, additionalURLs: additionalFiles, pods: pods,
+            query: "", in: root, additionalURLs: additionalFiles, pods: pods, indexedFiles: foundFiles,
             kinds: kind.map { [$0] } ?? Set(DocumentKind.searchableKinds), limit: Int.max
         )
         .map { file in
@@ -161,6 +265,7 @@ enum WorkspaceContentSearch {
             }
             publish(force: true)
         }
+        guard readsScans else { return results }
         for scan in scans.enumerated().sorted(by: { ($0.element.pages, $0.offset) < ($1.element.pages, $1.offset) }).map(\.element) {
             try Task.checkCancellation()
             guard results.count < limit else { break }

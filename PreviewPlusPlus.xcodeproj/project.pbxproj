@@ -19,6 +19,11 @@
 		5BB75F0D9CA444418195B30F /* RightIslandView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A9D52CF4CDEB4AD6A2598CEE /* RightIslandView.swift */; };
 		3F431C30BEA8438A89B32E59 /* TerminalPanelView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D9754A61E4604026A3BE79BE /* TerminalPanelView.swift */; };
 		AC78708D164B4E6CB680F71E /* MentionRows.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9FB0BC235DAE41ABBAAB9DF3 /* MentionRows.swift */; };
+		AA00010100000000000001A3 /* NoteLinksView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB00010100000000000001A3 /* NoteLinksView.swift */; };
+		AA00010100000000000001B1 /* NoteRecorder.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB00010100000000000001B1 /* NoteRecorder.swift */; };
+		AA00010100000000000001B2 /* RecordingBar.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB00010100000000000001B2 /* RecordingBar.swift */; };
+		AA00010100000000000001B3 /* RecordingFile.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB00010100000000000001B3 /* RecordingFile.swift */; };
+		AA00010100000000000001B4 /* SlidesWindow.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB00010100000000000001B4 /* SlidesWindow.swift */; };
 		796BBC1D05094A3D8D82EC12 /* PictureInPictureView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3A6A373CE1784CDD86C58C74 /* PictureInPictureView.swift */; };
 		AA0001010000000000000008 /* Sheets.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0001010000000000000008 /* Sheets.swift */; };
 		AA0001010000000000000009 /* WorkspaceWindowView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0001010000000000000009 /* WorkspaceWindowView.swift */; };
@@ -79,6 +84,8 @@
 		AA000101000000000000004F /* WorkspaceSessionController+Tabs.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB000101000000000000004F /* WorkspaceSessionController+Tabs.swift */; };
 		7AB70000000000000000A001 /* WorkspaceSessionController+TabTransfer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7AB70000000000000000B001 /* WorkspaceSessionController+TabTransfer.swift */; };
 		AA0001010000000000000050 /* WorkspaceSessionController+Tags.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0001010000000000000050 /* WorkspaceSessionController+Tags.swift */; };
+		AA00010100000000000001A1 /* WorkspaceSessionController+LinkedNotes.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB00010100000000000001A1 /* WorkspaceSessionController+LinkedNotes.swift */; };
+		AA00010100000000000001A2 /* WorkspaceSessionController+NewNotes.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB00010100000000000001A2 /* WorkspaceSessionController+NewNotes.swift */; };
 		7B1E4C0A9D2F4E6A8C3B5D13 /* WorkspaceSessionController+Tutorial.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7B1E4C0A9D2F4E6A8C3B5D14 /* WorkspaceSessionController+Tutorial.swift */; };
 		33813620BF1E452AB83B8C6D /* WorkspaceSessionController+Terminal.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2BFD8D2C33714C97A5DEF32A /* WorkspaceSessionController+Terminal.swift */; };
 		A8F3E98023284C03A8F900C2 /* WorkspaceSessionController+Ask.swift in Sources */ = {isa = PBXBuildFile; fileRef = A8F3E98023284C03A8F900C1 /* WorkspaceSessionController+Ask.swift */; };
@@ -195,6 +202,11 @@
 		A9D52CF4CDEB4AD6A2598CEE /* RightIslandView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "RightIslandView.swift"; sourceTree = "<group>"; };
 		D9754A61E4604026A3BE79BE /* TerminalPanelView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "TerminalPanelView.swift"; sourceTree = "<group>"; };
 		9FB0BC235DAE41ABBAAB9DF3 /* MentionRows.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MentionRows.swift; sourceTree = "<group>"; };
+		BB00010100000000000001A3 /* NoteLinksView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NoteLinksView.swift; sourceTree = "<group>"; };
+		BB00010100000000000001B1 /* NoteRecorder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NoteRecorder.swift; sourceTree = "<group>"; };
+		BB00010100000000000001B2 /* RecordingBar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecordingBar.swift; sourceTree = "<group>"; };
+		BB00010100000000000001B3 /* RecordingFile.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecordingFile.swift; sourceTree = "<group>"; };
+		BB00010100000000000001B4 /* SlidesWindow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SlidesWindow.swift; sourceTree = "<group>"; };
 		3A6A373CE1784CDD86C58C74 /* PictureInPictureView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PictureInPictureView.swift; sourceTree = "<group>"; };
 		BB0001010000000000000008 /* Sheets.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sheets.swift; sourceTree = "<group>"; };
 		BB0001010000000000000009 /* WorkspaceWindowView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkspaceWindowView.swift; sourceTree = "<group>"; };
@@ -249,6 +261,8 @@
 		BB000101000000000000004F /* WorkspaceSessionController+Tabs.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "WorkspaceSessionController+Tabs.swift"; sourceTree = "<group>"; };
 		7AB70000000000000000B001 /* WorkspaceSessionController+TabTransfer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "WorkspaceSessionController+TabTransfer.swift"; sourceTree = "<group>"; };
 		BB0001010000000000000050 /* WorkspaceSessionController+Tags.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "WorkspaceSessionController+Tags.swift"; sourceTree = "<group>"; };
+		BB00010100000000000001A1 /* WorkspaceSessionController+LinkedNotes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "WorkspaceSessionController+LinkedNotes.swift"; sourceTree = "<group>"; };
+		BB00010100000000000001A2 /* WorkspaceSessionController+NewNotes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "WorkspaceSessionController+NewNotes.swift"; sourceTree = "<group>"; };
 		7B1E4C0A9D2F4E6A8C3B5D14 /* WorkspaceSessionController+Tutorial.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "WorkspaceSessionController+Tutorial.swift"; sourceTree = "<group>"; };
 		2BFD8D2C33714C97A5DEF32A /* WorkspaceSessionController+Terminal.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "WorkspaceSessionController+Terminal.swift"; sourceTree = "<group>"; };
 		A8F3E98023284C03A8F900C1 /* WorkspaceSessionController+Ask.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "WorkspaceSessionController+Ask.swift"; sourceTree = "<group>"; };
@@ -362,6 +376,7 @@
 				72E25E39DA32E60698ECD36C /* PreviewCommands.swift */,
 				BB0001010000000000000002 /* AppCoordinator.swift */,
 				DEC1B9679285AA39F4335F65 /* AppCoordination */,
+				EE00010100000000000001B0 /* Recording */,
 				BB0001010000000000000004 /* ThemeHelpers.swift */,
 				BB000101000000000000000E /* LocationPermissionPrompter.swift */,
 				BB0001010000000000000014 /* FileOperationHelpers.swift */,
@@ -389,6 +404,8 @@
 				A9D52CF4CDEB4AD6A2598CEE /* RightIslandView.swift */,
 				D9754A61E4604026A3BE79BE /* TerminalPanelView.swift */,
 				9FB0BC235DAE41ABBAAB9DF3 /* MentionRows.swift */,
+				BB00010100000000000001A3 /* NoteLinksView.swift */,
+				BB00010100000000000001B4 /* SlidesWindow.swift */,
 				3A6A373CE1784CDD86C58C74 /* PictureInPictureView.swift */,
 				BB0001010000000000000008 /* Sheets.swift */,
 				BB0001010000000000000009 /* WorkspaceWindowView.swift */,
@@ -465,6 +482,8 @@
 				BB000101000000000000004F /* WorkspaceSessionController+Tabs.swift */,
 				7AB70000000000000000B001 /* WorkspaceSessionController+TabTransfer.swift */,
 				BB0001010000000000000050 /* WorkspaceSessionController+Tags.swift */,
+				BB00010100000000000001A1 /* WorkspaceSessionController+LinkedNotes.swift */,
+				BB00010100000000000001A2 /* WorkspaceSessionController+NewNotes.swift */,
 				7B1E4C0A9D2F4E6A8C3B5D14 /* WorkspaceSessionController+Tutorial.swift */,
 				2BFD8D2C33714C97A5DEF32A /* WorkspaceSessionController+Terminal.swift */,
 				A8F3E98023284C03A8F900C1 /* WorkspaceSessionController+Ask.swift */,
@@ -490,6 +509,16 @@
 				A8F3E98023284C03A8F9A1F1 /* TranslationPlaces.swift */,
 			);
 			path = Translation;
+			sourceTree = "<group>";
+		};
+		EE00010100000000000001B0 /* Recording */ = {
+			isa = PBXGroup;
+			children = (
+				BB00010100000000000001B1 /* NoteRecorder.swift */,
+				BB00010100000000000001B2 /* RecordingBar.swift */,
+				BB00010100000000000001B3 /* RecordingFile.swift */,
+			);
+			path = Recording;
 			sourceTree = "<group>";
 		};
 		DEC1B9679285AA39F4335F65 /* AppCoordination */ = {
@@ -714,6 +743,11 @@
 				5BB75F0D9CA444418195B30F /* RightIslandView.swift in Sources */,
 				3F431C30BEA8438A89B32E59 /* TerminalPanelView.swift in Sources */,
 				AC78708D164B4E6CB680F71E /* MentionRows.swift in Sources */,
+				AA00010100000000000001A3 /* NoteLinksView.swift in Sources */,
+				AA00010100000000000001B1 /* NoteRecorder.swift in Sources */,
+				AA00010100000000000001B2 /* RecordingBar.swift in Sources */,
+				AA00010100000000000001B3 /* RecordingFile.swift in Sources */,
+				AA00010100000000000001B4 /* SlidesWindow.swift in Sources */,
 				796BBC1D05094A3D8D82EC12 /* PictureInPictureView.swift in Sources */,
 				AA0001010000000000000008 /* Sheets.swift in Sources */,
 				AA0001010000000000000009 /* WorkspaceWindowView.swift in Sources */,
@@ -753,6 +787,8 @@
 				AA000101000000000000004F /* WorkspaceSessionController+Tabs.swift in Sources */,
 				7AB70000000000000000A001 /* WorkspaceSessionController+TabTransfer.swift in Sources */,
 				AA0001010000000000000050 /* WorkspaceSessionController+Tags.swift in Sources */,
+				AA00010100000000000001A1 /* WorkspaceSessionController+LinkedNotes.swift in Sources */,
+				AA00010100000000000001A2 /* WorkspaceSessionController+NewNotes.swift in Sources */,
 				7B1E4C0A9D2F4E6A8C3B5D13 /* WorkspaceSessionController+Tutorial.swift in Sources */,
 				33813620BF1E452AB83B8C6D /* WorkspaceSessionController+Terminal.swift in Sources */,
 				A8F3E98023284C03A8F900C2 /* WorkspaceSessionController+Ask.swift in Sources */,
@@ -895,7 +931,7 @@
 			buildSettings = {
 				CODE_SIGN_IDENTITY = "-";
 				CODE_SIGN_STYLE = Manual;
-				CURRENT_PROJECT_VERSION = 4;
+				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = "";
 				ENABLE_HARDENED_RUNTIME = NO;
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
@@ -904,7 +940,7 @@
 					"$(inherited)",
 					"@executable_path/../Frameworks",
 				);
-				MARKETING_VERSION = 2.2.0;
+				MARKETING_VERSION = 2.3.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.previewplusplus.app;
 				PRODUCT_NAME = "Preview++";
 				SWIFT_VERSION = 6.0;
@@ -916,7 +952,7 @@
 			buildSettings = {
 				CODE_SIGN_IDENTITY = "-";
 				CODE_SIGN_STYLE = Manual;
-				CURRENT_PROJECT_VERSION = 4;
+				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = "";
 				ENABLE_HARDENED_RUNTIME = NO;
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
@@ -925,7 +961,7 @@
 					"$(inherited)",
 					"@executable_path/../Frameworks",
 				);
-				MARKETING_VERSION = 2.2.0;
+				MARKETING_VERSION = 2.3.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.previewplusplus.app;
 				PRODUCT_NAME = "Preview++";
 				SWIFT_VERSION = 6.0;
@@ -938,7 +974,7 @@
 				CODE_SIGN_ENTITLEMENTS = Sources/PreviewQuickLook/Resources/PreviewQuickLook.entitlements;
 				CODE_SIGN_IDENTITY = "-";
 				CODE_SIGN_STYLE = Manual;
-				CURRENT_PROJECT_VERSION = 4;
+				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = "";
 				ENABLE_HARDENED_RUNTIME = NO;
 				INFOPLIST_FILE = Sources/PreviewQuickLook/Resources/Info.plist;
@@ -947,7 +983,7 @@
 					"@executable_path/../Frameworks",
 					"@executable_path/../../../../Frameworks",
 				);
-				MARKETING_VERSION = 2.2.0;
+				MARKETING_VERSION = 2.3.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.previewplusplus.app.quicklook;
 				PRODUCT_NAME = PreviewQuickLook;
 				SKIP_INSTALL = YES;
@@ -961,7 +997,7 @@
 				CODE_SIGN_ENTITLEMENTS = Sources/PreviewQuickLook/Resources/PreviewQuickLook.entitlements;
 				CODE_SIGN_IDENTITY = "-";
 				CODE_SIGN_STYLE = Manual;
-				CURRENT_PROJECT_VERSION = 4;
+				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = "";
 				ENABLE_HARDENED_RUNTIME = NO;
 				INFOPLIST_FILE = Sources/PreviewQuickLook/Resources/Info.plist;
@@ -970,7 +1006,7 @@
 					"@executable_path/../Frameworks",
 					"@executable_path/../../../../Frameworks",
 				);
-				MARKETING_VERSION = 2.2.0;
+				MARKETING_VERSION = 2.3.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.previewplusplus.app.quicklook;
 				PRODUCT_NAME = PreviewQuickLook;
 				SKIP_INSTALL = YES;
@@ -983,11 +1019,11 @@
 			buildSettings = {
 				CODE_SIGN_IDENTITY = "-";
 				CODE_SIGN_STYLE = Manual;
-				CURRENT_PROJECT_VERSION = 4;
+				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = "";
 				ENABLE_HARDENED_RUNTIME = NO;
 				INFOPLIST_FILE = Sources/PreviewDockTile/Resources/Info.plist;
-				MARKETING_VERSION = 2.2.0;
+				MARKETING_VERSION = 2.3.0;
 				OTHER_LDFLAGS = "-lsqlite3";
 				PRODUCT_BUNDLE_IDENTIFIER = com.previewplusplus.app.docktile;
 				PRODUCT_NAME = PreviewDockTile;
@@ -1002,11 +1038,11 @@
 			buildSettings = {
 				CODE_SIGN_IDENTITY = "-";
 				CODE_SIGN_STYLE = Manual;
-				CURRENT_PROJECT_VERSION = 4;
+				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = "";
 				ENABLE_HARDENED_RUNTIME = NO;
 				INFOPLIST_FILE = Sources/PreviewDockTile/Resources/Info.plist;
-				MARKETING_VERSION = 2.2.0;
+				MARKETING_VERSION = 2.3.0;
 				OTHER_LDFLAGS = "-lsqlite3";
 				PRODUCT_BUNDLE_IDENTIFIER = com.previewplusplus.app.docktile;
 				PRODUCT_NAME = PreviewDockTile;

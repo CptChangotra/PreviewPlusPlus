@@ -120,6 +120,15 @@ extension WorkspaceSessionController {
         )
     }
 
+    /// Goes to a place in another note or in the one that is open.
+    func openMention(_ mention: BacklinkMention, inNewTab: Bool, from tab: TabState) {
+        if mention.sourceURL == WorkspaceScopeGate.resolveCanonicalURL(tab.fileURL) || mention.sourceURL == tab.fileURL {
+            jumpToMarkdownLocation(mention.rangeLocation, in: tab.id)
+        } else {
+            openBacklink(mention, inNewTab: inNewTab)
+        }
+    }
+
     @discardableResult
     func showNotes(tagged tag: String, from view: NSView, at rect: NSRect, in tabID: UUID) -> NSPopover? {
         guard let tab = tabs.first(where: { $0.id == tabID }) else { return nil }
@@ -134,12 +143,7 @@ extension WorkspaceSessionController {
             notice: inWorkspace ? nil : "Open the folder as a workspace to see the other notes with this tag.",
             open: { [weak self, weak popover] mention, inNewTab in
                 popover?.close()
-                guard let self else { return }
-                if mention.sourceURL == WorkspaceScopeGate.resolveCanonicalURL(tab.fileURL) || mention.sourceURL == tab.fileURL {
-                    jumpToMarkdownLocation(mention.rangeLocation, in: tabID)
-                } else {
-                    openBacklink(mention, inNewTab: inNewTab)
-                }
+                self?.openMention(mention, inNewTab: inNewTab, from: tab)
             }
         )
         let host = NSHostingController(rootView: content)

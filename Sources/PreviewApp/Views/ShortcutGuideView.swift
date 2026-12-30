@@ -94,8 +94,9 @@ enum ShortcutGuideCatalog {
         for entries: [ShortcutGuideEntry], matching query: String
     ) -> [(title: String, entries: [ShortcutGuideEntry])] {
         let search = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        let matches = entries.filter { $0.matches(search) }
-        let featuredKeys = ["⌘T", "⌘O", "⌘F", "⌘B", "⌃⇧⌘D"]
+        // Commands without a shortcut come up in a search. Listing them all would bury the shortcuts.
+        let matches = entries.filter { search.isEmpty ? !$0.keys.isEmpty : $0.matches(search) }
+        let featuredKeys = ["⌘T", "⌘O", "⇧⌘O", "⌘F", "⌘B", "⌃⇧⌘D"]
         let featured = search.isEmpty ? featuredKeys.compactMap { key in
             matches.first { $0.keys == key }
         } : []
@@ -108,10 +109,53 @@ enum ShortcutGuideCatalog {
     private static func entries(in menu: NSMenu, section: String) -> [ShortcutGuideEntry] {
         menu.items.flatMap { item -> [ShortcutGuideEntry] in
             guard !item.isHidden, !item.isSeparatorItem else { return [] }
-            if let submenu = item.submenu { return entries(in: submenu, section: section) }
-            guard !item.title.isEmpty, !item.keyEquivalent.isEmpty else { return [] }
-            let keys = keyLabel(for: item.keyEquivalent, modifiers: item.keyEquivalentModifierMask)
-            return [ShortcutGuideEntry(section: section, title: item.title, keys: keys)]
+            if let submenu = item.submenu {
+                return submenu === NSApp?.servicesMenu ? [] : entries(in: submenu, section: section)
+            }
+            return entry(for: item, section: section).map { [$0] } ?? []
+        }
+    }
+
+    private static func entry(for item: NSMenuItem, section: String) -> ShortcutGuideEntry? {
+        guard !item.title.isEmpty else { return nil }
+        let keys = item.keyEquivalent.isEmpty ? "" : keyLabel(for: item.keyEquivalent, modifiers: item.keyEquivalentModifierMask)
+        return ShortcutGuideEntry(section: section, title: item.title, keys: keys)
+    }
+
+    /// The menu command an entry stands for. Keys that views handle themselves have none.
+    static func menuItem(for wanted: ShortcutGuideEntry, in menu: NSMenu?) -> NSMenuItem? {
+        func find(in menu: NSMenu, section: String) -> NSMenuItem? {
+            for item in menu.items where !item.isHidden && !item.isSeparatorItem {
+                if let submenu = item.submenu {
+                    if let found = find(in: submenu, section: section) { return found }
+                } else if entry(for: item, section: section) == wanted {
+                    return item
+                }
+            }
+            return nil
+        }
+        for item in menu?.items ?? [] {
+            guard !item.isHidden, let submenu = item.submenu else { continue }
+            if let found = find(in: submenu, section: item.title.isEmpty ? submenu.title : item.title) { return found }
+        }
+        return nil
+    }
+
+    /// Runs a menu command once the palette is closed. Commands are off while it is open,
+    /// and SwiftUI turns them on again a moment later.
+    static func run(_ entry: ShortcutGuideEntry, in menu: NSMenu? = NSApp.mainMenu, unavailable: @escaping () -> Void) {
+        Task { @MainActor in
+            for _ in 0..<10 {
+                try? await Task.sleep(for: .milliseconds(30))
+                // Looked up each time, because SwiftUI may have replaced the item.
+                guard let item = menuItem(for: entry, in: menu), let owner = item.menu else { continue }
+                owner.update()
+                if item.isEnabled {
+                    owner.performActionForItem(at: owner.index(of: item))
+                    return
+                }
+            }
+            unavailable()
         }
     }
 
@@ -204,6 +248,7 @@ enum ShortcutGuideCatalog {
         .init(section: "Quick Open", title: "Open the Selected Result in a Tab", keys: "↩"),
         .init(section: "Quick Open", title: "Open the Selected Result in a Split", keys: "⌘↩"),
         .init(section: "Quick Open", title: "Change Search Scope with an Empty Query", keys: "⌫"),
+        .init(section: "Find in Workspace", title: "Search This Mac with an Empty Query", keys: "⌫"),
         .init(section: "Find Options", title: "Match Case", keys: "⌥⌘C"),
         .init(section: "Find Options", title: "Whole Word", keys: "⌥⌘W"),
         .init(section: "Find Options", title: "Regular Expression", keys: "⌥⌘R"),
@@ -237,6 +282,8 @@ struct ShortcutGuideView: View {
     let entries: [ShortcutGuideEntry]
     let onClose: () -> Void
     var accentColor: Color = .accentColor
+    /// Shows why nothing happened. The palette is gone by then.
+    var onUnavailable: (String) -> Void = { _ in NSSound.beep() }
     @State private var query = ""
     @State private var highlighted: ShortcutGuideEntry?
     @State private var focusRequest = 0
@@ -247,6 +294,9 @@ struct ShortcutGuideView: View {
             VStack(spacing: 0) {
                 searchBar { direction in
                     step(direction, through: sections.flatMap(\.entries), reader: reader)
+                } onSubmit: {
+                    // While browsing, Return runs only what was chosen with the arrow keys.
+                    if let entry = highlighted ?? (query.isEmpty ? nil : sections.first?.entries.first) { run(entry) }
                 }
                 Divider().opacity(0.45)
 
@@ -255,7 +305,7 @@ struct ShortcutGuideView: View {
                         Image(systemName: "magnifyingglass")
                             .font(.title3)
                             .foregroundStyle(.tertiary)
-                        Text("No matching shortcuts.")
+                        Text("No matching commands.")
                             .font(.callout)
                             .foregroundStyle(.secondary)
                     }
@@ -276,7 +326,7 @@ struct ShortcutGuideView: View {
         .onExitCommand(perform: onClose)
     }
 
-    private func searchBar(onStep: @escaping (Int) -> Void) -> some View {
+    private func searchBar(onStep: @escaping (Int) -> Void, onSubmit: @escaping () -> Void) -> some View {
         HStack(spacing: 10) {
             Label("Shortcuts", systemImage: "keyboard")
                 .font(.caption.weight(.semibold))
@@ -288,11 +338,11 @@ struct ShortcutGuideView: View {
 
             QuickOpenSearchField(
                 text: $query,
-                placeholder: "Search keyboard shortcuts",
+                placeholder: "Search commands and shortcuts",
                 focusRequest: focusRequest,
                 isPresented: { true },
                 onStep: onStep,
-                onSubmit: nil,
+                onSubmit: { _ in onSubmit() },
                 onCancel: onClose,
                 onBackspaceOnEmpty: nil
             )
@@ -320,6 +370,12 @@ struct ShortcutGuideView: View {
             HStack(spacing: 4) {
                 KeycapShortcutView(shortcut: "↑↓")
                 Text("Browse")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
+            HStack(spacing: 4) {
+                KeycapShortcutView(shortcut: "↩")
+                Text("Run")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
             }
@@ -358,6 +414,9 @@ struct ShortcutGuideView: View {
                         ForEach(section.entries, id: \.self) { entry in
                             ShortcutGuideRow(entry: entry, isHighlighted: highlighted == entry, accentColor: accentColor)
                                 .id(entry)
+                                .onTapGesture { run(entry) }
+                                .accessibilityAddTraits(.isButton)
+                                .accessibilityAction { run(entry) }
                         }
                     }
                 }
@@ -365,6 +424,12 @@ struct ShortcutGuideView: View {
             .padding(6)
         }
         .frame(maxHeight: min(SearchPaletteSurface.resultsHeight, contentHeight))
+    }
+
+    private func run(_ entry: ShortcutGuideEntry) {
+        guard ShortcutGuideCatalog.menuItem(for: entry, in: NSApp.mainMenu) != nil else { return }
+        onClose()
+        ShortcutGuideCatalog.run(entry) { onUnavailable("“\(entry.title)” isn’t available here.") }
     }
 
     private func step(_ direction: Int, through matches: [ShortcutGuideEntry], reader: ScrollViewProxy) {
@@ -402,7 +467,12 @@ private struct ShortcutGuideRow: View {
             Spacer(minLength: 0)
 
             HStack(spacing: 5) {
-                ForEach(alternatives.indices, id: \.self) { index in
+                if entry.keys.isEmpty {
+                    Text(entry.section)
+                        .font(.caption2)
+                        .foregroundStyle(.tertiary)
+                }
+                ForEach(entry.keys.isEmpty ? 0..<0 : alternatives.indices, id: \.self) { index in
                     if index > 0 {
                         Text("/")
                             .font(.caption2)

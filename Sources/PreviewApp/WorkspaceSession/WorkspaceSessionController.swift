@@ -132,6 +132,7 @@ public final class WorkspaceSessionController {
     var shortcutGuideEntries: [ShortcutGuideEntry]?
     /// The step of the tour this window is on. `nil` when no tour is running.
     var tutorialStep: TutorialStep?
+    @ObservationIgnored var slidesWindow: SlidesWindow?
     public var isWorkspaceSwitcherPresented = false
     public var workspacePillFrame: CGRect = .zero
 
@@ -315,6 +316,10 @@ public final class WorkspaceSessionController {
     public let imageObjectController = ImageObjectController()
     @ObservationIgnored var cleanPDFSnapshots: [UUID: PDFDocumentContentSnapshot] = [:]
     @ObservationIgnored public var onRequestSaveAsURL: ((TabState) -> URL?)?
+    /// Hands a file to another app or shows it in Finder. Tests replace it, so that they open nothing.
+    @ObservationIgnored var showOutsidePreview: (URL, OutsideFileAction) -> Void = { $1.perform(on: $0) }
+    /// Names from the link index, kept until the index changes.
+    @ObservationIgnored var workspaceNames: WorkspaceNames?
     public var selectedGalleryPageIDs: [UUID: Set<ObjectIdentifier>] = [:]
     @ObservationIgnored var lastGalleryAnchorPageID: [UUID: ObjectIdentifier] = [:]
     @ObservationIgnored var textBoxInspectorFrame: CGRect = .zero

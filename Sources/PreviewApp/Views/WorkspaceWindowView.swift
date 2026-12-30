@@ -121,6 +121,8 @@ struct WorkspaceWindowView: View {
                     .transition(.opacity.combined(with: .move(edge: .bottom)))
                 }
 
+                RecordingBar(coordinator: session.coordinator)
+
                 if let message = session.statusMessage {
                     Text(message)
                         .font(.caption.weight(.medium))
@@ -174,7 +176,8 @@ struct WorkspaceWindowView: View {
                     ShortcutGuideView(
                         entries: entries,
                         onClose: { session.shortcutGuideEntries = nil },
-                        accentColor: session.headerColor.swiftUIColor
+                        accentColor: session.headerColor.swiftUIColor,
+                        onUnavailable: { session.showStatus($0) }
                     )
                 }
                 .transition(.opacity)

@@ -92,10 +92,15 @@ struct PreviewCommands: Commands {
             }
             .disabled(activeSession == nil)
 
-            Button("Open File…") {
-                activeSession?.openFilePanel()
+            Button("Open Today’s Daily Note") {
+                activeSession?.openDailyNote()
             }
-            .keyboardShortcut("o", modifiers: .command)
+            .disabled(activeSession?.canCreateNotes != true)
+
+            Button("Open File or Workspace…") {
+                coordinator.openFileOrWorkspacePanel(from: activeSession)
+            }
+            .keyboardShortcut("o", modifiers: [.command, .shift])
 
             Menu("Open Recent") {
                 let recents = coordinator.recentDocuments
@@ -108,11 +113,6 @@ struct PreviewCommands: Commands {
                     .disabled(recents.isEmpty)
             }
             .disabled(activeSession == nil)
-
-            Button("Open Workspace Folder…") {
-                activeSession?.openFolderPanel()
-            }
-            .keyboardShortcut("o", modifiers: [.command, .shift])
 
             Divider()
 
@@ -245,7 +245,7 @@ struct PreviewCommands: Commands {
             Button("Find in Workspace…") {
                 activeSession?.toggleWorkspaceContentSearch()
             }
-            .keyboardShortcut("f", modifiers: [.command, .shift])
+            .keyboardShortcut("o", modifiers: .command)
             .disabled(activeSession == nil)
 
             Button("Find Next") {
@@ -782,5 +782,43 @@ struct PreviewCommands: Commands {
         }
         .keyboardShortcut("k", modifiers: [.command, .shift])
         .disabled(activeSession?.canEditActiveMarkdown != true)
+
+        Menu("Insert Template") {
+            let templates = activeSession?.templates ?? []
+            ForEach(templates, id: \.self) { template in
+                Button(template.deletingPathExtension().lastPathComponent) { activeSession?.insertTemplate(template) }
+            }
+            if templates.isEmpty {
+                Button("Add notes to the “\(coordinator.appSettings.templatesFolder)” folder to use them here") {}.disabled(true)
+            }
+        }
+        .disabled(activeSession?.canEditActiveMarkdown != true)
+
+        Button("Move Selection to New Note") {
+            activeSession?.extractSelectionToNote()
+        }
+        .disabled(activeSession?.canEditActiveMarkdown != true)
+
+        Divider()
+
+        Button(coordinator.recorder.recording == nil ? "Record Audio" : "Stop Recording") {
+            activeSession?.toggleRecording()
+        }
+        .keyboardShortcut("r", modifiers: [.control, .command])
+        .disabled(activeSession == nil || (coordinator.recorder.recording == nil && activeKind != .markdown))
+        Button("Transcribe Recording") { activeSession?.transcribeRecording() }
+            .disabled(activeKind != .markdown)
+        Button("Present as Slides") { activeSession?.startSlides() }
+            .keyboardShortcut("p", modifiers: [.option, .command])
+            .disabled(activeKind != .markdown)
+
+        Divider()
+
+        Button("Fold or Unfold Heading") { activeSession?.activeMarkdownController?.toggleFold() }
+            .disabled(activeKind != .markdown)
+        Button("Fold All Headings") { activeSession?.activeMarkdownController?.foldAll() }
+            .disabled(activeKind != .markdown)
+        Button("Unfold All Headings") { activeSession?.activeMarkdownController?.unfoldAll() }
+            .disabled(activeKind != .markdown)
     }
 }

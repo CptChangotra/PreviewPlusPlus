@@ -719,14 +719,7 @@ extension WorkspaceSessionController {
         return chosen
     }
 
-    public func openFilePanel() {
-        leaveWorkspaceAutoOpen()
-        let panel = NSOpenPanel()
-        panel.canChooseFiles = true
-        panel.canChooseDirectories = false
-        panel.allowsMultipleSelection = true
-        panel.prompt = "Open"
-        panel.message = "Open documents or images"
+    static var openableTypes: [UTType] {
         var types: [UTType] = [.pdf, .image, .text, .rtf] + DocumentKind.otherTextTypes
         if let mdType = UTType(filenameExtension: "md") {
             types.append(mdType)
@@ -737,7 +730,18 @@ extension WorkspaceSessionController {
         if let epubType = UTType(filenameExtension: "epub") {
             types.append(epubType)
         }
-        panel.allowedContentTypes = types
+        return types
+    }
+
+    public func openFilePanel() {
+        leaveWorkspaceAutoOpen()
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = false
+        panel.allowsMultipleSelection = true
+        panel.prompt = "Open"
+        panel.message = "Open documents or images"
+        panel.allowedContentTypes = Self.openableTypes
         if let root = workspace.rootURL {
             panel.directoryURL = root
         }

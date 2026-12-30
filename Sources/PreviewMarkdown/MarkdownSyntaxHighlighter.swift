@@ -86,6 +86,10 @@ public enum MarkdownTokenKind: String, Sendable {
     case footnote
     case htmlTag
     case htmlComment
+    /// `%%text%%`, which only the writer sees.
+    case comment
+    /// `^id` at the end of a block, which links can lead to.
+    case blockID
     case escape
 }
 
@@ -124,11 +128,14 @@ public final class MarkdownSyntaxHighlighter: @unchecked Sendable {
             (.image, #"!\[[^\]\n]*\]\([^\)\n]+\)|!\[\[[^\]\n]+\]\]"#, [], false),
             (.wikilink, #"(?<!\!)\[\[[^\]\n]+\]\]"#, [], false),
             (.tag, WorkspaceLinkParser.tagPattern, [], false),
-            (.link, #"(?<!\!)\[[^\]\n]+\]\([^\)\n]+\)"#, [], false),
-            (.footnote, #"\[\^[^\]\n]+\]"#, [], false),
+            // The label may hold a picture or brackets in pairs. A lone `[[` in code before it is not part of it.
+            (.link, #"(?<!\!)\[(?:!\[[^\[\]\n]*|(?:[^\[\]\n]|\[[^\[\]\n]*\])+)\]\([^\)\n]+\)"#, [], false),
+            (.footnote, #"\[\^[^\]\n]+\]|\^\[[^\[\]\n]+\]"#, [], false),
             (.math, #"\#(MarkdownInlinePattern.escape)|\$\$[\s\S]*?\$\$|\#(MarkdownInlinePattern.math)"#, [], false),
             (.htmlTag, #"</?[A-Za-z][A-Za-z0-9:-]*(?:\s+[^>\n]*)?>"#, [], false),
-            (.htmlComment, #"<!--[\s\S]*?-->"#, [], false)
+            (.htmlComment, #"<!--[\s\S]*?-->"#, [], false),
+            (.comment, #"%%[\s\S]*?%%"#, [], false),
+            (.blockID, MarkdownExcerpt.blockIDPattern, [.anchorsMatchLines], false)
         ]
 
         self.inlineCodeRegex = try? NSRegularExpression(pattern: #"\#(MarkdownInlinePattern.escape)|(?<!`)(`+)(?!`)(.+?)(?<!`)\1(?!`)"#, options: [])
@@ -158,7 +165,7 @@ public final class MarkdownSyntaxHighlighter: @unchecked Sendable {
                 let split = link.range(of: "](")
                 guard split.location != NSNotFound else { return token.range }
                 return NSRange(location: token.range.location + split.upperBound, length: link.length - split.upperBound)
-            case .math, .inlineCode, .fencedCodeBlock, .wikilink:
+            case .math, .inlineCode, .fencedCodeBlock, .wikilink, .blockID:
                 return token.range
             default:
                 return nil
@@ -308,13 +315,16 @@ public final class MarkdownSyntaxHighlighter: @unchecked Sendable {
                 if codeBlockRanges.contains(where: { NSIntersectionRange($0, range).length > 0 }) {
                     return
                 }
-                if !rule.isLineLevel && rule.kind != .math && rule.kind != .htmlComment {
+                let isProtecting = [.math, .htmlComment, .comment].contains(rule.kind)
+                if !rule.isLineLevel && !isProtecting {
                     if isBlockedByProtectedRange(range, protectedRanges: protectedInlineRanges) {
                         return
                     }
                 }
                 if rule.kind == .math && isEscape(range) { return }
-                if rule.kind == .math || rule.kind == .htmlComment {
+                // `%` in a formula begins a comment of its own.
+                if rule.kind == .comment, protectedInlineRanges.contains(where: { NSIntersectionRange($0, range).length > 0 }) { return }
+                if isProtecting {
                     if inlineCodeRanges.contains(where: { NSIntersectionRange($0, range).length > 0 }) {
                         return
                     }
@@ -626,16 +636,30 @@ public final class MarkdownSyntaxHighlighter: @unchecked Sendable {
                 if !cursorInside {
                     collapseLinkDelimiters(in: textStorage, ns: ns, range: token.range, font: hiddenSyntaxFont)
                 }
-            case .image:
+            case .image where !MarkdownFileEmbed.isShownAsLink(ns.substring(with: token.range)):
                 textStorage.addAttribute(.foregroundColor, value: mutedColor, range: token.range)
-            case .wikilink:
+            case .image, .wikilink:
                 textStorage.addAttributes([
                     .foregroundColor: linkColor,
                     .underlineStyle: NSUnderlineStyle.single.rawValue,
                     .underlineColor: softUnderline
                 ], range: token.range)
                 if !cursorInside {
-                    collapseWikilinkDelimiters(in: textStorage, ns: ns, range: token.range, font: hiddenSyntaxFont)
+                    var link = token.range
+                    if token.kind == .image {
+                        collapseRange(in: textStorage, range: NSRange(location: link.location, length: 1), font: hiddenSyntaxFont)
+                        link = NSRange(location: link.location + 1, length: link.length - 1)
+                    }
+                    collapseWikilinkDelimiters(in: textStorage, ns: ns, range: link, font: hiddenSyntaxFont)
+                }
+            case .footnote where ns.character(at: token.range.location) == 94:
+                // `^[The note itself]`
+                textStorage.addAttributes([
+                    .foregroundColor: mutedColor, .font: NSFont.systemFont(ofSize: (baseFont.pointSize * 0.85).rounded())
+                ], range: token.range)
+                if !cursorInside {
+                    collapseRange(in: textStorage, range: NSRange(location: token.range.location, length: 2), font: hiddenSyntaxFont)
+                    collapseRange(in: textStorage, range: NSRange(location: token.range.upperBound - 1, length: 1), font: hiddenSyntaxFont)
                 }
             case .footnote:
                 textStorage.addAttribute(.foregroundColor, value: linkColor, range: token.range)
@@ -681,6 +705,16 @@ public final class MarkdownSyntaxHighlighter: @unchecked Sendable {
                 if !cursorInside && token.range.length > 7 {
                     collapseRange(in: textStorage, range: NSRange(location: token.range.location, length: 4), font: hiddenSyntaxFont)
                     collapseRange(in: textStorage, range: NSRange(location: token.range.upperBound - 3, length: 3), font: hiddenSyntaxFont)
+                }
+            case .comment, .blockID:
+                textStorage.addAttributes([
+                    .foregroundColor: commentColor.withAlphaComponent(cursorInside ? 1.0 : 0.45),
+                    .font: token.kind == .comment ? italicFont : NSFont.systemFont(ofSize: (baseFont.pointSize * 0.8).rounded())
+                ], range: token.range)
+                // Neither is shown to a reader. The editor passes -1 for a note that can't be edited.
+                if cursorLocation == -1 {
+                    collapseRange(in: textStorage, range: token.range, font: hiddenSyntaxFont)
+                    collapseWholeLines(in: textStorage, ns: ns, range: token.range)
                 }
             }
         }
@@ -841,7 +875,7 @@ public final class MarkdownSyntaxHighlighter: @unchecked Sendable {
                 textStorage.addAttribute(.foregroundColor,
                                          value: VSCodeMarkdownPalette.color(.htmlTag, isDark: isDarkAppearance),
                                          range: token.range)
-            case .htmlComment:
+            case .htmlComment, .comment, .blockID:
                 textStorage.addAttributes([
                     .foregroundColor: VSCodeMarkdownPalette.color(.blockquote, isDark: isDarkAppearance),
                     .font: italicFont
@@ -1250,6 +1284,24 @@ public final class MarkdownSyntaxHighlighter: @unchecked Sendable {
             .font: textStorage.layoutManagers.contains { $0.delegate is MarkdownEditorView.Coordinator } ? NSFont.systemFont(ofSize: 14) : font,
             .foregroundColor: NSColor.clear
         ], range: range)
+    }
+
+    /// Lines with nothing but hidden text take no room.
+    @MainActor
+    private func collapseWholeLines(in textStorage: NSTextStorage, ns: NSString, range: NSRange) {
+        let style = NSMutableParagraphStyle()
+        style.maximumLineHeight = 0.01
+        var location = range.location
+        while location < range.upperBound {
+            let line = ns.lineRange(for: NSRange(location: location, length: 0))
+            let shown = NSMutableString(string: ns.substring(with: line))
+            let hidden = NSIntersectionRange(line, range)
+            shown.deleteCharacters(in: NSRange(location: hidden.location - line.location, length: hidden.length))
+            if (shown as String).allSatisfy(\.isWhitespace) {
+                textStorage.addAttributes([.paragraphStyle: style, .foregroundColor: NSColor.clear], range: line)
+            }
+            location = line.upperBound
+        }
     }
 
     @MainActor

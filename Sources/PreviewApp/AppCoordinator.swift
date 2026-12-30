@@ -52,6 +52,7 @@ public final class AppCoordinator {
     @ObservationIgnored var linkUpdateTask: Task<Void, Never>?
     weak var aboutWindow: NSWindow?
     @ObservationIgnored var shortcutGuideWindow: NSPanel?
+    @ObservationIgnored lazy var recorder = NoteRecorder(coordinator: self)
     /// The Picture in Picture window that has the keyboard, if one does.
     var keyPictureID: UUID?
     var pendingFrontWindowID: UUID?

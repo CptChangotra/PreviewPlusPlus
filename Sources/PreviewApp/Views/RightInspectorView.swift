@@ -34,6 +34,7 @@ struct RightInspectorView: View {
                         markdownSection(for: tab)
                         if session.isTabInsideWorkspace(tab) {
                             backlinksSection(for: tab)
+                            NoteLinksView(session: session, tab: tab)
                         }
                     case .json:
                         VStack(alignment: .leading, spacing: 6) {
@@ -463,41 +464,14 @@ struct RightInspectorView: View {
     private func backlinksSection(for tab: TabState) -> some View {
         let mentions = session.activeLinkIndex?.cachedBacklinks(for: tab.fileURL) ?? []
 
-        return VStack(alignment: .leading, spacing: 6) {
-            Divider().opacity(0.45)
-
-            Button {
-                isBacklinksExpanded.toggle()
-            } label: {
-                HStack(spacing: 6) {
-                    Image(systemName: isBacklinksExpanded ? "chevron.down" : "chevron.right")
-                        .font(.system(size: 10, weight: .semibold))
-                        .foregroundStyle(AppSurfaceColors.sidebarLabel)
-                    Text("LINKED MENTIONS")
-                        .font(.system(size: 10.5, weight: .semibold))
-                        .foregroundStyle(AppSurfaceColors.sidebarLabel)
-                    Spacer()
-                    Text("\(mentions.count)")
-                        .font(.system(size: 10, weight: .semibold, design: .monospaced))
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 1)
-                        .background(Capsule().fill(AppSurfaceColors.sidebarButtonFill))
-                        .foregroundStyle(AppSurfaceColors.sidebarLabel)
-                }
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .padding(.top, 2)
-
-            if isBacklinksExpanded {
-                if mentions.isEmpty {
-                    Text("No notes in this workspace link here yet.")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                        .padding(.vertical, 4)
-                } else {
-                    MentionRows(mentions: mentions) { session.openBacklink($0, inNewTab: $1) }
-                }
+        return InspectorSection(title: "LINKED MENTIONS", count: mentions.count, isExpanded: $isBacklinksExpanded) {
+            if mentions.isEmpty {
+                Text("No notes in this workspace link here yet.")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .padding(.vertical, 4)
+            } else {
+                MentionRows(mentions: mentions) { session.openBacklink($0, inNewTab: $1) }
             }
         }
     }

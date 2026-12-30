@@ -6,6 +6,7 @@ extension MarkdownEditorView.Coordinator {
         let key: Element
         let range: NSRange
         let target: Int
+        var embed: MarkdownFileEmbed?
     }
 
     func prepareLiveElements(_ view: NSTextView, tokens: [MarkdownToken], dark: Bool) {
@@ -14,14 +15,14 @@ extension MarkdownEditorView.Coordinator {
         let ns = storage.string as NSString
         let width = Int(max(100, view.textContainer?.size.width ?? 0))
         var blocks = parsedTables.map(\.range)
-        func add(_ range: NSRange, _ kind: Element.Kind, target: Int, fold: Bool? = nil) {
+        func add(_ range: NSRange, _ kind: Element.Kind, target: Int, fold: Bool? = nil, note: (MarkdownFileEmbed, EmbeddedNote)? = nil) {
             guard range.length > 0, range.upperBound <= ns.length else { return }
             if kind != .math { blocks.append(range) }
             let source = ns.substring(with: range)
             let isMath = kind == .math || kind == .display
             if isMath && source.trimmingCharacters(in: CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: "$"))).isEmpty { return }
             let key = Element(source: source, kind: kind, width: isMath ? 0 : width,
-                              size: kind == .math ? textSize(at: range.location, in: ns) : parent.style.size, dark: dark, expanded: fold.map { folds[range.location] ?? $0 })
+                              size: kind == .math ? textSize(at: range.location, in: ns) : parent.style.size, dark: dark, expanded: fold.map { folds[range.location] ?? $0 }, note: note?.1)
             let touched = view.isEditable && view.selectedRanges.contains {
                 $0.rangeValue.location <= range.upperBound && $0.rangeValue.upperBound >= range.location
             }
@@ -29,7 +30,7 @@ extension MarkdownEditorView.Coordinator {
             let invalid = kind == .properties && MarkdownFrontMatter.rows(source) == nil
             let result = liveRenderer.value(for: key)
             if !touched && !invalid && !oversized {
-                placements.append(Placement(key: key, range: range, target: target))
+                placements.append(Placement(key: key, range: range, target: target, embed: note?.0))
                 if case .image(let image) = result {
                     apply(image, to: range, key: key, storage: storage, width: CGFloat(width))
                     return
@@ -40,6 +41,8 @@ extension MarkdownEditorView.Coordinator {
                 if touched { revealQuoteMarkers(in: range, storage: storage) }
                 return
             }
+            // The source of an embedded note reads as the link it is.
+            if kind == .embed { return }
             styleSource(range, in: storage, inline: key.inline)
             var error: String?
             if invalid { error = "Invalid or unsupported properties" }
@@ -69,6 +72,15 @@ extension MarkdownEditorView.Coordinator {
         if parent.renderHTML && storage.string.contains("<") {
             for range in MarkdownStructure.parse(storage.string).htmlBlocks where !blocks.contains(where: { NSIntersectionRange($0, range).length > 0 }) {
                 add(range, .html, target: range.location)
+            }
+        }
+        if parent.isInsideWorkspace, let resolve = parent.resolveLinkMeta {
+            for embed in fileEmbeds where embed.kind == .note && !blocks.contains(where: { NSIntersectionRange($0, embed.range).length > 0 }) {
+                // Inside a sentence it stays a link.
+                guard ns.substring(with: ns.lineRange(for: embed.range)).trimmingCharacters(in: .whitespacesAndNewlines) == embed.source,
+                      var note = EmbeddedNote.load(embed.target, isWikilink: embed.isWikilink, resolve: resolve) else { continue }
+                note = note.shortened(to: 20_000)
+                add(embed.range, .embed, target: embed.range.location + min(3, embed.range.length), note: (embed, note))
             }
         }
         for token in tokens where token.kind == .math && !blocks.contains(where: { NSIntersectionRange($0, token.range).length > 0 }) {
@@ -252,12 +264,33 @@ extension MarkdownEditorView.Coordinator {
             self.applyHighlighting(to: view, cursor: view.selectedRange().location)
             if let anchor { view.scroll(to: anchor) }
         }
+        liveRenderer.embedContext = MarkdownHTMLRenderContext(
+            baseDirectoryURL: parent.noteBaseDirectory, workspaceRootURL: parent.noteWorkspaceRoot,
+            isInsideWorkspace: parent.isInsideWorkspace, renderHTML: parent.renderHTML,
+            resolveImageURL: parent.embeddedImageResolver, resolveLinkMeta: parent.resolveLinkMeta
+        )
         liveRenderer.request(keys)
     }
 
-    func clickRendered(at point: NSPoint) -> Bool {
-        guard let view = textView, let layout = view.layoutManager else { return false }
+    /// The rendered note under `point`, and whether the pointer is on its title.
+    func renderedNote(at point: NSPoint) -> (embed: MarkdownFileEmbed, isTitle: Bool)? {
+        guard let view = textView, let layout = view.layoutManager else { return nil }
         for item in placements {
+            guard let embed = item.embed, case .image(let image) = liveRenderer.value(for: item.key),
+                  item.range.upperBound <= (view.string as NSString).length, !isFolded(item.range) else { continue }
+            let rect = view.renderedRect(image, at: item.range.location, layout: layout)
+            if rect.contains(point) { return (embed, point.y - rect.minY < 28) }
+        }
+        return nil
+    }
+
+    func clickRendered(at point: NSPoint, command: Bool = false) -> Bool {
+        guard let view = textView, let layout = view.layoutManager else { return false }
+        if let note = renderedNote(at: point), note.isTitle || command || !view.isEditable {
+            parent.onLinkClick?(MarkdownRenderedLinkClick(target: note.embed.target, isWikilink: note.embed.isWikilink, openInNewTab: command))
+            return true
+        }
+        for item in placements where !isFolded(item.range) {
             guard case .image(let image) = liveRenderer.value(for: item.key), item.range.upperBound <= (view.string as NSString).length else { continue }
             let rect = view.renderedRect(image, at: item.range.location, layout: layout)
             guard rect.contains(point) else { continue }
