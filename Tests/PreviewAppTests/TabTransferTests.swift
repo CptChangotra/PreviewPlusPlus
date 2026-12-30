@@ -428,7 +428,7 @@ extension TabTransferTests {
         let there = destination.tabDragController.restingEntryFrames()[0].frame
         let onStrip = screen(CGPoint(x: there.minX + 10, y: there.midY), in: to)
         controller.handleMouseDragged(screenPoint: onStrip, window: from, session: source)
-        try XCTSkipUnless(controller.outsideDrag?.target === destination, "another app's window is in the way")
+        XCTAssertTrue(controller.outsideDrag?.target === destination)
         XCTAssertEqual(controller.outsideDrag?.index, 0)
         XCTAssertEqual(destination.tabDragController.incomingEntry, 0)
         let inDocument = screen(CGPoint(x: there.minX + 10, y: 300), in: to)

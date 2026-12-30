@@ -1,4 +1,5 @@
 import AppKit
+import BackgroundTestWindows
 import PDFKit
 @testable import PreviewApp
 @testable import PreviewCore
@@ -240,7 +241,7 @@ final class WindowPanelsTests: XCTestCase {
         XCTAssertEqual(session.pictures.count, 1)
         let window = try XCTUnwrap(session.activePicture?.window)
         XCTAssertTrue(window.styleMask.contains(.resizable))
-        XCTAssertEqual(window.level, .floating)
+        XCTAssertEqual(requestedWindowLevel(window), .floating)
         session.selectTab(session.tabs[0].id)
         XCTAssertFalse(session.isActiveDocumentInPicture)
         session.closeTab(log.id)

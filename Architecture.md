@@ -165,7 +165,7 @@ Preview++ defaults to native Apple frameworks first and isolates custom layers o
 SwiftPM automatically discovers `.swift` files in library targets and `Sources/PreviewCLI/`. However, `PreviewPlusPlus.xcodeproj/project.pbxproj` manually lists files under `Sources/PreviewApp/`—any file added, renamed, or removed in `Sources/PreviewApp/` must be synced in `project.pbxproj`. The same goes for `Sources/PreviewQuickLook/`.
 
 ### 5. Test Suite & CI Parity
-All 9 test targets live under `Tests/` (`PreviewQuickLookTests`, `PreviewTerminalTests`, `PreviewCoreTests`, `PreviewPDFTests`, `PreviewAppTests`, `PreviewMarkdownTests`, `PreviewEPUBTests`, `PreviewAITests`, `PreviewIntegrationTests`). CI ([.github/workflows/ci.yml](.github/workflows/ci.yml)) runs on `macos-26` and enforces:
+All 9 test targets live under `Tests/` (`PreviewQuickLookTests`, `PreviewTerminalTests`, `PreviewCoreTests`, `PreviewPDFTests`, `PreviewAppTests`, `PreviewMarkdownTests`, `PreviewEPUBTests`, `PreviewAITests`, `PreviewIntegrationTests`). [BackgroundTestWindows](Tests/BackgroundTestWindows) keeps every test window beneath the wallpaper and stops tests from taking focus, so add it to any new test target that opens windows. CI ([.github/workflows/ci.yml](.github/workflows/ci.yml)) runs on `macos-26` and enforces:
 1. `swift build -c release`
 2. Text-box fault regression coverage in [PDFTextBoxControllerTests.swift](Tests/PreviewPDFTests/PDFTextBoxControllerTests.swift) (`func test_fault_<id>_*` for `1 2 3 4 5 6 7 8 9a 9b 9c 9d 9e`)
 3. Full `swift test`

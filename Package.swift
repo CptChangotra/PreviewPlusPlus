@@ -77,34 +77,40 @@ let package = Package(
             dependencies: ["PreviewMarkdown", "PreviewEPUB"],
             exclude: ["Resources"]
         ),
+        // Keeps the windows tests open off the screen of whoever is running them.
+        .target(
+            name: "BackgroundTestWindows",
+            path: "Tests/BackgroundTestWindows",
+            linkerSettings: [.linkedFramework("AppKit")]
+        ),
         .testTarget(
             name: "PreviewCoreTests",
-            dependencies: ["PreviewCore"]
+            dependencies: ["BackgroundTestWindows", "PreviewCore"]
         ),
         .testTarget(
             name: "PreviewPDFTests",
-            dependencies: ["PreviewPDF", "PreviewCore"]
+            dependencies: ["BackgroundTestWindows", "PreviewPDF", "PreviewCore"]
         ),
         .testTarget(
             name: "PreviewAppTests",
-            dependencies: ["PreviewApp", "PreviewCore", "PreviewPDF", "PreviewEPUB", "PreviewImage"]
+            dependencies: ["BackgroundTestWindows", "PreviewApp", "PreviewCore", "PreviewPDF", "PreviewEPUB", "PreviewImage"]
         ),
         .testTarget(
             name: "PreviewMarkdownTests",
-            dependencies: ["PreviewMarkdown", "PreviewCore"],
+            dependencies: ["BackgroundTestWindows", "PreviewMarkdown", "PreviewCore"],
             resources: [.copy("Fixtures")]
         ),
         .testTarget(
             name: "PreviewEPUBTests",
-            dependencies: ["PreviewEPUB", "PreviewCore"]
+            dependencies: ["BackgroundTestWindows", "PreviewEPUB", "PreviewCore"]
         ),
         .testTarget(
             name: "PreviewQuickLookTests",
-            dependencies: ["PreviewQuickLook"]
+            dependencies: ["BackgroundTestWindows", "PreviewQuickLook"]
         ),
         .testTarget(
             name: "PreviewTerminalTests",
-            dependencies: ["PreviewTerminal"]
+            dependencies: ["BackgroundTestWindows", "PreviewTerminal"]
         ),
         .testTarget(
             name: "PreviewAITests",
@@ -113,6 +119,7 @@ let package = Package(
         .testTarget(
             name: "PreviewIntegrationTests",
             dependencies: [
+                "BackgroundTestWindows",
                 "PreviewCLI",
                 "PreviewCore",
                 "PreviewPDF",
