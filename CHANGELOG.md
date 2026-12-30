@@ -2,6 +2,15 @@
 
 All notable changes to **Preview++** are documented in this file.
 
+## [2.3.1] - 30-12-2026
+
+### Fixed
+- **Sharper dark pages**: Text in dark PDFs is now white and as crisp as on light pages. — by [Vaasu Changotra](https://github.com/CptChangotra)
+- **Highlights on dark pages** are clearly visible, and their text stays white. — by [Vaasu Changotra](https://github.com/CptChangotra)
+- **Text boxes move live**: The text follows the pointer, not just the outline. — by [Vaasu Changotra](https://github.com/CptChangotra)
+- **Text boxes from other apps keep their look**: Moving one changes nothing, and editing starts from the font, size and color you see. — by [Vaasu Changotra](https://github.com/CptChangotra)
+- **Less memory**: Switching between PDFs needs about 40–50% less memory at its peak, and about 40–70 MB less once it settles. — by [Vaasu Changotra](https://github.com/CptChangotra)
+
 ## [2.3.0] - 30-12-2026
 
 ### New shortcuts

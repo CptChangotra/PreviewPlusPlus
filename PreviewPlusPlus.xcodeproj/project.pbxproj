@@ -940,7 +940,7 @@
 					"$(inherited)",
 					"@executable_path/../Frameworks",
 				);
-				MARKETING_VERSION = 2.3.0;
+				MARKETING_VERSION = 2.3.1;
 				PRODUCT_BUNDLE_IDENTIFIER = com.previewplusplus.app;
 				PRODUCT_NAME = "Preview++";
 				SWIFT_VERSION = 6.0;
@@ -961,7 +961,7 @@
 					"$(inherited)",
 					"@executable_path/../Frameworks",
 				);
-				MARKETING_VERSION = 2.3.0;
+				MARKETING_VERSION = 2.3.1;
 				PRODUCT_BUNDLE_IDENTIFIER = com.previewplusplus.app;
 				PRODUCT_NAME = "Preview++";
 				SWIFT_VERSION = 6.0;
@@ -983,7 +983,7 @@
 					"@executable_path/../Frameworks",
 					"@executable_path/../../../../Frameworks",
 				);
-				MARKETING_VERSION = 2.3.0;
+				MARKETING_VERSION = 2.3.1;
 				PRODUCT_BUNDLE_IDENTIFIER = com.previewplusplus.app.quicklook;
 				PRODUCT_NAME = PreviewQuickLook;
 				SKIP_INSTALL = YES;
@@ -1006,7 +1006,7 @@
 					"@executable_path/../Frameworks",
 					"@executable_path/../../../../Frameworks",
 				);
-				MARKETING_VERSION = 2.3.0;
+				MARKETING_VERSION = 2.3.1;
 				PRODUCT_BUNDLE_IDENTIFIER = com.previewplusplus.app.quicklook;
 				PRODUCT_NAME = PreviewQuickLook;
 				SKIP_INSTALL = YES;
@@ -1023,7 +1023,7 @@
 				DEVELOPMENT_TEAM = "";
 				ENABLE_HARDENED_RUNTIME = NO;
 				INFOPLIST_FILE = Sources/PreviewDockTile/Resources/Info.plist;
-				MARKETING_VERSION = 2.3.0;
+				MARKETING_VERSION = 2.3.1;
 				OTHER_LDFLAGS = "-lsqlite3";
 				PRODUCT_BUNDLE_IDENTIFIER = com.previewplusplus.app.docktile;
 				PRODUCT_NAME = PreviewDockTile;
@@ -1042,7 +1042,7 @@
 				DEVELOPMENT_TEAM = "";
 				ENABLE_HARDENED_RUNTIME = NO;
 				INFOPLIST_FILE = Sources/PreviewDockTile/Resources/Info.plist;
-				MARKETING_VERSION = 2.3.0;
+				MARKETING_VERSION = 2.3.1;
 				OTHER_LDFLAGS = "-lsqlite3";
 				PRODUCT_BUNDLE_IDENTIFIER = com.previewplusplus.app.docktile;
 				PRODUCT_NAME = PreviewDockTile;
