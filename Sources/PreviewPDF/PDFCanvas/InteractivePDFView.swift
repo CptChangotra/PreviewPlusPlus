@@ -114,6 +114,7 @@ public final class InteractivePDFView: PDFView, NSMenuItemValidation {
     /// Set while PDFKit handles a mouse move.
     private var pointer: (location: CGPoint, own: NSCursor?)?
     var dragSelectionLayer: CAShapeLayer?
+    var textBoxDragPicture: TextBoxDragPicture?
     var annotationSnapGuides: CAShapeLayer?
     var activeTextBoxResize: TextBoxResize?
     var pendingTextBoxPlacement: (page: PDFPage, viewPoint: CGPoint)?
