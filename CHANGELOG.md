@@ -2,6 +2,45 @@
 
 All notable changes to **Preview++** are documented in this file.
 
+## [2.3.0] - 30-12-2026
+
+### New shortcuts
+| Shortcut | What it does |
+| --- | --- |
+| `⌘O` | Search inside every file in the workspace (was `⌘⇧F`, now removed). `⌫` with an empty query searches your whole Mac |
+| `⌘⇧O` | Open files in Solo windows, or a folder as a workspace |
+| `⌃⌘R` | Start or stop recording into the open note |
+| `⌥⌘P` | Present the note as slides |
+| `⌘K` | Now also runs commands: type a name, press `↩` |
+
+### Record a lecture, present a note
+- **Record Audio (`⌃⌘R`)**: Records into the open note while you write or switch tabs. The recording lands at the end of the note and survives a crash. — by [Vaasu Changotra](https://github.com/CptChangotra)
+- **Transcripts**: What was said appears under the recording, with times, so an agent in the terminal can turn it into notes. Apple's speech models do it on your Mac. Pick the language while recording or in **Settings → Markdown**. Needs AI features turned on, which picking a language does for you. — by [Vaasu Changotra](https://github.com/CptChangotra)
+- **Transcribe Recording** in the Markdown menu does the same for any sound file in a note. — by [Vaasu Changotra](https://github.com/CptChangotra)
+- **Present as Slides (`⌥⌘P`)**: `---` between blank lines starts a new slide. Without any, each heading gets one. — by [Vaasu Changotra](https://github.com/CptChangotra)
+
+### Notes, now complete
+- **Drop any file into a note**: PDFs, pictures, sound and video show right there. Everything else, such as Word files, ZIPs and other notes, becomes a link. Files from outside are copied into the workspace. `⌘V` works too. — by [Vaasu Changotra](https://github.com/CptChangotra)
+- **Notes inside notes**: `![[Note]]`, `![[Note#Heading]]` and `![[Note#^block]]` show that note, section or paragraph. — by [Vaasu Changotra](https://github.com/CptChangotra)
+- **Link to a paragraph**: Type `[[Note#` for its headings or `[[Note#^` for its paragraphs. Aliases and `#tags` are suggested as well. — by [Vaasu Changotra](https://github.com/CptChangotra)
+- **Links to other apps' files** open in their app. Scripts and apps are only shown in Finder. — by [Vaasu Changotra](https://github.com/CptChangotra)
+- **Daily notes and templates**: Open today's note from the File menu and insert templates from the Markdown menu. Set both up in **Settings → Markdown**. — by [Vaasu Changotra](https://github.com/CptChangotra)
+- **Move a selection to a new note**, with a link left in its place. — by [Vaasu Changotra](https://github.com/CptChangotra)
+- **Fold headings** with the arrow beside them. — by [Vaasu Changotra](https://github.com/CptChangotra)
+- **Outgoing links, unlinked mentions and all tags** are in the right sidebar. One click turns a mention into a link. — by [Vaasu Changotra](https://github.com/CptChangotra)
+- **`⌘K` runs commands**: Search for any menu command and press `↩`. — by [Vaasu Changotra](https://github.com/CptChangotra)
+- **Comments and quick footnotes**: `%%only for you%%` and `^[written in place]`. — by [Vaasu Changotra](https://github.com/CptChangotra)
+
+| Type this | To get |
+| --- | --- |
+| `![[Note]]` | Another note shown inside this one |
+| `![[Note#Heading]]` | Only that section |
+| `[[Note#` | Suggestions for its headings |
+| `[[Note#^` | Suggestions for its paragraphs |
+| `#` and a letter | Tag suggestions |
+| `%%text%%` | A comment only you see while editing |
+| `^[text]` | A quick footnote |
+
 ## [2.2.0] - 30-12-2026 (Build 4)
 
 ### New in Build 4: your workspaces in the Dock
