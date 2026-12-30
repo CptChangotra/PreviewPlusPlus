@@ -150,6 +150,34 @@ final class PDFPageRenderingTests: XCTestCase {
     }
 
     @MainActor
+    func testDarkTextIsAsStrongAsLightText() throws {
+        let page = PDFPage()
+        page.setBounds(CGRect(x: 0, y: 0, width: 200, height: 40), for: .mediaBox)
+        let box = PDFAnnotation(bounds: CGRect(x: 5, y: 5, width: 190, height: 30), forType: .freeText, withProperties: nil)
+        box.contents = "However, glosses are not enough."
+        box.font = NSFont(name: "Times New Roman", size: 9)
+        box.fontColor = .black
+        box.color = .clear
+        page.addAnnotation(box)
+        func render(isDark: Bool) throws -> [UInt8] {
+            let context = try XCTUnwrap(CGContext(
+                data: nil, width: 400, height: 80, bitsPerComponent: 8, bytesPerRow: 1600,
+                space: XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB)), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue
+            ))
+            context.setShouldSmoothFonts(true)
+            context.scaleBy(x: 2, y: 2)
+            PDFPageRendering(isDark: isDark).draw(page, to: context)
+            let bytes = try XCTUnwrap(context.data).assumingMemoryBound(to: UInt8.self)
+            return stride(from: 0, to: 1600 * 80, by: 4).map { bytes[$0 + 1] }
+        }
+        let light = try render(isDark: false), dark = try render(isDark: true)
+        XCTAssertGreaterThan(light.filter { $0 < 100 }.count, 200, "The text must be visible")
+        let largestDifference = zip(light, dark)
+            .map { abs(Double($1) - PDFDarkPalette.gray(Double($0) / 255) * 255) }.max() ?? 0
+        XCTAssertLessThan(largestDifference, 3, "Dark pages must draw the same strokes as light ones")
+    }
+
+    @MainActor
     func testDarkTilesLineUpWithoutSeams() throws {
         let document = try XCTUnwrap(PDFDocument(data: makePDFData()))
         let page = try XCTUnwrap(document.page(at: 0))

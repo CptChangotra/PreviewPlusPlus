@@ -60,10 +60,15 @@ struct PDFPageRendering: Sendable {
         }
         bitmap.setFillColor(CGColor(gray: 1, alpha: 1))
         bitmap.fill(CGRect(x: 0, y: 0, width: width, height: height))
-        // Font smoothing thickens dark text on white. Inverted, the same text would read as bold.
-        bitmap.setShouldSmoothFonts(false)
-        bitmap.translateBy(x: -device.minX, y: -device.minY)
-        bitmap.concatenate(toDevice)
+        // Light pages get font smoothing, which gives thin strokes their full weight. Without it, small text
+        // on dark pages is mostly gray edges and looks faint.
+        bitmap.setShouldSmoothFonts(true)
+        // Device space often counts rows from the top, which would draw the page upside down here. Quartz only
+        // lines letters up with the pixels when they stand upright, so turn the page over first.
+        let isFlipped = toDevice.a * toDevice.d - toDevice.b * toDevice.c < 0
+        let toBitmap = CGAffineTransform(translationX: -device.minX, y: -device.minY)
+            .concatenating(isFlipped ? CGAffineTransform(a: 1, b: 0, c: 0, d: -1, tx: 0, ty: device.height) : .identity)
+        bitmap.concatenate(toDevice.concatenating(toBitmap))
         content(bitmap)
         bitmap.flush()
 
@@ -77,11 +82,11 @@ struct PDFPageRendering: Sendable {
         guard let dark = bitmap.makeImage() else { return }
 
         context.interpolationQuality = .none
-        let toUser = toDevice.inverted()
+        let toUser = toBitmap.inverted().concatenating(toDevice.inverted())
         func place(_ image: CGImage) {
             context.saveGState()
             context.concatenate(toUser)
-            context.draw(image, in: device)
+            context.draw(image, in: CGRect(origin: .zero, size: device.size))
             context.restoreGState()
         }
         place(dark)
