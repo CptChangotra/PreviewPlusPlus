@@ -71,6 +71,8 @@ extension PDFCanvasView {
             pdfView.finishPageAppearanceWave()
             pdfView.pageOverlayViewProvider = nil
             pdfView.coordinator = nil
+            // A closed view can outlive its tab by several switches, and PDFKit keeps every tile it drew until then.
+            pdfView.document = nil
         }
 
         func makePDFView() -> InteractivePDFView {

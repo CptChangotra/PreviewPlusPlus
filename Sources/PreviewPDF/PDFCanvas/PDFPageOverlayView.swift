@@ -140,6 +140,40 @@ final class PDFPageOverlayView: NSView {
 
     override var isOpaque: Bool { false }
 
+    /// A view that draws gets a bitmap the size of the zoomed page, even if it leaves it empty. Most pages have
+    /// nothing to mark, so they skip drawing and go without one.
+    override var wantsUpdateLayer: Bool { !hasMarks }
+
+    override func updateLayer() {
+        layer?.contents = nil
+    }
+
+    /// Whether `draw(_:)` would put anything on this page. Everything drawn there needs its condition here.
+    var hasMarks: Bool {
+        guard let page, let pdfView, let coordinator else { return false }
+        let parent = coordinator.parent
+        if parent.selectedTextBoxes.contains(where: { $0.page === page })
+            || parent.redactions.contains(where: { $0.page === page })
+            || parent.selectedImageAnnotation?.page === page
+            || parent.imageObjectSession.map({ $0.page === page || $0.sourcePage === page }) == true {
+            return true
+        }
+        if let pdfView = pdfView as? InteractivePDFView,
+           pdfView.selectedStickyNote?.page === page
+            || pdfView.activeImageInteraction.map({ $0.currentPage === page || $0.sourcePage === page }) == true {
+            return true
+        }
+        let isFound = coordinator.cachedSearchMatches.contains {
+            if case .recognized(let candidate, _) = $0 { candidate === page } else { false }
+        }
+        return isFound || (showsFormFields(in: pdfView) && page.annotations.contains(where: PDFFormActions.canBeFilledIn))
+    }
+
+    private func showsFormFields(in pdfView: PDFView) -> Bool {
+        guard let document = pdfView.document else { return false }
+        return document.allowsFormFieldEntry || document.canBeAnnotated
+    }
+
     override func draw(_ dirtyRect: NSRect) {
         if let cg = NSGraphicsContext.current?.cgContext {
             cg.clear(dirtyRect)
@@ -183,7 +217,7 @@ final class PDFPageOverlayView: NSView {
 
     /// Shows where a form can be filled in. Only on screen: this view is no part of the PDF or of a printout.
     private func drawFormFields(on page: PDFPage, in pdfView: PDFView, dirtyRect: NSRect) {
-        guard let document = pdfView.document, document.allowsFormFieldEntry || document.canBeAnnotated else { return }
+        guard showsFormFields(in: pdfView) else { return }
         let isDark = coordinator?.parent.usesDarkPages == true
         let isHighContrast = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
         NSColor.systemBlue.withAlphaComponent(isDark ? 0.2 : 0.13).setFill()
