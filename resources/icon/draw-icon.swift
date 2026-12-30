@@ -27,8 +27,7 @@ func plus(_ x:CGFloat,_ g:CGFloat)->CGPath{ // red box origin x, y 483, size 145
  let p=CGMutablePath()
  let x0=x-g,x1=x+a-g,x2=x+2*a+g,x3=x+s+g,y0=y-g,y1=y+a-g,y2=y+2*a+g,y3=y+s+g
  p.addLines(between:[P(x1,y0),P(x2,y0),P(x2,y1),P(x3,y1),P(x3,y2),P(x2,y2),P(x2,y3),P(x1,y3),P(x1,y2),P(x0,y2),P(x0,y1),P(x1,y1)]);p.closeSubpath();return p}
-for var t in [dark,light]{
- t.glass = t.name=="dark" ? [(0,C(0x5a5b60)),(0.45,C(0x36373c)),(0.8,C(0x232428)),(1,C(0x1a1b1e))] : [(0,C(0xffffff)),(0.45,C(0xf1f2f4)),(0.8,C(0xe6e8eb)),(1,C(0xd5d8dd))]
+for t in [dark,light]{
  let c=CGContext(data:nil,width:1024,height:1024,bitsPerComponent:8,bytesPerRow:0,space:cs,bitmapInfo:CGImageAlphaInfo.premultipliedLast.rawValue)!
  c.translateBy(x:0,y:1024);c.scaleBy(x:1,y:-1)
  c.translateBy(x:512,y:512);c.scaleBy(x:zoom,y:zoom);c.translateBy(x:-512,y:-512)
