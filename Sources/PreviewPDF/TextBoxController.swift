@@ -50,6 +50,7 @@ public struct TextBoxStyle: Equatable {
         } else {
             alignment = annotation.alignment
         }
+        if let visible = TextBoxVisibleStyle.of(annotation) { adopt(visible) }
     }
 
     func applyingChanges(from original: Self, to target: Self) -> Self {
@@ -146,11 +147,26 @@ public struct TextBoxDraft: Equatable {
         return Self.clamped(CGRect(x: bounds.minX, y: bounds.maxY - height, width: bounds.width, height: height), to: pageBounds)
     }
 
+    /// Other apps leave less room around the text. Without this, a line that fits there would wrap here.
+    func widenedToKeepLines() -> Self {
+        let widest = text.components(separatedBy: .newlines)
+            .map { ($0 as NSString).size(withAttributes: [.font: style.font]).width }.max() ?? 0
+        guard widest <= bounds.width else { return self }
+        var result = self
+        result.bounds.size.width = max(bounds.width, ceil(widest) + 2 * Self.textInset.width)
+        return result
+    }
+
     func applyChanges(from old: Self?, to annotation: PDFAnnotation) {
+        let onlyMoves = old.map { $0.text == text && $0.style == style && $0.bounds.size == bounds.size } ?? false
+        // The look on the page is about to be redrawn from the attributes, so they all have to match it first.
+        let isAdopting = !onlyMoves && TextBoxVisibleStyle.of(annotation) != nil
         if old?.text != text { annotation.contents = text }
         if old?.bounds != bounds { annotation.bounds = bounds }
-        style.applyChanges(from: old?.style, to: annotation)
+        guard !onlyMoves else { return }
+        style.applyChanges(from: isAdopting ? nil : old?.style, to: annotation)
         annotation.removeValue(forAnnotationKey: .appearanceDictionary)
+        TextBoxVisibleStyle.forget(annotation)
     }
 }
 
@@ -169,6 +185,8 @@ public final class TextBoxController {
         public let annotation: PDFAnnotation?
         public internal(set) var draft: TextBoxDraft
         public let initial: TextBoxDraft?
+        /// What the editor started with. Leaving it like this changes nothing.
+        let opened: TextBoxDraft
         let displayBox: PDFDisplayBox
     }
 
@@ -309,12 +327,13 @@ public final class TextBoxController {
               let page = document.page(at: pageIndex) else { return false }
         if let annotation, annotation.page !== page || annotation.type != "FreeText" { return false }
         let initial = annotation.map(TextBoxDraft.init(annotation:))
-        let draft = initial ?? TextBoxDraft(
+        var draft = initial ?? TextBoxDraft(
             text: "", style: style, bounds: TextBoxDraft.clamped(bounds, to: page.bounds(for: displayBox))
         )
+        if let annotation, TextBoxVisibleStyle.of(annotation) != nil { draft = draft.widenedToKeepLines() }
         editing = EditingSession(
             tabID: tabID, pageIndex: pageIndex, page: page, annotation: annotation,
-            draft: draft, initial: initial, displayBox: displayBox
+            draft: draft, initial: initial, opened: draft, displayBox: displayBox
         )
         phase = .editing
         return true
@@ -356,7 +375,7 @@ public final class TextBoxController {
             action = "Delete Text Box"
         } else {
             var draft = session.draft
-            if draft == session.initial { return session.annotation }
+            if let existing = session.annotation, draft == session.opened { return existing }
             // A text-only change keeps the original bounds when its new text still fits.
             if let initial = session.initial, draft.bounds == initial.bounds,
                draft.fitted(to: session.page.bounds(for: session.displayBox)).height

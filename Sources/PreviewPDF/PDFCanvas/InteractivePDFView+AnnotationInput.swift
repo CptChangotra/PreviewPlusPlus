@@ -114,6 +114,7 @@ extension InteractivePDFView {
                     return true
                 }
                 drag.hasExceededDragThreshold = true
+                if drag.annotation.type == "FreeText" { beginTextBoxDragPicture(of: drag.annotation, on: drag.sourcePage) }
             }
             NSCursor.closedHand.set()
 
@@ -136,6 +137,7 @@ extension InteractivePDFView {
                 drag.currentPage = targetPage
                 drag.proposedBounds = TextBoxDraft.clamped(newBounds, to: pageBounds)
                 activeAnnotationDrag = drag
+                moveTextBoxDragPicture(to: drag.proposedBounds ?? newBounds, on: targetPage)
                 updateDragSelectionLayer(around: convert(drag.proposedBounds ?? newBounds, from: targetPage))
                 return true
             }
@@ -218,6 +220,7 @@ extension InteractivePDFView {
                 if let bounds = drag.proposedBounds {
                     coordinator?.parent.onTextBoxChanged?(drag.annotation, bounds, drag.currentPage, displayBox)
                 }
+                endTextBoxDragPictureOnceDrawn()
                 clearDragSelectionLayer()
                 clearSnapGuides()
                 positionTextBoxGrips()
