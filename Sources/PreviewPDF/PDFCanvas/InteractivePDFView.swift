@@ -6,6 +6,7 @@ import Synchronization
 public final class InteractivePDFView: PDFView, NSMenuItemValidation {
     // PDFKit calls the page drawing hook from its tile workers.
     let usesDarkPages = Mutex(false)
+    private(set) lazy var darkHighlights = PDFDarkHighlights(view: self)
     var pageAppearanceWave: PageAppearanceWave?
     var lastPageAppearanceGeneration = 0
     /// Zero outside a wave, so drawing a tile costs one atomic read more.
@@ -161,12 +162,19 @@ public final class InteractivePDFView: PDFView, NSMenuItemValidation {
             isDark = enabled
             return true
         }
+        updateDarkHighlights()
         if changed, refreshExistingTiles, document?.isLocked == false {
             // needsDisplay only repaints PDFKit's existing backing. Reattach the same
             // in-memory document so the tile pool renders using the new appearance.
             refreshPDFKitPageCachePreservingViewport(preservingSelection: true)
         }
         syncDarkPaperBackingLayers()
+    }
+
+    private func updateDarkHighlights() {
+        let isDark = usesDarkPages.withLock { $0 }
+        if isDark, window != nil { darkHighlights.start() } else { darkHighlights.stop() }
+        darkHighlights.update(isDark: isDark)
     }
 
     public nonisolated override func draw(_ page: PDFPage, to context: CGContext) {
@@ -243,7 +251,6 @@ public final class InteractivePDFView: PDFView, NSMenuItemValidation {
 
     private static func shield(_ pageLayer: CALayer, isDark: Bool) {
         let sublayers = pageLayer.sublayers ?? []
-        PDFDarkHighlights.update(in: pageLayer, isDark: isDark)
         let existing = sublayers.first { $0.name == darkBackingLayerName }
         guard isDark else {
             existing?.isHidden = true
@@ -277,6 +284,7 @@ public final class InteractivePDFView: PDFView, NSMenuItemValidation {
 
     public override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
+        updateDarkHighlights()
         if window == nil {
             endLinkPeek()
             finishPageAppearanceWave()

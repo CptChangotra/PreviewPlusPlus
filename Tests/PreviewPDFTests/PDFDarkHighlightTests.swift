@@ -76,4 +76,63 @@ final class PDFDarkHighlightTests: XCTestCase {
         assertHighlight(in: view, "lightenBlendMode", dark(pink), "Dark again")
         withExtendedLifetime(coordinator) {}
     }
+
+    /// Opening a file adds the marks at some later moment, with no layout or edit afterwards to hang on to.
+    func testMarksInAnOpenedFileSelectionsAndSearchHitsAreRecolored() throws {
+        let data = NSMutableData()
+        var box = CGRect(x: 0, y: 0, width: 200, height: 200)
+        let context = try XCTUnwrap(CGContext(consumer: XCTUnwrap(CGDataConsumer(data: data)), mediaBox: &box, nil))
+        context.beginPDFPage(nil)
+        NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: false)
+        ("selected found" as NSString).draw(at: CGPoint(x: 20, y: 150), withAttributes: [.font: NSFont.systemFont(ofSize: 14)])
+        context.endPDFPage()
+        context.closePDF()
+        let source = try XCTUnwrap(PDFDocument(data: data as Data))
+        for type in [PDFAnnotationSubtype.highlight, .underline, .strikeOut] {
+            let mark = PDFAnnotation(bounds: CGRect(x: 20, y: 60, width: 80, height: 16), forType: type, withProperties: nil)
+            mark.color = type == .highlight ? yellow : .black
+            source.page(at: 0)?.addAnnotation(mark)
+        }
+        let document = try XCTUnwrap(PDFDocument(data: XCTUnwrap(source.dataRepresentation())))
+        let view = InteractivePDFView(frame: CGRect(x: 0, y: 0, width: 300, height: 300))
+        let window = NSWindow(
+            contentRect: CGRect(x: -5000, y: -5000, width: 300, height: 300),
+            styleMask: .borderless, backing: .buffered, defer: false
+        )
+        window.isReleasedWhenClosed = false
+        window.contentView = view
+        window.orderBack(nil)
+        view.setDarkPages(true, refreshExistingTiles: false)
+        view.document = document
+        RunLoop.main.run(until: Date().addingTimeInterval(0.6))
+        view.setCurrentSelection(try XCTUnwrap(document.findString("selected", withOptions: []).first), animate: false)
+        let hit = try XCTUnwrap(document.findString("found", withOptions: []).first)
+        hit.color = .systemYellow
+        view.highlightedSelections = [hit]
+        RunLoop.main.run(until: Date().addingTimeInterval(0.6))
+
+        func blended(_ filter: String) -> [CGColor] {
+            var found: [CGColor] = []
+            func walk(_ layer: CALayer) {
+                if layer.compositingFilter as? String == filter { found += layer.sublayers?.compactMap(\.backgroundColor) ?? [] }
+                layer.sublayers?.forEach(walk)
+            }
+            view.layer.map(walk)
+            return found
+        }
+        XCTAssertEqual(blended("multiplyBlendMode").count, 0)
+        XCTAssertEqual(blended("lightenBlendMode").count, 5, "Three marks, the selection and the search hit")
+        let white = blended("lightenBlendMode").compactMap(NSColor.init(cgColor:))
+            .filter { TextBoxColorMath.colorsEqual($0, .white, tolerance: 0.02) }
+        XCTAssertEqual(white.count, 2, "Black lines turn white")
+
+        XCTAssertTrue(view.darkHighlights.isRunning)
+        view.setDarkPages(false, refreshExistingTiles: false)
+        XCTAssertFalse(view.darkHighlights.isRunning, "Light pages need no watching")
+        XCTAssertEqual(blended("lightenBlendMode").count, 0)
+        view.setDarkPages(true, refreshExistingTiles: false)
+        window.contentView = nil
+        XCTAssertFalse(view.darkHighlights.isRunning, "A view that left its window stops")
+        window.orderOut(nil)
+    }
 }
