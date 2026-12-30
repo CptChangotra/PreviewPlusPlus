@@ -243,6 +243,7 @@ public final class InteractivePDFView: PDFView, NSMenuItemValidation {
 
     private static func shield(_ pageLayer: CALayer, isDark: Bool) {
         let sublayers = pageLayer.sublayers ?? []
+        PDFDarkHighlights.update(in: pageLayer, isDark: isDark)
         let existing = sublayers.first { $0.name == darkBackingLayerName }
         guard isDark else {
             existing?.isHidden = true

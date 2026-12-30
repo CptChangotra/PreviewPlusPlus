@@ -68,7 +68,7 @@ final class PDFPageRenderingTests: XCTestCase {
         XCTAssertFalse(redTextPixels(light).isEmpty)
         XCTAssertFalse(redTextPixels(dark).isEmpty)
         XCTAssertEqual(pixel(in: dark, x: 5, y: 30), [30, 30, 30])
-        XCTAssertEqual(pixel(in: dark, x: 15, y: 30), [232, 232, 232])
+        XCTAssertEqual(pixel(in: dark, x: 15, y: 30), [255, 255, 255])
 
         let reopened = try XCTUnwrap(PDFDocument(data: XCTUnwrap(document.dataRepresentation())))
         let rotatedPage = try XCTUnwrap(reopened.page(at: 0))
@@ -147,6 +147,34 @@ final class PDFPageRenderingTests: XCTestCase {
         let photo = try render(scale: 1) { [page = try page(imagePaper: 0.4)] in PDFPageRendering(isDark: true).draw(page, to: $0) }
         XCTAssertEqual(Double(pixel(in: photo, x: 30, y: 30)[0]), 102, accuracy: 4)
         XCTAssertLessThan(pixel(in: photo, x: 15, y: 30)[0], 10)
+    }
+
+    @MainActor
+    func testDarkTextIsAsStrongAsLightText() throws {
+        let page = PDFPage()
+        page.setBounds(CGRect(x: 0, y: 0, width: 200, height: 40), for: .mediaBox)
+        let box = PDFAnnotation(bounds: CGRect(x: 5, y: 5, width: 190, height: 30), forType: .freeText, withProperties: nil)
+        box.contents = "However, glosses are not enough."
+        box.font = NSFont(name: "Times New Roman", size: 9)
+        box.fontColor = .black
+        box.color = .clear
+        page.addAnnotation(box)
+        func render(isDark: Bool) throws -> [UInt8] {
+            let context = try XCTUnwrap(CGContext(
+                data: nil, width: 400, height: 80, bitsPerComponent: 8, bytesPerRow: 1600,
+                space: XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB)), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue
+            ))
+            context.setShouldSmoothFonts(true)
+            context.scaleBy(x: 2, y: 2)
+            PDFPageRendering(isDark: isDark).draw(page, to: context)
+            let bytes = try XCTUnwrap(context.data).assumingMemoryBound(to: UInt8.self)
+            return stride(from: 0, to: 1600 * 80, by: 4).map { bytes[$0 + 1] }
+        }
+        let light = try render(isDark: false), dark = try render(isDark: true)
+        XCTAssertGreaterThan(light.filter { $0 < 100 }.count, 200, "The text must be visible")
+        let largestDifference = zip(light, dark)
+            .map { abs(Double($1) - PDFDarkPalette.gray(Double($0) / 255) * 255) }.max() ?? 0
+        XCTAssertLessThan(largestDifference, 3, "Dark pages must draw the same strokes as light ones")
     }
 
     @MainActor
@@ -323,14 +351,14 @@ final class PDFPageRenderingTests: XCTestCase {
             XCTAssertEqual(pixel(in: light, x: 5, y: 30, scale: scale), [255, 255, 255])
             XCTAssertEqual(pixel(in: light, x: 15, y: 30, scale: scale), [0, 0, 0])
             XCTAssertEqual(pixel(in: dark, x: 5, y: 30, scale: scale), [30, 30, 30])
-            XCTAssertEqual(pixel(in: dark, x: 15, y: 30, scale: scale), [232, 232, 232])
+            XCTAssertEqual(pixel(in: dark, x: 15, y: 30, scale: scale), [255, 255, 255])
             // The one-point-wide mark retains the same edge after color inversion.
             for x in 14 * Int(scale)..<17 * Int(scale) {
                 let lightChannel = Double(pixel(in: light, x: x, y: 30 * Int(scale))[0])
                 let darkChannel = Double(pixel(in: dark, x: x, y: 30 * Int(scale))[0])
-                XCTAssertEqual(darkChannel, 30 + 202 * (1 - lightChannel / 255), accuracy: 1)
+                XCTAssertEqual(darkChannel, 30 + 225 * (1 - lightChannel / 255), accuracy: 1)
             }
-            XCTAssertEqual(Double(pixel(in: dark, x: 9, y: 30, scale: scale)[0]), 131, accuracy: 1)
+            XCTAssertEqual(Double(pixel(in: dark, x: 9, y: 30, scale: scale)[0]), 143, accuracy: 1)
         }
     }
 
@@ -355,7 +383,7 @@ final class PDFPageRenderingTests: XCTestCase {
             XCTAssertFalse(imageRegions.contains(CGPoint(x: x, y: 30)))
             XCTAssertEqual(pixel(in: dark, x: x, y: 30), [30, 30, 30])
         }
-        XCTAssertEqual(pixel(in: dark, x: 38, y: 30), [232, 232, 232])
+        XCTAssertEqual(pixel(in: dark, x: 38, y: 30), [255, 255, 255])
     }
 
     @MainActor
@@ -473,7 +501,7 @@ final class PDFPageRenderingTests: XCTestCase {
             exportedPage.draw(with: .cropBox, to: context)
         }
 
-        XCTAssertEqual(pixel(in: screen, x: 15, y: 30), [232, 232, 232])
+        XCTAssertEqual(pixel(in: screen, x: 15, y: 30), [255, 255, 255])
         XCTAssertEqual(pixel(in: original, x: 15, y: 30), [0, 0, 0])
         XCTAssertEqual(try Data(contentsOf: sourceURL), source)
     }
@@ -495,7 +523,7 @@ final class PDFPageRenderingTests: XCTestCase {
         let page = try XCTUnwrap(locked.page(at: 0))
         let image = try render(scale: 1) { view.draw(page, to: $0) }
         XCTAssertEqual(pixel(in: image, x: 5, y: 30), [30, 30, 30])
-        XCTAssertEqual(pixel(in: image, x: 15, y: 30), [232, 232, 232])
+        XCTAssertEqual(pixel(in: image, x: 15, y: 30), [255, 255, 255])
     }
 
     private func makeImageFixture() throws -> PDFDocument {
