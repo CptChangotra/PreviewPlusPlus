@@ -126,6 +126,7 @@ extension AppCoordinator {
         pendingFrontWindowID = sessionID
         if let existingWindow = openWindowsBySessionID[sessionID]?.window {
             pendingFrontWindowID = nil
+            if existingWindow.isMiniaturized { existingWindow.deminiaturize(nil) }
             existingWindow.makeKeyAndOrderFront(nil)
             existingWindow.orderFrontRegardless()
             NSRunningApplication.current.activate(options: [])

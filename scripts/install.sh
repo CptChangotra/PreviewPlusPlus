@@ -65,6 +65,7 @@ echo "Building ${APP_NAME} v${APP_VERSION} and ppp CLI (Release)..."
 swift build --package-path "${ROOT_DIR}" -c release ${SWIFT_FLAGS[@]+"${SWIFT_FLAGS[@]}"} ${ARCH_FLAGS[@]+"${ARCH_FLAGS[@]}"} --product "${EXECUTABLE_NAME}"
 swift build --package-path "${ROOT_DIR}" -c release ${SWIFT_FLAGS[@]+"${SWIFT_FLAGS[@]}"} ${ARCH_FLAGS[@]+"${ARCH_FLAGS[@]}"} --product "ppp"
 swift build --package-path "${ROOT_DIR}" -c release ${SWIFT_FLAGS[@]+"${SWIFT_FLAGS[@]}"} ${ARCH_FLAGS[@]+"${ARCH_FLAGS[@]}"} --product "PreviewQuickLook"
+swift build --package-path "${ROOT_DIR}" -c release ${SWIFT_FLAGS[@]+"${SWIFT_FLAGS[@]}"} ${ARCH_FLAGS[@]+"${ARCH_FLAGS[@]}"} --product "PreviewDockTile"
 
 BIN_DIR="$(swift build --package-path "${ROOT_DIR}" -c release ${SWIFT_FLAGS[@]+"${SWIFT_FLAGS[@]}"} ${ARCH_FLAGS[@]+"${ARCH_FLAGS[@]}"} --show-bin-path)"
 BIN_PATH="${BIN_DIR}/${EXECUTABLE_NAME}"
@@ -153,10 +154,23 @@ sed \
 /usr/libexec/PlistBuddy -c "Set :CFBundleVersion ${BUILD_NUMBER}" "${QUICKLOOK_DIR}/Contents/Info.plist"
 /usr/libexec/PlistBuddy -c "Set :CFBundleDisplayName ${APP_NAME}" "${QUICKLOOK_DIR}/Contents/Info.plist"
 
+# The Dock icon's workspace menu while the app is closed
+DOCK_DIR="${CONTENTS_DIR}/PlugIns/PreviewDockTile.docktileplugin"
+mkdir -p "${DOCK_DIR}/Contents/MacOS"
+cp "${BIN_DIR}/libPreviewDockTile.dylib" "${DOCK_DIR}/Contents/MacOS/PreviewDockTile"
+sed \
+    -e "s/\$(EXECUTABLE_NAME)/PreviewDockTile/g" \
+    -e "s/\$(PRODUCT_BUNDLE_IDENTIFIER)/${BUNDLE_ID}.docktile/g" \
+    -e "s/\$(MACOSX_DEPLOYMENT_TARGET)/${MIN_MACOS}/g" \
+    "${ROOT_DIR}/Sources/PreviewDockTile/Resources/Info.plist" > "${DOCK_DIR}/Contents/Info.plist"
+/usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString ${APP_VERSION}" "${DOCK_DIR}/Contents/Info.plist"
+/usr/libexec/PlistBuddy -c "Set :CFBundleVersion ${BUILD_NUMBER}" "${DOCK_DIR}/Contents/Info.plist"
+
 # Ad-hoc sign from the inside out. `--deep` would strip the preview's sandbox entitlement, and macOS
 # refuses to load a preview without it.
 codesign --force --sign - "${MACOS_DIR}/ppp"
 codesign --force --sign - --entitlements "${QUICKLOOK_SOURCE}/PreviewQuickLook.entitlements" "${QUICKLOOK_DIR}"
+codesign --force --sign - "${DOCK_DIR}"
 codesign --force --sign - "${APP_DIR}"
 codesign --verify --deep --strict "${APP_DIR}"
 

@@ -72,7 +72,9 @@ extension WorkspaceStore {
             loadRemoteMarkdownImages: dict["load_remote_md_images"] == "1",
             livePreviewImagesInEditMode: dict["live_preview_images_in_edit"].map { $0 == "1" } ?? true,
             defaultMarkdownContentWidth: dict["default_md_content_width"].flatMap(MarkdownContentWidth.init(rawValue:)) ?? .readable,
-            renderHTMLInMarkdown: dict["render_html_in_md"].map { $0 == "1" } ?? true
+            renderHTMLInMarkdown: dict["render_html_in_md"].map { $0 == "1" } ?? true,
+            dockWorkspaceIDs: Set((dict["dock_workspace_ids"] ?? "").split(separator: ",")
+                .compactMap { UUID(uuidString: String($0)) })
         )
     }
 
@@ -101,7 +103,8 @@ extension WorkspaceStore {
             ("load_remote_md_images", settings.loadRemoteMarkdownImages ? "1" : "0"),
             ("live_preview_images_in_edit", settings.livePreviewImagesInEditMode ? "1" : "0"),
             ("default_md_content_width", settings.defaultMarkdownContentWidth.rawValue),
-            ("render_html_in_md", settings.renderHTMLInMarkdown ? "1" : "0")
+            ("render_html_in_md", settings.renderHTMLInMarkdown ? "1" : "0"),
+            ("dock_workspace_ids", settings.dockWorkspaceIDs.map(\.uuidString).sorted().joined(separator: ","))
         ]
         try db.inTransaction {
             try db.executeBatch(Self.upsertSettingSQL, bindings: values.lazy.map { [.text($0.0), .text($0.1)] })

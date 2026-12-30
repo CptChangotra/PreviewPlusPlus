@@ -160,6 +160,8 @@ public struct AppSettings: Codable, Hashable, Sendable {
     public var livePreviewImagesInEditMode: Bool
     public var defaultMarkdownContentWidth: MarkdownContentWidth
     public var renderHTMLInMarkdown: Bool
+    /// Workspaces listed when the Dock icon is right-clicked.
+    public var dockWorkspaceIDs: Set<UUID>
 
     public init(
         isAIEnabled: Bool = false,
@@ -185,7 +187,8 @@ public struct AppSettings: Codable, Hashable, Sendable {
         loadRemoteMarkdownImages: Bool = false,
         livePreviewImagesInEditMode: Bool = true,
         defaultMarkdownContentWidth: MarkdownContentWidth = .readable,
-        renderHTMLInMarkdown: Bool = true
+        renderHTMLInMarkdown: Bool = true,
+        dockWorkspaceIDs: Set<UUID> = []
     ) {
         self.isAIEnabled = isAIEnabled
         self.askProviderID = askProviderID
@@ -211,6 +214,7 @@ public struct AppSettings: Codable, Hashable, Sendable {
         self.livePreviewImagesInEditMode = livePreviewImagesInEditMode
         self.defaultMarkdownContentWidth = defaultMarkdownContentWidth
         self.renderHTMLInMarkdown = renderHTMLInMarkdown
+        self.dockWorkspaceIDs = dockWorkspaceIDs
     }
 
     public var visibleSidebarSpaces: [SidebarSpace] {

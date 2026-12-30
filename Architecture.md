@@ -4,6 +4,7 @@
 
 The architecture enforces strict dependency boundaries:
 - **7 library targets** (`PreviewCore`, `PreviewPDF`, `PreviewMarkdown`, `PreviewEPUB`, `PreviewImage`, `PreviewAI`, `PreviewTerminal`)
+- **1 Dock plug-in** (`PreviewDockTile`, a dynamic library that links none of the others)
 - **3 executable targets** (`Preview++` from `Sources/PreviewApp/`, `ppp` from `Sources/PreviewCLI/`, and the Finder Quick Look extension from `Sources/PreviewQuickLook/`)
 - **9 test targets** (`PreviewQuickLookTests`, `PreviewTerminalTests`, `PreviewCoreTests`, `PreviewPDFTests`, `PreviewAppTests`, `PreviewMarkdownTests`, `PreviewEPUBTests`, `PreviewAITests`, `PreviewIntegrationTests`)
 
@@ -115,7 +116,7 @@ Distraction-free Markdown + LaTeX editor and offline WebKit preview renderer:
 
 ### `PreviewApp` ([Sources/PreviewApp/](Sources/PreviewApp))
 macOS 26 Liquid Glass desktop shell composing all feature packages:
-- **App Entry & Global Coordination**: [PreviewPlusPlusApp.swift](Sources/PreviewApp/PreviewPlusPlusApp.swift) (`PreviewAppDelegate` handling Finder open, Services, `previewplusplus://` deep links, dynamic Light/Dark app icon, and registering live Markdown hover previews via `FileHoverPreview`), [PreviewCommands.swift](Sources/PreviewApp/PreviewCommands.swift), [AppCoordinator.swift](Sources/PreviewApp/AppCoordinator.swift) + `AppCoordination/AppCoordinator+{Commands,DeepLinks,FileOpening,LinkUpdates,Restore,Settings,Windows,Workspaces}.swift`, and [WorkspaceWindow.swift](Sources/PreviewApp/AppCoordination/WorkspaceWindow.swift).
+- **App Entry & Global Coordination**: [PreviewPlusPlusApp.swift](Sources/PreviewApp/PreviewPlusPlusApp.swift) (`PreviewAppDelegate` handling Finder open, Services, `previewplusplus://` deep links, dynamic Light/Dark app icon, the Dock icon's workspace menu, and registering live Markdown hover previews via `FileHoverPreview`), [PreviewCommands.swift](Sources/PreviewApp/PreviewCommands.swift), [AppCoordinator.swift](Sources/PreviewApp/AppCoordinator.swift) + `AppCoordination/AppCoordinator+{Commands,DeepLinks,FileOpening,LinkUpdates,Restore,Settings,Windows,Workspaces}.swift`, and [WorkspaceWindow.swift](Sources/PreviewApp/AppCoordination/WorkspaceWindow.swift).
 - **Per-Window Session Orchestrator**: `WorkspaceSession/WorkspaceSessionController.swift` decomposed into 27 `+Feature.swift` extensions (`+DocumentDisplay`, `+DocumentExport`, `+Documents`, `+DocumentSaving`, `+FileOps`, `+Markdown`, `+MarkdownLinks`, `+Navigation`, `+PDFAnnotations`, `+PDFPages`, `+PDFRedaction`, `+PDFText`, `+Search`, `+Sidebar`, `+SplitPanes`, `+Startup`, `+Tabs`, `+Tags`, `+Undo`, `+VimNavigation`, `+WindowState`, `+Workspaces`).
 - **Liquid Glass Islands & Views** (`Views/`): `WorkspaceWindowView.swift` + `WorkspaceWindow/` (`WorkspacePaneDividers`, `WorkspaceWindowComponents`, `+Documents`, `+Find`, `+FullScreen`, `+Layout`, `+Startup`), `LeftSidebarView` + `Sidebar/` (`SidebarFileTreeRows`, `NotesAndHighlightsSpaceView`, `WorkspaceHighlightsView`, `PDFPagesGridSpaceView`, `TableOfSectionsSpaceView`, `VerticalTabsSpaceView`, `SidebarDropTargets`), `TopTabBarView` + `Tabs/` + `TabStripDragController`, `RightInspectorView`, `TextBoxInspector` / `TextBoxPreferences` / `TextBoxSettingsView`, `WorkspaceGraphView` + `Graph/{WorkspaceGraphController,WorkspaceGraphInputOverlay}.swift`, `QuickOpenAddressBar`, `WorkspaceContentSearchView`, `NavigationPillView`, `TabSwitcherOverlayView`, `WindowChromeConfigurator`, and `SettingsView`.
 - **Workspace highlights**: `WorkspaceSessionController+WorkspaceHighlights.swift` lists the highlights and notes of every PDF and EPUB in the content search scope for `WorkspaceHighlightsView`. `WorkspaceHighlightScanner` reads closed files off the main actor and caches PDFs by `DocumentFileVersion`. An open file is read from memory, so unsaved edits show. Nothing is stored in the database.
@@ -133,6 +134,9 @@ Finder's space-bar preview for Markdown and EPUB, a sandboxed app extension that
 - Links that lead out of a preview are disarmed, because WebKit connects to a clicked link's website before the navigation policy can refuse it.
 - `scripts/install.sh` assembles `Contents/PlugIns/PreviewQuickLook.appex` and signs from the inside out. Never sign the app with `--deep`: it strips the sandbox entitlement and macOS then refuses to load the extension.
 - The only copy of the MathJax and Mermaid scripts ships inside the extension. `MarkdownResources` finds them there for the app too.
+
+### `PreviewDockTile` ([Sources/PreviewDockTile/](Sources/PreviewDockTile))
+The Dock icon's workspace menu while the app is closed (`NSDockTilePlugIn`). The Dock keeps it loaded in its own helper process, so it links no other module and only reads the library, with one query, when the menu opens. A click opens a `previewplusplus://open-workspace` link. While the app runs it returns nothing, and `PreviewAppDelegate.applicationDockMenu` provides the menu. `scripts/install.sh` assembles `Contents/PlugIns/PreviewDockTile.docktileplugin`. The Dock loads a new version only when it starts or the icon is added to it.
 
 ### `PreviewCLI` ([Sources/PreviewCLI/](Sources/PreviewCLI))
 - `main.swift` parses `CLICommand` invocations, runs headless JSON commands via `DocumentCommands` (`list`, `search`, `read`, `ocr`, `annotations`), forwards window/workspace commands to the running `Preview++.app` via `PreviewApplication` and `CLICommandQueue`, and emits Zsh completions (`ZshCompletion.swift`).
@@ -162,7 +166,7 @@ Preview++ defaults to native Apple frameworks first and isolates custom layers o
 - **Offline CSP & AI kill-switch**: `MarkdownHTMLRenderer` blocks remote HTTP/HTTPS requests by default; `AIGatekeeper` strictly enforces `isAIEnabled` across all AI capabilities, and credentials belong solely in the macOS Keychain (`Security`).
 
 ### 4. Dual Project Sync (`Package.swift` + Xcode)
-SwiftPM automatically discovers `.swift` files in library targets and `Sources/PreviewCLI/`. However, `PreviewPlusPlus.xcodeproj/project.pbxproj` manually lists files under `Sources/PreviewApp/`—any file added, renamed, or removed in `Sources/PreviewApp/` must be synced in `project.pbxproj`. The same goes for `Sources/PreviewQuickLook/`.
+SwiftPM automatically discovers `.swift` files in library targets and `Sources/PreviewCLI/`. However, `PreviewPlusPlus.xcodeproj/project.pbxproj` manually lists files under `Sources/PreviewApp/`—any file added, renamed, or removed in `Sources/PreviewApp/` must be synced in `project.pbxproj`. The same goes for `Sources/PreviewQuickLook/` and `Sources/PreviewDockTile/`.
 
 ### 5. Test Suite & CI Parity
 All 9 test targets live under `Tests/` (`PreviewQuickLookTests`, `PreviewTerminalTests`, `PreviewCoreTests`, `PreviewPDFTests`, `PreviewAppTests`, `PreviewMarkdownTests`, `PreviewEPUBTests`, `PreviewAITests`, `PreviewIntegrationTests`). [BackgroundTestWindows](Tests/BackgroundTestWindows) keeps every test window beneath the wallpaper and stops tests from taking focus, so add it to any new test target that opens windows. CI ([.github/workflows/ci.yml](.github/workflows/ci.yml)) runs on `macos-26` and enforces:

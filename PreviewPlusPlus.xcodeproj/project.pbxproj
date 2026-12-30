@@ -135,6 +135,8 @@
 		C7A1E0010000000000000003 /* PreviewMarkdown in Frameworks */ = {isa = PBXBuildFile; productRef = C7A1E0010000000000000004 /* PreviewMarkdown */; };
 		C7A1E0010000000000000006 /* PreviewEPUB in Frameworks */ = {isa = PBXBuildFile; productRef = C7A1E0010000000000000007 /* PreviewEPUB */; };
 		C7A1E0010000000000000005 /* PreviewQuickLook.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = C7A1E001000000000000000F /* PreviewQuickLook.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		D0C7110E0000000000000001 /* DockTilePlugIn.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0C7110E0000000000000005 /* DockTilePlugIn.swift */; };
+		D0C7110E0000000000000002 /* PreviewDockTile.docktileplugin in Embed Dock Menu */ = {isa = PBXBuildFile; fileRef = D0C7110E0000000000000007 /* PreviewDockTile.docktileplugin */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -144,6 +146,13 @@
 			proxyType = 1;
 			remoteGlobalIDString = C7A1E001000000000000001E;
 			remoteInfo = PreviewQuickLook;
+		};
+		D0C7110E0000000000000003 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = FF0002010000000000000001 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = D0C7110E0000000000000009;
+			remoteInfo = PreviewDockTile;
 		};
 /* End PBXContainerItemProxy section */
 
@@ -157,6 +166,17 @@
 				C7A1E0010000000000000005 /* PreviewQuickLook.appex in Embed Foundation Extensions */,
 			);
 			name = "Embed Foundation Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		D0C7110E0000000000000004 /* Embed Dock Menu */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				D0C7110E0000000000000002 /* PreviewDockTile.docktileplugin in Embed Dock Menu */,
+			);
+			name = "Embed Dock Menu";
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXCopyFilesBuildPhase section */
@@ -285,6 +305,9 @@
 		C7A1E001000000000000000D /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Resources/Info.plist; sourceTree = "<group>"; };
 		C7A1E001000000000000000E /* PreviewQuickLook.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Resources/PreviewQuickLook.entitlements; sourceTree = "<group>"; };
 		C7A1E001000000000000000F /* PreviewQuickLook.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = PreviewQuickLook.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		D0C7110E0000000000000005 /* DockTilePlugIn.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DockTilePlugIn.swift; sourceTree = "<group>"; };
+		D0C7110E0000000000000006 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Resources/Info.plist; sourceTree = "<group>"; };
+		D0C7110E0000000000000007 /* PreviewDockTile.docktileplugin */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = PreviewDockTile.docktileplugin; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -319,6 +342,7 @@
 			children = (
 				EE0001010000000000000002 /* Sources */,
 				C7A1E0010000000000000017 /* PreviewQuickLook */,
+				D0C7110E0000000000000008 /* PreviewDockTile */,
 				EE0001010000000000000006 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -408,6 +432,7 @@
 			children = (
 				BB0000010000000000000001 /* Preview++.app */,
 				C7A1E001000000000000000F /* PreviewQuickLook.appex */,
+				D0C7110E0000000000000007 /* PreviewDockTile.docktileplugin */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -548,6 +573,16 @@
 			path = Sources/PreviewQuickLook;
 			sourceTree = "<group>";
 		};
+		D0C7110E0000000000000008 /* PreviewDockTile */ = {
+			isa = PBXGroup;
+			children = (
+				D0C7110E0000000000000005 /* DockTilePlugIn.swift */,
+				D0C7110E0000000000000006 /* Info.plist */,
+			);
+			name = PreviewDockTile;
+			path = Sources/PreviewDockTile;
+			sourceTree = "<group>";
+		};
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
@@ -559,11 +594,13 @@
 				CC0001010000000000000003 /* Resources */,
 				CC0001010000000000000001 /* Frameworks */,
 				C7A1E0010000000000000015 /* Embed Foundation Extensions */,
+				D0C7110E0000000000000004 /* Embed Dock Menu */,
 			);
 			buildRules = (
 			);
 			dependencies = (
 				C7A1E0010000000000000018 /* PBXTargetDependency */,
+				D0C7110E000000000000000B /* PBXTargetDependency */,
 			);
 			name = PreviewPlusPlus;
 			packageProductDependencies = (
@@ -599,6 +636,21 @@
 			productReference = C7A1E001000000000000000F /* PreviewQuickLook.appex */;
 			productType = "com.apple.product-type.app-extension";
 		};
+		D0C7110E0000000000000009 /* PreviewDockTile */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = D0C7110E000000000000000E /* Build configuration list for PBXNativeTarget "PreviewDockTile" */;
+			buildPhases = (
+				D0C7110E000000000000000A /* Sources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = PreviewDockTile;
+			productName = PreviewDockTile;
+			productReference = D0C7110E0000000000000007 /* PreviewDockTile.docktileplugin */;
+			productType = "com.apple.product-type.bundle";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -627,6 +679,7 @@
 			targets = (
 				FF0001010000000000000001 /* PreviewPlusPlus */,
 				C7A1E001000000000000001E /* PreviewQuickLook */,
+				D0C7110E0000000000000009 /* PreviewDockTile */,
 			);
 		};
 /* End PBXProject section */
@@ -774,6 +827,14 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		D0C7110E000000000000000A /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				D0C7110E0000000000000001 /* DockTilePlugIn.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
@@ -781,6 +842,11 @@
 			isa = PBXTargetDependency;
 			target = C7A1E001000000000000001E /* PreviewQuickLook */;
 			targetProxy = C7A1E0010000000000000014 /* PBXContainerItemProxy */;
+		};
+		D0C7110E000000000000000B /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = D0C7110E0000000000000009 /* PreviewDockTile */;
+			targetProxy = D0C7110E0000000000000003 /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
 
@@ -912,6 +978,44 @@
 			};
 			name = Release;
 		};
+		D0C7110E000000000000000C /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_IDENTITY = "-";
+				CODE_SIGN_STYLE = Manual;
+				CURRENT_PROJECT_VERSION = 3;
+				DEVELOPMENT_TEAM = "";
+				ENABLE_HARDENED_RUNTIME = NO;
+				INFOPLIST_FILE = Sources/PreviewDockTile/Resources/Info.plist;
+				MARKETING_VERSION = 2.2.0;
+				OTHER_LDFLAGS = "-lsqlite3";
+				PRODUCT_BUNDLE_IDENTIFIER = com.previewplusplus.app.docktile;
+				PRODUCT_NAME = PreviewDockTile;
+				SKIP_INSTALL = YES;
+				SWIFT_VERSION = 6.0;
+				WRAPPER_EXTENSION = docktileplugin;
+			};
+			name = Debug;
+		};
+		D0C7110E000000000000000D /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_IDENTITY = "-";
+				CODE_SIGN_STYLE = Manual;
+				CURRENT_PROJECT_VERSION = 3;
+				DEVELOPMENT_TEAM = "";
+				ENABLE_HARDENED_RUNTIME = NO;
+				INFOPLIST_FILE = Sources/PreviewDockTile/Resources/Info.plist;
+				MARKETING_VERSION = 2.2.0;
+				OTHER_LDFLAGS = "-lsqlite3";
+				PRODUCT_BUNDLE_IDENTIFIER = com.previewplusplus.app.docktile;
+				PRODUCT_NAME = PreviewDockTile;
+				SKIP_INSTALL = YES;
+				SWIFT_VERSION = 6.0;
+				WRAPPER_EXTENSION = docktileplugin;
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -938,6 +1042,15 @@
 			buildConfigurations = (
 				C7A1E001000000000000001F /* Debug */,
 				C7A1E0010000000000000020 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		D0C7110E000000000000000E /* Build configuration list for PBXNativeTarget "PreviewDockTile" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				D0C7110E000000000000000C /* Debug */,
+				D0C7110E000000000000000D /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Debug;

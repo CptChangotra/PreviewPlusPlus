@@ -104,6 +104,7 @@ Use the [Homebrew commands](#quick-install) above, or build from source:
 
 ### Workspace
 - **Solo windows or workspaces**: Open one file on its own, or keep each course in a numbered workspace with groups.
+- **Workspaces in the Dock**: Right-click the Dock icon to jump to a workspace, even while Preview++ is closed. Choose which ones appear in **Settings → Workspaces** with **Show in Dock's Right Click for Quick Access**. While it is closed, this needs Preview++ to be kept in the Dock, and after installing it can take until your next login to appear.
 - **Split panes**: Drag a tab to the side of a document, or press `⌘\`. Three or four fit on a wide screen.
 - **Focus Mode (`⌃⌘B`)**: Hides everything but the document. Point at the top edge for your tabs and controls.
 - **Move tabs between windows**: Drag a tab onto another window, or pull it out into its own. Unsaved edits and undo history go with it. Also in the tab's right-click menu under **Move to Window**.

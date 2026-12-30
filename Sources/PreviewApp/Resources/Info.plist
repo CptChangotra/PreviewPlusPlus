@@ -26,6 +26,8 @@
 	<string>3</string>
 	<key>LSMinimumSystemVersion</key>
 	<string>$(MACOSX_DEPLOYMENT_TARGET)</string>
+	<key>NSDockTilePlugIn</key>
+	<string>PreviewDockTile.docktileplugin</string>
 	<key>NSHumanReadableCopyright</key>
 	<string>Open Source — Preview++</string>
 	<key>NSAppleEventsUsageDescription</key>

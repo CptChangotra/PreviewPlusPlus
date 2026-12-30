@@ -203,6 +203,7 @@ extension AppCoordinator {
         groups.removeAll { $0.workspaceID == id }
         pods.removeAll { $0.workspaceID == id }
 
+        appSettings.dockWorkspaceIDs.remove(id)
         if appSettings.lastActiveWorkspaceID == id {
             appSettings.lastActiveWorkspaceID = workspaces.first?.id
         }
@@ -220,6 +221,21 @@ extension AppCoordinator {
                 session.switchWorkspace(to: fallback)
             } else {
                 session.becomeIndependentWindow()
+            }
+        }
+    }
+
+    /// The workspaces chosen for the Dock icon's right-click menu, in their numbered order.
+    var dockWorkspaces: [Workspace] {
+        workspaces.filter { appSettings.dockWorkspaceIDs.contains($0.id) }
+    }
+
+    func setShowsInDock(_ shows: Bool, workspaceID: UUID) {
+        updateAppSettings {
+            if shows {
+                $0.dockWorkspaceIDs.insert(workspaceID)
+            } else {
+                $0.dockWorkspaceIDs.remove(workspaceID)
             }
         }
     }

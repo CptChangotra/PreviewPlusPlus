@@ -447,6 +447,11 @@ private struct WorkspacesSettingsTab: View {
                         coordinator.updateWorkspace(updated)
                     }
                 }
+
+                Toggle("Show in Dock's Right Click for Quick Access", isOn: Binding(
+                    get: { coordinator.appSettings.dockWorkspaceIDs.contains(ws.id) },
+                    set: { coordinator.setShowsInDock($0, workspaceID: ws.id) }
+                ))
             }
 
             Section("Folder & Contents") {

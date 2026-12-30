@@ -10,6 +10,7 @@ let package = Package(
         .executable(name: "Preview++", targets: ["PreviewApp"]),
         .executable(name: "ppp", targets: ["PreviewCLI"]),
         .executable(name: "PreviewQuickLook", targets: ["PreviewQuickLook"]),
+        .library(name: "PreviewDockTile", type: .dynamic, targets: ["PreviewDockTile"]),
         .library(name: "PreviewCore", targets: ["PreviewCore"]),
         .library(name: "PreviewPDF", targets: ["PreviewPDF"]),
         .library(name: "PreviewMarkdown", targets: ["PreviewMarkdown"]),
@@ -77,6 +78,12 @@ let package = Package(
             dependencies: ["PreviewMarkdown", "PreviewEPUB"],
             exclude: ["Resources"]
         ),
+        // The Dock loads this into its own process while the app is closed. Don't link other modules into it.
+        .target(
+            name: "PreviewDockTile",
+            exclude: ["Resources"],
+            linkerSettings: [.linkedLibrary("sqlite3")]
+        ),
         // Keeps the windows tests open off the screen of whoever is running them.
         .target(
             name: "BackgroundTestWindows",
@@ -93,7 +100,7 @@ let package = Package(
         ),
         .testTarget(
             name: "PreviewAppTests",
-            dependencies: ["BackgroundTestWindows", "PreviewApp", "PreviewCore", "PreviewPDF", "PreviewEPUB", "PreviewImage"]
+            dependencies: ["BackgroundTestWindows", "PreviewApp", "PreviewDockTile", "PreviewCore", "PreviewPDF", "PreviewEPUB", "PreviewImage"]
         ),
         .testTarget(
             name: "PreviewMarkdownTests",

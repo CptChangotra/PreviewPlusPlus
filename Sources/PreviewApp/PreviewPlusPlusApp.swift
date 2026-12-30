@@ -201,6 +201,24 @@ final class PreviewAppDelegate: NSObject, NSApplicationDelegate {
         return true
     }
 
+    /// macOS asks for this menu each time the Dock icon is right-clicked, so it always matches the current choice.
+    func applicationDockMenu(_ sender: NSApplication) -> NSMenu? {
+        guard let workspaces = Self.coordinator?.dockWorkspaces, !workspaces.isEmpty else { return nil }
+        let menu = NSMenu()
+        for workspace in workspaces {
+            let item = NSMenuItem(title: workspace.name, action: #selector(openDockWorkspace), keyEquivalent: "")
+            item.target = self
+            item.representedObject = workspace.id
+            menu.addItem(item)
+        }
+        return menu
+    }
+
+    @objc private func openDockWorkspace(_ item: NSMenuItem) {
+        guard let id = item.representedObject as? UUID else { return }
+        Self.coordinator?.openWorkspaceByID(id)
+    }
+
     /// macOS Services handler invoked when the user right-clicks PDF, Markdown, or RTF files in Finder -> Services -> Open in Preview++.
     @objc func openFilesService(
         _ pasteboard: NSPasteboard,
