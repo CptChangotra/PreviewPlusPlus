@@ -110,18 +110,9 @@ extension InteractivePDFView {
             space: image.colorSpace ?? CGColorSpaceCreateDeviceRGB(), bitmapInfo: image.bitmapInfo.rawValue
         ), let data = context.data else { return nil }
         context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
-        let pixels = data.assumingMemoryBound(to: UInt32.self)
-        let alphas = (0..<width * height).map { pixels[$0] >> 24 }
-        func channels(_ pixel: UInt32, _ change: (UInt32) -> UInt32) -> UInt32 {
-            change(pixel & 0xFF) | change(pixel >> 8 & 0xFF) << 8 | change(pixel >> 16 & 0xFF) << 16
-        }
-        for (index, alpha) in alphas.enumerated() where alpha > 0 {
-            pixels[index] = channels(pixels[index]) { min(255, ($0 * 255 + alpha / 2) / alpha) }
-        }
-        PDFDarkPalette.apply(to: pixels, width: width, height: height, rowLength: width)
-        for (index, alpha) in alphas.enumerated() {
-            pixels[index] = alpha << 24 | channels(pixels[index]) { ($0 * alpha + 127) / 255 }
-        }
+        PDFDarkPalette.applyKeepingAlpha(
+            to: data.assumingMemoryBound(to: UInt32.self), width: width, height: height, rowLength: width
+        )
         return context.makeImage()
     }
 }

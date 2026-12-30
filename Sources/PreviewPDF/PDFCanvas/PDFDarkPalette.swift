@@ -49,6 +49,21 @@ enum PDFDarkPalette {
         }
     }
 
+    /// The same for a picture that is see-through around its marks: premultiplied BGRA, with no padding in its rows.
+    static func applyKeepingAlpha(to pixels: UnsafeMutablePointer<UInt32>, width: Int, height: Int, rowLength: Int) {
+        let alphas = (0..<rowLength * height).map { pixels[$0] >> 24 }
+        func channels(_ pixel: UInt32, _ change: (UInt32) -> UInt32) -> UInt32 {
+            change(pixel & 0xFF) | change(pixel >> 8 & 0xFF) << 8 | change(pixel >> 16 & 0xFF) << 16
+        }
+        for (index, alpha) in alphas.enumerated() where alpha > 0 {
+            pixels[index] = channels(pixels[index]) { min(255, ($0 * 255 + alpha / 2) / alpha) }
+        }
+        apply(to: pixels, width: width, height: height, rowLength: rowLength)
+        for (index, alpha) in alphas.enumerated() {
+            pixels[index] = alpha << 24 | channels(pixels[index]) { ($0 * alpha + 127) / 255 }
+        }
+    }
+
     // MARK: Tables
 
     private static let steps = 32

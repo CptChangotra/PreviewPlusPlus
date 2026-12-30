@@ -6,7 +6,7 @@ import Synchronization
 public final class InteractivePDFView: PDFView, NSMenuItemValidation {
     // PDFKit calls the page drawing hook from its tile workers.
     let usesDarkPages = Mutex(false)
-    private(set) lazy var darkHighlights = PDFDarkHighlights(view: self)
+    private(set) lazy var darkMarks = PDFDarkMarks(view: self)
     var pageAppearanceWave: PageAppearanceWave?
     var lastPageAppearanceGeneration = 0
     /// Zero outside a wave, so drawing a tile costs one atomic read more.
@@ -162,7 +162,7 @@ public final class InteractivePDFView: PDFView, NSMenuItemValidation {
             isDark = enabled
             return true
         }
-        updateDarkHighlights()
+        updateDarkMarks()
         if changed, refreshExistingTiles, document?.isLocked == false {
             // needsDisplay only repaints PDFKit's existing backing. Reattach the same
             // in-memory document so the tile pool renders using the new appearance.
@@ -171,10 +171,10 @@ public final class InteractivePDFView: PDFView, NSMenuItemValidation {
         syncDarkPaperBackingLayers()
     }
 
-    private func updateDarkHighlights() {
+    private func updateDarkMarks() {
         let isDark = usesDarkPages.withLock { $0 }
-        if isDark, window != nil { darkHighlights.start() } else { darkHighlights.stop() }
-        darkHighlights.update(isDark: isDark)
+        if isDark, window != nil { darkMarks.start() } else { darkMarks.stop() }
+        darkMarks.update(isDark: isDark)
     }
 
     public nonisolated override func draw(_ page: PDFPage, to context: CGContext) {
@@ -189,6 +189,8 @@ public final class InteractivePDFView: PDFView, NSMenuItemValidation {
 
     public override func annotationsChanged(on page: PDFPage) {
         super.annotationsChanged(on: page)
+        // Now, while PDFKit's layers still say what they are about to redraw. A forced display would clear that.
+        updateDarkMarks()
         syncDarkPaperBackingLayers()
     }
 
@@ -284,7 +286,7 @@ public final class InteractivePDFView: PDFView, NSMenuItemValidation {
 
     public override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
-        updateDarkHighlights()
+        updateDarkMarks()
         if window == nil {
             endLinkPeek()
             finishPageAppearanceWave()

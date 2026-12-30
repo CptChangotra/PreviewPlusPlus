@@ -149,6 +149,8 @@ public final class PDFFreeTextBoxAnnotation: PDFAnnotation {
 
         let rect = bounds
         context.saveGState()
+        // Like PDFKit's own drawing, this starts from the page as shown, which may be cropped or rotated.
+        if let page { context.concatenate(page.transform(for: box)) }
 
         if let fill = interiorColor, TextBoxColorMath.sRGBComponents(fill).a > 0.001 {
             context.setFillColor(fill.cgColor)
