@@ -10,37 +10,73 @@ public final class LocationPermissionPrompter {
 
     private let bookmarksKey = "PreviewPlusPlus.SecurityBookmarks"
     private var declinedPathsThisSession: Set<String> = []
-    private var activeScopedURLs: [URL] = []
+    private(set) var activeScopedURLs: [URL] = []
+    /// Saved at an earlier launch and not restored yet.
+    private var pendingBookmarks: [String: Data] = [:]
 
     private init() {}
 
     /// Restores any previously granted security-scoped folder/file bookmarks at launch.
-    public func restoreSavedBookmarks() {
-        let dict = UserDefaults.standard.dictionary(forKey: bookmarksKey) as? [String: Data] ?? [:]
-        var updated = dict
-        for (path, data) in dict {
+    ///
+    /// In the background: for a file in iCloud, macOS asks iCloud first and waits for the answer, which delayed the
+    /// first window by up to a second.
+    @discardableResult
+    func restoreSavedBookmarks(defaults: UserDefaults = .standard) -> Task<Void, Never> {
+        let saved = defaults.dictionary(forKey: bookmarksKey) as? [String: Data] ?? [:]
+        pendingBookmarks = saved
+        let work = Task.detached(priority: .userInitiated) { Self.restore(saved) }
+        return Task {
+            let restored = await work.value
+            pendingBookmarks = [:]
+            activeScopedURLs += restored.urls
+            guard !restored.refreshed.isEmpty else { return }
+            var current = defaults.dictionary(forKey: bookmarksKey) as? [String: Data] ?? [:]
+            // One saved again in the meantime is newer.
+            for (path, data) in restored.refreshed where current[path] == saved[path] { current[path] = data }
+            defaults.set(current, forKey: bookmarksKey)
+        }
+    }
+
+    /// Files that are gone are passed over: macOS waits longest for those. They stay saved, as their disk may be back
+    /// next time.
+    private nonisolated static func restore(_ saved: [String: Data]) -> (urls: [URL], refreshed: [String: Data]) {
+        var urls: [URL] = [], refreshed: [String: Data] = [:]
+        for (path, data) in saved where exists(path, data) {
             var isStale = false
-            if let resolved = try? URL(
+            guard let url = try? URL(
                 resolvingBookmarkData: data,
                 options: [.withSecurityScope],
                 relativeTo: nil,
                 bookmarkDataIsStale: &isStale
-            ) {
-                if resolved.startAccessingSecurityScopedResource() {
-                    activeScopedURLs.append(resolved)
-                }
-                if isStale, let fresh = try? resolved.bookmarkData(
+            ) else { continue }
+            if url.startAccessingSecurityScopedResource() { urls.append(url) }
+            if isStale {
+                refreshed[path] = try? url.bookmarkData(
                     options: [.withSecurityScope],
                     includingResourceValuesForKeys: nil,
                     relativeTo: nil
-                ) {
-                    updated[path] = fresh
-                }
+                )
             }
         }
-        if updated != dict {
-            UserDefaults.standard.set(updated, forKey: bookmarksKey)
-        }
+        return (urls, refreshed)
+    }
+
+    /// Where it was saved for, or where it had moved to when macOS last looked.
+    private nonisolated static func exists(_ path: String, _ data: Data) -> Bool {
+        if FileManager.default.fileExists(atPath: path) { return true }
+        let known = URL.resourceValues(forKeys: [.pathKey], fromBookmarkData: data)?.path
+        return known.map(FileManager.default.fileExists(atPath:)) ?? false
+    }
+
+    /// For something needed before the background restore is through: whether a saved bookmark covers it.
+    func restorePendingBookmarks(covering url: URL) -> Bool {
+        let path = url.standardizedFileURL.path
+        let covering = pendingBookmarks.filter { path == $0.key || path.hasPrefix($0.key + "/") }
+        guard !covering.isEmpty else { return false }
+        covering.keys.forEach { pendingBookmarks[$0] = nil }
+        let urls = Self.restore(covering).urls
+        activeScopedURLs += urls
+        return !urls.isEmpty
     }
 
     public func saveBookmark(for url: URL) {
@@ -70,11 +106,11 @@ public final class LocationPermissionPrompter {
     ) -> URL? {
         let std = url.standardizedFileURL
         let fs = FileSystemService()
-        let hasAccess = isDirectory
-            ? fs.checkDirectoryAccess(at: std)
-            : fs.checkFileReadAccess(at: std)
+        func hasAccess() -> Bool {
+            isDirectory ? fs.checkDirectoryAccess(at: std) : fs.checkFileReadAccess(at: std)
+        }
 
-        if hasAccess {
+        if hasAccess() || (restorePendingBookmarks(covering: std) && hasAccess()) {
             return std
         }
 

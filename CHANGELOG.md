@@ -11,6 +11,7 @@ All notable changes to **Preview++** are documented in this file.
 - **New text boxes with a dashed border** show up in the right place on cropped and rotated pages. — by [Vaasu Changotra](https://github.com/CptChangotra)
 - **Text boxes move live**: The text follows the pointer, not just the outline. — by [Vaasu Changotra](https://github.com/CptChangotra)
 - **Text boxes from other apps keep their look**: Moving one changes nothing, and editing starts from the font, size and color you see. — by [Vaasu Changotra](https://github.com/CptChangotra)
+- **Faster launch**: The first window no longer waits for iCloud to answer about files that were moved or deleted. — by [Vaasu Changotra](https://github.com/CptChangotra)
 - **Less memory**: Switching between PDFs needs about 40–50% less memory at its peak, and about 40–70 MB less once it settles. — by [Vaasu Changotra](https://github.com/CptChangotra)
 
 ## [2.3.0] - 30-12-2026
