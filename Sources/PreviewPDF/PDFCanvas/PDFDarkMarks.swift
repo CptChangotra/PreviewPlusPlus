@@ -9,36 +9,88 @@ import PDFKit
 /// - Text boxes, drawings and shapes are pictures in their paper colors, so black ones vanish. Here a picture in
 ///   dark colors stands in for each.
 ///
-/// PDFKit adds these layers and sets their colors whenever it likes, without telling the view. So while pages are
-/// dark, this looks at them once per run loop turn, just before Core Animation shows the changes. PDFKit keeps
-/// layers for a few pages only, however long the document is.
+/// PDFKit adds these layers and sets their colors whenever it likes, without telling the view: when a page scrolls
+/// into view, on many scroll steps, and when the pointer enters or leaves a mark. A color is changed back the moment
+/// it is set, because one frame in the wrong color is a visible flicker. New layers are looked for whenever Core
+/// Animation puts a frame together, because a new page's layers join the others only then. PDFKit keeps layers for
+/// a few pages only, however long the document is.
 @MainActor
 final class PDFDarkMarks {
     private static let multiply = "multiplyBlendMode"
     private static let lighten = "lightenBlendMode"
     private static var key: UInt8 = 0
 
-    /// The color PDFKit gave a mark, and the one shown instead.
-    private final class Colors {
-        let paper: CGColor
-        let dark: CGColor
-        init(paper: CGColor, dark: CGColor) { self.paper = paper; self.dark = dark }
+    /// Shows one mark in its dark color, also when PDFKit sets the paper color again.
+    @MainActor
+    private final class Mark {
+        private weak var layer: CALayer?
+        private var paper: CGColor?
+        private var dark: CGColor?
+        private var observation: NSKeyValueObservation?
+
+        init(_ layer: CALayer) {
+            self.layer = layer
+            recolor()
+            observation = layer.observe(\.backgroundColor) { [weak self] _, _ in
+                guard Thread.isMainThread else { return }   // Otherwise the next look at all marks finds it.
+                MainActor.assumeIsolated { self?.recolor() }
+            }
+        }
+
+        func recolor() {
+            guard let layer, let color = layer.backgroundColor, color != dark, let original = NSColor(cgColor: color) else { return }
+            let dark = PDFPageAppearance.displayColor(original, usesDarkPages: true).cgColor
+            paper = color
+            self.dark = dark
+            show(dark)
+        }
+
+        func restore() {
+            observation = nil
+            if let paper, layer?.backgroundColor == dark { show(paper) }
+        }
+
+        private func show(_ color: CGColor) {
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            layer?.backgroundColor = color
+            CATransaction.commit()
+        }
+    }
+
+    /// An empty layer that Core Animation asks to lay itself out while it puts a frame together.
+    private final class FrameLayer: CALayer {
+        var onLayout: (@MainActor @Sendable () -> Void)?
+        override func layoutSublayers() {
+            guard Thread.isMainThread, let onLayout else { return }
+            MainActor.assumeIsolated { onLayout() }
+        }
     }
 
     private weak var view: PDFView?
     private var observer: CFRunLoopObserver?
+    private weak var clipView: NSView?
+    private var scrollObserver: (any NSObjectProtocol)?
+    private let frameLayer = FrameLayer()
 
-    init(view: PDFView) { self.view = view }
+    init(view: PDFView) {
+        self.view = view
+        frameLayer.onLayout = { [weak self] in
+            guard let self, isRunning else { return }
+            update(isDark: true)
+        }
+    }
 
     var isRunning: Bool { observer != nil }
 
     func start() {
+        followScrolling()
         guard observer == nil else { return }
         // Core Animation commits at 2,000,000.
         observer = CFRunLoopObserverCreateWithHandler(
             nil, CFRunLoopActivity([.beforeWaiting, .exit]).rawValue, true, 1_999_000
         ) { [weak self] _, _ in
-            MainActor.assumeIsolated { self?.update(isDark: true) }
+            MainActor.assumeIsolated { self?.lookInNextFrame() }
         }
         CFRunLoopAddObserver(CFRunLoopGetMain(), observer, .commonModes)
     }
@@ -47,6 +99,34 @@ final class PDFDarkMarks {
         guard let observer else { return }
         CFRunLoopObserverInvalidate(observer)
         self.observer = nil
+        scrollObserver.map(NotificationCenter.default.removeObserver)
+        scrollObserver = nil
+        clipView = nil
+        frameLayer.removeFromSuperlayer()
+    }
+
+    private func followScrolling() {
+        let current = view?.documentView?.enclosingScrollView?.contentView
+        guard current !== clipView || scrollObserver == nil else { return }
+        scrollObserver.map(NotificationCenter.default.removeObserver)
+        scrollObserver = nil
+        clipView = current
+        guard let current else { return }
+        // PDFKit follows the same notification to add pages, and was there first.
+        scrollObserver = NotificationCenter.default.addObserver(
+            forName: NSView.boundsDidChangeNotification, object: current, queue: nil
+        ) { [weak self] _ in MainActor.assumeIsolated { self?.scrolled() } }
+    }
+
+    private func scrolled() {
+        update(isDark: true)
+        lookInNextFrame()
+    }
+
+    private func lookInNextFrame() {
+        guard let layer = view?.layer else { return }
+        if frameLayer.superlayer !== layer { layer.addSublayer(frameLayer) }
+        frameLayer.setNeedsLayout()
     }
 
     func update(isDark: Bool) {
@@ -73,15 +153,13 @@ final class PDFDarkMarks {
         let wanted = isDark ? lighten : multiply
         if filter != wanted { layer.compositingFilter = wanted }
         for mark in layer.sublayers ?? [] {
-            guard let color = mark.backgroundColor else { continue }
-            let known = objc_getAssociatedObject(mark, &key) as? Colors
+            let known = objc_getAssociatedObject(mark, &key) as? Mark
             if isDark {
-                guard color != known?.dark, let original = NSColor(cgColor: color) else { continue }
-                let dark = PDFPageAppearance.displayColor(original, usesDarkPages: true).cgColor
-                objc_setAssociatedObject(mark, &key, Colors(paper: color, dark: dark), .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
-                mark.backgroundColor = dark
+                if let known { known.recolor() } else if mark.backgroundColor != nil {
+                    objc_setAssociatedObject(mark, &key, Mark(mark), .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+                }
             } else if let known {
-                if color == known.dark { mark.backgroundColor = known.paper }
+                known.restore()
                 objc_setAssociatedObject(mark, &key, nil, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
             }
         }

@@ -136,6 +136,81 @@ final class PDFDarkMarksTests: XCTestCase {
         window.orderOut(nil)
     }
 
+    /// PDFKit sets the paper color again on scroll steps and when the pointer enters or leaves a mark, and adds the
+    /// marks of a new page while a frame is being put together. One frame in the wrong color is a flicker.
+    func testNoFrameShowsPaperColorsWhileScrollingOrHovering() throws {
+        let document = PDFDocument()
+        for index in 0..<8 {
+            let page = PDFPage()
+            page.setBounds(CGRect(x: 0, y: 0, width: 300, height: 300), for: .mediaBox)
+            let mark = PDFAnnotation(bounds: CGRect(x: 40, y: 140, width: 200, height: 30), forType: .highlight, withProperties: nil)
+            mark.color = yellow
+            page.addAnnotation(mark)
+            page.addAnnotation(makeBox(CGRect(x: 40, y: 60, width: 90, height: 24)))
+            document.insert(page, at: index)
+        }
+        let (view, window) = show(document)
+        defer { window.orderOut(nil) }
+        nonisolated(unsafe) var wrong: [String] = [], marks = 0, frames = 0
+        nonisolated(unsafe) var step = "opening"
+        @MainActor func look(_ moment: String) {
+            func walk(_ layer: CALayer) {
+                let filter = layer.compositingFilter as? String
+                for mark in layer.sublayers ?? [] where filter != nil {
+                    guard let color = mark.backgroundColor.flatMap(NSColor.init(cgColor:)) else { continue }
+                    marks += 1
+                    let dark = PDFPageAppearance.displayColor(self.yellow, usesDarkPages: true)
+                    if filter != "lightenBlendMode" || !TextBoxColorMath.colorsEqual(color, dark, tolerance: 0.02) {
+                        wrong.append("\(step), \(moment): highlight")
+                    }
+                }
+                if NSStringFromClass(type(of: layer)) == "PDFPageLayerAnnotationEffect", layer.opacity != 0 {
+                    wrong.append("\(step), \(moment): text box")
+                }
+                layer.sublayers?.forEach(walk)
+            }
+            view.layer.map(walk)
+        }
+        let afterCommit = CFRunLoopObserverCreateWithHandler(
+            nil, CFRunLoopActivity([.beforeWaiting, .exit]).rawValue, true, 2_000_500
+        ) { _, _ in
+            MainActor.assumeIsolated {
+                frames += 1
+                look("in a frame")
+            }
+        }
+        CFRunLoopAddObserver(CFRunLoopGetMain(), afterCommit, .commonModes)
+        defer { CFRunLoopObserverInvalidate(afterCommit) }
+        settle(0.6)
+
+        step = "scrolling"
+        let scroll = try XCTUnwrap(view.documentView?.enclosingScrollView)
+        let clip = scroll.contentView, start = clip.bounds.origin.y
+        let down: CGFloat = start > 100 ? -1 : 1
+        for offset in Array(stride(from: 0, through: 1600, by: 40)) + Array(stride(from: 1600, through: 0, by: -40)) {
+            clip.scroll(to: CGPoint(x: clip.bounds.minX, y: start + down * CGFloat(offset)))
+            scroll.reflectScrolledClipView(clip)
+            look("at once")
+            settle(0.01)
+        }
+
+        step = "hovering"
+        let page = try XCTUnwrap(view.currentPage)
+        for y in stride(from: 100, through: 210, by: 5) {
+            let point = view.convert(view.convert(CGPoint(x: 100, y: y), from: page), to: nil)
+            let event = try XCTUnwrap(NSEvent.mouseEvent(
+                with: .mouseMoved, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 0, pressure: 0
+            ))
+            view.mouseMoved(with: event)
+            look("at once")
+            settle(0.01)
+        }
+        XCTAssertGreaterThan(marks, 200)
+        XCTAssertGreaterThan(frames, 50)
+        XCTAssertEqual(Set(wrong), [])
+    }
+
     // MARK: - Text boxes, drawings and shapes
 
     private func pictures(in view: PDFView) -> [(picture: CALayer?, original: CALayer)] {
