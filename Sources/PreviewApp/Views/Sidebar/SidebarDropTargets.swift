@@ -75,24 +75,46 @@ enum WorkspaceFileDrop {
     }
 }
 
+/// Makes a sidebar row part of a folder's drop area. A folder's own row and every row below it share it.
 struct SidebarFolderDropTile: ViewModifier {
+    /// Where a file dropped on this row goes. Nil adds no area, which leaves the drop to the workspace root.
     let folder: URL?
     let frames: DropTargetFramesBox
     let isInScrollView: Bool
+    /// The folder's own row draws the border. The rows below it are only tinted.
+    var isFolderRow = true
+    /// The workspace root, which has its own border around the sidebar and tints no rows.
+    var root: URL?
+    @Environment(\.colorSchemeContrast) private var contrast
+
     func body(content: Content) -> some View {
         if let folder {
             content
                 .background {
                     SidebarDropRegion(frames: frames, kind: .folder(folder, inScrollView: isInScrollView))
+                        // Rows are 2 points apart, so each covers half the gap.
+                        .padding(.vertical, isInScrollView ? -1 : 0)
+                }
+                .background {
+                    if isTinted(folder) {
+                        RoundedRectangle(cornerRadius: 6, style: .continuous)
+                            .fill(Color.accentColor.opacity(contrast == .increased ? 0.24 : 0.12))
+                    }
                 }
                 .overlay {
-                    if frames.highlightedDirectoryTarget == .folder(folder) {
+                    if isFolderRow, frames.highlightedDirectoryTarget == .folder(folder) {
                         SidebarDropHighlight()
                     }
                 }
         } else {
             content
         }
+    }
+
+    private func isTinted(_ folder: URL) -> Bool {
+        guard case .folder(let target) = frames.highlightedDirectoryTarget, target != root else { return false }
+        if folder == target { return !isFolderRow }
+        return folder.path.hasPrefix(target.path + "/")
     }
 }
 

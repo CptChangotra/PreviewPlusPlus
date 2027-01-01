@@ -218,7 +218,8 @@ struct LeftSidebarView: View {
                             .id(draft.id)
                     }
                     ForEach(session.visibleSidebarRows()) { row in
-                        FileTreeRow(node: row.node, depth: row.depth, session: session, dropTargetFrames: dropTargetFrames)
+                        FileTreeRow(node: row.node, depth: row.depth, parentFolder: row.parentFolder,
+                                    session: session, dropTargetFrames: dropTargetFrames)
                     }
                 }
                 .padding(.vertical, 8)

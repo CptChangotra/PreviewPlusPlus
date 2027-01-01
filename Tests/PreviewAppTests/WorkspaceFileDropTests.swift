@@ -186,6 +186,142 @@ final class WorkspaceFileDropTests: XCTestCase {
     }
 
     @MainActor
+    func testEveryRowOfAnOpenFolderTargetsItAndTheRestTargetsTheRoot() throws {
+        try withWorkspace { session, coordinator, _ in
+            session.selectSidebarSpace(.directory)
+            let root = try XCTUnwrap(session.workspace.rootURL)
+            let (archive, lectures, week) = try makeTree(in: root, session: session)
+
+            let frames = DropTargetFramesBox()
+            let window = mountSidebar(session, coordinator: coordinator, frames: frames)
+            defer { window.contentView = nil; window.close() }
+
+            // Top to bottom: collapsed Archive, Lectures, Week 1 and its file, Lectures' file, then the
+            // root's file and the empty space. The gaps between rows add no entry of their own.
+            let expected: [DropTargetFramesBox.DirectoryTarget] = [
+                .workspace, .folder(archive), .folder(lectures), .folder(week), .folder(lectures), .workspace
+            ]
+            // The second pass probes the indentation left of the nested rows.
+            for x in [nil, 14.0] as [CGFloat?] {
+                XCTAssertEqual(try targets(downThe: frames, in: window, x: x), expected)
+            }
+            XCTAssertFalse(frames.sidebarRegions.allObjects.contains {
+                $0.kind == .folder(archive.appendingPathComponent("Old"), inScrollView: true)
+            }, "A collapsed folder's children have no area")
+        }
+    }
+
+    @MainActor
+    func testDropsOnRowsInsideAFolderCopyIntoItAndLeaveItsOwnFilesAlone() async throws {
+        try await withAsyncWorkspace { session, coordinator, directory in
+            session.selectSidebarSpace(.directory)
+            let root = try XCTUnwrap(session.workspace.rootURL)
+            let (_, lectures, _) = try makeTree(in: root, session: session)
+            let sibling = lectures.appendingPathComponent("slides.md")
+            try Data("slides".utf8).write(to: sibling)
+            session.refreshFileTree()
+            let source = directory.appendingPathComponent("Outside.md")
+            try Data("outside".utf8).write(to: source)
+
+            let frames = DropTargetFramesBox()
+            let window = mountSidebar(session, coordinator: coordinator, frames: frames)
+            defer { window.contentView = nil; window.close() }
+            // The lowest area of a folder belongs to its last file row, not to the folder's own row.
+            let row = try XCTUnwrap(regions(frames, of: lectures).last)
+            let point = row.convert(CGPoint(x: row.bounds.midX, y: row.bounds.midY), to: nil)
+            let target = frames.directoryTarget(at: point, in: window)
+            XCTAssertEqual(target, .folder(lectures))
+            let delegate = WorkspaceWindowFileDropDelegate(session: session, dropTargetFrames: frames, surface: .sidebar)
+            XCTAssertTrue(delegate.accept([NSItemProvider(object: source as NSURL)], at: .zero, directoryTarget: target))
+            try await waitForFile(lectures.appendingPathComponent("Outside.md"), in: session)
+
+            session.statusMessage = nil
+            await session.receiveDirectoryDrop(sibling, into: lectures)
+            XCTAssertEqual(try Data(contentsOf: sibling), Data("slides".utf8))
+            XCTAssertNil(session.statusMessage)
+        }
+    }
+
+    @MainActor
+    func testARowInsideAPodRefusesDrops() async throws {
+        try await withAsyncWorkspace { session, coordinator, directory in
+            session.selectSidebarSpace(.directory)
+            let books = directory.appendingPathComponent("Books")
+            try FileManager.default.createDirectory(at: books, withIntermediateDirectories: false)
+            try Data().write(to: books.appendingPathComponent("Book.md"))
+            session.setPodFolder(books)
+            let pod = try XCTUnwrap(session.pods.first)
+            // Adding a Pod reveals it from a task, which must finish before this test's coordinator goes.
+            let deadline = ContinuousClock.now + .seconds(3)
+            while !session.selectedSidebarPaths.contains(pod.folderURL.path), ContinuousClock.now < deadline {
+                try await Task.sleep(for: .milliseconds(20))
+            }
+            XCTAssertTrue(session.selectedSidebarPaths.contains(pod.folderURL.path))
+            let source = directory.appendingPathComponent("Outside.md")
+            try Data().write(to: source)
+
+            let frames = DropTargetFramesBox()
+            let window = mountSidebar(session, coordinator: coordinator, frames: frames)
+            defer { window.contentView = nil; window.close() }
+            let rows = regions(frames, of: pod.folderURL)
+            XCTAssertEqual(rows.count, 2)
+            let row = try XCTUnwrap(rows.last)
+            let point = row.convert(CGPoint(x: row.bounds.midX, y: row.bounds.midY), to: nil)
+            XCTAssertEqual(frames.directoryTarget(at: point, in: window), .folder(pod.folderURL))
+            let destination = await session.receiveDirectoryDrop(source, into: pod.folderURL)
+            XCTAssertNil(destination)
+            XCTAssertFalse(FileManager.default.fileExists(atPath: books.appendingPathComponent("Outside.md").path))
+            XCTAssertTrue(session.statusMessage?.contains("into Pods") == true)
+        }
+    }
+
+    /// Archive (collapsed, with a file), Lectures (open) holding Week 1 (open) and a file each, and a root file.
+    @MainActor
+    private func makeTree(in root: URL, session: WorkspaceSessionController) throws -> (URL, URL, URL) {
+        let archive = root.appendingPathComponent("Archive", isDirectory: true)
+        let lectures = root.appendingPathComponent("Lectures", isDirectory: true)
+        let week = lectures.appendingPathComponent("Week 1", isDirectory: true)
+        for folder in [archive, week] {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        }
+        for file in [archive.appendingPathComponent("Old.md"), week.appendingPathComponent("a.md"),
+                     lectures.appendingPathComponent("notes.md"), root.appendingPathComponent("readme.md")] {
+            try Data().write(to: file)
+        }
+        session.refreshFileTree()
+        // The tree's own URLs, which is what the rows hand to their drop areas.
+        let lecturesNode = try XCTUnwrap(session.fileTree.first { $0.name == "Lectures" })
+        let weekNode = try XCTUnwrap(lecturesNode.children.first { $0.isDirectory })
+        let archiveNode = try XCTUnwrap(session.fileTree.first { $0.name == "Archive" })
+        session.setFolderExpanded(true, at: lecturesNode.url)
+        session.setFolderExpanded(true, at: weekNode.url)
+        return (archiveNode.url, lecturesNode.url, weekNode.url)
+    }
+
+    /// A folder's drop areas, top to bottom.
+    @MainActor
+    private func regions(_ frames: DropTargetFramesBox, of folder: URL) -> [SidebarDropRegionView] {
+        frames.sidebarRegions.allObjects
+            .filter { $0.kind == .folder(folder, inScrollView: true) }
+            .sorted { $0.convert($0.bounds, to: nil).midY > $1.convert($1.bounds, to: nil).midY }
+    }
+
+    /// Every target met going down the file list a point at a time, without repeats.
+    @MainActor
+    private func targets(downThe frames: DropTargetFramesBox, in window: NSWindow,
+                         x: CGFloat?) throws -> [DropTargetFramesBox.DirectoryTarget] {
+        let viewport = try XCTUnwrap(frames.sidebarRegions.allObjects.first { $0.kind == .viewport })
+        let area = viewport.convert(viewport.bounds, to: nil)
+        var found: [DropTargetFramesBox.DirectoryTarget] = []
+        for y in stride(from: area.maxY - 0.5, to: area.minY, by: -1) {
+            let point = CGPoint(x: x.map { area.minX + $0 } ?? area.midX, y: y)
+            guard let target = frames.directoryTarget(at: point, in: window) else { continue }
+            if found.last != target { found.append(target) }
+        }
+        return found
+    }
+
+    @MainActor
     private func mountSidebar(_ session: WorkspaceSessionController, coordinator: AppCoordinator,
                               frames: DropTargetFramesBox) -> NSWindow {
         let window = NSWindow(contentRect: CGRect(x: 80, y: 100, width: 350, height: 500),
