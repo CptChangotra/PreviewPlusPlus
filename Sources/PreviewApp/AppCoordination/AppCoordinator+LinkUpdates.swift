@@ -146,14 +146,9 @@ extension AppCoordinator {
 
     /// Keeps what the note's owner did not ask to change: Finder tags, dates, and a byte order mark, which reading as text drops.
     nonisolated static func replaceText(ofNoteAt url: URL, with text: String) throws {
-        let files = FileManager.default
         let mark = Data([0xEF, 0xBB, 0xBF])
-        let hasMark = try Data(contentsOf: url, options: .mappedIfSafe).starts(with: mark)
-        let folder = try files.url(for: .itemReplacementDirectory, in: .userDomainMask, appropriateFor: url, create: true)
-        defer { try? files.removeItem(at: folder) }
-        let replacement = folder.appendingPathComponent(url.lastPathComponent)
-        try ((hasMark ? mark : Data()) + Data(text.utf8)).write(to: replacement)
-        _ = try files.replaceItemAt(url, withItemAt: replacement)
+        let hasMark = (try? Data(contentsOf: url, options: .mappedIfSafe))?.starts(with: mark) == true
+        try FileManager.default.replaceContents(of: url, with: (hasMark ? mark : Data()) + Data(text.utf8))
     }
 
     /// Only one save at a time is allowed in a folder, and the others fail at once.
@@ -197,7 +192,7 @@ extension AppCoordinator {
             guard result.updatedCount > 0 else { continue }
             session.updateMarkdownText(result.text, for: tab.id)
             guard !saved else { continue }
-            saved = session.saveDocument(tab.id, keepsMetadata: true)
+            saved = session.saveDocument(tab.id)
             failed = failed || !saved
         }
         if saved {
@@ -217,7 +212,7 @@ extension AppCoordinator {
         if let (session, tab) = open.first(where: { $0.session.isDocumentDirty($0.tab.id) }) ?? open.first {
             guard let text = session.markdownTexts[tab.id], let changed = edit(text) else { return false }
             session.updateMarkdownText(changed, for: tab.id)
-            guard session.saveDocument(tab.id, keepsMetadata: true) else { return false }
+            guard session.saveDocument(tab.id) else { return false }
             for (other, tab) in open where !other.isDocumentDirty(tab.id) { other.checkForExternalDocumentChange(tab.id) }
         } else {
             do {

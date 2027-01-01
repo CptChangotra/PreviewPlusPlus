@@ -160,7 +160,9 @@ public final class WorkspaceSessionController {
     @ObservationIgnored nonisolated(unsafe) var pdfSnapshotTasks: [UUID: Task<Void, Never>] = [:]
     @ObservationIgnored nonisolated(unsafe) var appActiveObserver: NSObjectProtocol?
     @ObservationIgnored private var statusTask: Task<Void, Never>?
-    @ObservationIgnored var trashedUndoStack: [(records: [TrashedFileRecord], closedTabs: [ClosedTabSnapshot])] = []
+    @ObservationIgnored var trashedUndoStack: [(records: [TrashedFileRecord], closedTabs: [ClosedTabSnapshot], editCount: Int)] = []
+    /// Goes up with every change to a document, so Undo knows whether moving a file to the Trash came after it.
+    @ObservationIgnored var documentEditCount = 0
 
     // MARK: - Open Documents
 

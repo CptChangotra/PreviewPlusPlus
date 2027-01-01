@@ -203,7 +203,7 @@ public struct FileOperationsService: Sendable {
 
             let leaf = components.last ?? "Untitled"
             let leafURL = URL(fileURLWithPath: leaf)
-            let rawExt = leafURL.pathExtension
+            let rawExt = DocumentKind.hasFileExtension(leaf) ? leafURL.pathExtension : ""
             let resolvedExt = rawExt.isEmpty ? defaultExtension : rawExt
             let stem = rawExt.isEmpty ? leaf : leafURL.deletingPathExtension().lastPathComponent
             guard !stem.isEmpty else { throw FileOperationError.emptyName }
@@ -275,8 +275,10 @@ public struct FileOperationsService: Sendable {
             if isReadOnly(at: destDir) {
                 throw FileOperationError.readOnlyVolume
             }
-            let ext: String? = isDir.boolValue ? nil : (source.pathExtension.isEmpty ? nil : source.pathExtension)
-            let base = isDir.boolValue ? source.lastPathComponent : source.deletingPathExtension().lastPathComponent
+            // A book can be a folder. Without its extension it would no longer open.
+            let isFolder = isDir.boolValue && DocumentKind.detect(for: source) != .epub
+            let ext: String? = isFolder || source.pathExtension.isEmpty ? nil : source.pathExtension
+            let base = isFolder ? source.lastPathComponent : source.deletingPathExtension().lastPathComponent
             let destination: URL
             if forceCopySuffix {
                 destination = uniqueURL(forProposedName: base, extension: ext, in: destDir, duplicateCopyStyle: true)

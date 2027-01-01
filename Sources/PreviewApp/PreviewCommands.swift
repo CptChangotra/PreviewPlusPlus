@@ -200,14 +200,11 @@ struct PreviewCommands: Commands {
 
         CommandGroup(replacing: .undoRedo) {
             Button("Undo") {
-                if let tv = NSApp.keyWindow?.firstResponder as? NSTextView,
-                   tv.isEditable,
-                   let manager = tv.undoManager,
-                   manager.canUndo {
-                    manager.undo()
-                    activeSession?.notifyUndoStateChanged()
-                } else {
-                    activeSession?.undoActiveDocument()
+                if let activeSession {
+                    // Also undoes typing in a field. It knows whether that or a file moved to the Trash came last.
+                    activeSession.undoActiveDocument()
+                } else if let tv = NSApp.keyWindow?.firstResponder as? NSTextView, tv.isEditable {
+                    tv.undoManager?.undo()
                 }
             }
             .keyboardShortcut("z", modifiers: .command)
@@ -772,7 +769,7 @@ struct PreviewCommands: Commands {
         Divider()
 
         Button("Checklist (- [ ] )") {
-            activeSession?.activeMarkdownController?.insertPrefixAtCurrentLine("- [ ] ")
+            activeSession?.activeMarkdownController?.makeCurrentLineTask()
         }
         .keyboardShortcut("l", modifiers: [.command, .shift])
         .disabled(activeSession?.canEditActiveMarkdown != true)

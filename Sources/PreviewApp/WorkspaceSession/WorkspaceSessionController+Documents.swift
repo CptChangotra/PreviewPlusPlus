@@ -98,10 +98,11 @@ extension WorkspaceSessionController {
             return
         }
 
-        // A regular open can reuse a clean standalone tab. Split members stay paired.
+        // A regular open can reuse a clean standalone tab. Split members stay paired, and a pinned tab keeps its file.
         if !inNewTab,
-           let activeIdx = activeTabIndex, tabs[activeIdx].splitGroupID == nil {
+           let activeIdx = activeTabIndex, tabs[activeIdx].splitGroupID == nil, !tabs[activeIdx].isPinned {
             let oldTab = tabs[activeIdx]
+            commitPendingEdits(for: oldTab.id)
             let isDirty = pdfDirtyTabs.contains(oldTab.id) || markdownDirtyTabs.contains(oldTab.id)
                 || !(pdfRedactions[oldTab.id] ?? []).isEmpty
             if !isDirty {

@@ -176,6 +176,8 @@ public enum GraphLayoutEngine {
                     }
                 case .unresolved(let targetName, _):
                     guard filters.showUnresolved else { continue }
+                    // `[[Idea]]` and `[[Idea.md]]` miss the same note.
+                    let targetName = targetName.lowercased().hasSuffix(".md") ? String(targetName.dropLast(3)) : targetName
                     let ghostID = "unresolved:\(targetName.precomposedStringWithCanonicalMapping.lowercased())"
                     if rawNodes[ghostID] == nil {
                         rawNodes[ghostID] = RawNode(

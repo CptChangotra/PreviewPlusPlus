@@ -43,9 +43,9 @@ extension WorkspaceSessionController {
     func openLink(_ click: MarkdownRenderedLinkClick, inTranslation tab: TabState) {
         let target = click.target.trimmingCharacters(in: .whitespacesAndNewlines)
         guard target.hasPrefix("#") else { return openMarkdownLink(click, from: originalStandIn(for: tab)) }
-        let translation = documentTranslation(for: tab), slug = WorkspaceLinkParser.headingSlug(String(target.dropFirst()))
+        let translation = documentTranslation(for: tab)
         let headings = WorkspaceLinkParser.parse(markdown: translation.content?.string ?? "", outlineOnly: true).headings
-        if let heading = headings.first(where: { $0.slug == slug }) { translation.scrollTarget = heading.characterLocation }
+        if let index = headings.index(ofAnchor: String(target.dropFirst())) { translation.scrollTarget = headings[index].characterLocation }
     }
 
     // MARK: - Scrolling

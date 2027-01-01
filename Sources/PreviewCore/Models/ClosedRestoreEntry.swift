@@ -15,6 +15,7 @@ public struct ClosedTabSnapshot: Codable, Equatable, Sendable {
     public var pdfDarkPages: Bool?
     public var epubChapterIndex: Int?
     public var orderIndex: Int
+    public var isPinned: Bool = false
     public var splitGroupID: UUID?
     public var splitWeight: Double?
     public var isForeignFile: Bool = false
@@ -33,6 +34,7 @@ public struct ClosedTabSnapshot: Codable, Equatable, Sendable {
         pdfDarkPages: Bool? = nil,
         epubChapterIndex: Int? = nil,
         orderIndex: Int = 0,
+        isPinned: Bool = false,
         splitGroupID: UUID? = nil,
         splitWeight: Double? = nil,
         isForeignFile: Bool = false,
@@ -50,6 +52,7 @@ public struct ClosedTabSnapshot: Codable, Equatable, Sendable {
         self.pdfDarkPages = pdfDarkPages
         self.epubChapterIndex = epubChapterIndex
         self.orderIndex = orderIndex
+        self.isPinned = isPinned
         self.splitGroupID = splitGroupID
         self.splitWeight = splitWeight
         self.isForeignFile = isForeignFile
@@ -70,6 +73,7 @@ public struct ClosedTabSnapshot: Codable, Equatable, Sendable {
         pdfDarkPages = try c.decodeIfPresent(Bool.self, forKey: .pdfDarkPages)
         epubChapterIndex = try c.decodeIfPresent(Int.self, forKey: .epubChapterIndex)
         orderIndex = try c.decodeIfPresent(Int.self, forKey: .orderIndex) ?? 0
+        isPinned = try c.decodeIfPresent(Bool.self, forKey: .isPinned) ?? false
         splitGroupID = try c.decodeIfPresent(UUID.self, forKey: .splitGroupID)
         splitWeight = try c.decodeIfPresent(Double.self, forKey: .splitWeight)
         isForeignFile = try c.decodeIfPresent(Bool.self, forKey: .isForeignFile) ?? false

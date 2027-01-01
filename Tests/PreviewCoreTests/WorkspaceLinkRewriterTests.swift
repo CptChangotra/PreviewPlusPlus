@@ -71,6 +71,8 @@ final class WorkspaceLinkRewriterTests: XCTestCase {
             ("[plan](Notes/Old%20Plan.md)", "[plan](Notes/New%20Plan.md)"),
             ("[plan](Notes/Old%20Plan.md#next-steps)", "[plan](Notes/New%20Plan.md#next-steps)"),
             ("[plan](<Notes/Old Plan.md>)", "[plan](<Notes/New Plan.md>)"),
+            (#"[plan](Notes/Old%20Plan.md "My #1 plan")"#, #"[plan](Notes/New%20Plan.md "My #1 plan")"#),
+            (#"[plan](<Notes/Old Plan.md#next> 'Plan')"#, #"[plan](<Notes/New Plan.md#next> 'Plan')"#),
             ("[plan](<Notes/Old Plan.md#next steps>)", "[plan](<Notes/New Plan.md#next steps>)"),
             ("[plan](/Notes/Old%20Plan.md)", "[plan](/Notes/New%20Plan.md)"),
             ("[plan](./Notes/Old%20Plan.md)", "[plan](./Notes/New%20Plan.md)"),

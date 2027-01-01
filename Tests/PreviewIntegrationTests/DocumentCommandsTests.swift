@@ -55,6 +55,13 @@ final class DocumentCommandsTests: XCTestCase {
         XCTAssertTrue(try DocumentCommands.search(for: " \n", at: folder).matches.isEmpty)
     }
 
+    func testAccentsMatchHoweverTheyAreStored() throws {
+        try write("fu\u{308}r dich", to: "decomposed.txt")
+        try write("f\u{FC}r dich", to: "composed.txt")
+        try write("fur dich", to: "plain.txt")
+        XCTAssertEqual(try names(DocumentCommands.search(for: "f\u{FC}r dich", at: folder)).sorted(), ["composed.txt", "decomposed.txt"])
+    }
+
     func testTooManyMatchesAreCutOffAndSaidSo() throws {
         try write("owl owl owl", to: "a.md")
         try write("owl owl", to: "b.md")

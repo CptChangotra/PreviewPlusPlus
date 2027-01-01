@@ -5,7 +5,8 @@ private struct PersistedLinkIndexSnapshot: Codable, Sendable {
     // 1 held decoded destinations and could include out-of-root symlinks. 2 had no tags.
     // 3 missed links in nested lists and tables, and PDFs shown in notes.
     // 4 had no aliases, block links or embedded notes, and only tags in plain English letters.
-    static let currentFormat = 5
+    // 5 missed links with a title, and kept the closing marks of `## Title ##`.
+    static let currentFormat = 6
     var formatVersion = currentFormat
     let rootPath: String
     let entriesByPath: [String: IndexedFileEntry]
@@ -316,10 +317,8 @@ public final class WorkspaceLinkIndex {
 
     public func headingMatch(anchor: String, in noteURL: URL) -> MarkdownHeadingInfo? {
         let canonical = WorkspaceScopeGate.resolveCanonicalURL(noteURL)
-        guard let entry = entriesByPath[canonical.path] else { return nil }
-        let wantedSlug = WorkspaceLinkParser.headingSlug(anchor)
-        return entry.headings.first { $0.slug == wantedSlug }
-            ?? entry.headings.first { $0.title.localizedCaseInsensitiveCompare(anchor) == .orderedSame }
+        guard let headings = entriesByPath[canonical.path]?.headings else { return nil }
+        return headings.index(ofAnchor: anchor).map { headings[$0] }
     }
 
     // MARK: - Private Helpers

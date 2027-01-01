@@ -137,4 +137,98 @@ final class NoteLinkingTests: XCTestCase {
         try store.saveSettings(settings)
         XCTAssertEqual(try store.fetchSettings(), settings)
     }
+
+    func testNotesWithADotInTheirNameAreFound() throws {
+        let names = ["Release 1.2", "Node.js", "2026.12.31", "Dr. Smith"]
+        let (root, index) = try makeWorkspace(Dictionary(uniqueKeysWithValues: names.map { ("sub/\($0).md", "# H") } + [("a.md", "x"), ("logo.png", "x"), ("logo.png.md", "x")]))
+        let note = root.appendingPathComponent("a.md")
+        for name in names {
+            for link in [name, name + "#H", "sub/" + name, name + ".md"] {
+                XCTAssertEqual(target(link, in: index, from: note), name + ".md", link)
+            }
+            let encoded = "sub/" + name.replacingOccurrences(of: " ", with: "%20")
+            guard case .resolved = index.resolveLink(rawTarget: encoded, isWikilink: false, from: note) else { return XCTFail(encoded) }
+        }
+        XCTAssertEqual(target("logo.png", in: index, from: note), "logo.png", "A file's full name comes first")
+        XCTAssertNil(target("Release 1.3", in: index, from: note))
+    }
+
+    func testNewNotesKeepTheDotInTheirName() throws {
+        let (root, _) = try makeWorkspace(["a.md": ""])
+        func create(_ name: String) throws -> String { try FileOperationsService().createMarkdownFile(named: name, in: root).get().lastPathComponent }
+        XCTAssertEqual(try create("Release 2.0"), "Release 2.0.md")
+        XCTAssertEqual(try create("Other.md"), "Other.md")
+        XCTAssertEqual(try create("Letter.rtf"), "Letter.rtf")
+        XCTAssertThrowsError(try create("script.js"))
+    }
+
+    func testAMissingNoteIsOneNodeHoweverItIsLinked() throws {
+        let (_, index) = try makeWorkspace(["a.md": "[[Ghost]] [x](Ghost.md) [[ghost.md]]"])
+        let graph = GraphLayoutEngine.buildSnapshot(index: index, filters: GraphFilterOptions(), localCenterURL: nil, savedPositions: [:])
+        XCTAssertEqual(graph.nodes.map(\.label).sorted(), ["Ghost", "a"])
+    }
+
+    func testUnderlinedHeadingsAreInTheOutline() {
+        func headings(_ text: String) -> [String] {
+            WorkspaceLinkParser.parse(markdown: text, outlineOnly: true).headings.map { "\($0.level) \($0.slug) \($0.lineNumber)" }
+        }
+        XCTAssertEqual(headings("x\n\nTitle\n===\n\n# Title\ntwo\nlines\n---"), ["1 title 3", "1 title-1 6", "2 two-lines 7"])
+        for text in ["---\ntitle: x\n---\ntext", "$$\nx\n=\n$$", "- a\n---", "> a\n---", "a\n\n---", "|a|\n|-|\n---", "```\na\n---\n```",
+                     "    code\n---", "<div>\na\n---\n</div>", "[r]: http://x.org\n---", "%% c %%\n---"] {
+            XCTAssertEqual(headings(text), [], text)
+        }
+    }
+
+    func testAHeadingIsFoundWithoutItsBlockID() {
+        let text = "# A\n\n## Results ^abc\ntext\n\n## Plan %%later%%\nmore"
+        XCTAssertEqual(WorkspaceLinkParser.parse(markdown: text).headings.map(\.title), ["A", "Results", "Plan"])
+        XCTAssertNotNil(MarkdownExcerpt.range(of: "Results", in: text))
+        XCTAssertNotNil(MarkdownExcerpt.range(of: "^abc", in: text))
+    }
+
+    func testSoftHyphensInABookDoNotHideWords() throws {
+        let text = "so\u{AD}ft sand, soft"
+        for (relaxed, whole) in [(false, false), (false, true), (true, false), (true, true)] {
+            var options = DocumentFindOptions()
+            (options.relaxed, options.wholeWord) = (relaxed, whole)
+            let ranges = try XCTUnwrap(DocumentSearchPattern("soft", options: options)).ranges(in: text)
+            XCTAssertEqual(ranges, [NSRange(location: 0, length: 5), NSRange(location: 12, length: 4)], "\(relaxed) \(whole)")
+        }
+    }
+
+    func testMentionsAreFoundHoweverAccentsAreStored() throws {
+        let (root, index) = try makeWorkspace(["Cafe\u{301}.md": "", "a.md": "At the Caf\u{E9} today"])
+        let note = try XCTUnwrap(index.entriesByPath.keys.first { $0.hasSuffix(".md") && !$0.hasSuffix("/a.md") })
+        let found = WorkspaceLinkIndex.findUnlinkedMentions(of: URL(fileURLWithPath: note), in: index.entriesByPath)
+        XCTAssertEqual(found.map(\.text), ["Caf\u{E9}"], root.path)
+    }
+}
+
+final class SearchAndLinkDetailsTests: XCTestCase {
+    func testAccentsAreFoundHoweverTheyAreWritten() throws {
+        let composed = "Prüfung für Café", decomposed = composed.decomposedStringWithCanonicalMapping
+        for query in ["für", "FÜR", "Café"] {
+            for text in [composed, decomposed] {
+                for typed in [query, query.decomposedStringWithCanonicalMapping] {
+                    for wholeWord in [false, true] {
+                        for relaxed in [false, true] {
+                            var options = DocumentFindOptions()
+                            (options.wholeWord, options.relaxed) = (wholeWord, relaxed)
+                            let found = try XCTUnwrap(DocumentSearchPattern(typed, options: options)).ranges(in: text)
+                            XCTAssertEqual(found.map { (text as NSString).substring(with: $0).lowercased() }, [query.lowercased()], "\(options)")
+                        }
+                    }
+                }
+            }
+        }
+        XCTAssertEqual(try DocumentSearchPattern("fur", options: DocumentFindOptions())?.ranges(in: composed).count, 0)
+        XCTAssertEqual(try DocumentSearchPattern("a.b*", options: DocumentFindOptions())?.ranges(in: "a.b* axbb").count, 1)
+    }
+
+    func testLinksWithATitleAreLinks() {
+        let parsed = WorkspaceLinkParser.parse(markdown: #"[a](Note.md "Title") [b](<My note.md#Part> 'T') ![c](d.png "T") [e](f g.md)"#)
+        XCTAssertEqual(parsed.links.map(\.targetPathPart), ["Note.md", "My note.md"])
+        XCTAssertEqual(parsed.links.last?.headingAnchor, "Part")
+        XCTAssertEqual(parsed.images.map(\.destination), ["d.png"])
+    }
 }

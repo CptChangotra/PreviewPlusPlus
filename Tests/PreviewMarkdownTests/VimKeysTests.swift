@@ -35,6 +35,28 @@ final class VimKeysTests: XCTestCase {
         }
     }
 
+    /// Each of these was compared with the Vim that comes with macOS.
+    func testEdgesOfLinesAndTheText() {
+        check("", "ceX\u{1B}", "X")
+        check("a\n\nb", "ciwX\u{1B}", "a\nX\nb", at: 2)
+        check("one two\n\nthree", "d}", "one\n\nthree", at: 3)
+        check("one\ntwo\n\nthree", "d}", "\nthree")
+        check("a\n\nb", "dw", "a\nb", at: 2)
+        check("a\nb\nc", "ce2\u{1B}", "2\nc")
+        check("a\nb", "yyjVp", "a\na")
+        check("a\nb\nc", "yyjVp", "a\na\nc")
+        check("word", "9rx", "word")
+        check("word", "2rx", "xxrd")
+        check("a\nb\nc", "d2_", "c")
+        check("a\n\nb", "dap", "a", at: 3)
+        check("a\n  \nb", "dip", "  \nb")
+        check("f {\n  a\n  b\n}", "di{", "f {\n}", at: 6)
+        check("f {\n  a\n}", "ci{x\u{1B}", "f {\n  x\n}", at: 6)
+        check("a \"b\" c", "da\"", "a c", at: 3)
+        check("one two", "Viwd", " two")
+        check("ab  ", "g_x", "a  ")
+    }
+
     func testOperatorsTakeMotionsCountsAndTextObjects() {
         check("one two three", "dw", "two three", cursor: 0)
         check("one two three", "2dw", "three")

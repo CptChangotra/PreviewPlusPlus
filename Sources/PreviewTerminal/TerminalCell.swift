@@ -11,6 +11,9 @@ struct TerminalCell: Equatable, Sendable {
     var width: UInt8 = 1
 
     var isBlank: Bool { code == 0 || code == 32 }
+
+    /// The last column of a line when a wide character didn't fit there and went on to the next one. No text of its own.
+    static let gap = TerminalCell(code: 0x7FFF_FFFF, width: 0)
 }
 
 struct TerminalStyle: Equatable, Sendable {

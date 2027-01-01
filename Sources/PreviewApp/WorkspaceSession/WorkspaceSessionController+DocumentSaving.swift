@@ -17,6 +17,13 @@ extension WorkspaceSessionController {
         return succeeded
     }
 
+    /// Before the window closes or the app quits. Text still being typed in a text box counts too.
+    func finishEditingAndSave() -> Bool {
+        if let tabID = activeFreeTextSession?.tabID { commitPendingEdits(for: tabID) }
+        if let tabID = imageObjectController.activeSession?.tabID { commitPendingEdits(for: tabID) }
+        return flushAutosaves()
+    }
+
     func isDocumentDirty(_ tabID: UUID) -> Bool {
         pdfDirtyTabs.contains(tabID) || markdownDirtyTabs.contains(tabID)
     }
@@ -59,6 +66,8 @@ extension WorkspaceSessionController {
                 documentSaveErrors.removeValue(forKey: tabID)
                 return
             }
+            // Text still being typed in a text box is a change too. Loading the file again would throw it away.
+            commitPendingEdits(for: tabID)
             let isDirty = markdownDirtyTabs.contains(tabID) || pdfDirtyTabs.contains(tabID)
             if let current, !isDirty {
                 switch tab.kind {
@@ -141,7 +150,7 @@ extension WorkspaceSessionController {
     }
 
     @discardableResult
-    func saveDocument(_ tabID: UUID, isAutosave: Bool = false, keepsMetadata: Bool = false) -> Bool {
+    func saveDocument(_ tabID: UUID, isAutosave: Bool = false) -> Bool {
         guard let tab = tabs.first(where: { $0.id == tabID }) else { return false }
         if tab.isUntitled || tab.isOpenedFromMissingOriginalCache {
             return saveDocumentAs(tab)
@@ -150,11 +159,7 @@ extension WorkspaceSessionController {
 
         do {
             let (_, saved) = try version.replacing(at: tab.fileURL) { url in
-                if keepsMetadata, tab.kind == .markdown, let text = markdownTexts[tabID] {
-                    try AppCoordinator.replaceText(ofNoteAt: url, with: text)
-                } else {
-                    try writeDocument(tab, to: url, replacing: version)
-                }
+                try writeDocument(tab, to: url, replacing: version)
             }
             finishSave(tabID, version: saved)
             return true
@@ -205,10 +210,10 @@ extension WorkspaceSessionController {
             }
         case .rtf:
             guard let document = rtfDocuments[tab.id] else { throw CocoaError(.fileWriteUnknown) }
-            try document.data().write(to: url, options: .atomic)
+            try FileManager.default.replaceContents(of: url, with: document.data())
         case .markdown, .text, .json:
             guard let content = markdownTexts[tab.id] else { throw CocoaError(.fileWriteUnknown) }
-            try content.write(to: url, atomically: true, encoding: .utf8)
+            try AppCoordinator.replaceText(ofNoteAt: url, with: content)
         default:
             throw CocoaError(.fileWriteUnsupportedScheme)
         }

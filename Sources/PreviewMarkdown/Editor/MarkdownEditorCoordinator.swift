@@ -984,8 +984,11 @@ extension MarkdownEditorView {
             if math.handle(commandSelector) || completion.handle(commandSelector) { return true }
             if let editor = textView as? MarkdownNSTextView, editor.handleListCommand(commandSelector) { return true }
             if !textView.hasMarkedText(), commandSelector == #selector(NSResponder.insertNewline(_:)) {
-                let cursor = textView.selectedRange().location
-                if let continuation = autocomplete.continuationForNewline(in: textView.string, cursorUTF16Offset: cursor) {
+                let selection = textView.selectedRange()
+                if let continuation = autocomplete.continuationForNewline(
+                    in: textView.string, cursorUTF16Offset: selection.location, selectionLength: selection.length,
+                    inCode: isInCode(selection.location) || isInOpenCodeBlock(selection.location)
+                ) {
                     textView.insertText(continuation.insertText, replacementRange: continuation.replaceRange)
                     return true
                 }

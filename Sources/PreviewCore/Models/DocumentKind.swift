@@ -112,4 +112,11 @@ public enum DocumentKind: String, Codable, Sendable {
         }
         return .unsupported
     }
+
+    /// Whether a name ends in a file extension. `Notes v1.2` only has a dot in it.
+    public static func hasFileExtension(_ name: String) -> Bool {
+        let ext = (name as NSString).pathExtension
+        guard !ext.isEmpty else { return false }
+        return detect(for: URL(fileURLWithPath: "a." + ext)) != .unsupported || UTType(filenameExtension: ext)?.isDynamic == false
+    }
 }

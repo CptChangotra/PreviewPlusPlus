@@ -12,6 +12,8 @@ public struct DocumentFindOptions: Hashable, Sendable {
 /// Matches on normalized text and maps back to the original UTF-16 offsets used by AppKit and PDFKit.
 public struct DocumentSearchPattern: Sendable {
     private let regex: NSRegularExpression
+    /// Used for text with soft hyphens in it, as looking for them everywhere is slower.
+    private let hyphenated: NSRegularExpression?
     private let options: DocumentFindOptions
 
     public init?(_ query: String, options: DocumentFindOptions) throws {
@@ -24,10 +26,10 @@ public struct DocumentSearchPattern: Sendable {
             : normalized
         guard !needle.isEmpty else { return nil }
 
-        var pattern = options.regularExpression ? needle : NSRegularExpression.escapedPattern(for: needle)
+        var pattern = options.regularExpression ? needle : needle.map(Self.pattern(for:)).joined()
         if options.relaxed && options.wholeWord && !options.regularExpression {
             pattern = needle.filter { !$0.isWhitespace }
-                .map { NSRegularExpression.escapedPattern(for: String($0)) }
+                .map(Self.pattern(for:))
                 .joined(separator: #"\s*"#)
         }
         guard !pattern.isEmpty else { return nil }
@@ -35,6 +37,27 @@ public struct DocumentSearchPattern: Sendable {
             pattern = #"(?<![\p{L}\p{M}\p{N}_])(?:"# + pattern + #")(?![\p{L}\p{M}\p{N}_])"#
         }
         regex = try NSRegularExpression(pattern: pattern, options: options.matchCase ? [] : [.caseInsensitive])
+        if options.relaxed || options.regularExpression {
+            hyphenated = nil
+        } else {
+            let literal = Self.literal(needle)
+            hyphenated = try NSRegularExpression(
+                pattern: options.wholeWord ? #"(?<![\p{L}\p{M}\p{N}_])(?:\#(literal))(?![\p{L}\p{M}\p{N}_])"# : literal, options: regex.options
+            )
+        }
+    }
+
+    /// A regular expression that finds `text` as it is written.
+    /// Books hide soft hyphens in words, which show only where a line breaks.
+    public static func literal(_ text: String) -> String { text.map(pattern(for:)).joined(separator: #"\x{AD}?"#) }
+
+    /// PDFs and files from other systems may write `ü` as a `u` followed by its dots.
+    private static func pattern(for character: Character) -> String {
+        let composed = String(character).precomposedStringWithCanonicalMapping
+        let decomposed = String(character).decomposedStringWithCanonicalMapping
+        let pattern = NSRegularExpression.escapedPattern(for: composed)
+        guard Array(composed.unicodeScalars) != Array(decomposed.unicodeScalars) else { return pattern }
+        return "(?:\(pattern)|\(NSRegularExpression.escapedPattern(for: decomposed)))"
     }
 
     public func ranges(in text: String, limit: Int = .max) -> [NSRange] {
@@ -81,9 +104,10 @@ public struct DocumentSearchPattern: Sendable {
         for character in text {
             if Task.isCancelled { return nil }
             let original = String(character)
+            let isSoftHyphen = character == "\u{AD}" && !options.regularExpression
             let source = NSRange(location: offsets.end, length: original.utf16.count)
             offsets.end = source.upperBound
-            if !options.regularExpression && !options.wholeWord && character.isWhitespace { continue }
+            if isSoftHyphen || !options.regularExpression && !options.wholeWord && character.isWhitespace { continue }
             let folded = original.folding(options: .diacriticInsensitive, locale: nil)
             normalized += folded
             offsets.sources.append(contentsOf: repeatElement(source, count: folded.utf16.count))
@@ -93,6 +117,7 @@ public struct DocumentSearchPattern: Sendable {
 
     private func matches(in text: String, limit: Int) -> [NSTextCheckingResult] {
         var results: [NSTextCheckingResult] = []
+        let regex = hyphenated.flatMap { (text as NSString).range(of: "\u{AD}", options: .literal).location == NSNotFound ? nil : $0 } ?? regex
         regex.enumerateMatches(in: text, options: .reportProgress, range: NSRange(location: 0, length: text.utf16.count)) { result, _, stop in
             if Task.isCancelled { stop.pointee = true; return }
             guard let result, result.range.length > 0 else { return }

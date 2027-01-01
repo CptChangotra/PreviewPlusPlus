@@ -297,7 +297,10 @@ public struct WorkspaceLinkRewriter: Sendable {
         for reference: Reference, syntax: String, previousTarget: URL, goal: Goal, from note: URL
     ) -> [String] {
         guard let bracket = syntax.range(of: "](") else { return [] }
-        let written = syntax[bracket.upperBound...].dropLast()
+        let whole = syntax[bracket.upperBound...].dropLast()
+        // `[Text](Note.md "Title")`
+        let titleStart = whole.range(of: #"[ \t]+(?:"[^"]*"|'[^']*')$"#, options: .regularExpression)?.lowerBound ?? whole.endIndex
+        let written = whole[..<titleStart], title = whole[titleStart...]
         let isAngled = written.hasPrefix("<")
         let destination = isAngled ? written.dropFirst().dropLast() : written
         let hash = reference.isEmbed && reference.anchor == nil ? nil : destination.firstIndex(of: "#")
@@ -315,7 +318,7 @@ public struct WorkspaceLinkRewriter: Sendable {
                 let path = isAngled
                     ? Self.encoded(folder + name, disallowed: "%#<>")
                     : Self.encoded(folder + name, keepingUnicode: keepsUnicode)
-                return syntax[..<bracket.upperBound] + (isAngled ? "<\(path)\(anchor)>" : path + anchor) + ")"
+                return syntax[..<bracket.upperBound] + (isAngled ? "<\(path)\(anchor)>" : path + anchor) + title + ")"
             }
         }
     }

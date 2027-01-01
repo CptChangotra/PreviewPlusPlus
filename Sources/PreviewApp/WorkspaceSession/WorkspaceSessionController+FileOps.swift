@@ -2,6 +2,7 @@ import AppKit
 import PDFKit
 import PreviewCore
 import PreviewMarkdown
+import UniformTypeIdentifiers
 
 extension WorkspaceSessionController {
     // MARK: - Workspace File Changes
@@ -465,10 +466,35 @@ extension WorkspaceSessionController {
         return result
     }
 
+    /// The watcher ignores what the app does itself, so new files have to be added here for links to find them.
+    private func indexNewItems(_ urls: [URL]) {
+        guard let index = activeLinkIndex else { return }
+        if urls.contains(where: isFolder) { return index.scheduleRebuild() }
+        for url in urls { index.updateFile(at: url) }
+    }
+
+    private func isFolder(_ url: URL) -> Bool {
+        var isDirectory: ObjCBool = false
+        return FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory) && isDirectory.boolValue
+            && DocumentKind.detect(for: url) != .epub
+    }
+
+    /// Typing only a new name keeps the file's extension, without which the app could not open it anymore.
+    /// An ending macOS doesn't know, as in “Notes v1.2”, is part of the name.
+    private func nameKeepingExtension(_ newName: String, of source: URL) -> String {
+        let name = newName.trimmingCharacters(in: .whitespacesAndNewlines)
+        let previous = source.pathExtension
+        guard !name.isEmpty, !name.hasPrefix("."), !previous.isEmpty, !isFolder(source) else { return newName }
+        let typed = (name as NSString).pathExtension
+        let isKnown = typed.lowercased() == previous.lowercased() || DocumentKind.hasFileExtension(name)
+        return !typed.isEmpty && isKnown ? name : name + "." + previous
+    }
+
     @discardableResult
     func renameSidebarItem(at sourceURL: URL, to newName: String) -> Result<URL, Error> {
         fileWatcher?.suppressNotifications(for: 0.65)
         do {
+            let newName = nameKeepingExtension(newName, of: sourceURL)
             let tag = self.tag(for: sourceURL.path)
             let proposed = URL(fileURLWithPath: newName)
             let suffix = " #" + tag.rawValue
@@ -500,6 +526,7 @@ extension WorkspaceSessionController {
         }
         if !created.isEmpty {
             refreshFileTree()
+            indexNewItems(created)
             selectSidebarPaths(created.map(\.path))
             if created.count == 1, let single = created.first {
                 renamingSidebarPath = single.path
@@ -525,6 +552,7 @@ extension WorkspaceSessionController {
             expandAncestors(of: pasted[0])
             setFolderExpanded(true, at: directory)
             refreshFileTree()
+            indexNewItems(pasted)
             selectSidebarPaths(pasted.map(\.path))
         }
     }
@@ -532,6 +560,8 @@ extension WorkspaceSessionController {
     func trashSidebarItems(_ urls: [URL]) {
         let uniqueURLs = deduplicatedURLs(urls).filter { pod(atFolder: $0) == nil }
         guard !uniqueURLs.isEmpty else { return }
+        // Text still in a text box goes into its file before the file goes to the Trash.
+        if let tabID = activeFreeTextSession?.tabID { commitPendingEdits(for: tabID) }
 
         // Gather all open tabs affected (exact file match or nested inside a trashed folder).
         let matchingTabs = tabs.filter { tab in
@@ -579,6 +609,8 @@ extension WorkspaceSessionController {
             activeLinkIndex?.removeFile(at: rec.originalURL)
             MarkdownImageCache.shared.invalidate(path: rec.originalURL.path)
         }
+        // A folder takes its files with it.
+        if trashedRecords.contains(where: \.wasDirectory) { activeLinkIndex?.scheduleRebuild() }
         markdownAssetRevision += 1
 
         // Close open tabs whose disk backing was trashed and capture snapshots for undo.
@@ -606,6 +638,7 @@ extension WorkspaceSessionController {
                     pdfDarkPages: tab.pdfDarkPages,
                     epubChapterIndex: epubChapterIndices[tab.id],
                     orderIndex: idx,
+                    isPinned: tab.isPinned,
                     splitGroupID: tab.splitGroupID,
                     splitWeight: tab.splitWeight
                 ))
@@ -627,7 +660,7 @@ extension WorkspaceSessionController {
             lastSelectedSidebarPath = nil
         }
 
-        trashedUndoStack.append((records: trashedRecords, closedTabs: closedSnapshots))
+        trashedUndoStack.append((records: trashedRecords, closedTabs: closedSnapshots, editCount: documentEditCount))
         undoStateVersion += 1
         refreshFileTree()
 
@@ -644,19 +677,21 @@ extension WorkspaceSessionController {
         undoStateVersion += 1
         fileWatcher?.suppressNotifications(for: 0.65)
 
-        var restoredAny = false
+        var restored: [URL] = []
         for record in entry.records {
             switch fileOps.restoreFromTrash(record) {
             case .success:
-                restoredAny = true
+                restored.append(record.originalURL)
             case .failure(let error):
                 presentFileOperationError(error, title: "Could Not Restore “\(record.originalURL.lastPathComponent)”")
             }
         }
-        guard restoredAny else { return false }
+        guard !restored.isEmpty else { return false }
 
         refreshFileTree()
-        for snap in entry.closedTabs.sorted(by: { $0.orderIndex < $1.orderIndex }) {
+        indexNewItems(restored)
+        // Each was closed with the ones before it already gone, so the last one goes back first.
+        for snap in entry.closedTabs.reversed() {
             if FileManager.default.fileExists(atPath: snap.fileURL.path) {
                 restoreClosedTab(snap)
             }

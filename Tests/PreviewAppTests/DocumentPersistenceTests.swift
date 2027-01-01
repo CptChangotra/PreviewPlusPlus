@@ -450,7 +450,7 @@ final class DocumentPersistenceTests: XCTestCase {
     }
 
     @MainActor
-    func testClosingTabDiscardsAnUncommittedTextBox() throws {
+    func testClosingTabKeepsTextStillBeingTyped() throws {
         try withSession { session, folder in
             let url = folder.appendingPathComponent("TextBoxDraft.pdf")
             try makePDF(at: url, with: session.coordinator.pdfEngine)
@@ -461,7 +461,7 @@ final class DocumentPersistenceTests: XCTestCase {
             session.closeTab(tab.id)
             XCTAssertNil(session.activeFreeTextSession)
             let document = try session.coordinator.pdfEngine.openDocument(at: url)
-            XCTAssertEqual(document.page(at: 0)?.annotations.isEmpty, true)
+            XCTAssertEqual(document.page(at: 0)?.annotations.map(\.contents), ["Draft"])
         }
     }
 

@@ -96,6 +96,7 @@ extension WorkspaceSessionController {
         guard let oldValue = markdownTexts[tabID], !oldValue.utf8.elementsEqual(newValue.utf8) else { return }
         markdownController(for: tabID).recordDetachedEdit(from: oldValue, to: newValue)
         markdownTexts[tabID] = newValue
+        documentEditCount += 1
         markdownDirtyTabs.insert(tabID)
         scheduleAutosave(tabID)
     }

@@ -159,6 +159,8 @@ struct TerminalEmulator: Sendable {
         pendingWrap = false
         if width == 2, cursorColumn == columns - 1 {
             guard modes.wrap else { return }
+            clearWidePartner(at: cursorColumn)
+            screen[cursorRow].set(.gap, at: cursorColumn)
             screen[cursorRow].wraps = true
             cursorColumn = 0
             lineFeed()
@@ -198,7 +200,7 @@ struct TerminalEmulator: Sendable {
     /// Overwriting half of a wide character removes the other half too.
     private mutating func clearWidePartner(at column: Int) {
         let cell = screen[cursorRow][column]
-        if cell.width == 0, column > 0 {
+        if cell.width == 0, cell != .gap, column > 0 {
             screen[cursorRow].set(TerminalCell(code: 0, style: cell.style), at: column - 1)
         } else if cell.width == 2, column + 1 < columns {
             screen[cursorRow].set(TerminalCell(code: 0, style: cell.style), at: column + 1)
@@ -701,10 +703,12 @@ struct TerminalEmulator: Sendable {
                 var cells: [TerminalCell] = []
                 var cursorOffset: Int?
                 while true {
-                    let line = old[index]
+                    var line = old[index]
+                    let hasGap = line.wraps && line.cells.count == columns && line.cells.last == .gap
+                    if hasGap { line.cells.removeLast() }
                     if index == cursorLine { cursorOffset = cells.count + cursorColumn }
                     let continues = line.wraps && index + 1 < old.count
-                    cells += continues ? line.cells + repeatElement(TerminalCell(), count: max(0, columns - line.cells.count)) : Array(line.cells.prefix(line.contentLength))
+                    cells += continues ? line.cells + repeatElement(TerminalCell(), count: hasGap ? 0 : max(0, columns - line.cells.count)) : Array(line.cells.prefix(line.contentLength))
                     index += 1
                     if !continues { break }
                 }
@@ -712,12 +716,13 @@ struct TerminalEmulator: Sendable {
                 repeat {
                     var end = min(start + newColumns, cells.count)
                     // Never split a wide character.
-                    if end < cells.count, cells[end].width == 0, end - start > 1 { end -= 1 }
+                    let hasGap = end < cells.count && cells[end].width == 0 && end - start > 1
+                    if hasGap { end -= 1 }
                     let isLast = end >= cells.count
                     if let offset = cursorOffset, offset >= start, offset < end || isLast {
                         cursor = (lines.count, min(offset - start, newColumns - 1))
                     }
-                    lines.append(TerminalLine(cells: Array(cells[start..<end]), wraps: !isLast))
+                    lines.append(TerminalLine(cells: cells[start..<end] + (hasGap ? [.gap] : []), wraps: !isLast))
                     start = end
                 } while start < cells.count
             }

@@ -1,6 +1,12 @@
 import CryptoKit
 import Foundation
 
+/// The file a link in a book leads to. `C%23.xhtml#top` is the file `C#.xhtml`, so the fragment goes first.
+func epubFilePath(_ href: String) -> String {
+    let path = String(href.prefix { $0 != "#" })
+    return path.removingPercentEncoding ?? path
+}
+
 struct EPUBContentsTitles {
     /// The first entry for each file, from any list in the contents.
     private(set) var titles: [String: String] = [:]
@@ -9,6 +15,7 @@ struct EPUBContentsTitles {
 
     /// `level` is the entry's depth in the table of contents, or `nil` in another list, such as the page numbers.
     mutating func add(_ title: String, path: String, level: Int?) {
+        let title = title.split(whereSeparator: \.isWhitespace).joined(separator: " ")
         if titles[path] == nil { titles[path] = title }
         guard let level else { return }
         guard let first = chapters[path] else {
@@ -39,7 +46,7 @@ final class NCXTOCParser: NSObject, XMLParserDelegate {
 
     static func parse(data: Data, baseDirectory: URL) -> EPUBContentsTitles {
         let delegate = NCXTOCParser(baseDirectory: baseDirectory)
-        let parser = XMLParser(data: data)
+        let parser = EPUBEntities.parser(for: data)
         parser.delegate = delegate
         parser.parse()
         return delegate.contents
@@ -59,9 +66,7 @@ final class NCXTOCParser: NSObject, XMLParserDelegate {
             inNavLabelText = true
             currentLabel = ""
         } else if lower == "content", let src = attributeDict["src"] {
-            let decoded = src.removingPercentEncoding ?? src
-            let clean = decoded.components(separatedBy: "#").first ?? decoded
-            let fullPath = baseDirectory.appendingPathComponent(clean).standardizedFileURL.path
+            let fullPath = baseDirectory.appendingPathComponent(epubFilePath(src)).standardizedFileURL.path
             if let label = pendingLabel, !label.isEmpty {
                 contents.add(label, path: fullPath, level: level > 0 ? level : nil)
             }
@@ -107,7 +112,7 @@ final class NavHTMLTOCParser: NSObject, XMLParserDelegate {
 
     static func parse(data: Data, baseDirectory: URL) -> EPUBContentsTitles {
         let delegate = NavHTMLTOCParser(baseDirectory: baseDirectory)
-        let parser = XMLParser(data: data)
+        let parser = EPUBEntities.parser(for: data)
         parser.delegate = delegate
         parser.parse()
         return delegate.contents
@@ -151,9 +156,7 @@ final class NavHTMLTOCParser: NSObject, XMLParserDelegate {
             level -= 1
         } else if lower == "a", let href = currentHref {
             let trimmed = currentText.trimmingCharacters(in: .whitespacesAndNewlines)
-            let decoded = href.removingPercentEncoding ?? href
-            let clean = decoded.components(separatedBy: "#").first ?? decoded
-            let fullPath = baseDirectory.appendingPathComponent(clean).standardizedFileURL.path
+            let fullPath = baseDirectory.appendingPathComponent(epubFilePath(href)).standardizedFileURL.path
             if !trimmed.isEmpty {
                 contents.add(trimmed, path: fullPath, level: isInTableOfContents ? level : nil)
             }

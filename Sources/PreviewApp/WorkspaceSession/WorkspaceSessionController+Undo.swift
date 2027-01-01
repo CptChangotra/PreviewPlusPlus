@@ -8,13 +8,23 @@ extension WorkspaceSessionController {
         undoStateVersion += 1
     }
 
-    private var activeEditableTextViewUndoManager: UndoManager? {
+    private var focusedEditableTextView: NSTextView? {
         guard let app = NSApp,
               let textView = app.keyWindow?.firstResponder as? NSTextView,
               textView.isEditable else {
             return nil
         }
-        return textView.undoManager
+        return textView
+    }
+
+    private var activeEditableTextViewUndoManager: UndoManager? { focusedEditableTextView?.undoManager }
+
+    /// Whether moving files to the Trash was the last thing done here.
+    private var isFileOperationNextToUndo: Bool {
+        guard let entry = trashedUndoStack.last, entry.editCount == documentEditCount else { return false }
+        // Another field, such as search or a name being typed, has an Undo of its own.
+        guard let textView = focusedEditableTextView, textView.undoManager?.canUndo == true else { return true }
+        return textView === activeMarkdownController?.textView
     }
 
     private var hasDocumentUndo: Bool {
@@ -34,7 +44,7 @@ extension WorkspaceSessionController {
 
     public var canUndoActiveDocument: Bool {
         _ = undoStateVersion
-        return hasDocumentUndo || (!activeMarkdownIsReadOnly && !trashedUndoStack.isEmpty)
+        return hasDocumentUndo || !trashedUndoStack.isEmpty
     }
 
     public var canRedoActiveDocument: Bool {
@@ -54,12 +64,15 @@ extension WorkspaceSessionController {
     }
 
     public func undoActiveDocument() {
+        if isFileOperationNextToUndo {
+            _ = undoLastFileOperation()
+            return
+        }
         if let tvUndo = activeEditableTextViewUndoManager, tvUndo.canUndo {
             tvUndo.undo()
             undoStateVersion += 1
             return
         }
-        guard !activeMarkdownIsReadOnly else { return }
         if hasDocumentUndo, let tab = activeTab {
             switch tab.kind {
             case .pdf, .epub, .image:
@@ -148,6 +161,7 @@ extension WorkspaceSessionController {
             }
         }
         manager.endUndoGrouping()
+        documentEditCount += 1
         undoStateVersion += 1
     }
 

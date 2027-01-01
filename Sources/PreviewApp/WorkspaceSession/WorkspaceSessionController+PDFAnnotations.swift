@@ -503,6 +503,7 @@ extension WorkspaceSessionController {
     }
 
     func imageObjectDidChange(in tabID: UUID) {
+        documentEditCount += 1
         undoStateVersion += 1
         refreshPDFDirtyBySnapshot(tabID)
     }

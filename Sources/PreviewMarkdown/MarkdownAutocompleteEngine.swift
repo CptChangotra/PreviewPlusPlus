@@ -258,68 +258,38 @@ public struct MarkdownAutocompleteEngine: Sendable {
         }
     }
 
-    /// Computes automatic list/quote continuation (or marker removal on empty item) when pressing Enter.
+    private static let itemMarker = try! NSRegularExpression(pattern: #"^([ \t]*)(?:([-*+]) |(\d+)([.)]) |> )(\[[ xX]?\] )?"#)
+
+    /// What Return puts in to go on with a list or quote, or what it removes to end one at an empty item.
+    /// In code, only the indentation goes on.
     public func continuationForNewline(
         in text: String,
-        cursorUTF16Offset: Int
+        cursorUTF16Offset: Int,
+        selectionLength: Int = 0,
+        inCode: Bool = false
     ) -> (replaceRange: NSRange, insertText: String)? {
-        let nsText = text as NSString
-        guard cursorUTF16Offset >= 0, cursorUTF16Offset <= nsText.length else { return nil }
-        let lineRange = nsText.lineRange(for: NSRange(location: cursorUTF16Offset, length: 0))
-        let prefixRange = NSRange(location: lineRange.location, length: cursorUTF16Offset - lineRange.location)
-        let linePrefix = nsText.substring(with: prefixRange)
+        let source = text as NSString
+        guard cursorUTF16Offset >= 0, selectionLength >= 0, cursorUTF16Offset + selectionLength <= source.length else { return nil }
+        let start = source.lineRange(for: NSRange(location: cursorUTF16Offset, length: 0)).location
+        let before = source.substring(with: NSRange(location: start, length: cursorUTF16Offset - start)) as NSString
+        let selection = NSRange(location: cursorUTF16Offset, length: selectionLength)
 
-        let indent = String(linePrefix.prefix { $0 == " " || $0 == "\t" })
-        let rest = String(linePrefix.dropFirst(indent.count))
-
-        // Checklist item: - [ ] or - [x] or * [ ]
-        for marker in ["- [ ] ", "- [x] ", "- [X] ", "- [] ", "* [ ] ", "* [x] ", "* [] "] {
-            if rest.hasPrefix(marker) {
-                let content = rest.dropFirst(marker.count).trimmingCharacters(in: .whitespaces)
-                if content.isEmpty {
-                    return (prefixRange, "")
-                }
-                let bullet = marker.first ?? "-"
-                return (NSRange(location: cursorUTF16Offset, length: 0), "\n\(indent)\(bullet) [ ] ")
-            }
+        guard !inCode, let item = Self.itemMarker.firstMatch(in: before as String, range: NSRange(location: 0, length: before.length)) else {
+            let indent = (before as String).prefix { $0 == " " || $0 == "\t" }
+            return indent.isEmpty ? nil : (selection, "\n" + indent)
         }
-
-        // Unordered list: - or *
-        for marker in ["- ", "* ", "+ "] {
-            if rest.hasPrefix(marker) {
-                let content = rest.dropFirst(marker.count).trimmingCharacters(in: .whitespaces)
-                if content.isEmpty {
-                    return (prefixRange, "")
-                }
-                return (NSRange(location: cursorUTF16Offset, length: 0), "\n\(indent)\(marker)")
-            }
+        let after = source.substring(with: NSRange(location: selection.upperBound, length: source.lineRange(for: NSRange(location: selection.upperBound, length: 0)).upperBound - selection.upperBound))
+        if selectionLength == 0, (before.substring(from: item.range.upperBound) + after).allSatisfy(\.isWhitespace) {
+            return (NSRange(location: start, length: before.length), "")
         }
-
-        // Ordered list: 1. 2. etc.
-        if let dotRange = rest.range(of: #"^\d+\. "#, options: .regularExpression) {
-            let numberPart = rest[dotRange].dropLast(2)
-            let content = rest[dotRange.upperBound...].trimmingCharacters(in: .whitespaces)
-            if content.isEmpty {
-                return (prefixRange, "")
-            }
-            if let num = Int(numberPart), num < Int.max {
-                return (NSRange(location: cursorUTF16Offset, length: 0), "\n\(indent)\(num + 1). ")
-            }
+        func group(_ index: Int) -> String? { item.range(at: index).location == NSNotFound ? nil : before.substring(with: item.range(at: index)) }
+        var marker = "> "
+        if let bullet = group(2) { marker = bullet + " " }
+        if let digits = group(3) {
+            guard let number = Int(digits), number < Int.max else { return (selection, "\n" + (group(1) ?? "")) }
+            marker = "\(number + 1)\(group(4) ?? ".") "
         }
-
-        // Blockquote: >
-        if rest.hasPrefix("> ") {
-            let content = rest.dropFirst(2).trimmingCharacters(in: .whitespaces)
-            if content.isEmpty {
-                return (prefixRange, "")
-            }
-            return (NSRange(location: cursorUTF16Offset, length: 0), "\n\(indent)> ")
-        }
-
-        if !indent.isEmpty {
-            return (NSRange(location: cursorUTF16Offset, length: 0), "\n\(indent)")
-        }
-        return nil
+        return (selection, "\n" + (group(1) ?? "") + marker + (group(5) == nil || marker == "> " ? "" : "[ ] "))
     }
 
     public func autoPairClosing(for input: String) -> String? {
@@ -332,7 +302,7 @@ public struct MarkdownAutocompleteEngine: Sendable {
         }
     }
 
-    /// Auto-formats a Markdown document cleanly while preserving fenced code blocks.
+    /// Auto-formats a Markdown document cleanly. Code and `$$` formulas stay as they are.
     public func formatDocument(_ markdown: String) -> String {
         let normalized = markdown
             .replacingOccurrences(of: "\r\n", with: "\n")
@@ -340,20 +310,17 @@ public struct MarkdownAutocompleteEngine: Sendable {
 
         let lines = normalized.components(separatedBy: "\n")
         var output: [String] = []
-        var inCodeBlock = false
         var previousWasBlank = false
+        var literal = Self.literalRanges(in: normalized)[...]
+        var location = 0
 
         for rawLine in lines {
-            let trimmed = rawLine.trimmingCharacters(in: .whitespaces)
-            if trimmed.hasPrefix("```") || trimmed.hasPrefix("~~~") {
-                inCodeBlock.toggle()
+            let start = location
+            location += rawLine.utf16.count + 1
+            while let first = literal.first, first.upperBound <= start { literal.removeFirst() }
+            if let first = literal.first, first.contains(start) {
                 output.append(rawLine)
                 previousWasBlank = false
-                continue
-            }
-
-            if inCodeBlock {
-                output.append(rawLine)
                 continue
             }
 
@@ -374,7 +341,7 @@ public struct MarkdownAutocompleteEngine: Sendable {
             previousWasBlank = false
 
             // Normalize ATX heading spacing: `#Title` -> `# Title` and strip trailing spaces on headings
-            if line.range(of: #"^#{1,6}(?:\s|[^\s#])"#, options: .regularExpression) != nil {
+            if !Self.startsWithTag(line), line.range(of: #"^#{1,6}(?:\s|[^\s#])"#, options: .regularExpression) != nil {
                 line = line.replacingOccurrences(of: #"[ \t]+$"#, with: "", options: .regularExpression)
                 if let headingMatch = line.range(of: #"^(#{1,6})([^\s#])"#, options: .regularExpression) {
                     let hashes = line[headingMatch].prefix { $0 == "#" }
@@ -401,5 +368,38 @@ public struct MarkdownAutocompleteEngine: Sendable {
             return ""
         }
         return output.joined(separator: "\n") + "\n"
+    }
+
+    private static let formula = try! NSRegularExpression(pattern: #"(?<!\\)\$\$[\s\S]*?(?<!\\)\$\$"#)
+    private static let tag = try! NSRegularExpression(pattern: WorkspaceLinkParser.tagPattern)
+
+    /// Where lines are not formatted, in order and without overlaps.
+    private static func literalRanges(in markdown: String) -> [Range<Int>] {
+        let source = markdown as NSString
+        let code = WorkspaceLinkParser.parse(markdown: markdown).codeBlockRanges
+            .filter { !source.substring(with: $0).allSatisfy(\.isWhitespace) }
+        // `$$` in a shell script does not start a formula.
+        let text = NSMutableString(string: markdown)
+        for range in code { text.replaceCharacters(in: range, with: String(repeating: " ", count: range.length)) }
+        // The line a formula starts on can be formatted, the lines after it can't.
+        let formulas = formula.matches(in: text as String, range: NSRange(location: 0, length: text.length))
+            .map { ($0.range.location + 1)..<$0.range.upperBound }
+        let all = code.map { $0.location..<$0.upperBound } + formulas
+        return all.sorted { $0.lowerBound < $1.lowerBound }.reduce(into: []) { merged, range in
+            if let last = merged.last, range.lowerBound < last.upperBound {
+                merged[merged.count - 1] = last.lowerBound..<max(last.upperBound, range.upperBound)
+            } else {
+                merged.append(range)
+            }
+        }
+    }
+
+    /// `#Title` is a heading without its space, but `#thesis` and `#Thesis #Draft` are tags.
+    private static func startsWithTag(_ line: String) -> Bool {
+        let whole = NSRange(location: 0, length: line.utf16.count)
+        guard let first = tag.firstMatch(in: line, range: whole), first.range.location == 0 else { return false }
+        if line.dropFirst().first?.isLowercase == true { return true }
+        let words = line.split(whereSeparator: \.isWhitespace).count
+        return words > 1 && tag.numberOfMatches(in: line, range: whole) == words
     }
 }

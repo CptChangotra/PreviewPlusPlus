@@ -187,7 +187,8 @@ final class VimKeys {
         if key == "r" {
             guard let new = tail.first else { return false }
             let range = characters(count ?? 1)
-            if range.length > 0 {
+            // With fewer characters left than that, nothing changes.
+            if range.length > 0, text.text.substring(with: range).count == count ?? 1 {
                 replace(range, with: String(repeating: new == "\r" ? "\n" : String(new), count: count ?? 1))
                 move(to: text.clamp(max(range.location, range.location + String(new).utf16.count * ((count ?? 1) - 1))))
             }
@@ -249,7 +250,7 @@ final class VimKeys {
             if let (range, linewise) = text.object(object, at: cursor, around: key == "a"), range.length > 0 {
                 anchor = range.location
                 cursor = text.before(range.upperBound)
-                if linewise { mode = .visualLine }
+                mode = linewise ? .visualLine : .visual
                 showVisual()
             }
             return true
@@ -290,7 +291,14 @@ final class VimKeys {
         case "p", "P":
             let board = pasteboard.string(forType: .string) ?? ""
             mode = .normal
-            let new = lines && !board.hasSuffix("\n") ? board + "\n" : board
+            var new = board
+            if lines {
+                // The last line may have no line break of its own.
+                let hasBreak = text.line(at: range.location).next > text.line(at: range.location).end && text.line(at: range.upperBound).start == range.upperBound
+                if board.hasSuffix("\n"), !hasBreak { new.removeLast() } else if !board.hasSuffix("\n"), hasBreak { new += "\n" }
+            } else if board == lineRegister {
+                new = "\n" + board
+            }
             yank(range, linewise: lines)
             replace(range, with: new)
             move(to: text.clamp(range.location))
@@ -369,10 +377,12 @@ final class VimKeys {
             // `cw` stops at the end of the word instead of taking the space after it.
             let onWord = cursor < text.length && !text.isSpace(cursor)
             let used: Character = name == "c" && onWord && key == "w" ? "e" : name == "c" && onWord && key == "W" ? "E" : key
-            let from = used == "e" || used == "E" ? cursor - (name == "c" && isWordEnd(big: used == "E") ? 1 : 0) : cursor
+            let from = used != key && isWordEnd(big: used == "E") ? cursor - 1 : cursor
             guard let (result, complete) = motion(used, tail.dropFirst(), count, from: from) else { return true }
             guard complete else { return false }
             guard var target = result else { return true }
+            let line = text.line(at: cursor)
+            if "wW".contains(key), name != "c", line.start == line.end, target.target > cursor { target = VimText.Motion(target: cursor, linewise: true) }
             if "wW".contains(used), target.target > cursor {
                 // The last word of a line ends the deletion there, not at the next line's first word.
                 var last = cursor
@@ -388,7 +398,14 @@ final class VimKeys {
                 let low = min(cursor, target.target)
                 var high = max(cursor, target.target)
                 if target.inclusive { high = text.after(high) }
-                range = NSRange(location: low, length: high - low)
+                // A motion that ends where a line starts leaves the line break before it, or takes only whole lines.
+                let end = text.line(at: high)
+                if !target.inclusive, high == end.start, end.start > text.line(at: low).start {
+                    linewise = (text.line(at: low).start..<low).allSatisfy(text.isSpace)
+                    if !linewise { high = text.line(at: high - 1).end }
+                }
+                let start = linewise ? text.line(at: low).start : low
+                range = NSRange(location: start, length: high - start)
             }
         }
         switch name {
@@ -437,7 +454,8 @@ final class VimKeys {
             let target = (0..<n).reduce(from) { at, _ in text.wordEnd(at, big: key == "E") }
             return (M(target: target, inclusive: true), true)
         case "0": return (M(target: text.line(at: from).start), true)
-        case "^", "_": return (M(target: text.firstNonBlank(from), linewise: key == "_"), true)
+        case "^": return (M(target: text.firstNonBlank(from)), true)
+        case "_": return (M(target: text.firstNonBlank(text.lineStart(byMoving: n - 1, from: from) ?? from), linewise: true), true)
         case "$":
             let line = text.lineStart(byMoving: n - 1, from: from) ?? from
             return (M(target: text.lastColumn(of: n == 1 ? from : line), inclusive: text.line(at: line).start < text.line(at: line).end), true)
@@ -468,7 +486,11 @@ final class VimKeys {
                 view.setSelectedRange(NSRange(location: from, length: 0))
                 for _ in 0..<n { view.doCommand(by: second == "j" ? #selector(NSResponder.moveDown(_:)) : #selector(NSResponder.moveUp(_:))) }
                 return (M(target: view.selectedRange().location), true)
-            case "_": return (M(target: text.lastColumn(of: from), inclusive: true), true)
+            case "_":
+                let line = text.line(at: from)
+                var last = text.lastColumn(of: from)
+                while last > line.start, text.isSpace(last) { last = text.before(last) }
+                return (M(target: last, inclusive: line.start < line.end), true)
             default: return (nil, true)
             }
         default:

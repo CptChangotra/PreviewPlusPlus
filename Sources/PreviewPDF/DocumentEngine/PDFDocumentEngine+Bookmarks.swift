@@ -77,4 +77,30 @@ extension PDFDocumentEngine {
         }
         document.outlineRoot.map(visit)
     }
+
+    /// PDFKit writes an entry whose page was deleted as one that leads to the first page. Leaves those out while `write`
+    /// runs, then puts them back, because Undo can bring the page back.
+    public static func withoutLostOutlineEntries<Result>(in document: PDFDocument, _ write: () -> Result) -> Result {
+        var restore: [() -> Void] = []
+        func visit(_ outline: PDFOutline) {
+            for index in (0..<outline.numberOfChildren).reversed() {
+                guard let child = outline.child(at: index) else { continue }
+                let hadChildren = child.numberOfChildren > 0
+                visit(child)
+                let destination = child.destination
+                let isLost = destination?.page.map { $0.document !== document } ?? false
+                guard isLost || (hadChildren && destination == nil) else { continue }
+                if child.numberOfChildren == 0 {
+                    child.removeFromParent()
+                    restore.append { outline.insertChild(child, at: index) }
+                } else if isLost {
+                    child.destination = nil
+                    restore.append { child.destination = destination }
+                }
+            }
+        }
+        document.outlineRoot.map(visit)
+        defer { restore.reversed().forEach { $0() } }
+        return write()
+    }
 }

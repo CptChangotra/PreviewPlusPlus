@@ -19,7 +19,8 @@ private func validateExistingFiles(_ paths: [String]) -> Bool {
             printStderr("Error: File not found: \(path)")
             return false
         }
-        if isDir.boolValue {
+        // An unpacked book is a folder that opens as a file.
+        if isDir.boolValue, DocumentKind.detect(for: url) != .epub {
             printStderr("Error: '\(path)' is a directory. Use -w to open a directory as a workspace.")
             return false
         }
