@@ -2,6 +2,15 @@
 
 All notable changes to **Preview++** are documented in this file.
 
+## [2.3.1] - 01-01-2027 (Build 2)
+
+### New in Build 2
+- **Drop a file anywhere in an open folder** to put it there, not only on the folder's name. The folder's files are tinted while you drag. — by [Vaasu Changotra](https://github.com/CptChangotra)
+- **Mermaid diagrams in Live Preview**: A `mermaid` block draws as you edit, as in the reading view. — by [Vaasu Changotra](https://github.com/CptChangotra)
+- **Clearer state diagrams**: State names are centred and arrows no longer strike through their labels. — by [Vaasu Changotra](https://github.com/CptChangotra)
+- **Dragging from Finder keeps working**: A drag that ended over an open PDF could stop later drops until you restarted. — by [Vaasu Changotra](https://github.com/CptChangotra)
+- **No more grey window** after clicking a glass panel from another app. — by [Vaasu Changotra](https://github.com/CptChangotra)
+
 ## [2.3.1] - 30-12-2026
 
 ### Fixed
