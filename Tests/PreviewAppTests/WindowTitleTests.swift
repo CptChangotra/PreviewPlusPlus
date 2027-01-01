@@ -140,6 +140,42 @@ final class WindowTitleTests: XCTestCase {
     }
 
     @MainActor
+    func testAPlainClickActivatesButTrafficLightsCommandClicksAndSheetsDoNot() throws {
+        let window = WorkspaceWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 600, height: 400),
+            styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
+            backing: .buffered,
+            defer: false
+        )
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        window.layoutIfNeeded()
+        func click(at point: NSPoint, _ type: NSEvent.EventType = .leftMouseDown,
+                   flags: NSEvent.ModifierFlags = []) throws -> NSEvent {
+            try XCTUnwrap(NSEvent.mouseEvent(
+                with: type, location: point, modifierFlags: flags, timestamp: 0,
+                windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1
+            ))
+        }
+        let content = NSPoint(x: 300, y: 200)
+        let close = try XCTUnwrap(window.standardWindowButton(.closeButton))
+        let closeCentre = close.convert(NSPoint(x: close.bounds.midX, y: close.bounds.midY), to: nil)
+
+        XCTAssertTrue(window.activatesOnClick(try click(at: content)))
+        XCTAssertFalse(window.activatesOnClick(try click(at: content, flags: .command)))
+        XCTAssertFalse(window.activatesOnClick(try click(at: content, .rightMouseDown)))
+        XCTAssertFalse(window.activatesOnClick(try click(at: closeCentre)))
+
+        let sheet = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 200, height: 100),
+                             styleMask: [.titled], backing: .buffered, defer: false)
+        sheet.isReleasedWhenClosed = false
+        window.orderFront(nil)
+        window.beginSheet(sheet)
+        defer { window.endSheet(sheet) }
+        XCTAssertFalse(window.activatesOnClick(try click(at: content)))
+    }
+
+    @MainActor
     func testHiddenWindowButtonsStayHiddenAndComeBackWhereTheyWere() async throws {
         let window = WorkspaceWindow(
             contentRect: NSRect(x: 0, y: 0, width: 900, height: 600),

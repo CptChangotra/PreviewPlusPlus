@@ -84,7 +84,25 @@ final class WorkspaceWindow: NSWindow, NSWindowDelegate {
     /// drag of their own for a click near the top that no control takes.
     override func performDrag(with event: NSEvent) {}
 
+    /// A click that leaves this window in the background would leave its glass grey. The traffic lights act
+    /// without activating, Command-click is macOS's click on a background window, and a sheet keeps the keyboard.
+    func activatesOnClick(_ event: NSEvent) -> Bool {
+        event.type == .leftMouseDown && attachedSheet == nil
+            && !event.modifierFlags.contains(.command)
+            && !isPointInTrafficLights(event.locationInWindow)
+    }
+
     override func sendEvent(_ event: NSEvent) {
+        // Runs after the click is dispatched. Becoming key before it would let controls act on the first click.
+        let keyWindowBeforeClick = NSApp.keyWindow
+        let activates = activatesOnClick(event)
+        defer {
+            // Not when the click closed this window, or handed the keyboard to another one.
+            if activates, isVisible, !isMiniaturized, NSApp.keyWindow == nil || NSApp.keyWindow === keyWindowBeforeClick {
+                if !NSApp.isActive { NSApp.activate() }
+                if !isKeyWindow || !isMainWindow { makeKeyAndOrderFront(nil) }
+            }
+        }
         switch event.type {
         case .leftMouseDown:
             consumesTextBoxDismissal = false
