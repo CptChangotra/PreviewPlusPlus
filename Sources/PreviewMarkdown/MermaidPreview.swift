@@ -64,6 +64,12 @@ enum MermaidPreview {
                 figure.className = 'mermaid';
                 figure.append(document.importNode(graph, true));
                 node.replaceWith(figure);
+                // With SVG labels, Mermaid leaves a state's name at the left of its box.
+                for (const label of figure.querySelectorAll('.statediagram-state > g.label')) {
+                    const box = label.querySelector('text')?.getBBox();
+                    const y = label.transform.baseVal.consolidate()?.matrix.f ?? 0;
+                    if (box?.width) label.setAttribute('transform', `translate(${-(box.x + box.width / 2)}, ${y})`);
+                }
             } catch (error) {
                 const status = document.createElement('p');
                 status.className = 'mermaid-error';

@@ -342,6 +342,8 @@ extension MarkdownHTMLRenderer {
         .mermaid { overflow-x: auto; }
         figure.mermaid { margin: 1em 0; padding: 1em; background: white; border-radius: 6px; }
         .mermaid svg { display: block; margin: auto; max-width: 100%; height: auto; }
+        /* Mermaid's half-clear box lets the arrow strike through its own label. */
+        .mermaid .edgeLabel rect { fill: white !important; opacity: 1 !important; }
         \(CodeSyntaxHighlighter.htmlCSS)
         \(context.readsOnlyTheNote ? ".remote-load-button { display: none; }" : "")
         </style>
