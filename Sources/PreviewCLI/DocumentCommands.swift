@@ -54,12 +54,13 @@ enum DocumentCommands {
                 try output(files.map { ListedFile(path: $0.path, kind: DocumentKind.detect(for: $0)) })
                 return 0
             }
-            guard !directory.boolValue else {
+            let kind = DocumentKind.detect(for: url)
+            // An unpacked book is a folder that opens as a file.
+            guard !directory.boolValue || kind == .epub else {
                 stderr("Expected a file: \(url.path)")
                 return 64
             }
 
-            let kind = DocumentKind.detect(for: url)
             switch (command, kind) {
             case ("annotations", .pdf):
                 let engine = PDFDocumentEngine()

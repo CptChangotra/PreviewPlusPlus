@@ -7,8 +7,10 @@ enum MarkdownInlinePattern {
     /// A backslash that keeps the next character literal. `[[:punct:]]` would leave out symbols such as `$` and `<`.
     static let escape = #"\\[!-/:-@\[-`{-~]"#
     /// `$…$` with no space inside either dollar sign. A backslash and the character after it count as one,
-    /// so `\$` never ends a formula. The scan never backtracks, because no shorter run can end at a dollar sign.
-    static let math = #"\$(?!\s)(?:[^\\$\n]++|\\.)++(?<!\s)\$"#
+    /// so `\$` never ends a formula, and `$5-$10` are two prices. The scan never backtracks, because no shorter run can end at a dollar sign.
+    static let math = #"\$(?!\s)(?:[^\\$\n]++|\\.)++(?<!\s)\$(?!\d)"#
+    /// `==…==`. A single `=` may be part of the text, so equations can be highlighted.
+    static let highlight = #"(?<!=)==(?![\s=])((?:[^=\n]|=(?!=))+)(?<!\s)==(?!=)"#
 }
 
 /// cmark columns count UTF-8 bytes. TextKit, search and undo count UTF-16 code units.
@@ -45,13 +47,21 @@ struct MarkdownStructure: Sendable {
         offsets.append(utf16)
 
         var corrections: [Int: Int] = [:]
-        func offset(_ location: SourceLocation) -> Int? {
+        var indents: [Int: Int] = [:]
+        func offset(_ location: SourceLocation, skipping spaces: Int = 0) -> Int? {
             guard starts.indices.contains(location.line - 1) else { return nil }
             let byte = starts[location.line - 1] + location.column - 1 - (corrections[location.line] ?? 0)
+                - min(spaces, indents[location.line] ?? 0)
             return offsets.indices.contains(byte) ? offsets[byte] : nil
         }
 
-        let document = Document(parsing: source, options: [.disableSmartOpts])
+        // cmark knows no footnotes, and takes `[^1]: **Ibid.**` for the address of a link.
+        let parsed = source.contains("[^")
+            ? source.replacingOccurrences(of: #"(?m)^([ \t>]*\[\^[^\]\n]+\]):"#, with: "$1;", options: .regularExpression) : source
+        // After a line that ends in a backslash it loses count of the lines. Any other mark keeps the count.
+        let counted = parsed.contains("\\\n") || parsed.contains("\\\r\n")
+            ? parsed.replacingOccurrences(of: #"(?<!\\)((?:\\\\)*)\\(?=\r?\n)"#, with: "$1;", options: .regularExpression) : parsed
+        let document = Document(parsing: counted, options: [.disableSmartOpts])
         htmlBlocks = document.children.compactMap { node in
             guard node is HTMLBlock, let span = node.range,
                   let start = offset(span.lowerBound), let end = offset(span.upperBound), end > start else { return nil }
@@ -59,38 +69,47 @@ struct MarkdownStructure: Sendable {
         }
         let ns = source as NSString
         var tokens: [MarkdownToken] = []
-        func visit(_ node: any Markup, depth: Int) {
+        func visit(_ node: any Markup, depth: Int, quotes: Int = 0) {
             guard depth < 64 else { return }
-            // cmark repeats the paragraph prefix on lazy quote continuations.
-            if node is Paragraph, let span = node.range, span.lowerBound.line < span.upperBound.line,
-               span.lowerBound.column > 1 {
+            let quotes = node is BlockQuote ? quotes + 1 : quotes
+            // cmark counts every line of a paragraph as if it were indented like the first one.
+            if node is Paragraph || node is Heading, let span = node.range, span.lowerBound.line < span.upperBound.line {
                 for line in (span.lowerBound.line + 1)...span.upperBound.line where starts.indices.contains(line - 1) {
                     let start = offsets[starts[line - 1]]
-                    if start < ns.length, ![9, 32, 62].contains(ns.character(at: start)) {
-                        corrections[line] = span.lowerBound.column - 1
+                    var index = start, marks = 0, indent = 0
+                    while index < ns.length {
+                        let character = ns.character(at: index)
+                        if character == 62, marks < quotes { (marks, indent) = (marks + 1, -1) } else if character != 9, character != 32 { break }
+                        index += 1
+                        indent += 1
                     }
+                    indents[line] = indent
+                    corrections[line] = span.lowerBound.column - 1 - (index - start)
                 }
             }
             if node is Strong || node is Emphasis || node is Strikethrough,
-               let span = node.range, let lo = offset(span.lowerBound), let hi = offset(span.upperBound), hi > lo {
-                let range = NSRange(location: lo, length: hi - lo)
+               let span = node.range {
                 let combined = node.childCount == 1 && node.child(at: 0)?.range == span
                     && (node.child(at: 0) is Strong || node.child(at: 0) is Emphasis)
                 let kind: MarkdownTokenKind = combined ? .boldItalic : node is Strong ? .bold : node is Emphasis ? .italic : .strikethrough
                 let length = kind.delimiterLength
-                if range.length > length * 2 {
+                // It also counts the spaces of a line that is indented less than the list item it continues.
+                for spaces in 0...min(16, max(indents[span.lowerBound.line] ?? 0, indents[span.upperBound.line] ?? 0)) {
+                    guard let lo = offset(span.lowerBound, skipping: spaces), let hi = offset(span.upperBound, skipping: spaces),
+                          hi - lo > length * 2 else { continue }
                     let marker = ns.substring(with: NSRange(location: lo, length: length))
                     if ["***", "___", "**", "__", "*", "_", "~~"].contains(marker),
                        ns.substring(with: NSRange(location: hi - length, length: length)) == marker {
-                        tokens.append(MarkdownToken(kind: kind, range: range))
+                        tokens.append(MarkdownToken(kind: kind, range: NSRange(location: lo, length: hi - lo)))
+                        break
                     }
                 }
                 if combined, let inner = node.child(at: 0) {
-                    for child in inner.children { visit(child, depth: depth + 1) }
+                    for child in inner.children { visit(child, depth: depth + 1, quotes: quotes) }
                     return
                 }
             }
-            for child in node.children { visit(child, depth: depth + 1) }
+            for child in node.children { visit(child, depth: depth + 1, quotes: quotes) }
         }
         visit(document, depth: 0)
         emphasis = tokens

@@ -93,9 +93,15 @@ extension WorkspaceSessionController {
         if let lastIndex = tabs.lastIndex(where: { $0.splitGroupID == groupID }) {
             tabs.insert(tab, at: lastIndex + 1)
         }
-        updateTabOrder()
+        unpinSplit(groupID)
         activateTab(tab.id)
         persistTabsAndUI()
+    }
+
+    /// A split is never pinned. Pinned tabs keep to the front of the strip.
+    private func unpinSplit(_ groupID: UUID) {
+        for index in tabs.indices where tabs[index].splitGroupID == groupID { tabs[index].isPinned = false }
+        movePinnedTabsFirst()
     }
 
     /// Puts a tab in its own pane to the left or right of another one, starting a split if there is none.
@@ -120,14 +126,10 @@ extension WorkspaceSessionController {
             if let formerGroupID { clearSingleMemberSplit(formerGroupID) }
             moved.splitGroupID = groupID
             moved.splitWeight = pane.splitGroupID == nil ? nil : weight
-            // A split is never pinned. Pinned tabs keep to the front of the strip.
-            moved.isPinned = false
             guard let paneIndex = tabs.firstIndex(where: { $0.id == paneID }) else { return false }
             tabs[paneIndex].splitGroupID = groupID
-            tabs[paneIndex].isPinned = false
             tabs.insert(moved, at: after ? paneIndex + 1 : paneIndex)
-            tabs = tabs.filter(\.isPinned) + tabs.filter { !$0.isPinned }
-            updateTabOrder()
+            unpinSplit(groupID)
         }
         activateTab(tabID)
         persistTabsAndUI()
@@ -144,7 +146,7 @@ extension WorkspaceSessionController {
         tabs[newIndex].splitWeight = tabs[oldIndex].splitWeight
         clearSplitMembership(at: oldIndex)
         tabs.swapAt(oldIndex, newIndex)
-        updateTabOrder()
+        unpinSplit(groupID)
         activateTab(newTabID)
         persistTabsAndUI()
     }

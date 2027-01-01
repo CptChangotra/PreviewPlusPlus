@@ -20,11 +20,15 @@ extension MarkdownHTMLRenderer {
     func renderInline(
         _ text: String,
         references: [String: String],
+        lineBreak: String = "\n",
         detailsCounter: MarkdownHTMLSanitizer.DetailsCounter = MarkdownHTMLSanitizer.DetailsCounter()
     ) -> String {
         let source = text.replacingOccurrences(of: "\u{0007}", with: "\u{fffd}")
         guard text.utf8.count <= 100_000,
-              text.utf8.contains(where: Self.inlineMarkers.contains) else { return escapeHTML(source) }
+              text.utf8.contains(where: Self.inlineMarkers.contains) || text.contains("://") else {
+            return (context.renderHTML ? MarkdownHTMLSanitizer.escapeTextPreservingEntities(source) : escapeHTML(source))
+                .replacingOccurrences(of: "\n", with: lineBreak)
+        }
 
         // Protect HTML fragments until all Markdown transformations have finished.
         var protected: [String] = []
@@ -51,7 +55,7 @@ extension MarkdownHTMLRenderer {
             let protectedFirst = replacingRegex(Self.literalPattern, in: withEmbedPlaceholders as String) { groups in
                 if !groups[1].isEmpty { return protect(escapeHTML(String(groups[1].dropFirst()))) }
                 if !groups[4].isEmpty {
-                    return protect(renderMath(String(groups[4].dropFirst().dropLast()), display: false))
+                    return protect(renderInlineMath(groups[4]))
                 }
                 var code = groups[3]
                 if code.hasPrefix(" "), code.hasSuffix(" "), !code.allSatisfy(\.isWhitespace) {
@@ -60,7 +64,8 @@ extension MarkdownHTMLRenderer {
                 return protect("<code>\(escapeHTML(code))</code>")
             }
             result = MarkdownHTMLSanitizer.sanitizeInlineHTML(
-                protectedFirst,
+                // `[Text](<My file.md>)` holds an address, not a tag.
+                replacingRegex(#"\]\(<([^<>\n]+)>"#, in: protectedFirst) { "](&lt;\($0[1])&gt;" },
                 context: context,
                 detailsCounter: detailsCounter,
                 protect: protect,
@@ -71,8 +76,7 @@ extension MarkdownHTMLRenderer {
             result = replacingRegex(Self.literalPattern, in: escaped) { groups in
                 if !groups[1].isEmpty { return protect(String(groups[1].dropFirst())) }
                 if !groups[4].isEmpty {
-                    let tex = unescapeHTML(String(groups[4].dropFirst().dropLast()))
-                    return protect(renderMath(tex, display: false))
+                    return protect(renderInlineMath(unescapeHTML(groups[4])))
                 }
                 var code = groups[3]
                 if code.hasPrefix(" "), code.hasSuffix(" "), !code.allSatisfy(\.isWhitespace) {
@@ -98,7 +102,7 @@ extension MarkdownHTMLRenderer {
                 : URL(fileURLWithPath: target).deletingPathExtension().lastPathComponent
             return protect(renderImageElement(destination: target, alt: alt, widthPt: widthPt, isWikilink: true, rawSyntax: unescapeHTML(groups[0])))
         }
-        result = replacingRegex(#"(!?)\[([^\[\]]*)\]\((&lt;[^<>\n]+?&gt;|[^\s\(\)]*(?:\([^\s\(\)]*\)[^\s\(\)]*)*)\)"#, in: result) { groups in
+        result = replacingRegex(#"(!?)\[([^\[\]]*)\]\((&lt;[^<>\n]+?&gt;|[^\s\(\)]*(?:\([^\s\(\)]*\)[^\s\(\)]*)*)(?:\s+(?:&quot;(?:(?!&quot;).)*&quot;|&#39;(?:(?!&#39;).)*&#39;|["'][^"']*["']))?\)"#, in: result) { groups in
             let isImage = !groups[1].isEmpty
             guard let url = safeDestination(groups[3], image: isImage) else {
                 return isImage ? groups[2] : groups[2]
@@ -133,15 +137,19 @@ extension MarkdownHTMLRenderer {
             guard let target = references[key], let url = safeDestination(escapeHTML(target), image: false) else { return groups[0] }
             return protect("<a href=\"\(url)\">\(MarkdownStructure.renderEmphasis(groups[1]))</a>")
         }
+        result = replacingRegex(#"(?<![!\[\]])\[([^\[\]^][^\[\]]*)\](?![\[(:\]])"#, in: result) { groups in
+            guard let target = references[referenceKey(groups[1])], let url = safeDestination(escapeHTML(target), image: false) else { return groups[0] }
+            return protect("<a href=\"\(url)\">\(MarkdownStructure.renderEmphasis(groups[1]))</a>")
+        }
         result = replacingRegex(#"&lt;((?:https?://|mailto:)[^\s<>]+?)&gt;"#, in: result) { groups in
             guard let url = safeDestination(groups[1], image: false) else { return groups[0] }
             return protect("<a href=\"\(url)\">\(groups[1])</a>")
         }
-        result = replacingRegex(#"\[\^([^\]]+)\]"#, in: result) { groups in
+        result = replacingRegex(#"\[\^([^\]\n]+)\]"#, in: result) { groups in
             let token = escapeHTML(anchorToken(groups[1]))
             return protect("<sup id=\"fnref-\(token)\"><a href=\"#fn-\(token)\">[\(groups[1])]</a></sup>")
         }
-        result = replacingRegex(#"\[\[([^\]]+)\]\]"#, in: result) { groups in
+        result = replacingRegex(#"\[\[([^\]\n]+)\]\]"#, in: result) { groups in
             let parts = groups[1].split(separator: "|", maxSplits: 1, omittingEmptySubsequences: false)
             let target = unescapeHTML(String(parts[0]))
             var label = String(parts.last ?? parts[0])
@@ -158,9 +166,20 @@ extension MarkdownHTMLRenderer {
             }
             return protect("<a class=\"wikilink\" href=\"previewpp-note:\(anchorToken(target))\">\(label)</a>")
         }
-        result = replacingRegex(#"==([^=]+)=="#, in: result) { "<mark>\($0[1])</mark>" }
+        // The text of a link written in HTML is not a link of its own.
+        if result.contains("://"), !protected.contains(where: { $0.hasPrefix("<a ") && !$0.contains("</a>") }) {
+            result = replacingRegex(Self.addressPattern, in: result) { groups in
+                var address = Substring(groups[0])
+                while let last = address.last, ".,:;!?'*_~]|".contains(last) && !address.hasSuffix("&amp;")
+                        || last == ")" && address.filter({ $0 == ")" }).count > address.filter({ $0 == "(" }).count { address.removeLast() }
+                guard !address.hasSuffix("/") || address.count > 8, let url = safeDestination(String(address), image: false) else { return groups[0] }
+                return protect("<a href=\"\(url)\">\(address)</a>") + groups[0].dropFirst(address.count)
+            }
+        }
+        result = replacingRegex(MarkdownInlinePattern.highlight, in: result) { "<mark>\($0[1])</mark>" }
         result = replacingRegex(WorkspaceLinkParser.tagPattern, in: result) { "<span class=\"tag\">#\($0[1])</span>" }
         result = MarkdownStructure.renderEmphasis(result)
+        result = result.replacingOccurrences(of: "\n", with: lineBreak)
         // Fragments may contain earlier tokens, so expand references in reverse insertion order.
         for (index, fragment) in protected.enumerated().reversed() {
             result = result.replacingOccurrences(of: "\u{0007}\(index)\u{0007}", with: fragment)
@@ -254,7 +273,16 @@ extension MarkdownHTMLRenderer {
 
     /// What Markdown must leave alone: an escaped character (1), code (2 and 3) or math (4).
     private static let literalPattern =
-        #"(\#(MarkdownInlinePattern.escape))|(?<!`)(`+)(?!`)(.+?)(?<!`)\2(?!`)|(\#(MarkdownInlinePattern.math))"#
+        #"(\#(MarkdownInlinePattern.escape))|(?<!`)(`+)(?!`)((?s:.)+?)(?<!`)\2(?!`)|(\$\$[^$\n]+\$\$|\#(MarkdownInlinePattern.math))"#
+
+    /// An address written without brackets, up to a space, a mark of HTML or an earlier token.
+    private static let addressPattern = #"(?<![\p{L}\p{N}])https?://(?:(?!&(?:lt|gt|quot|#39);)[^\s<>\u0007])+"#
+
+    /// `$…$`, or `$$…$$` among other text, which is as large as on a line of its own.
+    private func renderInlineMath(_ source: String) -> String {
+        guard source.hasPrefix("$$") else { return renderMath(String(source.dropFirst().dropLast()), display: false) }
+        return renderMath("\\displaystyle " + source.dropFirst(2).dropLast(2).trimmingCharacters(in: .whitespaces), display: false)
+    }
 
     private static let inlineMarkers: Set<UInt8> = [33, 35, 36, 42, 60, 61, 91, 92, 95, 96, 126]
 

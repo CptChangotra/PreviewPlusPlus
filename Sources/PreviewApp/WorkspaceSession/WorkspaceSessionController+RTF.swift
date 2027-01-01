@@ -48,6 +48,7 @@ extension WorkspaceSessionController {
         // An edit during an external reload must keep the live document and its original disk version.
         rtfLoadTasks.removeValue(forKey: id)?.cancel()
         document.didEdit()
+        documentEditCount += 1
         markdownDirtyTabs.insert(id)
         scheduleAutosave(id)
     }

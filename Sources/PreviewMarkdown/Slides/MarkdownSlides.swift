@@ -15,16 +15,32 @@ public enum MarkdownSlides {
 
         var rules: [[String]] = [[]], headings: [[String]] = [[]]
         var definitions: [(key: String, line: String)] = []
+        // The footnote whose indented lines may still follow, and the blank lines since.
+        var openFootnote: Int?, blanks = 0
+        let titles = Set(WorkspaceLinkParser.parse(markdown: lines.joined(separator: "\n"), outlineOnly: true).headings
+            .filter { $0.level <= 2 }.map { $0.lineNumber - 1 })
         var fence: (mark: Character, length: Int)?, isMath = false
-        for line in lines {
+        for (number, line) in lines.enumerated() {
             let text = line.trimmingCharacters(in: .whitespaces)
             let isIndented = line.hasPrefix("    ") || line.hasPrefix("\t")
+            if let footnote = openFootnote, fence == nil, !isMath {
+                if text.isEmpty {
+                    blanks += 1
+                } else if isIndented {
+                    definitions[footnote].line += String(repeating: "\n", count: blanks + 1) + line
+                    blanks = 0
+                    continue
+                } else {
+                    openFootnote = nil
+                }
+            }
             let mark = text.first
             let length = mark == "`" || mark == "~" ? text.prefix { $0 == mark }.count : 0
             var isText = false
             if let open = fence {
                 if mark == open.mark, length >= open.length, text.allSatisfy({ $0 == mark }) { fence = nil }
-            } else if let mark, length >= 3 {
+            } else if let mark, length >= 3, mark == "~" || !text.dropFirst(length).contains("`") {
+                // A line such as ```` ```x``` ```` is code within the text, not the start of a block.
                 fence = (mark, length)
             } else if text.hasPrefix("$$") {
                 if text.count == 2 || !text.dropFirst(2).contains("$$") { isMath.toggle() }
@@ -44,9 +60,10 @@ public enum MarkdownSlides {
                 // Footnotes and link addresses are often at the end of the note, away from the slide that uses them.
                 if text.hasPrefix("["), let end = text.range(of: "]:"), text.distance(from: text.startIndex, to: end.lowerBound) > 1 {
                     definitions.append((String(text[..<end.lowerBound]) + "]", line))
+                    (openFootnote, blanks) = (text.hasPrefix("[^") ? definitions.count - 1 : nil, 0)
                     continue
                 }
-                if text.hasPrefix("# ") || text.hasPrefix("## ") { headings.append([]) }
+                if titles.contains(number) { headings.append([]) }
             }
             rules[rules.count - 1].append(line)
             headings[headings.count - 1].append(line)

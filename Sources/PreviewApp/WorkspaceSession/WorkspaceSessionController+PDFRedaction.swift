@@ -34,7 +34,7 @@ extension WorkspaceSessionController {
         }
         let regions = marks.map { (index: document.index(for: $0.page), bounds: $0.bounds) }
         guard regions.allSatisfy({ $0.index >= 0 && $0.index < document.pageCount }),
-              let snapshot = document.dataRepresentation() else {
+              let snapshot = PDFDocumentEngine.withoutLostOutlineEntries(in: document, { document.dataRepresentation() }) else {
             showStatus("Could not export. A marked page may have been removed.", duration: 6)
             return
         }

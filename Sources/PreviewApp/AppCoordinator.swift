@@ -67,8 +67,8 @@ public final class AppCoordinator {
     }
 
     func confirmQuit() -> Bool {
-        for session in Array(sessions.values) where session.hasDirtyDocuments {
-            guard session.flushAutosaves() else { return false }
+        for session in Array(sessions.values) {
+            guard session.finishEditingAndSave() else { return false }
         }
         prepareForTermination()
         return true

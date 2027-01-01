@@ -72,7 +72,7 @@ extension WorkspaceLinkIndex {
         let title = (DocumentTag.removingSuffix(fromFileName: note.fileName) as NSString).deletingPathExtension
         let names = ([title] + note.aliases).filter { $0.count > 1 }.sorted { $0.count > $1.count }
         guard !names.isEmpty, let pattern = try? NSRegularExpression(
-            pattern: #"(?<![\p{L}\p{N}_])(?:"# + names.map(NSRegularExpression.escapedPattern).joined(separator: "|") + #")(?![\p{L}\p{N}_])"#,
+            pattern: #"(?<![\p{L}\p{N}_])(?:"# + names.map(DocumentSearchPattern.literal).joined(separator: "|") + #")(?![\p{L}\p{N}_])"#,
             options: .caseInsensitive
         ) else { return [] }
         var found: [UnlinkedMention] = []

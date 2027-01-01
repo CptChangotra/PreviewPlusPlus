@@ -37,10 +37,14 @@ enum EPUBExtractionCache {
         let staging = cacheRoot.appendingPathComponent(UUID().uuidString, isDirectory: true)
         try fileManager.createDirectory(at: staging, withIntermediateDirectories: true)
         defer { try? fileManager.removeItem(at: staging) }
+        // unzip reads `[1]`, `*` and `?` in a name as a pattern, and then unpacks another book that fits it.
+        let archive = staging.appendingPathExtension("epub")
+        try fileManager.createSymbolicLink(at: archive, withDestinationURL: epubURL)
+        defer { try? fileManager.removeItem(at: archive) }
 
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/unzip")
-        process.arguments = ["-qq", "-o", epubURL.path, "-d", staging.path]
+        process.arguments = ["-qq", "-o", archive.path, "-d", staging.path]
         process.standardError = FileHandle.nullDevice
         let finished = DispatchSemaphore(value: 0)
         process.terminationHandler = { _ in finished.signal() }

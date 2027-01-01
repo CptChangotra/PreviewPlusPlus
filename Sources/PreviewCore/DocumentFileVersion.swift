@@ -138,6 +138,24 @@ public struct DocumentFileVersion: Equatable, Sendable {
     }
 }
 
+extension FileManager {
+    /// Changes what is in a file and keeps what belongs to it, such as Finder tags and its creation date.
+    /// An atomic write puts a new file in its place, without them.
+    public func replaceContents(of url: URL, with data: Data) throws {
+        guard fileExists(atPath: url.path) else { return try data.write(to: url, options: .atomic) }
+        do {
+            let folder = try self.url(for: .itemReplacementDirectory, in: .userDomainMask, appropriateFor: url, create: true)
+            defer { try? removeItem(at: folder) }
+            let replacement = folder.appendingPathComponent(url.lastPathComponent)
+            try data.write(to: replacement)
+            _ = try replaceItemAt(url, withItemAt: replacement)
+        } catch {
+            // Not every disk can do this. Saving the text matters more than the tags.
+            try data.write(to: url, options: .atomic)
+        }
+    }
+}
+
 public enum DocumentFileError: LocalizedError {
     case missing
     case changed

@@ -205,8 +205,7 @@ final class WorkspaceWindow: NSWindow, NSWindowDelegate {
     }
 
     func windowShouldClose(_ sender: NSWindow) -> Bool {
-        session?.textBoxController.cancelEditing()
-        return session?.flushAutosaves() ?? true
+        session?.finishEditingAndSave() ?? true
     }
 
     func windowDidResignKey(_ notification: Notification) {

@@ -175,9 +175,7 @@ extension WorkspaceSessionController {
 
     public func closeTab(_ tabID: UUID) {
         guard let index = tabs.firstIndex(where: { $0.id == tabID }) else { return }
-        flushPendingEPUBStateSaves(for: tabID)
-        cancelFreeTextEditing(for: tabID)
-        cancelImageObjectEditing(for: tabID)
+        commitPendingEdits(for: tabID)
         if isDocumentDirty(tabID), !saveDocument(tabID) { return }
         let closingTab = tabs[index]
         coordinator.recordClosedTab(
@@ -284,6 +282,8 @@ extension WorkspaceSessionController {
            let lastIndex = tabs.lastIndex(where: { $0.splitGroupID == groupID }) {
             insertAt = lastIndex + 1
         }
+        let pinnedCount = tabs.prefix(while: \.isPinned).count
+        insertAt = snapshot.isPinned ? min(insertAt, pinnedCount) : max(insertAt, pinnedCount)
         let restored = TabState(
             workspaceID: workspace.id,
             filePath: tabPath,
@@ -296,6 +296,7 @@ extension WorkspaceSessionController {
             pdfLayout: snapshot.pdfLayout,
             markdownLayout: snapshot.markdownLayout,
             pdfDarkPages: snapshot.pdfDarkPages,
+            isPinned: snapshot.isPinned,
             orderIndex: insertAt,
             isForeignFile: snapshot.isForeignFile,
             isOpenedFromMissingOriginalCache: fromCache,
@@ -338,6 +339,7 @@ extension WorkspaceSessionController {
                 pdfLayout: snapshot.pdfLayout,
                 markdownLayout: snapshot.markdownLayout,
                 pdfDarkPages: snapshot.pdfDarkPages,
+                isPinned: snapshot.isPinned,
                 orderIndex: tabs.count
             )
             tabs.append(tab)
@@ -346,6 +348,7 @@ extension WorkspaceSessionController {
             }
             restoredTabsBySnapshotIndex[idx] = tab.id
         }
+        movePinnedTabsFirst()
         if let activeIndex, let targetID = restoredTabsBySnapshotIndex[activeIndex] {
             activateTab(targetID)
         } else if uiState.activeTabID == nil, let first = tabs.first {
@@ -375,6 +378,7 @@ extension WorkspaceSessionController {
                 pdfLayout: snapshot.pdfLayout,
                 markdownLayout: snapshot.markdownLayout,
                 pdfDarkPages: snapshot.pdfDarkPages,
+                isPinned: snapshot.isPinned,
                 orderIndex: tabs.count,
                 splitGroupID: snapshot.splitGroupID,
                 splitWeight: snapshot.splitWeight
@@ -537,12 +541,14 @@ extension WorkspaceSessionController {
         }
         tabs[idx].isPinned = nextPinned
 
-        // Partition pinned tabs first, unpinned tabs second, preserving relative order within each group.
-        let pinned = tabs.filter(\.isPinned)
-        let unpinned = tabs.filter { !$0.isPinned }
-        tabs = pinned + unpinned
-        updateTabOrder()
+        movePinnedTabsFirst()
         persistTabsAndUI()
+    }
+
+    /// Keeps the order within the pinned tabs and within the others.
+    func movePinnedTabsFirst() {
+        tabs = tabs.filter(\.isPinned) + tabs.filter { !$0.isPinned }
+        updateTabOrder()
     }
 
     func canCloseOtherTabs(keeping tabID: UUID) -> Bool {
@@ -587,7 +593,9 @@ extension WorkspaceSessionController {
         if !dirty.isEmpty && !dirty.allSatisfy({ saveDocument($0.id) }) {
             return
         }
-        for id in targetIDs {
+        // The tab on screen goes last. Closed earlier, it would open its neighbor only for that to close too.
+        let activeID = uiState.activeTabID
+        for id in targetIDs.filter({ $0 != activeID }) + targetIDs.filter({ $0 == activeID }) {
             pdfDirtyTabs.remove(id)
             markdownDirtyTabs.remove(id)
             closeTab(id)

@@ -7,7 +7,7 @@ final class ContainerXMLParser: NSObject, XMLParserDelegate {
 
     static func parseRootfilePath(data: Data) -> String? {
         let delegate = ContainerXMLParser()
-        let parser = XMLParser(data: data)
+        let parser = EPUBEntities.parser(for: data)
         parser.delegate = delegate
         parser.parse()
         return delegate.rootfilePath
@@ -70,37 +70,35 @@ final class OPFPackageParser: NSObject, XMLParserDelegate {
             WorkspaceScopeGate.isInsideWorkspace(fileURL: url, workspaceRootURL: bookRoot)
         }
         let delegate = OPFPackageParser(opfDirectory: opfDirectory)
-        let parser = XMLParser(data: data)
+        let parser = EPUBEntities.parser(for: data)
         parser.delegate = delegate
         parser.parse()
 
         var contents = EPUBContentsTitles()
         if let navHref = delegate.navHref {
-            let navURL = opfDirectory.appendingPathComponent(navHref.removingPercentEncoding ?? navHref)
+            let navURL = opfDirectory.appendingPathComponent(epubFilePath(navHref))
             if isInBook(navURL), let navData = try? Data(contentsOf: navURL) {
                 contents = NavHTMLTOCParser.parse(data: navData, baseDirectory: navURL.deletingLastPathComponent())
             }
         }
         let resolvedNcxHref = delegate.ncxHref ?? delegate.spineTocID.flatMap { delegate.manifest[$0] }
         if contents.titles.isEmpty, let ncxHref = resolvedNcxHref {
-            let ncxURL = opfDirectory.appendingPathComponent(ncxHref.removingPercentEncoding ?? ncxHref)
+            let ncxURL = opfDirectory.appendingPathComponent(epubFilePath(ncxHref))
             if isInBook(ncxURL), let ncxData = try? Data(contentsOf: ncxURL) {
                 contents = NCXTOCParser.parse(data: ncxData, baseDirectory: ncxURL.deletingLastPathComponent())
             }
         }
 
         func bookFile(_ href: String?) -> URL? {
-            guard let href, let path = (href.removingPercentEncoding ?? href).components(separatedBy: "#").first else { return nil }
-            let url = opfDirectory.appendingPathComponent(path).standardizedFileURL
+            guard let href else { return nil }
+            let url = opfDirectory.appendingPathComponent(epubFilePath(href)).standardizedFileURL
             return isInBook(url) ? url : nil
         }
 
         var chapters: [EPUBChapter] = []
         for (idx, item) in delegate.spineItems.enumerated() {
             guard let href = delegate.manifest[item.idref] else { continue }
-            let decodedHref = href.removingPercentEncoding ?? href
-            let cleanHref = decodedHref.components(separatedBy: "#").first ?? decodedHref
-            let fileURL = opfDirectory.appendingPathComponent(cleanHref).standardizedFileURL
+            let fileURL = opfDirectory.appendingPathComponent(epubFilePath(href)).standardizedFileURL
             guard isInBook(fileURL) else { continue }
             let stem = fileURL.deletingPathExtension().lastPathComponent
                 .replacingOccurrences(of: "_", with: " ")
@@ -189,7 +187,7 @@ final class OPFPackageParser: NSObject, XMLParserDelegate {
         namespaceURI: String?,
         qualifiedName qName: String?
     ) {
-        let trimmed = currentText.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmed = currentText.split(whereSeparator: \.isWhitespace).joined(separator: " ")
         let lower = elementName.lowercased()
         if !trimmed.isEmpty {
             if lower == "dc:title" || lower == "title", title == nil {

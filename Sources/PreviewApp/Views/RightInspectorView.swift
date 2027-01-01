@@ -447,7 +447,7 @@ struct RightInspectorView: View {
                     session.markdownController(for: tab.id).insertCodeBlock()
                 }
                 compactActionRow(icon: "checklist", title: "Checklist (- [ ] )", shortcut: "⌘⇧L") {
-                    session.markdownController(for: tab.id).insertPrefixAtCurrentLine("- [ ] ")
+                    session.markdownController(for: tab.id).makeCurrentLineTask()
                 }
                 compactActionRow(icon: "tablecells", title: "Insert Table", shortcut: "⌘⇧K") {
                     session.markdownController(for: tab.id).insertSnippet("\n| Column 1 | Column 2 |\n| --- | --- |\n|  |  |\n")

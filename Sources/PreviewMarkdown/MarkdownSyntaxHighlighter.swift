@@ -124,7 +124,7 @@ public final class MarkdownSyntaxHighlighter: @unchecked Sendable {
             (.callout, #"^>\s?\[![A-Za-z]+\].*$"#, [.anchorsMatchLines], true),
             (.checkbox, #"^[ \t]*[-*+][ \t]+(\[[ xX]\]|\[\](?=[ \t]))"#, [.anchorsMatchLines], true),
             (.listMarker, #"^[ \t]*(?:[-*+]|\d+\.)[ \t]+"#, [.anchorsMatchLines], true),
-            (.highlight, "==[^=\\n]+==", [], false),
+            (.highlight, MarkdownInlinePattern.highlight, [], false),
             (.image, #"!\[[^\]\n]*\]\([^\)\n]+\)|!\[\[[^\]\n]+\]\]"#, [], false),
             (.wikilink, #"(?<!\!)\[\[[^\]\n]+\]\]"#, [], false),
             (.tag, WorkspaceLinkParser.tagPattern, [], false),

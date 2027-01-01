@@ -40,6 +40,7 @@ extension AppCoordinator {
             pdfDarkPages: tab.pdfDarkPages,
             epubChapterIndex: epubChapterIndex,
             orderIndex: index,
+            isPinned: tab.isPinned,
             isForeignFile: tab.isForeignFile,
             foreignCacheEntry: tab.foreignCacheEntry
         )
@@ -229,6 +230,7 @@ extension AppCoordinator {
                 pdfDarkPages: tab.pdfDarkPages,
                 epubChapterIndex: session.epubChapterIndices[tab.id],
                 orderIndex: idx,
+                isPinned: tab.isPinned,
                 splitGroupID: tab.splitGroupID,
                 splitWeight: tab.splitWeight
             )

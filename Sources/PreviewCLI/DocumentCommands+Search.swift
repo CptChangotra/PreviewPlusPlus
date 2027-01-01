@@ -74,7 +74,7 @@ extension DocumentCommands {
         // A PDF or book breaks lines anywhere, so any whitespace may stand between two words.
         var options = DocumentFindOptions()
         options.regularExpression = true
-        let words = query.split(whereSeparator: \.isWhitespace).map { NSRegularExpression.escapedPattern(for: String($0)) }
+        let words = query.split(whereSeparator: \.isWhitespace).map { DocumentSearchPattern.literal(String($0)) }
         guard let pattern = try DocumentSearchPattern(words.joined(separator: #"\s+"#), options: options) else { return report }
 
         for file in filesToSearch(at: url, report: &report) {

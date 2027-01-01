@@ -152,12 +152,7 @@ public enum MarkdownExcerpt {
             return blocks(in: markdown).first { $0.id.lowercased() == id }?.range
         }
         let headings = WorkspaceLinkParser.parse(markdown: markdown, outlineOnly: true).headings
-        // `Note#Chapter#Section` names the way to the last heading.
-        let wanted = anchor.split(separator: "#").last.map(String.init) ?? anchor
-        let slug = WorkspaceLinkParser.headingSlug(wanted)
-        guard let index = headings.firstIndex(where: {
-            $0.slug == slug || $0.title.localizedCaseInsensitiveCompare(wanted) == .orderedSame
-        }) else { return nil }
+        guard let index = headings.index(ofAnchor: anchor) else { return nil }
         let start = headings[index].characterLocation
         let end = headings[(index + 1)...].first { $0.level <= headings[index].level }?.characterLocation ?? ns.length
         return NSRange(location: start, length: end - start)

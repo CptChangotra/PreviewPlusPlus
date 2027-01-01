@@ -43,14 +43,15 @@ public enum EPUBChapterText {
 
     static func read(from data: Data) throws -> String {
         let delegate = Reader()
-        let parser = XMLParser(data: data)
+        let parser = EPUBEntities.parser(for: data)
         parser.shouldResolveExternalEntities = false
         parser.delegate = delegate
         if parser.parse(), !delegate.text.isEmpty { return delegate.text }
-        guard let source = String(data: data, encoding: .utf8) else { throw CocoaError(.fileReadInapplicableStringEncoding) }
-        return source
+        guard let source = String(data: EPUBEntities.numbered(data), encoding: .utf8) else { throw CocoaError(.fileReadInapplicableStringEncoding) }
+        let text = source
             .replacingOccurrences(of: #"(?is)<(script|style|head)\b[^>]*>.*?</\1>"#, with: "", options: .regularExpression)
             .replacingOccurrences(of: #"<[^>]*>"#, with: " ", options: .regularExpression)
+        return EPUBEntities.decoded(text)
     }
 
     public static func revealRequest(for range: NSRange, in text: String) -> EPUBTextRevealRequest {
@@ -79,7 +80,8 @@ public enum EPUBChapterText {
         private var hasBody = false
         var text = ""
 
-        private let blocks: Set<String> = ["p", "div", "li", "tr", "h1", "h2", "h3", "h4", "h5", "h6", "blockquote", "pre", "br", "section"]
+        private let blocks: Set<String> = ["p", "div", "li", "tr", "h1", "h2", "h3", "h4", "h5", "h6", "blockquote", "pre", "br", "section",
+                                           "td", "th", "caption", "dt", "dd", "figure", "figcaption", "article", "aside", "header", "footer", "nav", "main", "address"]
         private let ignored: Set<String> = ["head", "script", "style"]
 
         func parser(_ parser: XMLParser, didStartElement elementName: String, namespaceURI: String?, qualifiedName: String?, attributes: [String: String]) {

@@ -164,8 +164,9 @@ public struct WorkspaceLinkResolverSnapshot: Sendable {
     /// An exact name wins. Otherwise `[[Note]]` also finds `Note #todo.md`, because tagging renames the file.
     private func matches(_ name: String, hasExtension: Bool) -> [IndexedFileEntry] {
         let key = Self.lookupKey(name)
-        if let exact = hasExtension ? entriesByFilename[key] : entriesByExtensionlessTarget[key] { return exact }
-        return (hasExtension ? entriesByUntaggedFilename[key] : entriesByUntaggedStem[key]) ?? []
+        // `[[Node.js]]` and `[[Release 1.2]]` can be notes with a dot in their name.
+        return (hasExtension ? entriesByFilename[key] : nil) ?? entriesByExtensionlessTarget[key]
+            ?? (hasExtension ? entriesByUntaggedFilename[key] : nil) ?? entriesByUntaggedStem[key] ?? []
     }
 
     private func fileExists(_ path: String, allowsFolder: Bool = true) -> Bool {
@@ -286,8 +287,7 @@ public struct WorkspaceLinkResolverSnapshot: Sendable {
 
     private func resolveExactRelative(_ query: String, sourceDir: URL, allowWorkspaceRoot: Bool) -> URL? {
         let candidatesBase: [URL] = allowWorkspaceRoot ? [sourceDir, rootURL] : [sourceDir]
-        let ext = (query as NSString).pathExtension
-        let queries = ext.isEmpty ? [query, "\(query).md"] : [query]
+        let queries = query.lowercased().hasSuffix(".md") ? [query] : [query, "\(query).md"]
 
         for base in candidatesBase {
             for candidateQuery in queries {

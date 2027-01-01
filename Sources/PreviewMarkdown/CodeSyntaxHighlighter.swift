@@ -137,8 +137,19 @@ public enum CodeSyntaxHighlighter {
 
     // MARK: - Tokenization
 
-    private static let blockCommentAndTripleStringPattern =
-        #"\/\*[\s\S]*?\*\/|"""[\s\S]*?"""|'''[\s\S]*?'''|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`"#
+    private static let strings = #""""[\s\S]*?"""|'''[\s\S]*?'''|"(?:\\.|[^"\\])*"|`(?:\\.|[^`\\])*`"#
+
+    /// An apostrophe often isn't a quotation mark: `don't`, `1'000`, and `&'a str` in Rust.
+    private static func quotePattern(for language: String, isMarkup: Bool) -> String {
+        // In markup only the value of an attribute is quoted.
+        if isMarkup { return #"(?<==\s{0,3})(?:"[^"]*"|'[^']*')"# }
+        switch language {
+        case "rust": return strings + #"|'(?:\\[^'\n]+|[^'\\\n])'"#
+        case "shell", "sql": return strings + #"|(?<![A-Za-z0-9_])'[^']*'"#
+        case "python": return strings + #"|(?<![0-9])'(?:\\.|[^'\\\n])*'"#
+        default: return strings + #"|(?<![A-Za-z0-9_])'(?:\\.|[^'\\\n])*'"#
+        }
+    }
 
     public static func tokenize(_ code: String, language: String) -> [CodeToken] {
         let ns = code as NSString
@@ -149,36 +160,40 @@ public enum CodeSyntaxHighlighter {
         let profile = LanguageProfile.profile(for: normalizedLang)
 
         let lineCommentPart: String = switch profile.commentStyle {
+        case .hashOnly where normalizedLang == "shell" || normalizedLang == "yaml":
+            #"(?<![^\s;&|()])#[^\n]*"# // Not in `${#list}` or `page#top`.
         case .hashOnly:
             #"#[^\n]*"#
         case .slashAndHash:
-            #"(?://|#)[^\n]*"#
+            #"(?:(?<!:)//|#)[^\n]*"#
         case .doubleDash:
             #"(?:--|//)[^\n]*"#
         case .slashOnly:
-            #"//[^\n]*"#
+            #"(?<!:)//[^\n]*"# // Not in `url(http://…)`.
         case .htmlTag:
             #"<!--[\s\S]*?-->"#
         }
 
         let tagPart = profile.isMarkup
             ? #"</?[A-Za-z][A-Za-z0-9:-]*|\s[A-Za-z_:][A-Za-z0-9_.:-]*(?=\s*=)"#
-            : #"(?:@[A-Za-z_][A-Za-z0-9_]*|#[A-Za-z_][A-Za-z0-9_]*)"#
+            : profile.commentStyle == .hashOnly ? "@[A-Za-z_][A-Za-z0-9_]*" : #"(?:@[A-Za-z_][A-Za-z0-9_]*|#[A-Za-z_][A-Za-z0-9_]*)"#
 
         let numberPart = #"\b(?:0[xXbBoO][0-9A-Fa-f_]+|\d[\d_]*(?:\.\d[\d_]*)?(?:[eE][+-]?\d+)?)\b"#
         let identPart = #"\b[A-Za-z_][A-Za-z0-9_]*\b"#
-        let operatorPart = #"->|=>|===|!==|==|!=|<=|>=|&&|\|\||\.\.\.|\.\.<|[=+\-*/<>!&|^~%?:]+"#
+        // One at a time in markup, so that `><!--` still starts a comment.
+        let operatorPart = profile.isMarkup ? "/?>|[=<!?]" : #"->|=>|===|!==|==|!=|<=|>=|&&|\|\||\.\.\.|\.\.<|[=+\-*/<>!&|^~%?:]+"#
         let punctPart = #"[\{\}\[\]\(\),;.]"#
 
         let fullPattern = [
             lineCommentPart,
-            blockCommentAndTripleStringPattern,
+            profile.commentStyle == .hashOnly || profile.isMarkup ? nil : #"\/\*[\s\S]*?\*\/"#,
+            quotePattern(for: normalizedLang, isMarkup: profile.isMarkup),
             tagPart,
             numberPart,
             identPart,
             operatorPart,
             punctPart
-        ].joined(separator: "|")
+        ].compactMap { $0 }.joined(separator: "|")
 
         guard let regex = try? NSRegularExpression(pattern: fullPattern, options: []) else {
             return []
@@ -193,7 +208,13 @@ public enum CodeSyntaxHighlighter {
             if token.isEmpty { continue }
 
             // 1. Comments
-            if token.hasPrefix("//") || token.hasPrefix("/*") || token.hasPrefix("<!--") || token.hasPrefix("--") {
+            let isComment = switch profile.commentStyle {
+            case .htmlTag: token.hasPrefix("<!--")
+            case .hashOnly: false
+            case .doubleDash: token.hasPrefix("--") || token.hasPrefix("//") || token.hasPrefix("/*")
+            case .slashOnly, .slashAndHash: token.hasPrefix("//") || token.hasPrefix("/*")
+            }
+            if isComment {
                 tokens.append(CodeToken(kind: .comment, range: range))
                 continue
             }
@@ -522,9 +543,11 @@ public enum CodeSyntaxHighlighter {
                     builtinTypes: [],
                     booleanOrNullLiterals: []
                 )
+            case "css":
+                return LanguageProfile(commentStyle: .slashOnly, isMarkup: false, keywords: [], builtinTypes: [], booleanOrNullLiterals: [])
             default:
                 return LanguageProfile(
-                    commentStyle: .slashAndHash,
+                    commentStyle: ["lua", "haskell", "hs"].contains(lang) ? .doubleDash : .slashAndHash,
                     isMarkup: false,
                     keywords: [
                         "as", "async", "await", "break", "case", "catch", "class", "const", "continue",
@@ -557,6 +580,7 @@ public enum CodeSyntaxHighlighter {
         case "json", "jsonc": "json"
         case "html", "htm": "html"
         case "xml", "svg": "xml"
+        case "css", "scss", "less": "css"
         case "sql", "sqlite", "postgres", "postgresql": "sql"
         case "swift": "swift"
         default: raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()

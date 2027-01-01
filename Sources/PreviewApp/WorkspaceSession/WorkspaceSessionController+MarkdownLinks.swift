@@ -238,7 +238,7 @@ extension WorkspaceSessionController {
             let pathPart = cleanTarget.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !pathPart.isEmpty else { return }
             let ext = URL(fileURLWithPath: pathPart).pathExtension.lowercased()
-            if !ext.isEmpty && ext != "md" && ext != "markdown" {
+            if DocumentKind.hasFileExtension(pathPart), ext != "md", ext != "markdown" {
                 showStatus("File “\(pathPart)” was not found.")
                 return
             }
@@ -417,10 +417,7 @@ extension WorkspaceSessionController {
         guard let anchor, !anchor.isEmpty else { return nil }
         if let text = markdownTexts[tabID] {
             let headings = WorkspaceLinkParser.parse(markdown: text, outlineOnly: true).headings
-            let normalized = WorkspaceLinkParser.headingSlug(anchor)
-            if let hit = headings.first(where: { $0.slug == normalized || $0.title.localizedCaseInsensitiveCompare(anchor) == .orderedSame }) {
-                return hit
-            }
+            if let index = headings.index(ofAnchor: anchor) { return headings[index] }
         }
         return activeLinkIndex?.headingMatch(anchor: anchor, in: noteURL)
     }
@@ -472,9 +469,7 @@ extension WorkspaceSessionController {
             markdownController(for: tabID).revealTextMatch(block)
             return
         }
-        // `Note#Chapter#Section` names the way to the last heading.
-        let anchor = anchor.split(separator: "#").last.map(String.init) ?? anchor
-        let slug = WorkspaceLinkParser.headingSlug(anchor)
+        let slug = WorkspaceLinkParser.headingSlug(anchor.split(separator: "#").last.map(String.init) ?? anchor)
         let heading = resolvedHeadingLocation(anchor: anchor, in: tab.fileURL, tabID: tabID)
         revealMarkdownHeading(heading, in: tabID, fallbackSlug: slug)
     }

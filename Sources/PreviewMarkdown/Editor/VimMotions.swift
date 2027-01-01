@@ -196,7 +196,7 @@ struct VimText {
         switch key {
         case "w", "W":
             let line = line(at: location)
-            guard location < line.end else { return nil }
+            guard location < line.end else { return line.start == line.end ? range(location, location) : nil }
             let big = key == "W", group = kind(location, big: big)
             var from = location, to = location
             while from > line.start, kind(from - 1, big: big) == group { from -= 1 }
@@ -212,7 +212,7 @@ struct VimText {
             return range(from, to)
         case "p":
             guard length > 0 else { return nil }
-            func blank(_ start: Int) -> Bool { let line = line(at: start); return line.start == line.end }
+            func blank(_ start: Int) -> Bool { let line = line(at: start); return (line.start..<line.end).allSatisfy(isSpace) }
             var from = line(at: location).start, to = line(at: location).next
             let kind = blank(from)
             while from > 0 { let previous = line(at: from - 1).start; guard blank(previous) == kind else { break }; from = previous }
@@ -220,7 +220,12 @@ struct VimText {
                 while to < length, blank(to) == wanted { let next = line(at: to).next; guard next > to else { break }; to = next }
             }
             extend(kind)
-            if around { extend(!kind) }
+            if around {
+                let end = to
+                extend(!kind)
+                // The last paragraph has no empty lines after it, so those before it go.
+                while to == end, !kind, from > 0, blank(line(at: from - 1).start) { from = line(at: from - 1).start }
+            }
             return (NSRange(location: from, length: to - from), true)
         case "\"", "'", "`", "*", "_", "$":
             // Quotes, and the marks that wrap text in Markdown.
@@ -236,7 +241,13 @@ struct VimText {
             while index + 1 < marks.count {
                 let (open, close) = (marks[index], marks[index + 1])
                 if location < close.upperBound {
-                    return around ? range(open.lowerBound, close.upperBound) : range(open.upperBound, close.lowerBound)
+                    guard around else { return range(open.upperBound, close.lowerBound) }
+                    var from = open.lowerBound, to = close.upperBound
+                    if !joins {
+                        while to < line.end, isSpace(to) { to += 1 }
+                        if to == close.upperBound { while from > line.start, isSpace(from - 1) { from -= 1 } }
+                    }
+                    return range(from, to)
                 }
                 index += 2
             }
@@ -254,7 +265,13 @@ struct VimText {
                 index -= 1
             }
             guard index >= 0, let end = partner(of: index, open: open, close: close, forward: true) else { return nil }
-            return around ? range(index, end + 1) : range(index + 1, end)
+            if around { return range(index, end + 1) }
+            // Brackets on lines of their own keep them.
+            let first = line(at: index).next, last = line(at: end).start
+            if line(at: index).end == index + 1, first < last, (last..<end).allSatisfy(isSpace) {
+                return (NSRange(location: first, length: last - first), true)
+            }
+            return range(index + 1, end)
         default:
             return nil
         }

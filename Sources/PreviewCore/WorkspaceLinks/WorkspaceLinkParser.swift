@@ -96,6 +96,29 @@ public struct MarkdownHeadingInfo: Codable, Equatable, Sendable {
     }
 }
 
+extension Array where Element == MarkdownHeadingInfo {
+    /// The heading a link's anchor leads to. `Chapter#Section` is the Section inside that Chapter.
+    public func index(ofAnchor anchor: String) -> Int? {
+        func isNamed(_ index: Int, _ name: String) -> Bool {
+            self[index].slug == WorkspaceLinkParser.headingSlug(name)
+                || self[index].title.localizedCaseInsensitiveCompare(name) == .orderedSame
+        }
+        if let whole = indices.first(where: { isNamed($0, anchor) }) { return whole }
+        var names = anchor.split(separator: "#").map { $0.trimmingCharacters(in: .whitespaces) }
+        guard let last = names.popLast() else { return nil }
+        // A second “Section” has the slug `section-1`, so they are compared by title too.
+        let matches = indices.filter { isNamed($0, last) }
+        return matches.first { match in
+            var wanted = names[...], level = self[match].level
+            for index in indices[..<match].reversed() where self[index].level < level {
+                level = self[index].level
+                if let name = wanted.last, isNamed(index, name) { wanted.removeLast() }
+            }
+            return wanted.isEmpty
+        } ?? matches.first
+    }
+}
+
 public struct MarkdownTaskInfo: Sendable, Hashable {
     public let title: String
     public let marker: String
@@ -184,8 +207,8 @@ public enum WorkspaceLinkParser {
     private static let inlineCodeRegex = try! NSRegularExpression(pattern: #"(?<!`)(`+)(?!`)(.+?)(?<!`)\1(?!`)"#)
     private static let wikiEmbedRegex = try! NSRegularExpression(pattern: #"!\[\[([^\[\]\n]+)\]\]"#)
     private static let wikiLinkRegex = try! NSRegularExpression(pattern: #"(?<!!)\[\[([^\[\]\n]+)\]\]"#)
-    private static let mdImageRegex = try! NSRegularExpression(pattern: #"!\[([^\[\]\n]*)\]\((<[^<>\n]+>|[^\s\(\)\n]+(?:\([^\s\(\)\n]*\)[^\s\(\)\n]*)*)\)"#)
-    private static let mdLinkRegex = try! NSRegularExpression(pattern: #"(?<!!)\[([^\[\]\n]+)\]\((<[^<>\n]+>|[^\s\(\)\n]+(?:\([^\s\(\)\n]*\)[^\s\(\)\n]*)*)\)"#)
+    private static let mdImageRegex = try! NSRegularExpression(pattern: #"!\[([^\[\]\n]*)\]\((<[^<>\n]+>|[^\s\(\)\n]+(?:\([^\s\(\)\n]*\)[^\s\(\)\n]*)*)(?:[ \t]+(?:"[^"\n]*"|'[^'\n]*'))?\)"#)
+    private static let mdLinkRegex = try! NSRegularExpression(pattern: #"(?<!!)\[([^\[\]\n]+)\]\((<[^<>\n]+>|[^\s\(\)\n]+(?:\([^\s\(\)\n]*\)[^\s\(\)\n]*)*)(?:[ \t]+(?:"[^"\n]*"|'[^'\n]*'))?\)"#)
 
     /// The same pattern the editor styles, so every tag that looks like one can be found.
     /// `#0a0a0a` is a colour.
@@ -235,6 +258,13 @@ public enum WorkspaceLinkParser {
         return type.isDeclared && !type.conforms(to: .executable) && !type.conforms(to: .application)
     }
 
+    /// Without the closing marks of `## Title ##`.
+    public static func headingTitle(_ text: String) -> String {
+        let open = text.reversed().drop { $0 == "#" }
+        guard open.count < text.count, open.first?.isWhitespace != false else { return text }
+        return String(open.reversed()).trimmingCharacters(in: .whitespaces)
+    }
+
     public static func headingSlug(_ text: String) -> String {
         let folded = text.precomposedStringWithCanonicalMapping
             .trimmingCharacters(in: .whitespacesAndNewlines)
@@ -270,6 +300,22 @@ public enum WorkspaceLinkParser {
         var itemColumns: [Int] = []
         var followsText = false
 
+        // The plain text so far that a line of `===` or `---` would turn into a heading.
+        var paragraph: [String] = []
+        var paragraphStart = (lineNumber: 0, location: 0)
+        let propertiesEnd = MarkdownExcerpt.bodyStart(of: markdown)
+        var isInFormula = false
+        var isInHTML = false
+        // Match the duplicate IDs emitted by the Markdown preview.
+        func add(_ heading: MarkdownHeadingInfo) {
+            let occurrence = headingCounts[heading.slug, default: 0]
+            headingCounts[heading.slug] = occurrence + 1
+            headings.append(occurrence == 0 ? heading : MarkdownHeadingInfo(
+                level: heading.level, title: heading.title, slug: "\(heading.slug)-\(occurrence)",
+                lineNumber: heading.lineNumber, characterLocation: heading.characterLocation
+            ))
+        }
+
         var offset = 0
         var lineNumber = 1
         while offset < totalLength {
@@ -298,6 +344,22 @@ public enum WorkspaceLinkParser {
             }
             let trimmed = (fenceMarker == nil ? lineStart.content : lineStart.text).trimmingCharacters(in: .whitespaces)
             defer { if trimmed.isEmpty || fenceMarker != nil { followsText = false } }
+
+            if !paragraph.isEmpty, lineStart.column < 4, quoteDepth == 0, let mark = trimmed.first, "=-".contains(mark),
+               trimmed.allSatisfy({ $0 == mark }) {
+                let title = paragraph.map(readableTitle).filter { !$0.isEmpty }.joined(separator: " ")
+                if !title.isEmpty {
+                    add(MarkdownHeadingInfo(
+                        level: mark == "=" ? 1 : 2, title: title, slug: headingSlug(title),
+                        lineNumber: paragraphStart.lineNumber, characterLocation: paragraphStart.location
+                    ))
+                }
+                paragraph = []
+                followsText = false
+                offset = lineRange.upperBound
+                lineNumber += 1
+                continue
+            }
 
             // A heading or rule ends the text before it, unless it is indented enough to continue that text.
             let isHeadingOrRule = lineStart.column < (itemColumns.last ?? 0) + 4
@@ -342,16 +404,25 @@ public enum WorkspaceLinkParser {
                 if lineStart.column >= 4 {
                     // Nested list items and wrapped lines have links, but are not part of the outline.
                 } else if let heading = parseHeading(line: line, lineNumber: lineNumber, location: contentRange.location) {
-                    // Match the duplicate IDs emitted by the Markdown preview.
-                    let occurrence = headingCounts[heading.slug, default: 0]
-                    headingCounts[heading.slug] = occurrence + 1
-                    headings.append(occurrence == 0 ? heading : MarkdownHeadingInfo(
-                        level: heading.level, title: heading.title, slug: "\(heading.slug)-\(occurrence)",
-                        lineNumber: lineNumber, characterLocation: contentRange.location
-                    ))
+                    add(heading)
                 } else if let task = parseTask(line, lineNumber: lineNumber, location: contentRange.location) {
                     tasks.append(task)
                 }
+            }
+
+            if trimmed.hasPrefix("$$"), fenceMarker == nil {
+                isInFormula = isInFormula ? false : !trimmed.dropFirst(2).contains("$$")
+                paragraph = []
+            } else if trimmed.isEmpty || trimmed.hasPrefix("<") {
+                isInHTML = !trimmed.isEmpty
+                paragraph = []
+            } else if followsText, !isInFormula, !isInHTML, quoteDepth == 0, itemColumns.isEmpty,
+                      lineRange.location >= propertiesEnd, !trimmed.hasPrefix("|"),
+                      !paragraph.isEmpty || trimmed.range(of: #"^\[[^\]]+\]:"#, options: .regularExpression) == nil {
+                if paragraph.isEmpty { paragraphStart = (lineNumber, contentRange.location) }
+                paragraph.append(trimmed)
+            } else {
+                paragraph = []
             }
 
             offset = lineRange.upperBound
@@ -570,13 +641,21 @@ public enum WorkspaceLinkParser {
         )
     }
 
+    /// Without what the reading view hides: `%%comments%%` and the `^id` that names a block.
+    private static func readableTitle(_ text: String) -> String {
+        guard text.contains("^") || text.contains("%%") else { return text }
+        return text.replacingOccurrences(of: "%%.*?%%", with: "", options: .regularExpression)
+            .replacingOccurrences(of: MarkdownExcerpt.blockIDPattern, with: "", options: .regularExpression)
+            .trimmingCharacters(in: .whitespaces)
+    }
+
     private static func parseHeading(line: String, lineNumber: Int, location: Int) -> MarkdownHeadingInfo? {
         let trimmed = line.trimmingCharacters(in: .whitespaces)
         let hashes = trimmed.prefix { $0 == "#" }.count
         guard (1...6).contains(hashes) else { return nil }
         let rest = trimmed.dropFirst(hashes)
         guard rest.first?.isWhitespace == true else { return nil }
-        let title = rest.trimmingCharacters(in: .whitespaces)
+        let title = headingTitle(readableTitle(rest.trimmingCharacters(in: .whitespaces)))
         guard !title.isEmpty else { return nil }
         return MarkdownHeadingInfo(
             level: hashes,

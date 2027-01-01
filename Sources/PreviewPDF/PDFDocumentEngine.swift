@@ -40,7 +40,7 @@ public final class PDFDocumentEngine: @unchecked Sendable {
         let tempURL = dir.appendingPathComponent(".\(UUID().uuidString).pdf.tmp")
         defer { try? FileManager.default.removeItem(at: tempURL) }
         let options: [PDFDocumentWriteOption: Any]? = flattenAnnotations ? [.burnInAnnotationsOption: true] : nil
-        guard document.write(to: tempURL, withOptions: options) else {
+        guard Self.withoutLostOutlineEntries(in: document, { document.write(to: tempURL, withOptions: options) }) else {
             throw PDFEngineError.failedToWriteDocument(url)
         }
         try PDFFormActions.restoreNames(in: tempURL, of: document)

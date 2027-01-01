@@ -190,4 +190,20 @@ final class TerminalEmulatorTests: XCTestCase {
         XCTAssertEqual(TerminalView.link(in: cells, at: 30), "https://a.b/c?d=1")
         XCTAssertNil(TerminalView.link(in: cells, at: 3))
     }
+
+    func testWideTextStaysWholeWhenItWrapsAndIsResized() {
+        func text(_ t: TerminalEmulator) -> String {
+            t.text(from: .init(line: t.firstLine, column: 0), to: .init(line: t.firstLine + t.lineCount - 1, column: t.columns))
+                .trimmingCharacters(in: .newlines)
+        }
+        let words = "a漢字漢字漢字😀😀b"
+        var t = terminal(6, 6, words)
+        XCTAssertEqual(text(t), words)
+        for columns in [9, 4, 7, 20, 5] {
+            t.resize(columns: columns, rows: 6)
+            XCTAssertEqual(text(t), words, "\(columns) columns")
+        }
+        // Writing over the empty last column leaves the character before it alone.
+        XCTAssertEqual(lines(terminal(4, 3, "abc漢\u{1B}[1;4Hd"))[0], "abcd漢")
+    }
 }

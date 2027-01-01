@@ -256,13 +256,16 @@ public final class MarkdownEditorController: ObservableObject {
         applyWrap(format.marker, collapseSelectionToEnd: true)
     }
 
-    public func insertPrefixAtCurrentLine(_ prefix: String) {
+    /// Turns the line with the cursor into a task. A list item keeps its bullet, and a task stays as it is.
+    public func makeCurrentLineTask() {
         guard let textView else { return }
-        let ns = textView.string as NSString
-        let sel = textView.selectedRange()
-        let safeLoc = min(max(0, sel.location), ns.length)
-        let lineRange = ns.lineRange(for: NSRange(location: safeLoc, length: 0))
-        replaceTextUndoably(in: textView, range: NSRange(location: lineRange.location, length: 0), with: prefix)
+        let text = textView.string as NSString
+        let location = min(max(0, textView.selectedRange().location), text.length)
+        let range = text.lineRange(for: NSRange(location: location, length: 0)), line = text.substring(with: range)
+        let item = MarkdownList(line)
+        guard item?.check == nil else { return }
+        let start = item?.length ?? line.prefix { $0 == " " || $0 == "\t" }.utf16.count
+        replaceTextUndoably(in: textView, range: NSRange(location: range.location + start, length: 0), with: item == nil ? "- [ ] " : "[ ] ")
     }
 
     public func insertCodeBlock() {
@@ -322,34 +325,48 @@ public final class MarkdownEditorController: ObservableObject {
 
     private func applyWrap(_ marker: String, collapseSelectionToEnd: Bool = false) {
         guard let textView else { return }
-        let nsText = textView.string as NSString
-        let sel = textView.selectedRange()
-        guard isValidRange(sel, in: nsText.length) else { return }
-        let selected = nsText.substring(with: sel)
-        let replacement: String
-        let targetRange: NSRange
+        let text = textView.string as NSString
+        var selection = textView.selectedRange()
+        guard isValidRange(selection, in: text.length) else { return }
+        // `**word **` would not be bold, so spaces at the ends stay outside.
+        let blanks = CharacterSet.whitespacesAndNewlines
+        func isBlank(_ location: Int) -> Bool { Unicode.Scalar(text.character(at: location)).map(blanks.contains) ?? false }
+        if (selection.location..<selection.upperBound).contains(where: { !isBlank($0) }) {
+            while isBlank(selection.location) { selection.location += 1; selection.length -= 1 }
+            while isBlank(selection.upperBound - 1) { selection.length -= 1 }
+        }
 
-        if selected.hasPrefix(marker) && selected.hasSuffix(marker) && selected.count >= marker.count * 2 {
-            let inner = String(selected.dropFirst(marker.count).dropLast(marker.count))
-            replacement = inner
-            targetRange = NSRange(location: sel.location, length: (inner as NSString).length)
-        } else {
-            replacement = "\(marker)\(selected)\(marker)"
-            if selected.isEmpty {
-                targetRange = NSRange(location: sel.location + (marker as NSString).length, length: 0)
-            } else {
-                targetRange = NSRange(location: sel.location, length: (replacement as NSString).length)
+        let length = marker.utf16.count, mark = marker.utf16.first!
+        /// Whether marks on both sides include this one. Two stars are bold, not italic, and three are both.
+        func includesMarker(_ before: (Int) -> Int, _ after: (Int) -> Int) -> Bool {
+            func run(_ place: (Int) -> Int) -> Int {
+                var count = 0
+                while count < 3, place(count) >= 0, place(count) < text.length, text.character(at: place(count)) == mark { count += 1 }
+                return count
             }
+            let count = min(run(before), run(after))
+            return marker == "*" ? count == 1 || count == 3 : count >= length
         }
 
-        replaceTextUndoably(in: textView, range: sel, with: replacement)
-        let postLength = (textView.string as NSString).length
-        let clampedTarget = clampedRange(targetRange, in: postLength)
-        if collapseSelectionToEnd {
-            textView.setSelectedRange(NSRange(location: clampedTarget.upperBound, length: 0))
+        let replaced: NSRange, replacement: String, target: NSRange
+        if selection.length > length * 2, includesMarker({ selection.location + $0 }, { selection.upperBound - 1 - $0 }) {
+            replaced = selection
+            target = NSRange(location: selection.location, length: selection.length - length * 2)
+            replacement = text.substring(with: NSRange(location: selection.location + length, length: target.length))
+        } else if includesMarker({ selection.location - 1 - $0 }, { selection.upperBound + $0 }) {
+            replaced = NSRange(location: selection.location - length, length: selection.length + length * 2)
+            target = NSRange(location: replaced.location, length: selection.length)
+            replacement = text.substring(with: selection)
         } else {
-            textView.setSelectedRange(clampedTarget)
+            replaced = selection
+            replacement = marker + text.substring(with: selection) + marker
+            target = selection.length == 0 ? NSRange(location: selection.location + length, length: 0)
+                : NSRange(location: selection.location, length: selection.length + length * 2)
         }
+
+        replaceTextUndoably(in: textView, range: replaced, with: replacement)
+        let clampedTarget = clampedRange(target, in: textView.string.utf16.count)
+        textView.setSelectedRange(collapseSelectionToEnd ? NSRange(location: clampedTarget.upperBound, length: 0) : clampedTarget)
     }
 
     private func replaceTextUndoably(in textView: NSTextView, range: NSRange, with replacement: String) {

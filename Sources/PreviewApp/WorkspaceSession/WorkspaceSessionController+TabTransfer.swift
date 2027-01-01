@@ -35,7 +35,7 @@ extension WorkspaceSessionController {
     func commitPendingEdits(for tabID: UUID) {
         flushPendingEPUBStateSaves(for: tabID)
         if activeFreeTextSession?.tabID == tabID { finishFreeTextEditing() }
-        commitImageObjectEditing(for: tabID)
+        if imageObjectController.activeSession?.tabID == tabID { commitImageObjectEditing(for: tabID) }
     }
 
     /// Removes a tab without closing it. Nothing is saved, discarded or added to the reopen history.

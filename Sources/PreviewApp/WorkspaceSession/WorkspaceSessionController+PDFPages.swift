@@ -324,10 +324,7 @@ extension WorkspaceSessionController {
 
     public func deleteCurrentPDFPage() {
         guard let (tab, doc) = editablePDFDocument(changingPages: true),
-              let page = doc.page(at: tab.pdfPageIndex) else {
-            showStatus("Cannot delete the only page in a PDF")
-            return
-        }
+              let page = doc.page(at: tab.pdfPageIndex) else { return }
         deletePDFPages([page], in: tab.id)
     }
 
