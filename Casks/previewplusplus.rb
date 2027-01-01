@@ -1,6 +1,6 @@
 cask "previewplusplus" do
-  version "2.3.1"
-  sha256 "509171c4535355943c4a22713a4a2e53de9f62ea9e9ac55c07ce7926c0b1002c"
+  version "2.3.1,2"
+  sha256 "f348cc91e0ccf969c2d7cfc8a266c6754b677ee0dd65c2e4a2df4a6a20d2d351"
 
   # GitHub hosts the v1.1.1 archive on the v1.1.0 release.
   release_version = version.csv.first
