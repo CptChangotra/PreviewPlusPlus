@@ -101,6 +101,7 @@ struct FileTreeRow: View {
     @State private var frameBox = RowFrameBox()
     let node: FileTreeNode
     let depth: Int
+    let parentFolder: URL?
     @Bindable var session: WorkspaceSessionController
     let dropTargetFrames: DropTargetFramesBox
 
@@ -117,6 +118,7 @@ struct FileTreeRow: View {
             VStack(alignment: .leading, spacing: 1) {
                 if isRenaming {
                     inlineRenameRow(isDirectory: true)
+                        .modifier(dropTile(node.url, isFolderRow: true))
                 } else {
                     Button {
                         let modifiers = NSEvent.modifierFlags
@@ -166,11 +168,7 @@ struct FileTreeRow: View {
                         frameBox.rect = frame
                     }
                     .onHover(perform: updateHover)
-                    .modifier(SidebarFolderDropTile(
-                        folder: session.activeGroup == nil ? node.url : nil,
-                        frames: dropTargetFrames,
-                        isInScrollView: true
-                    ))
+                    .modifier(dropTile(node.url, isFolderRow: true))
                     .contextMenu {
                         FolderContextMenu(session: session, folderURL: node.url, anchorWindowRect: frameBox.rect)
                     }
@@ -179,6 +177,7 @@ struct FileTreeRow: View {
                 if let draft = session.pendingSidebarDraft, hasNestedDraft {
                     SidebarInlineDraftRow(draft: draft, depth: depth + 1, session: session)
                         .id(draft.id)
+                        .modifier(dropTile(node.url))
                 }
             }
         } else {
@@ -186,6 +185,7 @@ struct FileTreeRow: View {
 
             if isRenaming {
                 inlineRenameRow(isDirectory: false)
+                    .modifier(dropTile(parentFolder))
             } else {
                 Button {
                     let modifiers = NSEvent.modifierFlags
@@ -240,11 +240,22 @@ struct FileTreeRow: View {
                 }
                 .onHover(perform: updateHover)
                 .onDrag { NSItemProvider(object: node.url as NSURL) }
+                .modifier(dropTile(parentFolder))
                 .contextMenu {
                     FileContextMenu(session: session, fileURL: node.url, anchorWindowRect: frameBox.rect)
                 }
             }
         }
+    }
+
+    private func dropTile(_ folder: URL?, isFolderRow: Bool = false) -> SidebarFolderDropTile {
+        SidebarFolderDropTile(
+            folder: session.activeGroup == nil ? folder : nil,
+            frames: dropTargetFrames,
+            isInScrollView: true,
+            isFolderRow: isFolderRow,
+            root: session.workspace.rootURL
+        )
     }
 
     private var fileLabelColor: Color {

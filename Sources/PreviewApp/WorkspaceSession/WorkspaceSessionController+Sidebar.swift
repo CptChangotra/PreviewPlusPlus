@@ -161,6 +161,8 @@ extension WorkspaceSessionController {
     struct VisibleSidebarRow: Identifiable {
         let node: FileTreeNode
         let depth: Int
+        /// The folder whose children include this row, or nil at the top level.
+        let parentFolder: URL?
         var id: String { node.id }
     }
 
@@ -170,16 +172,16 @@ extension WorkspaceSessionController {
         let expanded = expandedFolderPaths
         let showAll = uiState.activeTagFilter != nil
         var rows: [VisibleSidebarRow] = []
-        func walk(_ nodes: [FileTreeNode], depth: Int) {
+        func walk(_ nodes: [FileTreeNode], depth: Int, parent: URL?) {
             for node in nodes where node.isDirectory {
-                rows.append(VisibleSidebarRow(node: node, depth: depth))
-                if showAll || expanded.contains(node.id) { walk(node.children, depth: depth + 1) }
+                rows.append(VisibleSidebarRow(node: node, depth: depth, parentFolder: parent))
+                if showAll || expanded.contains(node.id) { walk(node.children, depth: depth + 1, parent: node.url) }
             }
             for node in nodes where !node.isDirectory {
-                rows.append(VisibleSidebarRow(node: node, depth: depth))
+                rows.append(VisibleSidebarRow(node: node, depth: depth, parentFolder: parent))
             }
         }
-        walk(fileTree, depth: 0)
+        walk(fileTree, depth: 0, parent: nil)
         return rows
     }
 
