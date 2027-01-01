@@ -69,6 +69,16 @@ extension MarkdownEditorView.Coordinator {
                 target: target < end ? min(target + 2, end) : token.range.location,
                 fold: suffix == "-" ? false : suffix == "+" ? true : nil)
         }
+        for token in tokens where token.kind == .fencedCodeBlock && !blocks.contains(where: { NSIntersectionRange($0, token.range).length > 0 }) {
+            var source = ns.substring(with: token.range)
+            while source.last?.isNewline == true { source.removeLast() }
+            let lines = source.split(separator: "\n", omittingEmptySubsequences: false).map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            guard lines.count > 2, let opening = lines.first, let mark = opening.first, mark == "`" || mark == "~",
+                  opening.drop(while: { $0 == mark }).split(whereSeparator: \.isWhitespace).first?.lowercased() == "mermaid",
+                  lines.last?.hasPrefix(String(opening.prefix { $0 == mark })) == true else { continue }
+            add(NSRange(location: token.range.location, length: source.utf16.count), .diagram,
+                target: token.range.location + (source as NSString).lineRange(for: NSRange(location: 0, length: 0)).length)
+        }
         if parent.renderHTML && storage.string.contains("<") {
             for range in MarkdownStructure.parse(storage.string).htmlBlocks where !blocks.contains(where: { NSIntersectionRange($0, range).length > 0 }) {
                 add(range, .html, target: range.location)

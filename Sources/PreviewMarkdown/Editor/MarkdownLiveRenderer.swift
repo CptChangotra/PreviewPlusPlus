@@ -11,7 +11,7 @@ extension NSAttributedString.Key {
 @MainActor
 final class MarkdownLiveRenderer {
     struct Element: Hashable {
-        enum Kind: Hashable { case math, display, html, callout, properties, embed }
+        enum Kind: Hashable { case math, display, html, callout, properties, embed, diagram }
         let source: String
         let kind: Kind
         let width: Int
@@ -142,11 +142,12 @@ final class MarkdownLiveRenderer {
                 body = MarkdownFrontMatter.html(item.source, expanded: item.expanded == true)
             case .embed:
                 body = item.note.map { embedRenderer.html(for: $0, target: nil) } ?? ""
-            case .callout, .html:
+            case .callout, .html, .diagram:
                 body = renderer.renderBodyHTML(item.source)
             }
             let w = item.width == 0 ? "max-content" : "\(item.width)px"
-            return "<section style=\"display:flow-root;width:\(w);font-size:\(item.size)px\">\(body)</section>"
+            let marker = item.kind == .diagram ? " data-diagram=\"1\"" : ""
+            return "<section\(marker) style=\"display:flow-root;width:\(w);font-size:\(item.size)px\">\(body)</section>"
         }
         let html = renderer.renderDocument(bodyHTML: items.joined(), title: "")
             .replacingOccurrences(of: "</head>", with: """
@@ -158,6 +159,7 @@ final class MarkdownLiveRenderer {
         view.navigationDelegate = loader
         try await loader.load(html: html, baseURL: nil, in: view)
         if MathJaxPreview.hasMath(html) { try await MathJaxPreview.render(in: view) }
+        if MermaidPreview.hasDiagrams(html) { try await MermaidPreview.render(in: view) }
         let frames = try await view.callAsyncJavaScript("""
             const elements = [...document.querySelectorAll('main > section')];
             return elements.map((el, i) => {
@@ -180,7 +182,7 @@ final class MarkdownLiveRenderer {
               const depth = Math.max(0, rect.bottom - mark.getBoundingClientRect().bottom);
               mark.remove();
               return {x:rect.x,y:rect.y,w:rect.width,h:rect.height,depth,
-                  error:missing ? 'Invalid LaTeX' : error ? error.getAttribute('data-mjx-error') || 'Invalid LaTeX' : ''};
+                  error:el.dataset.diagram && el.querySelector('.mermaid-error') ? 'Invalid Mermaid diagram' : missing ? 'Invalid LaTeX' : error ? error.getAttribute('data-mjx-error') || 'Invalid LaTeX' : ''};
             });
             """, arguments: ["states": batch.map { $0.expanded.map { $0 ? 1 : 0 } ?? -1 }], in: nil, contentWorld: .defaultClient)
         guard let frames = frames as? [[String: Any]], frames.count == batch.count else { throw CocoaError(.coderInvalidValue) }

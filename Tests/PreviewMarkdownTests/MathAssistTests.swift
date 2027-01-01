@@ -102,6 +102,25 @@ final class MathAssistTests: XCTestCase {
         XCTAssertNotNil(editor.view.textStorage?.attribute(.markdownRendered, at: 0, effectiveRange: nil))
     }
 
+    func testLivePreviewDrawsMermaidDiagrams() async {
+        let good = "```mermaid\nstateDiagram-v2\n    direction LR\n    [*] --> p\n    p --> r : 0\n    r --> [*]\n```"
+        let bad = "```mermaid\nnot a diagram\n```"
+        let editor = Editor("|\n\n" + good + "\n\n" + bad + "\n\n```swift\nlet a = 1\n```")
+        let text = editor.view.string as NSString
+        let start = text.range(of: good).location
+        let isDrawn = await editor.waitUntil {
+            editor.view.textStorage?.attribute(.markdownRendered, at: start, effectiveRange: nil) is NSImage
+        }
+        XCTAssertTrue(isDrawn)
+        let broken = text.range(of: bad).location
+        let isMarked = await editor.waitUntil {
+            editor.view.textStorage?.attribute(.toolTip, at: broken, effectiveRange: nil) as? String == "Invalid Mermaid diagram"
+        }
+        XCTAssertTrue(isMarked, "a broken diagram keeps its source and says why")
+        XCTAssertNil(editor.view.textStorage?.attribute(.markdownRendered, at: text.range(of: "```swift").location, effectiveRange: nil))
+        XCTAssertEqual(editor.view.string, text as String)
+    }
+
     func testPlainWordsAndEnglish() {
         check("$x |$", "/belongs to\n", #"$x \in|$"#)
         check("$x |$", "\\belongs to\n", #"$x \in|$"#)
