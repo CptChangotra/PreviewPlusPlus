@@ -3,6 +3,7 @@ import PDFKit
 @testable import PreviewApp
 import PreviewCore
 @testable import PreviewMarkdown
+import PreviewPDF
 import XCTest
 
 /// Dropping a PDF into a note embeds it, rather than typing its path as a plain text view does.
@@ -172,6 +173,15 @@ final class MarkdownPDFDropTests: XCTestCase {
         let embeds = MarkdownPDFEmbed.parse(view.string)
         XCTAssertEqual(embeds.map { resolver.resolve($0)?.lastPathComponent }, names, view.string, line: line)
         XCTAssertEqual(view.subviews.filter { $0 is EmbeddedPDFBlockView }.count, names.count, line: line)
+    }
+}
+
+/// AppKit tells every view a drag passed over that it ended. Raising there cuts the drag's cleanup
+/// short, and later drags from Finder stop arriving.
+final class PDFDragEndTests: XCTestCase {
+    @MainActor
+    func testADragEndingOverAPDFDoesNotRaise() {
+        InteractivePDFView().draggingEnded(FileDrag(board: .withUniqueName(), location: .zero))
     }
 }
 

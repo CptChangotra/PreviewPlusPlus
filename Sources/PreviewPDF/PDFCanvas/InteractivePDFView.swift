@@ -643,8 +643,8 @@ public final class InteractivePDFView: PDFView, NSMenuItemValidation {
     }
 
     public override func draggingEnded(_ sender: NSDraggingInfo) {
+        // No call to super: neither PDFView nor NSView implements this, so it raises.
         hideLiveImagePreview()
-        super.draggingEnded(sender)
     }
 
     public override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
