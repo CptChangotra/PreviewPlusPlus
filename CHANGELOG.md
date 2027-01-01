@@ -2,6 +2,24 @@
 
 All notable changes to **Preview++** are documented in this file.
 
+## [2.3.2] - 01-01-2027
+
+### Fixed
+- **Text boxes in PDFs are never lost**: What you are still typing is kept when you open another file, close the tab or window, or quit. — by [Vaasu Changotra](https://github.com/CptChangotra)
+- **The right book opens**: `Dune [1].epub` could show `Dune 1.epub` instead. — by [Vaasu Changotra](https://github.com/CptChangotra)
+- **Search in books finds more**: Words with hidden hyphens, words with accents, and words in tables and lists. — by [Vaasu Changotra](https://github.com/CptChangotra)
+- **Characters such as ’ and é** in books are read correctly everywhere. — by [Vaasu Changotra](https://github.com/CptChangotra)
+- **Bookmarks of deleted PDF pages** are no longer saved as bookmarks that lead to page 1. Undo brings them back. — by [Vaasu Changotra](https://github.com/CptChangotra)
+- **Saving keeps Finder tags** and the date a file was created. — by [Vaasu Changotra](https://github.com/CptChangotra)
+- **Undo after moving to the Trash** brings the file back, in the right order with your other edits. — by [Vaasu Changotra](https://github.com/CptChangotra)
+- **Notes with a dot in their name**, such as `[[Release 1.2]]` or `[[Node.js]]`, can be linked, and clicking a missing one creates it. — by [Vaasu Changotra](https://github.com/CptChangotra)
+- **Underlined headings** are in the outline and start a new slide. — by [Vaasu Changotra](https://github.com/CptChangotra)
+- **Tables right under a line of text** are drawn in the reading view. — by [Vaasu Changotra](https://github.com/CptChangotra)
+- **Many small fixes while writing**: Lists, links, bold and italic, footnotes, formulas, Vim keys, templates and the colors of code. — by [Vaasu Changotra](https://github.com/CptChangotra)
+- **Pinned tabs** stay pinned when you reopen them, and opening a file no longer replaces one. — by [Vaasu Changotra](https://github.com/CptChangotra)
+- **The graph** shows a missing note once, however it is linked. — by [Vaasu Changotra](https://github.com/CptChangotra)
+- **`ppp`** opens and reads books stored as folders. — by [Vaasu Changotra](https://github.com/CptChangotra)
+
 ## [2.3.1] - 01-01-2027 (Build 2)
 
 ### New in Build 2
