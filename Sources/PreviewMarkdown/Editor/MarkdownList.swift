@@ -5,6 +5,10 @@ extension NSAttributedString.Key {
     static let markdownBullet = Self("PreviewPlusPlus.Bullet")
     /// A hidden mark that begins a line, such as a heading's `#`, which keeps a glyph of no width.
     static let markdownLineStart = Self("PreviewPlusPlus.LineStart")
+    /// The `<` of a hidden `<br>`, where the line ends.
+    static let markdownLineBreak = Self("PreviewPlusPlus.LineBreak")
+    /// Where a link leads that is written without Markdown.
+    static let markdownAddress = Self("PreviewPlusPlus.Address")
 }
 
 /// TextKit's foreground colour alone leaves the advance of each delimiter in the line.
@@ -54,6 +58,31 @@ extension MarkdownEditorView.Coordinator: @preconcurrency NSLayoutManagerDelegat
     }
 }
 
+/// Ends the line at a hidden `<br>`. TextKit ignores `.lineBreak` for a character that isn't a line break itself, and the
+/// note's text must stay as it is. Layout goes paragraph by paragraph, so the rest of the line is laid out as the next one.
+/// It is still the same paragraph to TextKit, so it gets the indent of a wrapped line and no space above.
+final class MarkdownTypesetter: NSATSTypesetter {
+    override func setParagraphGlyphRange(_ paragraph: NSRange, separatorGlyphRange separator: NSRange) {
+        if paragraph.length > 0, let layout = layoutManager, let storage = layout.textStorage {
+            let characters = NSIntersectionRange(layout.characterRange(forGlyphRange: paragraph, actualGlyphRange: nil), NSRange(location: 0, length: storage.length))
+            var tag: Int?
+            storage.enumerateAttribute(.markdownLineBreak, in: characters, options: .longestEffectiveRangeNotRequired) { value, range, stop in
+                guard value != nil else { return }
+                tag = range.location
+                stop.pointee = true
+            }
+            if let tag {
+                let glyph = layout.glyphIndexForCharacter(at: tag)
+                if glyph >= paragraph.location, glyph < paragraph.upperBound {
+                    return super.setParagraphGlyphRange(NSRange(location: paragraph.location, length: glyph - paragraph.location),
+                                                        separatorGlyphRange: NSRange(location: glyph, length: 1))
+                }
+            }
+        }
+        super.setParagraphGlyphRange(paragraph, separatorGlyphRange: separator)
+    }
+}
+
 struct MarkdownList {
     let indent: String
     let marker: String
@@ -62,6 +91,7 @@ struct MarkdownList {
     var depth: Int { indent.reduce(0) { $0 + ($1 == "\t" ? 2 : 1) } / 2 }
 
     init?(_ line: String) {
+        guard line.trimmingCharacters(in: .newlines).range(of: "^" + MarkdownInlinePattern.rule, options: .regularExpression) == nil else { return nil }
         indent = String(line.prefix { $0 == " " || $0 == "\t" })
         let rest = line.dropFirst(indent.count)
         guard let first = rest.first else { return nil }
@@ -80,9 +110,16 @@ struct MarkdownList {
             }
         } else {
             let digits = rest.prefix(while: \.isNumber)
-            guard !digits.isEmpty, rest.dropFirst(digits.count).hasPrefix(". ") else { return nil }
-            marker = String(digits) + ". "
-            check = nil
+            let end = rest.dropFirst(digits.count)
+            guard !digits.isEmpty, end.hasPrefix(". ") || end.hasPrefix(") ") else { return nil }
+            let number = String(rest.prefix(digits.count + 2)), box = end.dropFirst(2)
+            if let box = ["[ ]", "[x]", "[X]"].first(where: box.hasPrefix) {
+                check = indent.utf16.count + number.utf16.count + 1
+                marker = number + box + (end.dropFirst(5).first == " " ? " " : "")
+            } else {
+                marker = number
+                check = nil
+            }
         }
     }
 
@@ -97,7 +134,7 @@ struct MarkdownList {
         let joins = next.map { $0.marker.first?.isNumber != true || !$0.indent.isEmpty } ?? false
         p.paragraphSpacing = joins ? 0 : font.pointSize * 0.25
         let step = font.pointSize * 1.5
-        let ordered = marker.first?.isNumber == true
+        let ordered = marker.first?.isNumber == true && check == nil
         p.firstLineHeadIndent = CGFloat(depth) * step + (ordered ? 0 : step)
         p.headIndent = CGFloat(depth) * step + (ordered ? (marker as NSString).size(withAttributes: [.font: font]).width : step)
         storage.addAttribute(.paragraphStyle, value: p, range: line)

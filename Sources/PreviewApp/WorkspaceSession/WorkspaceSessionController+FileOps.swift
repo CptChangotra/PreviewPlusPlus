@@ -31,15 +31,7 @@ extension WorkspaceSessionController {
             if isWorkspaceFile {
                 destination = try coordinator.moveWorkspaceFile(file, into: target, root: root)
             } else {
-                let fileSystem = coordinator.fileSystem
-                destination = try await Task.detached(priority: .userInitiated) {
-                    let destination = try fileSystem.workspaceMoveDestination(
-                        for: file, into: target, root: root, allowExternalSource: true
-                    )
-                    try FileManager.default.copyItem(at: file, to: destination)
-                    return destination
-                }.value
-                coordinator.rememberWorkspaceFile(destination)
+                destination = try await copyIntoWorkspace(file, folder: target, root: root)
             }
             guard workspace.id == workspaceID, workspace.rootURL == root, activeGroup == nil else { return nil }
             expandAncestors(of: destination)
@@ -54,6 +46,21 @@ extension WorkspaceSessionController {
             showStatus("Could not add \(file.lastPathComponent). \(error.localizedDescription)", duration: 6)
             return nil
         }
+    }
+
+    /// The original stays where it is. Edits to it that are not saved yet are part of the copy.
+    private func copyIntoWorkspace(_ file: URL, folder: URL, root: URL) async throws -> URL {
+        for session in coordinator.sessions.values {
+            for tab in session.tabs where tab.filePath == file.path && session.isDocumentDirty(tab.id) { session.saveDocument(tab.id) }
+        }
+        let fileSystem = coordinator.fileSystem
+        let destination = try await Task.detached(priority: .userInitiated) {
+            let destination = try fileSystem.workspaceMoveDestination(for: file, into: folder, root: root, allowExternalSource: true)
+            try FileManager.default.copyItem(at: file, to: destination)
+            return destination
+        }.value
+        coordinator.rememberWorkspaceFile(destination)
+        return destination
     }
 
     func receiveDroppedFile(
@@ -121,16 +128,36 @@ extension WorkspaceSessionController {
                 return
             }
             let target = folder ?? root
+            guard isURLInsideWorkspaceFolder(file, rootURL: root) else {
+                let workspaceID = workspace.id, groupID = activeGroup?.id
+                Task {
+                    do {
+                        let destination = try await copyIntoWorkspace(file, folder: target, root: root)
+                        guard workspace.id == workspaceID, workspace.rootURL == root, activeGroup?.id == groupID else { return }
+                        if openOnPaneOrTab {
+                            openFile(
+                                destination,
+                                inNewTab: targetPaneID == nil ? openInTab : false,
+                                allowOutsideWorkspacePrompt: false,
+                                targetPaneID: targetPaneID
+                            )
+                        } else if activeGroup != nil {
+                            addFileToActiveGroup(destination)
+                        } else {
+                            expandAncestors(of: destination)
+                        }
+                        refreshFileTree()
+                        activeLinkIndex?.updateFile(at: destination)
+                        showStatus("Copied \(file.lastPathComponent) to \(target.lastPathComponent)")
+                    } catch {
+                        showStatus("Could not copy \(file.lastPathComponent). \(error.localizedDescription)", duration: 6)
+                    }
+                }
+                return
+            }
             do {
                 let destination = try coordinator.moveWorkspaceFile(file, into: target, root: root, importingInto: workspace.id)
-                if openOnPaneOrTab {
-                    openFile(
-                        destination,
-                        inNewTab: targetPaneID == nil ? openInTab : false,
-                        allowOutsideWorkspacePrompt: false,
-                        targetPaneID: targetPaneID
-                    )
-                } else if activeGroup != nil {
+                if activeGroup != nil {
                     addFileToActiveGroup(destination)
                 } else {
                     expandAncestors(of: destination)

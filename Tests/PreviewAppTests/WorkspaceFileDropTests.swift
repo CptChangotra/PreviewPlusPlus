@@ -354,47 +354,59 @@ final class WorkspaceFileDropTests: XCTestCase {
     }
 
     @MainActor
-    func testFinderDropMovesFileIntoTheSelectedFolderAndClearsLegacyExternalLink() throws {
-        try withWorkspace { session, coordinator, directory in
+    func testFinderDropCopiesFileIntoTheSelectedFolderAndLeavesTheOriginalAlone() async throws {
+        try await withAsyncWorkspace { session, _, directory in
             let root = try XCTUnwrap(session.workspace.rootURL)
             let folder = root.appendingPathComponent("Lecture Notes")
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
             let file = directory.appendingPathComponent("Outside.md")
             let destination = folder.appendingPathComponent("Outside.md")
             try Data("outside".utf8).write(to: file)
-            try coordinator.store.addExternalFilePath(file.path, to: session.workspace.id)
-            session.externalFilePaths = [file.path]
-            session.openFile(file)
-            let tabID = session.activeTab?.id
+            session.openFile(file, allowOutsideWorkspacePrompt: false)
+            let tab = try XCTUnwrap(session.activeTab)
+            session.updateMarkdownText("outside, edited", for: tab.id)
 
             session.receiveDroppedFile(file, into: folder)
+            for _ in 0..<300 where !session.isFolderExpanded(folder) { try await Task.sleep(for: .milliseconds(10)) }
 
-            XCTAssertFalse(FileManager.default.fileExists(atPath: file.path))
-            XCTAssertEqual(try Data(contentsOf: destination), Data("outside".utf8))
-            XCTAssertTrue(try coordinator.store.fetchExternalFilePaths(for: session.workspace.id).isEmpty)
-            XCTAssertTrue(session.externalFilePaths.isEmpty)
+            XCTAssertEqual(try Data(contentsOf: file), Data("outside, edited".utf8))
+            XCTAssertEqual(try Data(contentsOf: destination), Data("outside, edited".utf8), "the copy has what was just typed")
             XCTAssertTrue(session.fileTree.first { $0.url.path == folder.path }?.children.contains {
                 $0.url.path == destination.path
             } == true)
-            XCTAssertTrue(session.isFolderExpanded(folder))
-            XCTAssertEqual(session.activeTab?.id, tabID)
-            XCTAssertEqual(session.activeTab?.filePath, destination.path)
+            XCTAssertEqual(session.activeTab?.id, tab.id)
+            XCTAssertEqual(session.activeTab?.filePath, file.path)
         }
     }
 
     @MainActor
-    func testDocumentSurfaceDropImportsIntoRootAndOpensTheMovedFile() throws {
-        try withWorkspace { session, coordinator, directory in
+    func testDocumentSurfaceDropCopiesIntoRootAndOpensTheCopy() async throws {
+        try await withAsyncWorkspace { session, coordinator, directory in
             let root = try XCTUnwrap(session.workspace.rootURL)
-            let file = directory.appendingPathComponent("Outside.md")
-            let destination = root.appendingPathComponent("Outside.md")
-            try Data("outside".utf8).write(to: file)
-
-            session.receiveDroppedFile(file, openInTab: true)
-
-            XCTAssertFalse(FileManager.default.fileExists(atPath: file.path))
-            XCTAssertEqual(session.activeTab?.filePath, destination.path)
+            for name in ["Outside.md", "Picture.png"] {
+                let file = directory.appendingPathComponent(name)
+                try Data("outside".utf8).write(to: file)
+                session.receiveDroppedFile(file, openInTab: true)
+                let destination = root.appendingPathComponent(name)
+                for _ in 0..<300 where session.activeTab?.filePath != destination.path { try await Task.sleep(for: .milliseconds(10)) }
+                XCTAssertEqual(session.activeTab?.filePath, destination.path)
+                XCTAssertTrue(FileManager.default.fileExists(atPath: file.path), "the original stays")
+            }
             XCTAssertTrue(try coordinator.store.fetchExternalFilePaths(for: session.workspace.id).isEmpty)
+        }
+    }
+
+    @MainActor
+    func testADropNeverReplacesAFileWithTheSameName() async throws {
+        try await withAsyncWorkspace { session, _, directory in
+            let root = try XCTUnwrap(session.workspace.rootURL)
+            let file = directory.appendingPathComponent("Same.md"), own = root.appendingPathComponent("Same.md")
+            try Data("outside".utf8).write(to: file)
+            try Data("mine".utf8).write(to: own)
+            session.receiveDroppedFile(file)
+            for _ in 0..<300 where session.statusMessage?.hasPrefix("Could not copy") != true { try await Task.sleep(for: .milliseconds(10)) }
+            XCTAssertEqual(try Data(contentsOf: own), Data("mine".utf8))
+            XCTAssertEqual(try Data(contentsOf: file), Data("outside".utf8))
         }
     }
 

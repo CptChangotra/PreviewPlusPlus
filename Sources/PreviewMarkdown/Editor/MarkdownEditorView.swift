@@ -177,6 +177,9 @@ public struct MarkdownEditorView: NSViewRepresentable {
         // Estimated heights jump as TextKit lays out styled paragraphs during edits.
         textView.layoutManager?.allowsNonContiguousLayout = false
         textView.layoutManager?.delegate = coordinator
+        let typesetter = MarkdownTypesetter()
+        if let behavior = textView.layoutManager?.typesetterBehavior { typesetter.typesetterBehavior = behavior }
+        textView.layoutManager?.typesetter = typesetter
         textView.textContainerInset = NSSize(width: 24, height: 24)
         textView.textContainer?.lineFragmentPadding = 0
         textView.font = style.font

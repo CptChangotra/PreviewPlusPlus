@@ -318,7 +318,7 @@ final class PDFTranslation {
         let plain = withoutRegion(language)
         let identifier = plain.languageCode == .chinese ? plain.maximalIdentifier.split(separator: "-").prefix(2).joined(separator: "-")
             : plain.languageCode?.identifier ?? language.minimalIdentifier
-        return Locale.current.localizedString(forIdentifier: identifier) ?? identifier
+        return Locale(identifier: "en").localizedString(forIdentifier: identifier) ?? identifier
     }
 
     // MARK: - Linked scrolling

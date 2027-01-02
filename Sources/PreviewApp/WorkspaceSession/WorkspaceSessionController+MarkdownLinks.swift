@@ -354,6 +354,7 @@ extension WorkspaceSessionController {
         if sourceTab.kind == .markdown,
            targetKind == .markdown,
            !isSourceDirty,
+           !sourceTab.isPinned,
            let idx = tabs.firstIndex(where: { $0.id == sourceTab.id }) {
             let sourceCanonical = WorkspaceScopeGate.resolveCanonicalURL(sourceTab.fileURL)
             if sourceCanonical.path == canonical.path {

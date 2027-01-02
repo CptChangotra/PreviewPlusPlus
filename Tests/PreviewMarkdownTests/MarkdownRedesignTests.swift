@@ -189,6 +189,346 @@ final class MarkdownRedesignTests: XCTestCase {
         XCTAssertGreaterThan(hidden.gap, MarkdownBlockMetrics.margin + MarkdownBlockMetrics.padding + 16, "space between the block and the heading")
     }
 
+    func testDetailsReachTheirClosingTagOverBlankLines() {
+        func parts(_ source: String) -> [String] {
+            MarkdownStructure.parse(source).htmlElements.map {
+                ($0.isOpen.map { $0 ? "open:" : "closed:" } ?? "html:") + (source as NSString).substring(with: $0.range)
+            }
+        }
+        let answer = "<details><summary>Answer</summary>\n\nText\n\n- a\n</details>"
+        XCTAssertEqual(parts("Q\n\n\(answer)\n\nEnd"), ["closed:\(answer)"])
+        XCTAssertEqual(parts("\(answer)\n\(answer)\n\nEnd"), ["closed:\(answer)", "closed:\(answer)"])
+        XCTAssertEqual(parts("<details open>\n\n🐈\n\n</details>\n<p>x</p>"), ["open:<details open>\n\n🐈\n\n</details>", "html:\n<p>x</p>"])
+        XCTAssertEqual(parts("\(answer)\nText"), ["closed:\(answer)"])
+        XCTAssertEqual(parts("1. Question\n   \(answer.replacingOccurrences(of: "\n", with: "\n   "))\n2. Next"),
+                       ["closed:\(answer.replacingOccurrences(of: "\n", with: "\n   "))"])
+        XCTAssertEqual(parts("<pre>\na\n\nb\n</pre>\n\nc"), ["html:<pre>\na\n\nb\n</pre>"])
+        XCTAssertEqual(parts("a\n\n<!-- one\n\ntwo -->\n\nb"), ["html:<!-- one\n\ntwo -->"])
+        let nested = "<details>\n\n\(answer)\n\n</details>"
+        XCTAssertEqual(parts(nested), ["closed:\(nested)"])
+        let fenced = "<details>\n\n```html\n</details>\n```\n\nx\n</details>"
+        XCTAssertEqual(parts(fenced), ["closed:\(fenced)"])
+        XCTAssertEqual(parts("```html\n\(answer)\n```"), [])
+        XCTAssertEqual(parts("<details>\n\nnever closed"), ["html:<details>"])
+    }
+
+    func testAnAnswerKeepsItsCodeListsAndInnerAnswersTogether() {
+        func html(_ body: String) -> String {
+            MarkdownHTMLRenderer().renderBodyHTML("<details><summary>Q</summary>\n\(body)\n</details>")
+        }
+        XCTAssertTrue(html("\n```\na\n\n  bcd\n```").contains("<pre><code>a\n\n  bcd</code></pre>"))
+        XCTAssertEqual(html("\n1. a\n\n2. b").components(separatedBy: "<ol").count, 2)
+        for gap in ["\n", ""] {
+            let nested = html("\(gap)<details><summary>I</summary>\n\nInner\n</details>\n\nOuter")
+            let parts = nested.components(separatedBy: "</details>")
+            XCTAssertEqual(parts.count, 3)
+            XCTAssertTrue(parts[0].contains("<p>Inner</p>"), nested)
+            XCTAssertTrue(parts[1].contains("<p>Outer</p>"), nested)
+        }
+    }
+
+    func testSpacedRulesAreRulesAndNotLists() {
+        for rule in ["---", "* * *", "- - -", "_ _ _", "***"] {
+            let kinds = MarkdownSyntaxHighlighter().tokenize("a\n\n\(rule)\n\nb").map(\.kind)
+            XCTAssertTrue(kinds.contains(.horizontalRule), rule)
+            XCTAssertFalse(kinds.contains(.listMarker), rule)
+            XCTAssertNil(MarkdownList(rule + "\n"))
+        }
+        XCTAssertTrue(MarkdownSyntaxHighlighter().tokenize("- - a").map(\.kind).contains(.listMarker))
+        XCTAssertNotNil(MarkdownList("* *a*"))
+    }
+
+    @MainActor
+    private func shown(_ source: String, editable: Bool = false) throws -> (text: String, storage: NSTextStorage) {
+        let (view, window, coordinator) = makeEditor(source, editable: editable) { _ in }
+        defer { window.close() }
+        view.setSelectedRange(NSRange(location: (source as NSString).length, length: 0))
+        coordinator.applyHighlighting(to: view, cursor: (source as NSString).length)
+        let storage = try XCTUnwrap(view.textStorage)
+        let text = (0..<storage.length).filter { storage.attribute(.markdownHidden, at: $0, effectiveRange: nil) == nil }
+            .map { (source as NSString).substring(with: NSRange(location: $0, length: 1)) }.joined()
+        return (text, storage)
+    }
+
+    @MainActor
+    func testLivePreviewHidesTheMarksThatTheReadingViewHides() throws {
+        for editable in [true, false] {
+            for (source, expected) in [
+                ("Title\n===\n\nx", "Title\n\n\nx"), ("Title **b**\n---\n\nx", "Title b\n\n\nx"), ("## T ##\n\nx", "T\n\nx"),
+                ("1. [ ] a\n2. [x] b\n\nx", "a\nb\n\nx"), ("- a\n  > q\n\nx", "a\nq\n\nx"), (">\ntext\n\nx", "\ntext\n\nx"),
+                ("H<sub>2</sub>O <b>b <i>i</i></b> <b>open\n\nx", editable ? "H2O b i <b>open\n\nx" : "H2O b i open\n\nx"), ("**a *b* c**\n\nx", "a b c\n\nx"),
+                ("[a](https://x.de/A_(b)) c\n\nx", "a c\n\nx"), ("[![i](a.png)](https://x.de) c\n\nx", "![i](a.png) c\n\nx"), ("<https://x.de>, c\n\nx", "https://x.de, c\n\nx"),
+                ("`a\nb` c\n\nx", "a\nb c\n\nx"), ("[a\nb](https://x.de)\n\nx", "a\nb\n\nx"), ("`a\n- b`\n\nx", "`a\nb`\n\nx"), ("a\\\nb<br>\nc\n\nx", "a\nb\nc\n\nx"),
+                (" ## T\n\nx", "T\n\nx"), ("<a href=\"b.md\">b</a> <span style=\"color: red\">c</span>\n\nx", "b c\n\nx"),
+                ("**A.** (c):\n| a | b |\n| - | - |\n| 1 | 2 |\n\nx", "A. (c):\n| a | b |\n| - | - |\n| 1 | 2 |\n\nx")
+            ] { XCTAssertEqual(try shown(source, editable: editable).text, expected) }
+        }
+        // Properties are no heading, and neither is a list that is being typed.
+        XCTAssertFalse(MarkdownSyntaxHighlighter().tokenize("---\na: b\n---\nx").contains { $0.kind == .underlinedHeading })
+        XCTAssertFalse(MarkdownSyntaxHighlighter().tokenize("```\na\n---\n```").contains { $0.kind == .underlinedHeading })
+        let (_, typing) = try shown("a\n-", editable: true)
+        XCTAssertEqual((typing.attribute(.font, at: 0, effectiveRange: nil) as? NSFont)?.pointSize, 16)
+    }
+
+    @MainActor
+    func testBoldKeepsTheSizeOfItsHeadingAndItalicInBoldStaysBold() throws {
+        for source in ["# A **b** c\n\nx", "A **b** c\n===\n\nx"] {
+            let (_, storage) = try shown(source)
+            let sizes = ["A", "b", "c"].map { (storage.attribute(.font, at: (source as NSString).range(of: $0).location, effectiveRange: nil) as? NSFont)?.pointSize }
+            XCTAssertEqual(Set(sizes).count, 1, source)
+        }
+        let (_, heading) = try shown("# A `c`\n\nx")
+        XCTAssertGreaterThan(try XCTUnwrap(heading.attribute(.font, at: 5, effectiveRange: nil) as? NSFont).pointSize, 16)
+        let (_, storage) = try shown("**a *b* c**\n\nx")
+        let traits = (storage.attribute(.font, at: 5, effectiveRange: nil) as? NSFont)?.fontDescriptor.symbolicTraits
+        XCTAssertEqual(traits?.contains([.bold, .italic]), true)
+    }
+
+    @MainActor
+    func testReferenceLinksAreLinksInLivePreview() throws {
+        let source = "See [the plan][P] and [p] and [no].\n\n[p]: <My Plan.md> \"Title\"\n\nx"
+        var clicks: [String] = []
+        let (view, window, coordinator) = makeEditor(source) { clicks.append($0.target) }
+        defer { window.close() }
+        view.setSelectedRange(NSRange(location: (source as NSString).length, length: 0))
+        coordinator.applyHighlighting(to: view, cursor: (source as NSString).length)
+        try click(try point(of: "the plan", in: view), in: view)
+        XCTAssertEqual(clicks, ["My Plan.md"])
+        XCTAssertTrue(try shown(source).text.hasPrefix("See the plan and p and [no]."))
+        XCTAssertFalse(try shown(source).text.contains("My Plan"), "a reader does not see the address")
+        XCTAssertTrue(try shown(source, editable: true).text.contains("My Plan"))
+        XCTAssertEqual(MarkdownReferences("```\n[a]\n```\n- [x] t").links.count, 0)
+    }
+
+    @MainActor
+    func testClickFollowsAddressesWrittenWithoutMarkdownAndOverTwoLines() throws {
+        let source = "See <a href=\"A.md\">anchor</a>, [B](B_(c).md) and [long\ntext](<C d.md>).\n\nx"
+        for editable in [true, false] {
+            var clicks: [String] = []
+            let (view, window, coordinator) = makeEditor(source, editable: editable) { clicks.append($0.target) }
+            defer { window.close() }
+            view.setSelectedRange(NSRange(location: (source as NSString).length, length: 0))
+            coordinator.applyHighlighting(to: view, cursor: (source as NSString).length)
+            for needle in ["anchor", "B", "text"] { try click(try point(of: needle, in: view), in: view) }
+            XCTAssertEqual(clicks, ["A.md", "B_(c).md", "C d.md"])
+        }
+        let storage = try shown("At https://x.de/a_(b). Or <https://y.de>\n\nx").storage
+        XCTAssertEqual(storage.attribute(.markdownAddress, at: 5, effectiveRange: nil) as? String, "https://x.de/a_(b)")
+        XCTAssertNil(storage.attribute(.markdownAddress, at: 21, effectiveRange: nil), "the full stop is not part of it")
+        XCTAssertFalse(MarkdownSyntaxHighlighter().tokenize("`https://x.de` [a](https://x.de)").contains { $0.kind == .address })
+    }
+
+    /// The lines as they are laid out, without what is hidden.
+    @MainActor
+    private func lines(of view: MarkdownNSTextView) throws -> [(text: String, rect: NSRect)] {
+        let layout = try XCTUnwrap(view.layoutManager), container = try XCTUnwrap(view.textContainer), storage = try XCTUnwrap(view.textStorage)
+        layout.ensureLayout(for: container)
+        var found: [(String, NSRect)] = []
+        layout.enumerateLineFragments(forGlyphRange: NSRange(location: 0, length: layout.numberOfGlyphs)) { _, used, _, glyphs, _ in
+            let range = layout.characterRange(forGlyphRange: glyphs, actualGlyphRange: nil)
+            let text = (range.location..<range.upperBound).filter { storage.attribute(.markdownHidden, at: $0, effectiveRange: nil) == nil }
+                .map { (storage.string as NSString).substring(with: NSRange(location: $0, length: 1)) }.joined()
+            found.append((text, used))
+        }
+        return found
+    }
+
+    @MainActor
+    func testBreakTagsEndTheLineAmidText() throws {
+        for editable in [true, false] {
+            for (source, expected) in [("one<br>two\n\nx", ["one", "two\n", "\n", "x"]), ("**a<br/> b** c<BR>d\n\nx", ["a", "b c", "d\n", "\n", "x"]),
+                                       ("a<br><br>b\n\nx", ["a", "", "b\n", "\n", "x"]), ("<br>a\n\nx", ["", "a\n", "\n", "x"]),
+                                       ("a<br>\nb\n\nx", ["a\n", "b\n", "\n", "x"]), ("`a<br>b`\n\nx", ["a<br>b\n", "\n", "x"])] {
+                let (view, window, coordinator) = makeEditor(source, editable: editable) { _ in }
+                defer { window.close() }
+                let end = (source as NSString).length
+                view.setSelectedRange(NSRange(location: end, length: 0))
+                coordinator.applyHighlighting(to: view, cursor: end)
+                XCTAssertEqual(try lines(of: view).map(\.text), expected)
+                XCTAssertEqual(view.string, source)
+            }
+        }
+    }
+
+    @MainActor
+    func testBreakTagsKeepTheIndentOfAListAndWrapLongText() throws {
+        let long = String(repeating: "word ", count: 60)
+        let (view, window, coordinator) = makeEditor("- one<br>two\n- \(long)<br>\(long)\n\nx") { _ in }
+        defer { window.close() }
+        let end = (view.string as NSString).length
+        view.setSelectedRange(NSRange(location: end, length: 0))
+        coordinator.applyHighlighting(to: view, cursor: end)
+        let found = try lines(of: view)
+        XCTAssertEqual(found[0].rect.minX, found[1].rect.minX, accuracy: 0.5)
+        XCTAssertEqual(found[0].rect.height, found[1].rect.height, accuracy: 0.5)
+        XCTAssertEqual(found[0].rect.maxY, found[1].rect.minY, accuracy: 0.5, "no gap as between paragraphs")
+        XCTAssertFalse(found.contains { $0.text.hasPrefix("ord") }, "words stay whole")
+        XCTAssertTrue(zip(found, found.dropFirst()).allSatisfy { $0.rect.maxY <= $1.rect.minY + 0.5 })
+        // Typing in the line shows the tag again, and leaving it hides it.
+        let tag = (view.string as NSString).range(of: "<br>")
+        view.setSelectedRange(NSRange(location: tag.location + 1, length: 0))
+        coordinator.applyHighlighting(to: view, cursor: tag.location + 1)
+        XCTAssertEqual(try lines(of: view)[0].text, "one<br>two\n")
+        view.insertText("x", replacementRange: NSRange(location: tag.location, length: 0))
+        coordinator.applyHighlighting(to: view, cursor: 0)
+        view.setSelectedRange(NSRange(location: 0, length: 0))
+        coordinator.applyHighlighting(to: view, cursor: 0)
+        XCTAssertEqual(try lines(of: view).prefix(2).map(\.text).joined(separator: "|").suffix(8), "onex|two\n".suffix(8))
+    }
+
+    @MainActor
+    func testWindowsLineEndingsLookTheSame() throws {
+        let source = "Title\n===\n\n`a\nb` and [c\nd](x.md)\\\ne\n**A.** f:\n| a | b |\n| - | - |\n| 1 | 2 |\n\nx"
+        XCTAssertEqual(try shown(source.replacingOccurrences(of: "\n", with: "\r\n")).text.replacingOccurrences(of: "\r\n", with: "\n"), try shown(source).text)
+    }
+
+    @MainActor
+    func testDeepNestingDoesNotEndTheApp() async {
+        let n = 9000
+        for source in [String(repeating: ">", count: n), String(repeating: "**a ", count: n) + String(repeating: "b** ", count: n),
+                       String(repeating: "![", count: n) + "a" + String(repeating: "](b)", count: n)] {
+            _ = MarkdownStructure.parse(source)
+            _ = await Task.detached { MarkdownStructure.parse(source + " ") }.value
+        }
+        XCTAssertEqual(MarkdownStructure.parse("> **a**\n\n" + String(repeating: "*b* ", count: 2000)).emphasis.count, 2001)
+    }
+
+    @MainActor
+    func testTypingARuleOfStarsAddsNone() {
+        let (view, window, coordinator) = makeEditor("") { _ in }
+        defer { window.close() }
+        for character in "* * *" {
+            view.insertText(String(character), replacementRange: view.selectedRange())
+            coordinator.applyHighlighting(to: view, cursor: view.selectedRange().location)
+        }
+        XCTAssertEqual(view.string, "* * *")
+    }
+
+    func testCodeInAListEndsWhereItsFenceDoes() {
+        let html = MarkdownHTMLRenderer().renderBodyHTML("- item\n ```swift\nlet a = 1\n ```\n after\n- next\n\n## End")
+        XCTAssertEqual(html.components(separatedBy: "<pre>").count, 2)
+        XCTAssertTrue(html.contains("<h2 id=\"end\">"))
+        XCTAssertTrue(html.contains("next"))
+    }
+
+    func testReferenceNamesMayHoldCodeAndSymbols() {
+        let html = MarkdownHTMLRenderer().renderBodyHTML("[`a::b`] and [Q&A] and [x][`a::b`]\n\n[`a::b`]: a.md\n[Q&A]: q.md")
+        XCTAssertTrue(html.contains("<a href=\"a.md\"><code>a::b</code></a>"), html)
+        XCTAssertTrue(html.contains(">Q&amp;A</a>"), html)
+        XCTAssertTrue(html.contains("<a href=\"a.md\">x</a>"), html)
+    }
+
+    @MainActor
+    func testImageTagsInListsBecomePictures() {
+        let source = "- <img src=\"a b.png\" width=\"200\"> text\n\n<p><img src=\"b.png\"></p>"
+        let tags = MarkdownSyntaxHighlighter().tokenize(source).filter { $0.kind == .htmlTag }.map(\.range)
+        let images = MarkdownInlineHTML.images(in: source, tags: tags)
+        XCTAssertEqual(images.map(\.destination), ["a b.png"], "the one in a block is drawn with the block")
+        XCTAssertEqual(images.first?.requestedWidthPt, 200)
+    }
+
+    @MainActor
+    func testVeryLongNotesAreStyledWhileReading() throws {
+        let source = "# Title\n\n" + String(repeating: "Some plain text.\n\n", count: 12_000) + "x"
+        XCTAssertGreaterThan(source.utf16.count, 200_000)
+        XCTAssertTrue(try shown(source).text.hasPrefix("Title"))
+        XCTAssertTrue(try shown(source, editable: true).text.hasPrefix("# Title"))
+    }
+
+    @MainActor
+    func testClickTicksANumberedTask() throws {
+        let (view, window, coordinator) = makeEditor("1. [ ] first\n\nx") { _ in }
+        defer { window.close() }
+        view.setSelectedRange(NSRange(location: 14, length: 0))
+        coordinator.applyHighlighting(to: view, cursor: 14)
+        let text = try point(of: "first", in: view)
+        let start = try XCTUnwrap(view.layoutManager).boundingRect(forGlyphRange: NSRange(location: 7, length: 1), in: try XCTUnwrap(view.textContainer)).minX
+        try click(NSPoint(x: start + view.textContainerOrigin.x - 12, y: text.y), in: view)
+        XCTAssertEqual(view.string, "1. [x] first\n\nx")
+    }
+
+    func testNumbersBetweenTagsStayNumbers() {
+        XCTAssertEqual(MarkdownHTMLRenderer().renderInline("H<sub>2</sub>O and <kbd>K</kbd> `c` x<sup>1</sup>"),
+                       "H<sub>2</sub>O and <kbd>K</kbd> <code>c</code> x<sup>1</sup>")
+    }
+
+    @MainActor
+    func testEveryCalloutTheReadingViewDrawsIsDrawnInLivePreview() {
+        for block in ["> [!my-note] T\n> b", "> [!h2]- T\n> b", "> [!question|wide]- Q\n> b", ">  [!tip] T\n> b", "  > [!question]- Q\n  > b"] {
+            for source in ["Intro\n\n\(block)\n\nEnd", "- item\n\(block)\n\nEnd"] {
+                XCTAssertTrue(MarkdownHTMLRenderer().renderBodyHTML(source).contains("class=\"callout"), source)
+                let (view, window, coordinator) = makeEditor(source, editable: false) { _ in }
+                defer { window.close() }
+                coordinator.applyHighlighting(to: view, cursor: 0)
+                XCTAssertEqual(coordinator.placements.map { (source as NSString).substring(with: $0.range) },
+                               [block.trimmingCharacters(in: .whitespaces)])
+            }
+        }
+        XCTAssertTrue(MarkdownHTMLRenderer().renderBodyHTML("> [!question|wide] Q").contains("callout-question tone-question"))
+    }
+
+    @MainActor
+    func testCommentsAndBareTagsAreHiddenWhileReading() throws {
+        let source = "a\n\n<!-- one\n\ntwo -->\n\n<div align=\"center\">\n\nshown\n\n</div>\n\nb"
+        for editable in [true, false] {
+            let (view, window, coordinator) = makeEditor(source, editable: editable) { _ in }
+            defer { window.close() }
+            coordinator.applyHighlighting(to: view, cursor: 0)
+            XCTAssertTrue(coordinator.placements.isEmpty)
+            let storage = try XCTUnwrap(view.textStorage)
+            for (text, hides) in [("one", true), ("two", true), ("<div", true), ("</div", true), ("shown", false)] {
+                let hidden = storage.attribute(.markdownHidden, at: (source as NSString).range(of: text).location, effectiveRange: nil) != nil
+                XCTAssertEqual(hidden, hides && !editable, text)
+            }
+        }
+    }
+
+    /// The answer to a question stayed shut: a click showed the source while editing and did nothing while reading.
+    @MainActor
+    func testClickOpensAndClosesAnAnswerInLivePreview() async throws {
+        let answer = "<details><summary>Answer</summary>\n\nBecause **so**.\n\n| a | b |\n| - | - |\n| 1 | 2 |\n</details>"
+        let long = "> [!question]- " + String(repeating: "A long question ", count: 12) + "\n> Yes"
+        let quoted = "> <details><summary>Q</summary>\n>\n> A\n> </details>", inner = "> [!note] T\n> > [!faq]- Q\n> > A"
+        for block in [answer, long, quoted, inner] {
+            for editable in [true, false] {
+                let source = "Intro\n\n\(block)\n\nEnd"
+                let start = (source as NSString).range(of: block).location
+                let (view, window, coordinator) = makeEditor(source, editable: editable) { _ in }
+                defer { window.close() }
+                @MainActor func draw() async throws -> NSRect {
+                    coordinator.applyHighlighting(to: view, cursor: 0)
+                    let item = try XCTUnwrap(coordinator.placements.first { $0.range.location == start })
+                    XCTAssertEqual(item.range.length, (block as NSString).length)
+                    for _ in 0..<500 where coordinator.liveRenderer.value(for: item.key) == nil {
+                        coordinator.liveRenderer.request([item.key])
+                        try await Task.sleep(for: .milliseconds(20))
+                    }
+                    coordinator.applyHighlighting(to: view, cursor: 0)
+                    guard case .image(let image) = coordinator.liveRenderer.value(for: item.key) else { throw CocoaError(.coderInvalidValue) }
+                    return view.renderedRect(image, at: start, layout: try XCTUnwrap(view.layoutManager))
+                }
+                view.setSelectedRange(NSRange(location: 0, length: 0))
+                let closed = try await draw()
+                // The last line of the title, far below the first one when the question is long.
+                try click(NSPoint(x: closed.midX, y: closed.maxY - 14), in: view)
+                let open = try await draw()
+                XCTAssertGreaterThan(open.height, closed.height + 20)
+                XCTAssertEqual(view.selectedRange().location, 0)
+
+                // Typing above keeps it open.
+                view.textStorage?.replaceCharacters(in: NSRange(location: 0, length: 0), with: "New ")
+                coordinator.applyHighlighting(to: view, cursor: 0)
+                XCTAssertEqual(coordinator.placements.first { $0.range.location == start + 4 }?.key.expanded, true)
+                view.textStorage?.replaceCharacters(in: NSRange(location: 0, length: 4), with: "")
+                let again = try await draw()
+                try click(NSPoint(x: again.midX, y: again.minY + 12), in: view)
+                let shut = try await draw()
+                XCTAssertEqual(shut.height, closed.height)
+                XCTAssertEqual(view.string, source)
+            }
+        }
+    }
+
     @MainActor
     func testClickFollowsRenderedLinkInEditAndReadOnly() throws {
         let source = "Intro\nSee [[Plan|the plan]] and [local](Other.md) or [top](#intro) now."

@@ -64,6 +64,16 @@ final class RenameUpdatesLinksTests: XCTestCase {
         XCTAssertEqual(index.backlinks(for: root.appendingPathComponent("New.md")).map(\.sourceURL), [home, home])
     }
 
+    func testReferenceAndHTMLLinksInClosedAndOpenNotesAreUpdated() async throws {
+        let old = try write("# Old", to: "Old.md")
+        let source = "[it][o] and <a href=\"Old.md\">this</a> [![logo](a.png)](Old.md)\n\n[o]: Old.md\n"
+        try write(source, to: "Closed.md")
+        let tab = try open(try write(source, to: "Open.md"))
+        try await rename(old, to: "New.md")
+        XCTAssertEqual(try text("Closed.md"), source.replacingOccurrences(of: "Old.md", with: "New.md"))
+        XCTAssertEqual(session.markdownTexts[tab.id], source.replacingOccurrences(of: "Old.md", with: "New.md"))
+    }
+
     func testByteOrderMarkSurvives() async throws {
         let old = try write("# Old", to: "Old.md")
         try write("\u{FEFF}[[Old]]", to: "Home.md")

@@ -22,6 +22,7 @@ extension MarkdownEditorView.Coordinator {
 
     func isFolded(_ range: NSRange) -> Bool {
         foldedRanges.contains { NSLocationInRange(range.location, $0) }
+            || disclosures.contains { range.location > $0.location && range.location < $0.upperBound }
     }
 
     /// Whether what is selected can't be seen because of a fold.
@@ -34,17 +35,19 @@ extension MarkdownEditorView.Coordinator {
 
     /// A fold belongs to its heading, also after text was added or removed above it.
     func moveFolds(from old: String, to new: String) {
-        guard !foldedHeadings.isEmpty else { return }
+        guard !foldedHeadings.isEmpty || !folds.isEmpty else { return }
         let before = Array(old.utf16), after = Array(new.utf16)
         let limit = min(before.count, after.count)
         var prefix = 0
         while prefix < limit, before[prefix] == after[prefix] { prefix += 1 }
         var suffix = 0
         while suffix < limit - prefix, before[before.count - 1 - suffix] == after[after.count - 1 - suffix] { suffix += 1 }
-        foldedHeadings = Set(foldedHeadings.compactMap {
-            $0 < prefix || (prefix == before.count && $0 == prefix) ? $0
-                : $0 >= before.count - suffix ? $0 + after.count - before.count : nil
-        })
+        func moved(_ location: Int) -> Int? {
+            location < prefix || (prefix == before.count && location == prefix) ? location
+                : location >= before.count - suffix ? location + after.count - before.count : nil
+        }
+        foldedHeadings = Set(foldedHeadings.compactMap(moved))
+        folds = Dictionary(folds.compactMap { fold in moved(fold.key).map { ($0, fold.value) } }, uniquingKeysWith: { $1 })
     }
 
     /// Opens the folds around the selection and forgets those whose heading is gone.
@@ -58,10 +61,14 @@ extension MarkdownEditorView.Coordinator {
     }
 
     func hideFoldedText(in storage: NSTextStorage) {
-        guard !foldedRanges.isEmpty else { return }
+        hide(foldedRanges, in: storage)
+    }
+
+    func hide(_ ranges: [NSRange], in storage: NSTextStorage) {
+        guard !ranges.isEmpty else { return }
         let style = NSMutableParagraphStyle()
         style.maximumLineHeight = 0.01
-        for range in foldedRanges where range.upperBound <= storage.length {
+        for range in ranges where range.upperBound <= storage.length {
             storage.setAttributes([
                 .font: NSFont.systemFont(ofSize: 0.01), .foregroundColor: NSColor.clear, .paragraphStyle: style
             ], range: range)
@@ -149,6 +156,7 @@ extension MarkdownNSTextView {
     }
 
     func isOverRenderedNote(_ point: NSPoint) -> Bool {
+        if coordinator?.foldTitle(at: point) != nil { return true }
         guard let note = coordinator?.renderedNote(at: point) else { return false }
         return note.isTitle || !isEditable
     }

@@ -2,6 +2,28 @@
 
 All notable changes to **Preview++** are documented in this file.
 
+## [Unreleased]
+
+### Fixed
+- **Answers open again**: A question with a hidden answer (`<details>`) opens and closes with a click in Live Preview, also in lists, quotes and with empty lines in it. So does a callout whose title takes several lines. — by [Vaasu Changotra](https://github.com/CptChangotra)
+- **Code and lists inside an answer** stay in one piece, and an answer inside another no longer spills out of it. — by [Vaasu Changotra](https://github.com/CptChangotra)
+- **All callouts are drawn**: Types such as `[!my-note]` or `[!question|wide]`, and callouts in lists. Pictures in callouts are shown. — by [Vaasu Changotra](https://github.com/CptChangotra)
+- **Links** to addresses with brackets, such as many Wikipedia pages, open the right page. `<https://…>`, plain web addresses, `[text][name]` and `<a>` are links in Live Preview. — by [Vaasu Changotra](https://github.com/CptChangotra)
+- **Live Preview shows what the reading view shows**: Underlined headings, `## Title ##`, `* * *`, numbered tasks, nested quotes, `<sub>`, `<kbd>` and similar, colored text, and code or links that go on in the next line. Comments are hidden while reading. — by [Vaasu Changotra](https://github.com/CptChangotra)
+- **Bold in headings** keeps the size of the heading, and italic within bold stays bold. — by [Vaasu Changotra](https://github.com/CptChangotra)
+- **`H<sub>2</sub>O`** and other numbers between tags are no longer garbled. — by [Vaasu Changotra](https://github.com/CptChangotra)
+- **Code in a list** no longer swallows the rest of the note when it is indented by one space. — by [Vaasu Changotra](https://github.com/CptChangotra)
+- **Line breaks** (`<br>`) end the line in Live Preview, also amid a sentence, in lists and in tables. — by [Vaasu Changotra](https://github.com/CptChangotra)
+- **Very long notes** are drawn in full while reading. — by [Vaasu Changotra](https://github.com/CptChangotra)
+- **Typing `* * *`** no longer adds a fourth star. — by [Vaasu Changotra](https://github.com/CptChangotra)
+- **Notes with thousands of `>` or `**` in a row** no longer crash the app. — by [Vaasu Changotra](https://github.com/CptChangotra)
+- **A link in a pinned tab** opens in a new tab, so the pinned tab keeps its file. — by [Vaasu Changotra](https://github.com/CptChangotra)
+- **Large pictures** land where you pasted them, also when you keep typing. Before, they could replace what you typed. — by [Vaasu Changotra](https://github.com/CptChangotra)
+- **Pictures in a new note** are kept when saving it fails and you try again. — by [Vaasu Changotra](https://github.com/CptChangotra)
+- **Language names** in messages about translating and transcribing are in English like the rest of the app. — by [Vaasu Changotra](https://github.com/CptChangotra)
+- **Files dropped from outside the workspace are copied**: The original stays in its folder. Notes, pictures and books used to be moved. — by [Vaasu Changotra](https://github.com/CptChangotra)
+- **Renaming a file updates more links**: `[name]: Note.md`, `<a href="Note.md">`, `<img src="chart.png">` and links with code or a picture in their text. They also count as backlinks. — by [Vaasu Changotra](https://github.com/CptChangotra)
+
 ## [2.3.2] - 01-01-2027
 
 ### Fixed

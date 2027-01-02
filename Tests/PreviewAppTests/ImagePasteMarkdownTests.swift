@@ -383,6 +383,25 @@ final class ImagePasteMarkdownTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: finalResolved), pngData)
     }
 
+    func testPicturesOfAnUntitledNoteSurviveASaveThatFails() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let taken = dir.appendingPathComponent("Taken.md")
+        try FileManager.default.createDirectory(at: taken.appendingPathComponent("Inside"), withIntermediateDirectories: true)
+        let (session, coordinator) = try makeWorkspaceSession(in: dir)
+        defer { _ = coordinator }
+        let tab = session.openUntitledMarkdownTab(initialText: "Draft: ")
+        let tv = makeTextView(initialText: "Draft: ", selection: NSRange(location: 7, length: 0))
+        let payload = try ImagePasteboardReader.decodeData(try makePNGData(width: 48, height: 48))
+        session.pasteMarkdownImages([payload], insertionRange: tv.selectedRange(), in: tv, for: tab.id)
+
+        XCTAssertFalse(session.saveUntitledMarkdownTab(tab.id, to: taken), "a folder has that name")
+        let note = dir.appendingPathComponent("Note.md")
+        XCTAssertTrue(session.saveUntitledMarkdownTab(tab.id, to: note))
+        let image = try XCTUnwrap(WorkspaceLinkParser.parse(markdown: try String(contentsOf: note, encoding: .utf8)).images.first)
+        XCTAssertNotNil(session.makeMarkdownImageResolver(for: tab.id)?(image.destination, false))
+    }
+
     func test_img_md_9_readOnlyFolderShowsErrorTextUnchangedNoPartialFile() throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer {
@@ -422,6 +441,27 @@ final class ImagePasteMarkdownTests: XCTestCase {
         let route = ImagePasteboardReader.route(for: pb, focus: .markdownEditor)
         XCTAssertEqual(route, .defaultPaste)
         XCTAssertEqual(ImagePasteboardReader.read(from: pb), .fallthroughToDefault)
+    }
+
+    func testALargePictureGoesWhereItWasPastedWhenTypingGoesOn() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let noteURL = dir.appendingPathComponent("Big.md")
+        try Data("One old two".utf8).write(to: noteURL)
+        let (session, coordinator) = try makeWorkspaceSession(in: dir)
+        defer { _ = coordinator }
+        session.openFile(noteURL)
+        let tabID = try XCTUnwrap(session.activeTab?.id)
+        let payload = try ImagePasteboardReader.decodeData(try makePNGData(width: 4000, height: 3000))
+        let tv = makeTextView(initialText: "One old two", selection: NSRange(location: 4, length: 3))
+        let done = expectation(description: "pasted")
+        session.largeImagePasteCompletion = { done.fulfill() }
+        session.pasteMarkdownImages([payload], insertionRange: tv.selectedRange(), in: tv, for: tabID)
+        tv.insertText("Hello. ", replacementRange: NSRange(location: 0, length: 0))
+        await fulfillment(of: [done], timeout: 10)
+        XCTAssertTrue(tv.string.hasPrefix("Hello. One ![image]("), tv.string)
+        XCTAssertTrue(tv.string.hasSuffix(") two"), tv.string)
     }
 
     func test_img_md_11_large30MPImageNoMainThreadFreezeAndScrollPreserved() async throws {

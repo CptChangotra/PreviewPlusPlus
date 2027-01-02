@@ -28,6 +28,7 @@ final class MarkdownLiveRenderer {
     private var web: WKWebView?
     private var cache: [Element: Result] = [:]
     private var order: [Element] = []
+    private var titleHeights: [Element: CGFloat] = [:]
     private var cost = 0
     private var work: Task<Void, Never>?
     private var pending: [Element] = []
@@ -40,6 +41,8 @@ final class MarkdownLiveRenderer {
     static let embedHeight = 640
 
     func value(for key: Element) -> Result? { cache[key] }
+    /// How far down a click opens or closes the block. A long question takes several lines.
+    func titleHeight(of key: Element) -> CGFloat { titleHeights[key] ?? 32 }
 
     /// Keeps the finished images but lets go of the web process.
     func suspend() {
@@ -77,7 +80,9 @@ final class MarkdownLiveRenderer {
         order.append(element)
         if case .image(let image) = result { cost += Int(image.size.width * image.size.height * 16) }
         while order.count > 2000 || (cost > 24 * 1024 * 1024 && order.count > 1) {
-            if case .image(let image) = cache.removeValue(forKey: order.removeFirst()) {
+            let oldest = order.removeFirst()
+            titleHeights[oldest] = nil
+            if case .image(let image) = cache.removeValue(forKey: oldest) {
                 cost -= Int(image.size.width * image.size.height * 16)
             }
         }
@@ -142,7 +147,10 @@ final class MarkdownLiveRenderer {
                 body = MarkdownFrontMatter.html(item.source, expanded: item.expanded == true)
             case .embed:
                 body = item.note.map { embedRenderer.html(for: $0, target: nil) } ?? ""
-            case .callout, .html, .diagram:
+            case .html, .callout:
+                // Its pictures are found like those in the rest of the note.
+                body = embedRenderer.renderBodyHTML(item.source)
+            case .diagram:
                 body = renderer.renderBodyHTML(item.source)
             }
             let w = item.width == 0 ? "max-content" : "\(item.width)px"
@@ -163,7 +171,9 @@ final class MarkdownLiveRenderer {
         let frames = try await view.callAsyncJavaScript("""
             const elements = [...document.querySelectorAll('main > section')];
             return elements.map((el, i) => {
-              const details = el.querySelector('details');
+              const [details, ...inner] = el.querySelectorAll('details');
+              // Only the outer one can be clicked. What is inside it would stay out of reach.
+              if (states[i] !== -1) inner.forEach(one => one.open = true);
               if (details && states[i] !== -1) details.open = Boolean(states[i]);
               const box = el.getBoundingClientRect();
               // Glyphs can reach past the line box. Take them in, or they are cut off here.
@@ -181,7 +191,9 @@ final class MarkdownLiveRenderer {
               (el.querySelector('mjx-container')?.parentElement ?? el).append(mark);
               const depth = Math.max(0, rect.bottom - mark.getBoundingClientRect().bottom);
               mark.remove();
-              return {x:rect.x,y:rect.y,w:rect.width,h:rect.height,depth,
+              const summary = details?.querySelector('summary');
+              const title = !summary ? 0 : details.open ? summary.getBoundingClientRect().bottom - rect.y + 4 : rect.height;
+              return {x:rect.x,y:rect.y,w:rect.width,h:rect.height,depth,title,
                   error:el.dataset.diagram && el.querySelector('.mermaid-error') ? 'Invalid Mermaid diagram' : missing ? 'Invalid LaTeX' : error ? error.getAttribute('data-mjx-error') || 'Invalid LaTeX' : ''};
             });
             """, arguments: ["states": batch.map { $0.expanded.map { $0 ? 1 : 0 } ?? -1 }], in: nil, contentWorld: .defaultClient)
@@ -192,7 +204,7 @@ final class MarkdownLiveRenderer {
                 continue
             }
             guard let x = rect["x"] as? Double, let y = rect["y"] as? Double, let w = rect["w"] as? Double, let h = rect["h"] as? Double,
-                  w > 0, h > 0, w <= 4096, h <= 4096, w * h < 1_500_000 else {
+                  w > 0, h > 0, w <= 4096, h <= 4096, w * h < (key.expanded == nil ? 1_500_000 : 3_000_000) else {
                 store(.invalid("Too large to render"), for: key)
                 continue
             }
@@ -207,6 +219,7 @@ final class MarkdownLiveRenderer {
                 image.alignmentRect = NSRect(x: 0, y: depth, width: image.size.width, height: image.size.height - depth)
             }
             store(.image(image), for: key)
+            if let title = rect["title"] as? Double, title > 0 { titleHeights[key] = title }
         }
     }
 }

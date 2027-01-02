@@ -26,6 +26,8 @@ extension MarkdownEditorView {
         let liveRenderer = MarkdownLiveRenderer()
         var placements: [Placement] = []
         var folds: [Int: Bool] = [:]
+        /// Every `<details>`, and every quote that is drawn. Each is one whole, so nothing inside gets a view of its own.
+        var disclosures: [NSRange] = []
         let highlighter = MarkdownSyntaxHighlighter()
         let autocomplete = MarkdownAutocompleteEngine()
         private(set) lazy var math = MathAssist(self)
@@ -36,6 +38,8 @@ extension MarkdownEditorView {
         private var cachedTokens: [MarkdownToken] = []
         private var mediaSource: String?
         private var parsedMedia: MarkdownDocumentParseResult?
+        /// Pictures written as `<img>` outside the HTML that is drawn as a whole.
+        private var htmlImages: [MarkdownParsedImage] = []
         private(set) var parsedTables: [MarkdownParsedTable] = []
         private var pendingEdit: (range: NSRange, replacement: String)?
         private var lastSelection: NSRange?
@@ -209,8 +213,8 @@ extension MarkdownEditorView {
 
         /// The text can change behind a parked editor, for example when the file is reloaded.
         var isStyled: Bool {
-            guard let storage = textView?.textStorage else { return false }
-            return storage.length > 200_000 || lastSource.utf16.elementsEqual(storage.string.utf16)
+            guard let textView, let storage = textView.textStorage else { return false }
+            return storage.length > stylingLimit(textView) || lastSource.utf16.elementsEqual(storage.string.utf16)
         }
 
         private func stopObserving() {
@@ -243,6 +247,9 @@ extension MarkdownEditorView {
             }
         }
 
+        /// Each key press styles the note again, so a very long one is plain text while it is written. Reading styles it once.
+        func stylingLimit(_ view: NSTextView) -> Int { view.isEditable ? 200_000 : 1_000_000 }
+
         func applyHighlighting(to view: NSTextView, cursor: Int) {
             view.effectiveAppearance.performAsCurrentDrawingAppearance {
                 styleDocument(view, cursor: cursor)
@@ -255,7 +262,7 @@ extension MarkdownEditorView {
             lastIsDarkAppearance = isDark
             // Commit syntax fonts and attachment spacing in one layout pass.
             storage.beginEditing()
-            if storage.length <= 200_000 {
+            if storage.length <= stylingLimit(view) {
                 if !lastSource.utf16.elementsEqual(storage.string.utf16) {
                     moveFolds(from: lastSource, to: storage.string)
                     lastSource = storage.string
@@ -282,6 +289,7 @@ extension MarkdownEditorView {
                 lastSource = ""
                 cachedTokens.removeAll()
                 placements.removeAll()
+                disclosures.removeAll()
                 foldedHeadings.removeAll()
                 foldedRanges.removeAll()
                 lastSelection = nil
@@ -294,7 +302,7 @@ extension MarkdownEditorView {
                 lastStyle = parent.style
             }
             applyLiveImageSpacingAndCards(in: view)
-            if !view.isEditable, !parent.keepsBlankLines, parent.highlightMode == .livePreview, storage.length <= 200_000 {
+            if !view.isEditable, !parent.keepsBlankLines, parent.highlightMode == .livePreview, storage.length <= stylingLimit(view) {
                 compactBlankLines(in: storage)
             }
             storage.endEditing()
@@ -339,6 +347,7 @@ extension MarkdownEditorView {
                 mediaSource = text
                 let media = WorkspaceLinkParser.parse(markdown: text)
                 parsedMedia = media
+                htmlImages = MarkdownInlineHTML.images(in: text, tags: cachedTokens.filter { $0.kind == .htmlTag }.map(\.range))
                 pdfEmbeds = MarkdownPDFEmbed.parse(text, ignoring: media.codeBlockRanges)
                 fileEmbeds = MarkdownFileEmbed.parse(text, ignoring: media.codeBlockRanges)
                 parsedTables = text.contains("|") ? MarkdownParsedTable.parse(markdown: text) : []
@@ -350,7 +359,7 @@ extension MarkdownEditorView {
             lastColumnWidth = view.bounds.width
             let text = storage.string
             let ns = text as NSString
-            if storage.length > 200_000 { updateMedia(in: text) }
+            if storage.length > stylingLimit(view) { updateMedia(in: text) }
             guard let parsed = parsedMedia else { return }
             pdfResolver.configure(base: parent.noteBaseDirectory, workspace: parent.noteWorkspaceRoot, revision: parent.assetRevision)
 
@@ -359,7 +368,7 @@ extension MarkdownEditorView {
             var spacingByParagraph: [Int: (range: NSRange, height: CGFloat)] = [:]
 
             let showInlineMedia = parent.highlightMode == .livePreview
-            let activeImages = (showInlineMedia && parent.livePreviewImages) ? parsed.images.filter {
+            let activeImages = (showInlineMedia && parent.livePreviewImages) ? (parsed.images.filter { !$0.rawSyntax.hasPrefix("<") } + (parent.renderHTML ? htmlImages : [])).filter {
                 parent.isInsideWorkspace || (!$0.isWikilink && parent.onResolveImage != nil)
             } : []
             for img in activeImages {
@@ -440,6 +449,11 @@ extension MarkdownEditorView {
                 for entry in liveImages {
                     let range = NSRange(location: entry.image.rangeLocation, length: entry.image.rangeLength)
                     storage.addAttribute(.foregroundColor, value: NSColor.clear, range: range)
+                    // A long tag would leave a gap in front of the text beside it.
+                    let line = ns.substring(with: ns.lineRange(for: range)).trimmingCharacters(in: .whitespacesAndNewlines)
+                    if entry.image.rawSyntax.hasPrefix("<"), line != entry.image.rawSyntax {
+                        storage.addAttribute(.markdownHidden, value: true, range: range)
+                    }
                 }
                 for embed in pdfEmbeds where !isFolded(embed.range) && !isEditing(embed.range, in: view) {
                     let paragraph = ns.paragraphRange(for: embed.range)
@@ -912,9 +926,13 @@ extension MarkdownEditorView {
             }
         }
 
-        /// In math and code a star is only a star.
+        /// In math, code and rules a star is only a star.
         private func pairsStars(at caret: Int) -> Bool {
             guard let textView else { return true }
+            // The third star of `* * *` completes a rule.
+            let source = textView.string as NSString, start = source.lineRange(for: NSRange(location: caret, length: 0)).location
+            let line = source.substring(with: NSRange(location: start, length: caret - start))
+            if line.range(of: #"^\s*\*[ \t]+\*[ \t]+$"#, options: .regularExpression) != nil { return false }
             return !isInCode(caret) && MathEquation(in: textView.string as NSString, caret: caret, excluding: rangesWithoutMath) == nil
         }
 

@@ -337,8 +337,15 @@ extension WorkspaceSessionController {
         let totalPixels = payloads.reduce(0) { $0 + ($1.pixelWidth * $1.pixelHeight) }
         let isLarge = totalBytes >= 5 * 1024 * 1024 || totalPixels >= 12_000_000
 
+        let textBefore = textView?.string ?? markdownTexts[tabID] ?? ""
         let applyLinks: @MainActor ([(url: URL, linkTarget: String, markdown: String)]) -> Void = { [weak self, weak textView] written in
             guard let self else { return }
+            // Writing a large picture takes a moment, in which the tab can go on to another note.
+            guard self.tabs.first(where: { $0.id == tabID })?.fileURL == noteURL else {
+                self.showStatus("The picture was saved, but “\(tab.title)” is no longer open.", duration: 6)
+                return
+            }
+            let insertionRange = Self.range(insertionRange, in: textBefore, after: textView?.string ?? self.markdownTexts[tabID] ?? "")
             if isUntitled {
                 var list = self.untitledPastedImages[tabID] ?? []
                 for item in written {
@@ -440,6 +447,20 @@ extension WorkspaceSessionController {
                 }
             }
         }
+    }
+
+    /// Where a place in `old` is once the text has become `new`.
+    private static func range(_ range: NSRange, in old: String, after new: String) -> NSRange {
+        guard old != new else { return range }
+        let before = Array(old.utf16), after = Array(new.utf16), shorter = min(before.count, after.count)
+        let prefix = zip(before, after).prefix { $0 == $1 }.count
+        let suffix = min(zip(before.reversed(), after.reversed()).prefix { $0 == $1 }.count, shorter - prefix)
+        if range.upperBound <= prefix { return range }
+        if range.location >= before.count - suffix {
+            return NSRange(location: range.location + after.count - before.count, length: range.length)
+        }
+        // The place itself was edited, so nothing is replaced there.
+        return NSRange(location: min(range.location, after.count), length: 0)
     }
 
     public func markdownViewMode(for tabID: UUID) -> MarkdownViewMode {

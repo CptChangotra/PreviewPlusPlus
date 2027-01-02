@@ -59,6 +59,61 @@ final class WorkspaceLinkRewriterTests: XCTestCase {
         return result?.text ?? text
     }
 
+    func testReferenceAndHTMLAddressesFollowARename() throws {
+        for (before, after) in [
+            ("[the plan][p]\n\n[p]: Old.md", "[the plan][p]\n\n[p]: New & Co's.md"),
+            ("[p]: <Old.md> \"Title\"", "[p]: <New & Co's.md> \"Title\""), ("[`a::b`]: ./Old.md#Part 'T'", "[`a::b`]: ./New & Co's.md#Part 'T'"),
+            ("<a href=\"Old.md\">x</a>", "<a href=\"New & Co's.md\">x</a>"), ("<A class='b' href='Old.md#a' title=\"c\">x</A>", "<A class='b' href='New & Co's.md#a' title=\"c\">x</A>"),
+            ("| <a href=Old.md>x</a> | [b](Old.md) |", "| <a href=New & Co's.md>x</a> | [b](New & Co's.md) |"), ("[`Old`](Old.md)", "[`Old`](New & Co's.md)")
+        ] {
+            let result = try rewritten(before, files: ["Old.md"], moves: [("Old.md", "New & Co's.md")])
+            let decoded = result.replacingOccurrences(of: "&amp;", with: "&").removingPercentEncoding
+            XCTAssertEqual(decoded, after)
+            XCTAssertFalse(result.contains(" & ") && !result.contains("<New"), "a space would end the address: \(result)")
+            if result.contains("='New") { XCTAssertTrue(result.contains("%27"), result) }
+            try setUpWithError()
+        }
+        XCTAssertEqual(try rewritten("<img alt=\"a\" src=\"Old.png\" width=\"90\">", files: ["Old.png"], moves: [("Old.png", "New.png")]),
+                       "<img alt=\"a\" src=\"New.png\" width=\"90\">")
+    }
+
+    func testALinkAroundAPictureAndThePictureAreUpdated() throws {
+        let files = ["Old.md", "a.png", "Other.md"]
+        let note: [(String, String)] = [("Old.md", "New (1).md")], both = note + [("a.png", "b.png")]
+        for (before, moves, after) in [
+            ("[![logo](a.png)](Old.md)", note, "[![logo](a.png)](New%20%281%29.md)"),
+            ("x [![logo](a.png \"T\")](Old.md#Top \"U\") y", both, "x [![logo](b.png \"T\")](New%20%281%29.md#Top \"U\") y"),
+            ("[![logo](a.png)](Other.md)", both, "[![logo](b.png)](Other.md)"),
+            ("[![](a.png) text ![](a.png)](<Old.md>) [b](Old.md)", both, "[![](b.png) text ![](b.png)](<New (1).md>) [b](New%20%281%29.md)"),
+            ("[![[a.png]]](Old.md)", both, "[![[b.png]]](New%20%281%29.md)"), ("[![l][r]](Old.md)\n\n[r]: a.png", both, "[![l][r]](New%20%281%29.md)\n\n[r]: b.png"),
+            ("[see [1]](Old.md)", note, "[see [1]](New%20%281%29.md)"), ("[![w](https://x.de/a.png)](Old.md)", both, "[![w](https://x.de/a.png)](New%20%281%29.md)"),
+            ("`[![logo](a.png)](Old.md)`", both, "`[![logo](a.png)](Old.md)`"), ("- [ ] [![l](a.png)](https://x.de)", both, "- [ ] [![l](b.png)](https://x.de)")
+        ] {
+            XCTAssertEqual(try rewritten(before, files: files, moves: moves), after)
+            try setUpWithError()
+        }
+        // The inner one is the link, as in the preview.
+        let links = WorkspaceLinkParser.parse(markdown: "[a [b](B.md)](A.md) [![logo](a.png)](C.md)").links
+        XCTAssertEqual(links.map(\.rawTarget), ["B.md", "C.md"])
+        XCTAssertEqual(links.last?.displayLabel, "logo")
+    }
+
+    func testManyBracketsInALineAreReadQuickly() {
+        for part in ["![x] ", "[x] ", "[![x](a.png) ", "[", "[![", "![[x]] ", "[a [b] ", "<a href='x' "] {
+            let start = Date()
+            _ = WorkspaceLinkParser.parse(markdown: "[" + String(repeating: part, count: 1_000))
+            XCTAssertLessThan(Date().timeIntervalSince(start), 5, part)
+        }
+    }
+
+    func testTextThatOnlyLooksLikeAnAddressStays() throws {
+        for text in ["[Note]: Old is what I read", "[TODO]: Old", "`<a href=\"Old.md\">`", "```\n[p]: Old.md\n<a href=\"Old.md\">\n```", "<a data-href=\"Old.md\">x</a>",
+                     "[^1]: Old.md", "<a href=\"https://x.de/Old.md\">x</a>", "[p]: https://x.de/Old.md", "`[a](Old.md)`", "[a](`Old.md`)"] {
+            XCTAssertEqual(try rewritten(text, files: ["Old.md"], moves: [("Old.md", "New.md")]), text)
+            try setUpWithError()
+        }
+    }
+
     func testRenamedNoteKeepsTheWayEachLinkWasTyped() throws {
         let cases = [
             ("[[Old Plan]]", "[[New Plan]]"),

@@ -11,15 +11,22 @@ extension MarkdownEditorView.Coordinator {
 
     func prepareLiveElements(_ view: NSTextView, tokens: [MarkdownToken], dark: Bool) {
         placements.removeAll(keepingCapacity: true)
+        disclosures.removeAll(keepingCapacity: true)
         guard parent.highlightMode == .livePreview, let storage = view.textStorage, storage.length > 0 else { return }
         let ns = storage.string as NSString
         let width = Int(max(100, view.textContainer?.size.width ?? 0))
-        var blocks = parsedTables.map(\.range)
+        let html = parent.renderHTML && storage.string.contains("<") ? MarkdownStructure.parse(storage.string).htmlElements : []
+        disclosures = html.filter { $0.isOpen != nil }.map(\.range)
+        var blocks = parsedTables.map(\.range).filter { table in !disclosures.contains { NSLocationInRange(table.location, $0) } }
         func add(_ range: NSRange, _ kind: Element.Kind, target: Int, fold: Bool? = nil, note: (MarkdownFileEmbed, EmbeddedNote)? = nil) {
             guard range.length > 0, range.upperBound <= ns.length else { return }
             if kind != .math { blocks.append(range) }
             let source = ns.substring(with: range)
             let isMath = kind == .math || kind == .display
+            // An answer inside a quote, a callout or a `<div>` opens with a click on that.
+            let holdsAnswer = (kind == .html || kind == .callout) && fold == nil
+                && source.range(of: #"<details[\s>]|\n[ \t>]*\[![^\[\]\n]+\]-"#, options: [.regularExpression, .caseInsensitive]) != nil
+            let fold = holdsAnswer ? false : fold
             if isMath && source.trimmingCharacters(in: CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: "$"))).isEmpty { return }
             let key = Element(source: source, kind: kind, width: isMath ? 0 : width,
                               size: kind == .math ? textSize(at: range.location, in: ns) : parent.style.size, dark: dark, expanded: fold.map { folds[range.location] ?? $0 }, note: note?.1)
@@ -29,6 +36,8 @@ extension MarkdownEditorView.Coordinator {
             let oversized = isMath && source.count > 5000
             let invalid = kind == .properties && MarkdownFrontMatter.rows(source) == nil
             let result = liveRenderer.value(for: key)
+            // What is drawn as a whole shows its own pictures.
+            if kind == .callout && !touched { disclosures.append(range) }
             if !touched && !invalid && !oversized {
                 placements.append(Placement(key: key, range: range, target: target, embed: note?.0))
                 if case .image(let image) = result {
@@ -57,14 +66,28 @@ extension MarkdownEditorView.Coordinator {
             let length = ns.substring(with: yaml).trimmingCharacters(in: .newlines).utf16.count
             add(NSRange(location: 0, length: length), .properties, target: min(4, length), fold: false)
         }
-        for token in tokens where token.kind == .callout && !blocks.contains(where: { NSLocationInRange(token.range.location, $0) }) {
+        for element in html where !blocks.contains(where: { NSIntersectionRange($0, element.range).length > 0 }) {
+            if element.isOpen == nil, MarkdownStructure.isInvisible(ns.substring(with: element.range)) {
+                // While reading, it takes no space. While writing, it reads as the source it is.
+                if view.isEditable { styleSource(element.range, in: storage, inline: false) } else { hide([element.range], in: storage) }
+                blocks.append(element.range)
+                continue
+            }
+            add(element.range, .html, target: element.range.location, fold: element.isOpen)
+        }
+        // A quote with a list, a heading or another quote in it is drawn as a whole, like a callout.
+        let rich = storage.string.contains(">") ? Set(MarkdownStructure.parse(storage.string).richQuotes) : []
+        for token in tokens where (token.kind == .callout || token.kind == .blockquote && rich.contains(token.range.location)) && !blocks.contains(where: { NSLocationInRange(token.range.location, $0) }) {
             var end = ns.lineRange(for: token.range).upperBound
             let target = end
-            while end < ns.length && ns.character(at: end) == 62 {
+            while end < ns.length {
+                var mark = end
+                while mark < ns.length, [9, 32].contains(ns.character(at: mark)) { mark += 1 }
+                guard mark < ns.length, ns.character(at: mark) == 62 else { break }
                 end = ns.lineRange(for: NSRange(location: end, length: 0)).upperBound
             }
             while end > token.range.location && [10, 13].contains(ns.character(at: end - 1)) { end -= 1 }
-            let suffix = ns.substring(with: token.range).split(separator: "]", maxSplits: 1).dropFirst().first?.first
+            let suffix = token.kind != .callout ? nil : ns.substring(with: token.range).split(separator: "]", maxSplits: 1).dropFirst().first?.first
             add(NSRange(location: token.range.location, length: end - token.range.location), .callout,
                 target: target < end ? min(target + 2, end) : token.range.location,
                 fold: suffix == "-" ? false : suffix == "+" ? true : nil)
@@ -78,11 +101,6 @@ extension MarkdownEditorView.Coordinator {
                   lines.last?.hasPrefix(String(opening.prefix { $0 == mark })) == true else { continue }
             add(NSRange(location: token.range.location, length: source.utf16.count), .diagram,
                 target: token.range.location + (source as NSString).lineRange(for: NSRange(location: 0, length: 0)).length)
-        }
-        if parent.renderHTML && storage.string.contains("<") {
-            for range in MarkdownStructure.parse(storage.string).htmlBlocks where !blocks.contains(where: { NSIntersectionRange($0, range).length > 0 }) {
-                add(range, .html, target: range.location)
-            }
         }
         if parent.isInsideWorkspace, let resolve = parent.resolveLinkMeta {
             for embed in fileEmbeds where embed.kind == .note && !blocks.contains(where: { NSIntersectionRange($0, embed.range).length > 0 }) {
@@ -177,16 +195,18 @@ extension MarkdownEditorView.Coordinator {
         var line = ns.lineRange(for: NSRange(location: range.location, length: 0))
         while true {
             let text = ns.substring(with: line)
-            let length = text.hasPrefix("> ") ? 2 : text.hasPrefix(">") ? 1 : 0
+            let indent = text.prefix { $0 == " " || $0 == "\t" }.utf16.count
+            let quote = text.dropFirst(indent)
+            let length = quote.hasPrefix("> ") ? 2 : quote.hasPrefix(">") ? 1 : 0
             if length > 0 {
-                let marker = NSRange(location: line.location, length: length)
+                let marker = NSRange(location: line.location + indent, length: length)
                 storage.removeAttribute(.markdownHidden, range: marker)
                 storage.addAttributes(shown, range: marker)
                 let paragraph = NSMutableParagraphStyle()
                 paragraph.minimumLineHeight = parent.style.size * 1.5
-                paragraph.headIndent = MarkdownBlockMetrics.quoteIndent
+                paragraph.headIndent = MarkdownBlockMetrics.quoteIndent + MarkdownBlockMetrics.quoteInset(String(text.prefix(indent)), size: parent.style.size)
                 let width = ("> " as NSString).size(withAttributes: [.font: parent.style.font]).width
-                paragraph.firstLineHeadIndent = max(0, MarkdownBlockMetrics.quoteIndent - width)
+                paragraph.firstLineHeadIndent = max(0, paragraph.headIndent - width)
                 storage.addAttribute(.paragraphStyle, value: paragraph, range: line)
             }
             guard line.upperBound < range.upperBound else { break }
@@ -194,7 +214,7 @@ extension MarkdownEditorView.Coordinator {
         }
         // The type tag, such as [!TIP], stays readable in full.
         let title = ns.lineRange(for: NSRange(location: range.location, length: 0))
-        let tag = ns.range(of: #"\[![A-Za-z]+\][+-]?"#, options: .regularExpression, range: title)
+        let tag = ns.range(of: MarkdownInlinePattern.calloutType + "[+-]?", options: .regularExpression, range: title)
         if tag.location != NSNotFound {
             storage.removeAttribute(.markdownHidden, range: tag)
             storage.addAttributes(shown, range: tag)
@@ -294,6 +314,18 @@ extension MarkdownEditorView.Coordinator {
         return nil
     }
 
+    /// The block that opens or closes when its title, at `point`, is clicked.
+    func foldTitle(at point: NSPoint) -> (location: Int, expanded: Bool)? {
+        guard let view = textView, let layout = view.layoutManager else { return nil }
+        for item in placements {
+            guard let expanded = item.key.expanded, case .image(let image) = liveRenderer.value(for: item.key),
+                  item.range.upperBound <= (view.string as NSString).length, !isFolded(item.range) else { continue }
+            let rect = view.renderedRect(image, at: item.range.location, layout: layout)
+            if rect.contains(point) { return point.y - rect.minY < liveRenderer.titleHeight(of: item.key) ? (item.range.location, expanded) : nil }
+        }
+        return nil
+    }
+
     func clickRendered(at point: NSPoint, command: Bool = false) -> Bool {
         guard let view = textView, let layout = view.layoutManager else { return false }
         if let note = renderedNote(at: point), note.isTitle || command || !view.isEditable {
@@ -304,8 +336,8 @@ extension MarkdownEditorView.Coordinator {
             guard case .image(let image) = liveRenderer.value(for: item.key), item.range.upperBound <= (view.string as NSString).length else { continue }
             let rect = view.renderedRect(image, at: item.range.location, layout: layout)
             guard rect.contains(point) else { continue }
-            if let expanded = item.key.expanded, point.y - rect.minY < 32 {
-                folds[item.range.location] = !expanded
+            if let fold = foldTitle(at: point) {
+                folds[fold.location] = !fold.expanded
                 applyHighlighting(to: view, cursor: view.selectedRange().location)
             } else {
                 view.window?.makeFirstResponder(view)
