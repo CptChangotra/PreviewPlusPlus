@@ -96,7 +96,7 @@ public struct WorkspaceLinkRewriter: Sendable {
         let source = text as NSString
 
         let parsed = WorkspaceLinkParser.parse(markdown: text)
-        let references = Self.references(in: parsed, of: source).sorted { $0.range.location < $1.range.location }
+        let references = Self.references(in: parsed, of: source).sorted { $0.edited.location < $1.edited.location }
         let literal = Self.literalBlocks(in: source, outside: parsed.codeBlockRanges)
 
         var output = ""
@@ -104,7 +104,7 @@ public struct WorkspaceLinkRewriter: Sendable {
         var updated = 0
         var broken = 0
         for reference in references {
-            guard reference.range.location >= copied,
+            guard reference.edited.location >= copied,
                   checksEveryLink || mayBeAffected(reference.path),
                   !Self.isEscaped(at: reference.range.location, in: source),
                   !literal.contains(where: { NSLocationInRange(reference.range.location, $0) }),
@@ -124,9 +124,9 @@ public struct WorkspaceLinkRewriter: Sendable {
                 broken += 1
                 continue
             }
-            output += source.substring(with: NSRange(location: copied, length: reference.range.location - copied))
+            output += source.substring(with: NSRange(location: copied, length: reference.edited.location - copied))
             output += replacement
-            copied = reference.range.upperBound
+            copied = reference.edited.upperBound
             updated += 1
         }
         guard updated > 0 || broken > 0 else { return nil }
@@ -145,6 +145,8 @@ public struct WorkspaceLinkRewriter: Sendable {
         /// `![[chart.png]]`, or the same with a PDF.
         let isEmbed: Bool
         let range: NSRange
+        /// The part that changes. Only the address, so a picture that is the text of a link changes on its own.
+        let edited: NSRange
 
         var isPDF: Bool { (path as NSString).pathExtension.lowercased() == "pdf" }
 
@@ -155,6 +157,7 @@ public struct WorkspaceLinkRewriter: Sendable {
             isWikilink = link.isWikilink
             isEmbed = source.character(at: link.rangeLocation) == 33
             range = NSRange(location: link.rangeLocation, length: link.rangeLength)
+            edited = isWikilink ? range : Self.address(in: source.substring(with: range), at: range)
         }
 
         init(_ image: MarkdownParsedImage) {
@@ -165,6 +168,13 @@ public struct WorkspaceLinkRewriter: Sendable {
             isWikilink = image.isWikilink
             isEmbed = true
             range = NSRange(location: image.rangeLocation, length: image.rangeLength)
+            edited = isWikilink ? range : Self.address(in: image.rawSyntax, at: range)
+        }
+
+        private static func address(in syntax: String, at range: NSRange) -> NSRange {
+            guard let address = WorkspaceLinkParser.address(in: syntax) else { return range }
+            let place = NSRange(address, in: syntax)
+            return NSRange(location: range.location + place.location, length: place.length)
         }
     }
 
@@ -254,13 +264,19 @@ public struct WorkspaceLinkRewriter: Sendable {
         let candidates = reference.isWikilink
             ? wikilinks(for: reference, syntax: syntax, previousTarget: previousTarget, goal: goal, from: note)
             : markdownLinks(for: reference, syntax: syntax, previousTarget: previousTarget, goal: goal, from: note)
-        return candidates.first { candidate in
-            let parsed = WorkspaceLinkParser.parse(markdown: candidate)
-            let found = Self.references(in: parsed, of: candidate as NSString)
-            guard found.count == 1, let only = found.first, only.isEmbed == reference.isEmbed,
-                  only.range == NSRange(location: 0, length: (candidate as NSString).length) else { return false }
-            return opens(only, goal, from: note)
+        func references(in text: String) -> [Reference] {
+            Self.references(in: WorkspaceLinkParser.parse(markdown: text), of: text as NSString)
         }
+        let count = references(in: syntax).count
+        guard let candidate = candidates.first(where: { candidate in
+            let found = references(in: candidate), whole = NSRange(location: 0, length: (candidate as NSString).length)
+            guard found.count == count, let link = found.first(where: { $0.range == whole }), link.isEmbed == reference.isEmbed else { return false }
+            return opens(link, goal, from: note)
+        }) else { return nil }
+        // Whatever surrounds the address is as it was.
+        let kept = (before: reference.edited.location - reference.range.location, after: reference.range.upperBound - reference.edited.upperBound)
+        let text = candidate as NSString
+        return text.substring(with: NSRange(location: kept.before, length: text.length - kept.before - kept.after))
     }
 
     private func wikilinks(
@@ -296,11 +312,9 @@ public struct WorkspaceLinkRewriter: Sendable {
     private func markdownLinks(
         for reference: Reference, syntax: String, previousTarget: URL, goal: Goal, from note: URL
     ) -> [String] {
-        guard let bracket = syntax.range(of: "](") else { return [] }
-        let whole = syntax[bracket.upperBound...].dropLast()
-        // `[Text](Note.md "Title")`
-        let titleStart = whole.range(of: #"[ \t]+(?:"[^"]*"|'[^']*')$"#, options: .regularExpression)?.lowerBound ?? whole.endIndex
-        let written = whole[..<titleStart], title = whole[titleStart...]
+        let isHTML = syntax.hasPrefix("<")
+        guard let place = WorkspaceLinkParser.address(in: syntax) else { return [] }
+        let written = syntax[place], opening = syntax[..<place.lowerBound], closing = syntax[place.upperBound...]
         let isAngled = written.hasPrefix("<")
         let destination = isAngled ? written.dropFirst().dropLast() : written
         let hash = reference.isEmbed && reference.anchor == nil ? nil : destination.firstIndex(of: "#")
@@ -315,10 +329,16 @@ public struct WorkspaceLinkRewriter: Sendable {
         let keepsUnicode = !writtenPath.allSatisfy(\.isASCII)
         return folders.flatMap { folder in
             names.map { name in
+                if isHTML {
+                    // `&` and quotes have a meaning of their own in HTML.
+                    let path = Self.encoded(folder + name, keepingUnicode: keepsUnicode)
+                        .replacingOccurrences(of: "&", with: "&amp;").replacingOccurrences(of: "'", with: "%27")
+                    return opening + path + anchor + closing
+                }
                 let path = isAngled
                     ? Self.encoded(folder + name, disallowed: "%#<>")
                     : Self.encoded(folder + name, keepingUnicode: keepsUnicode)
-                return syntax[..<bracket.upperBound] + (isAngled ? "<\(path)\(anchor)>" : path + anchor) + title + ")"
+                return opening + (isAngled ? "<\(path)\(anchor)>" : path + anchor) + closing
             }
         }
     }

@@ -208,7 +208,33 @@ public enum WorkspaceLinkParser {
     private static let wikiEmbedRegex = try! NSRegularExpression(pattern: #"!\[\[([^\[\]\n]+)\]\]"#)
     private static let wikiLinkRegex = try! NSRegularExpression(pattern: #"(?<!!)\[\[([^\[\]\n]+)\]\]"#)
     private static let mdImageRegex = try! NSRegularExpression(pattern: #"!\[([^\[\]\n]*)\]\((<[^<>\n]+>|[^\s\(\)\n]+(?:\([^\s\(\)\n]*\)[^\s\(\)\n]*)*)(?:[ \t]+(?:"[^"\n]*"|'[^'\n]*'))?\)"#)
-    private static let mdLinkRegex = try! NSRegularExpression(pattern: #"(?<!!)\[([^\[\]\n]+)\]\((<[^<>\n]+>|[^\s\(\)\n]+(?:\([^\s\(\)\n]*\)[^\s\(\)\n]*)*)(?:[ \t]+(?:"[^"\n]*"|'[^'\n]*'))?\)"#)
+    /// The text may hold a picture, as in `[![logo](a.png)](Note.md)`, or brackets, but not another link.
+    private static let mdLinkRegex = try! NSRegularExpression(pattern: #"(?<!!)\[(?!\[)((?:[^\[\]\n]|(?<=!)\[\[[^\[\]\n]+\]\]|(?<=!)\[[^\[\]\n]*\]|(?<!!)\[[^\[\]\n]*\](?!\())++)\]\((<[^<>\n]+>|[^\s\(\)\n]+(?:\([^\s\(\)\n]*\)[^\s\(\)\n]*)*)(?:[ \t]+(?:"[^"\n]*"|'[^'\n]*'))?\)"#)
+
+    /// `[name]: Note.md "Title"`, without the title. The address of `[Note]: this is text` has more words after it, so that is text.
+    private static let definitionRegex = try! NSRegularExpression(pattern: #"^ {0,3}\[((?:[^\[\]\\^]|\\.)(?:[^\[\]\\]|\\.)*+)\]:[ \t]*(<[^<>\n]+>|[^\s<]\S*)(?=(?:[ \t]+(?:"[^"]*"|'[^']*'|\([^()]*\)))?[ \t]*$)"#)
+    /// `<a href="Note.md">` and `<img src="chart.png">`.
+    private static let htmlAddressRegex = try! NSRegularExpression(
+        pattern: #"<(a|img)\b(?:[^<>"'\n]|"[^"\n]*"|'[^'\n]*')*?\s(?:href|src)\s*=\s*(?:"([^"\n]*)"|'([^'\n]*)'|([^\s"'<>]+))(?:[^<>"'\n]|"[^"\n]*"|'[^'\n]*')*>"#,
+        options: .caseInsensitive)
+    private static let schemeRegex = try! NSRegularExpression(pattern: #"^(?:[a-z][a-z0-9+.-]+:|//|#)"#, options: .caseInsensitive)
+
+    /// Where the address is in an HTML tag.
+    static func htmlAddress(of match: NSTextCheckingResult) -> NSRange {
+        (2...4).map { match.range(at: $0) }.first { $0.location != NSNotFound } ?? NSRange(location: 0, length: 0)
+    }
+
+    static func htmlAddress(in tag: String) -> NSRange? {
+        htmlAddressRegex.firstMatch(in: tag, range: NSRange(location: 0, length: (tag as NSString).length)).map { htmlAddress(of: $0) }
+    }
+
+    /// Where the address is in a link or picture, or in the definition of a reference link. Includes its `<` and `>`.
+    static func address(in syntax: String) -> Range<String.Index>? {
+        let all = NSRange(location: 0, length: (syntax as NSString).length)
+        if syntax.hasPrefix("<") { return htmlAddress(in: syntax).flatMap { Range($0, in: syntax) } }
+        return [mdImageRegex, mdLinkRegex, definitionRegex].lazy.compactMap { $0.firstMatch(in: syntax, range: all) }
+            .first { $0.range == all }.flatMap { Range($0.range(at: 2), in: syntax) }
+    }
 
     /// The same pattern the editor styles, so every tag that looks like one can be found.
     /// `#0a0a0a` is a colour.
@@ -560,12 +586,22 @@ public enum WorkspaceLinkParser {
             // 4. Standard Markdown links `[text](Note.md#heading)`
             for match in mdLinkRegex.matches(in: item.text, range: fullLineRange) {
                 let globalRange = NSRange(location: item.location + match.range.location, length: match.range.length)
-                guard !isInsideCode(globalRange) else { continue }
-                let label = lineNS.substring(with: match.range(at: 1))
+                let labelRange = NSRange(location: item.location + match.range(at: 1).location, length: match.range(at: 1).length)
+                // Code may be a part of the link's text.
+                guard !allIgnored.contains(where: {
+                    NSIntersectionRange($0, globalRange).length > 0 && NSIntersectionRange($0, labelRange) != $0
+                }) else { continue }
+                var label = lineNS.substring(with: match.range(at: 1))
+                if label.contains("![") {
+                    // A picture is listed by its description.
+                    label = label.replacingOccurrences(of: #"!\[([^\[\]]*)\](?:\((?:[^()]|\([^()]*\))*\)|\[[^\[\]]*\])?"#, with: "$1", options: .regularExpression)
+                        .trimmingCharacters(in: .whitespaces)
+                }
                 var dest = lineNS.substring(with: match.range(at: 2)).trimmingCharacters(in: .whitespaces)
                 if dest.hasPrefix("<"), dest.hasSuffix(">"), dest.count >= 2 {
                     dest = String(dest.dropFirst().dropLast())
                 }
+                if label.isEmpty { label = dest }
                 let lower = dest.lowercased()
                 if lower.hasPrefix("https://") || lower.hasPrefix("http://") || lower.hasPrefix("mailto:") || dest.hasPrefix("#") {
                     continue
@@ -583,6 +619,41 @@ public enum WorkspaceLinkParser {
                     rangeLocation: globalRange.location,
                     rangeLength: globalRange.length
                 ))
+            }
+
+            // 5. The address of a reference link, and links and pictures written in HTML
+            func add(_ dest: String, label: String, range: NSRange) {
+                guard schemeRegex.firstMatch(in: dest, range: NSRange(location: 0, length: (dest as NSString).length)) == nil else { return }
+                let (pathPart, heading) = splitMarkdownDestination(dest)
+                guard !pathPart.isEmpty else { return }
+                links.append(MarkdownParsedLink(
+                    rawTarget: dest, targetPathPart: pathPart, headingAnchor: heading, displayLabel: label, isWikilink: false,
+                    lineNumber: item.lineNumber, snippet: snippet, rangeLocation: item.location + range.location, rangeLength: range.length
+                ))
+            }
+            if let match = definitionRegex.firstMatch(in: item.text, range: fullLineRange) {
+                let written = lineNS.substring(with: match.range(at: 2)), isAngled = written.hasPrefix("<")
+                // `[TODO]: fix` is more likely a remark than the address of a note.
+                if isAngled || written.contains(".") || written.contains("/") {
+                    add(isAngled ? String(written.dropFirst().dropLast()) : written, label: lineNS.substring(with: match.range(at: 1)), range: match.range)
+                }
+            }
+            for match in item.text.contains("<") ? htmlAddressRegex.matches(in: item.text, range: fullLineRange) : [] {
+                let globalRange = NSRange(location: item.location + match.range.location, length: match.range.length)
+                guard !isInsideCode(globalRange) else { continue }
+                let dest = lineNS.substring(with: htmlAddress(of: match)).replacingOccurrences(of: "&amp;", with: "&")
+                    .trimmingCharacters(in: .whitespaces)
+                if lineNS.substring(with: match.range(at: 1)).lowercased() == "a" {
+                    let rest = lineNS.substring(from: match.range.upperBound)
+                    let text = rest.range(of: "</a>", options: .caseInsensitive).map { rest[..<$0.lowerBound] } ?? ""
+                    let label = text.replacingOccurrences(of: "<[^<>]*>", with: "", options: .regularExpression)
+                    add(dest, label: label.isEmpty ? dest : label, range: match.range)
+                } else if !dest.isEmpty, schemeRegex.firstMatch(in: dest, range: NSRange(location: 0, length: (dest as NSString).length)) == nil {
+                    images.append(MarkdownParsedImage(
+                        rawSyntax: lineNS.substring(with: match.range), destination: dest, altText: "", isWikilink: false, isRemote: false,
+                        lineNumber: item.lineNumber, rangeLocation: globalRange.location, rangeLength: globalRange.length
+                    ))
+                }
             }
         }
 

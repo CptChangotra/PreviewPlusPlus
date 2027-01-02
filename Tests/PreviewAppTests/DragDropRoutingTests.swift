@@ -303,7 +303,7 @@ final class DragDropRoutingTests: XCTestCase {
         XCTAssertEqual(env.sessionA.tabs.count, 1)
     }
 
-    func test_dragdrop_10_nonPDFDropUnchangedBehavior() throws {
+    func test_dragdrop_10_nonPDFDropIsCopied() async throws {
         let env = try makeEnv()
         defer { try? FileManager.default.removeItem(at: env.cleanupURL) }
 
@@ -311,8 +311,9 @@ final class DragDropRoutingTests: XCTestCase {
         try Data("# Hello".utf8).write(to: note)
 
         env.sessionA.receiveDroppedFile(note, openInTab: true)
-        let moved = env.rootA.appendingPathComponent("DroppedNote.md")
-        XCTAssertFalse(FileManager.default.fileExists(atPath: note.path))
-        XCTAssertTrue(FileManager.default.fileExists(atPath: moved.path))
+        let copy = env.rootA.appendingPathComponent("DroppedNote.md")
+        for _ in 0..<300 where env.sessionA.activeTab?.filePath != copy.path { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertTrue(FileManager.default.fileExists(atPath: note.path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: copy.path))
     }
 }

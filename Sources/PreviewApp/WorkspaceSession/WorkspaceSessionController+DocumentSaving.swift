@@ -347,16 +347,17 @@ extension WorkspaceSessionController {
                     let oldLink = "![image](\(item.linkTarget))"
                     content = content.replacingOccurrences(of: oldLink, with: newLink)
                 }
+                try content.write(to: destination, atomically: true, encoding: .utf8)
             } catch {
                 for pair in movedPairs.reversed() {
                     try? FileManager.default.moveItem(at: pair.to, to: pair.from)
                 }
                 throw error
             }
+        } else {
+            try content.write(to: destination, atomically: true, encoding: .utf8)
         }
 
-        // Write Markdown file atomically in the same save flow.
-        try content.write(to: destination, atomically: true, encoding: .utf8)
         if let old = markdownTexts[tabID] {
             markdownControllers[tabID]?.recordDetachedEdit(from: old, to: content)
         }

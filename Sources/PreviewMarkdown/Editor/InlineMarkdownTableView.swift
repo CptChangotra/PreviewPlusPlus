@@ -268,11 +268,12 @@ enum MarkdownTableCellFormatter {
         ])
         // A cell has no layout manager. Strip only the editor's hidden runs
         // from this display copy, preserving literal Markdown inside code.
-        if raw.rangeOfCharacter(from: Self.inlineMarkers) != nil {
+        if raw.rangeOfCharacter(from: Self.inlineMarkers) != nil || raw.contains("://") {
             let tokens = highlighter.tokenize(raw).filter {
                 switch $0.kind {
                 case .bold, .italic, .boldItalic, .strikethrough, .highlight, .link, .wikilink,
-                     .inlineCode, .math, .footnote, .escape: true
+                     .inlineCode, .math, .footnote, .escape, .htmlElement, .address: true
+                case .htmlTag: MarkdownInlineHTML.isLineBreak((raw as NSString).substring(with: $0.range))
                 default: false
                 }
             }
@@ -280,6 +281,9 @@ enum MarkdownTableCellFormatter {
                                            isDarkAppearance: isDark, parsedTokens: tokens)
             for token in tokens where token.kind == .math {
                 text.addAttribute(.markdownCellMath, value: (raw as NSString).substring(with: token.range), range: token.range)
+            }
+            for token in tokens.filter({ $0.kind == .htmlTag }).sorted(by: { $0.range.location > $1.range.location }) {
+                text.replaceCharacters(in: token.range, with: NSAttributedString(string: "\n", attributes: [.font: base]))
             }
             var hidden: [NSRange] = []
             text.enumerateAttribute(.markdownHidden, in: NSRange(location: 0, length: text.length)) { value, range, _ in
@@ -318,7 +322,7 @@ enum MarkdownTableCellFormatter {
         return fitted
     }
 
-    private static let inlineMarkers = CharacterSet(charactersIn: "*_~=[$`\\")
+    private static let inlineMarkers = CharacterSet(charactersIn: "*_~=[$`\\<")
 }
 
 private extension NSAttributedString.Key {

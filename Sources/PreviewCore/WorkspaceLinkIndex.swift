@@ -6,7 +6,8 @@ private struct PersistedLinkIndexSnapshot: Codable, Sendable {
     // 3 missed links in nested lists and tables, and PDFs shown in notes.
     // 4 had no aliases, block links or embedded notes, and only tags in plain English letters.
     // 5 missed links with a title, and kept the closing marks of `## Title ##`.
-    static let currentFormat = 6
+    // 6 missed the addresses of reference links, links and pictures written in HTML, and links with code or a picture in their text.
+    static let currentFormat = 7
     var formatVersion = currentFormat
     let rootPath: String
     let entriesByPath: [String: IndexedFileEntry]

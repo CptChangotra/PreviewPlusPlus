@@ -50,7 +50,7 @@ public struct AppleSpeechReader: SpeechReader {
             }
         }
         guard let locale = await DictationTranscriber.supportedLocale(equivalentTo: language) else {
-            throw SpeechReaderError.unsupportedLanguage(Locale.current.localizedString(forIdentifier: language.identifier) ?? language.identifier)
+            throw SpeechReaderError.unsupportedLanguage(Locale(identifier: "en").localizedString(forIdentifier: language.identifier) ?? language.identifier)
         }
         let model = DictationTranscriber(locale: locale, preset: .longDictation)
         return try await read(file, with: model, locale: locale, results: model.results, onProgress: onProgress) {

@@ -340,7 +340,9 @@ final class MarkdownNSTextView: VimTextView {
             let first = layout.lineFragmentRect(forGlyphAt: blockGlyphs.location, effectiveRange: nil)
             let last = layout.lineFragmentRect(forGlyphAt: blockGlyphs.upperBound - 1, effectiveRange: nil)
             MarkdownPalette.quoteBar.setFill()
-            let bar = CGRect(x: origin.x, y: origin.y + first.minY + 1, width: 3, height: last.maxY - first.minY - 2)
+            let paragraph = storage.attribute(.paragraphStyle, at: fullRange.location, effectiveRange: nil) as? NSParagraphStyle
+            let inset = max(0, (paragraph?.headIndent ?? 0) - MarkdownBlockMetrics.quoteIndent)
+            let bar = CGRect(x: origin.x + inset, y: origin.y + first.minY + 1, width: 3, height: last.maxY - first.minY - 2)
             NSBezierPath(roundedRect: bar, xRadius: 1.5, yRadius: 1.5).fill()
         }
 
@@ -416,8 +418,19 @@ final class MarkdownNSTextView: VimTextView {
         let index = layout.characterIndexForGlyph(at: glyph)
         guard index < storage.length, storage.attribute(.underlineStyle, at: index, effectiveRange: nil) != nil else { return nil }
         var run = NSRange()
-        let line = (storage.string as NSString).lineRange(for: NSRange(location: index, length: 0))
-        _ = storage.attribute(.underlineStyle, at: index, longestEffectiveRange: &run, in: line)
+        let source = storage.string as NSString
+        // The text of a link may go on in the next line.
+        let line = source.lineRange(for: NSRange(location: index, length: 0))
+        let nearby = NSRange(location: max(0, line.location - 500), length: min(source.length, line.upperBound + 500) - max(0, line.location - 500))
+        _ = storage.attribute(.underlineStyle, at: index, longestEffectiveRange: &run, in: nearby)
+        var address = NSRange()
+        if storage.attribute(.markdownAddress, at: index, longestEffectiveRange: &address, in: nearby) != nil {
+            run = address
+            // It looks the same while it is being edited.
+            let caret = selectedRange()
+            let isEdited = isEditable && window?.firstResponder === self && caret.location <= run.upperBound && caret.upperBound >= run.location
+            return isEdited ? nil : run
+        }
         return storage.attribute(.markdownHidden, at: run.location, effectiveRange: nil) == nil ? nil : run
     }
 
@@ -477,7 +490,7 @@ final class MarkdownNSTextView: VimTextView {
     }
 
     private static let directLink = try! NSRegularExpression(
-        pattern: #"\[[^\]\n]*\]\(\s*<?((?:https?://|mailto:|#)[^>\s)]+)>?[^)\n]*\)"#, options: .caseInsensitive)
+        pattern: #"\[(?:!\[[^\]\n]*\]\#(MarkdownInlinePattern.destination)|[^\[\]\n]|\#(MarkdownInlinePattern.softBreak)|\[[^\[\]\n]*\])*\]\(\s*(?:<([^<>\n]+)>|((?:[^\s()]|\([^\s()]*\))+))[^)\n]*\)"#, options: .caseInsensitive)
 
     private func linkAction(at index: Int, near run: NSRange?, openInNewTab: Bool) -> (() -> Void)? {
         guard let onLinkClick else { return nil }
@@ -494,10 +507,15 @@ final class MarkdownNSTextView: VimTextView {
         }
         // The workspace index leaves out web links and same-page anchors.
         let source = string as NSString
-        let line = source.lineRange(for: NSRange(location: min(index, source.length), length: 0))
-        guard let match = Self.directLink.matches(in: string, range: line).first(where: { contains($0.range) }) else { return nil }
-        let target = source.substring(with: match.range(at: 1))
-        if target.hasPrefix("#") {
+        let written = source.length == 0 ? nil : textStorage?.attribute(.markdownAddress, at: min(index, source.length - 1), effectiveRange: nil) as? String
+        let linked = run.flatMap { textStorage?.attribute(.markdownAddress, at: $0.location, effectiveRange: nil) as? String }
+        let direct = Self.directLink.matches(in: string, range: NSRange(location: 0, length: source.length)).first { contains($0.range) }.map {
+            source.substring(with: $0.range(at: 1).location == NSNotFound ? $0.range(at: 2) : $0.range(at: 1))
+        }
+        guard let target = written ?? linked ?? direct ?? MarkdownReferences(string).links.first(where: { contains($0.range) })?.target else { return nil }
+        // An address without a scheme is a note or a place in this one.
+        if target.range(of: "^(?:https?://|mailto:)", options: [.regularExpression, .caseInsensitive]) == nil {
+            guard URL(string: target)?.scheme == nil else { return nil }
             return { onLinkClick(MarkdownRenderedLinkClick(target: target, isWikilink: false, openInNewTab: openInNewTab)) }
         }
         return URL(string: target).map { url in { NSWorkspace.shared.open(url) } }

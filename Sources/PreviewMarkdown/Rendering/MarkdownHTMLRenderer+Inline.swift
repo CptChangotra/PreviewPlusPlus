@@ -23,7 +23,7 @@ extension MarkdownHTMLRenderer {
         lineBreak: String = "\n",
         detailsCounter: MarkdownHTMLSanitizer.DetailsCounter = MarkdownHTMLSanitizer.DetailsCounter()
     ) -> String {
-        let source = text.replacingOccurrences(of: "\u{0007}", with: "\u{fffd}")
+        let source = text.replacingOccurrences(of: "\u{0007}", with: "\u{fffd}").replacingOccurrences(of: "\u{0006}", with: "\u{fffd}")
         guard text.utf8.count <= 100_000,
               text.utf8.contains(where: Self.inlineMarkers.contains) || text.contains("://") else {
             return (context.renderHTML ? MarkdownHTMLSanitizer.escapeTextPreservingEntities(source) : escapeHTML(source))
@@ -31,10 +31,16 @@ extension MarkdownHTMLRenderer {
         }
 
         // Protect HTML fragments until all Markdown transformations have finished.
+        // A token ends in another mark than it starts with, or the 2 of `H<sub>2</sub>O` would look like one.
         var protected: [String] = []
+        // What the names of reference links are made of: `[`code`]` leads to where "[`code`]: address" says.
+        var written: [Int: String] = [:]
+        func referenceName(_ text: String) -> String {
+            referenceKey(unescapeHTML(replacingRegex("\u{0007}([0-9]+)\u{0006}", in: text) { token in Int(token[1]).flatMap { written[$0] } ?? "" }))
+        }
         func protect(_ html: String) -> String {
             defer { protected.append(html) }
-            return "\u{0007}\(protected.count)\u{0007}"
+            return "\u{0007}\(protected.count)\u{0006}"
         }
 
         let withEmbedPlaceholders = NSMutableString(string: source)
@@ -61,6 +67,7 @@ extension MarkdownHTMLRenderer {
                 if code.hasPrefix(" "), code.hasSuffix(" "), !code.allSatisfy(\.isWhitespace) {
                     code = String(code.dropFirst().dropLast())
                 }
+                written[protected.count] = escapeHTML(groups[0])
                 return protect("<code>\(escapeHTML(code))</code>")
             }
             result = MarkdownHTMLSanitizer.sanitizeInlineHTML(
@@ -82,6 +89,7 @@ extension MarkdownHTMLRenderer {
                 if code.hasPrefix(" "), code.hasSuffix(" "), !code.allSatisfy(\.isWhitespace) {
                     code = String(code.dropFirst().dropLast())
                 }
+                written[protected.count] = groups[0]
                 return protect("<code>\(code)</code>")
             }
         }
@@ -113,7 +121,7 @@ extension MarkdownHTMLRenderer {
                     return protect(groups[0])
                 }
                 // An escaped character belongs to the description. Code, math and other markup can't be shown there.
-                let rawAlt = replacingRegex("\u{0007}([0-9]+)\u{0007}", in: groups[2]) { token in
+                let rawAlt = replacingRegex("\u{0007}([0-9]+)\u{0006}", in: groups[2]) { token in
                     Int(token[1]).map { protected[$0] }.flatMap { $0.hasPrefix("<") ? nil : $0 } ?? ""
                 }
                 let (altText, widthPt) = splitAltWidth(unescapeHTML(rawAlt))
@@ -133,12 +141,12 @@ extension MarkdownHTMLRenderer {
             return protect("<a href=\"\(url)\">\(label)</a>")
         }
         result = replacingRegex(#"\[([^\[\]]+)\]\[([^\[\]]*)\]"#, in: result) { groups in
-            let key = referenceKey(groups[2].isEmpty ? groups[1] : groups[2])
+            let key = referenceName(groups[2].isEmpty ? groups[1] : groups[2])
             guard let target = references[key], let url = safeDestination(escapeHTML(target), image: false) else { return groups[0] }
             return protect("<a href=\"\(url)\">\(MarkdownStructure.renderEmphasis(groups[1]))</a>")
         }
         result = replacingRegex(#"(?<![!\[\]])\[([^\[\]^][^\[\]]*)\](?![\[(:\]])"#, in: result) { groups in
-            guard let target = references[referenceKey(groups[1])], let url = safeDestination(escapeHTML(target), image: false) else { return groups[0] }
+            guard let target = references[referenceName(groups[1])], let url = safeDestination(escapeHTML(target), image: false) else { return groups[0] }
             return protect("<a href=\"\(url)\">\(MarkdownStructure.renderEmphasis(groups[1]))</a>")
         }
         result = replacingRegex(#"&lt;((?:https?://|mailto:)[^\s<>]+?)&gt;"#, in: result) { groups in
@@ -182,7 +190,7 @@ extension MarkdownHTMLRenderer {
         result = result.replacingOccurrences(of: "\n", with: lineBreak)
         // Fragments may contain earlier tokens, so expand references in reverse insertion order.
         for (index, fragment) in protected.enumerated().reversed() {
-            result = result.replacingOccurrences(of: "\u{0007}\(index)\u{0007}", with: fragment)
+            result = result.replacingOccurrences(of: "\u{0007}\(index)\u{0006}", with: fragment)
         }
         return result
     }

@@ -334,6 +334,17 @@ final class EverydayFixesTests: XCTestCase {
         XCTAssertEqual(session.activeTab?.title, "B.md")
     }
 
+    func testALinkInAPinnedTabLeavesItAlone() throws {
+        let pinned = try open(try note("A.md"))
+        session.togglePinTab(pinned)
+        _ = try note("B.md")
+        let tab = try XCTUnwrap(session.activeTab)
+        session.openMarkdownLink(MarkdownRenderedLinkClick(target: "B.md", isWikilink: false, openInNewTab: false), from: tab)
+        XCTAssertEqual(session.tabs.map(\.title), ["A.md", "B.md"])
+        XCTAssertEqual(session.tabs.first?.id, pinned)
+        XCTAssertEqual(session.activeTab?.title, "B.md")
+    }
+
     func testAnOutsideChangeKeepsTextBeingTyped() throws {
         let url = try pdf("Slides.pdf")
         try typeInTextBox(of: url)

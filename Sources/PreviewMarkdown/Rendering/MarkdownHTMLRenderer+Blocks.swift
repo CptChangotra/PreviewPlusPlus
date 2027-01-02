@@ -338,10 +338,12 @@ extension MarkdownHTMLRenderer {
                     quoteLines.append(stripped)
                     i += 1
                 }
-                if let first = quoteLines.first,
+                if let first = quoteLines.first?.trimmingCharacters(in: .whitespaces),
                    first.hasPrefix("[!"),
                    let closeBracket = first.firstIndex(of: "]") {
-                    let kind = String(first[first.index(first.startIndex, offsetBy: 2)..<closeBracket]).lowercased()
+                    // `[!note|wide]` also names a layout, which is not part of the type.
+                    let kind = first[first.index(first.startIndex, offsetBy: 2)..<closeBracket].prefix { $0 != "|" }
+                        .trimmingCharacters(in: .whitespaces).lowercased()
                     let suffix = first[first.index(after: closeBracket)...]
                     let foldable = suffix.first == "-" || suffix.first == "+"
                     let customTitle = String(suffix.dropFirst(foldable ? 1 : 0)).trimmingCharacters(in: .whitespaces)
@@ -474,7 +476,13 @@ extension MarkdownHTMLRenderer {
                 index = next
                 continue
             }
-            guard indentation(of: line) > item.indentation, fence != nil || result.isEmpty || listMarker(line) == nil else { break }
+            // Code goes on to its closing fence, also where its lines are not indented.
+            let isCode = fence.map { open in
+                lines[index...].first { $0.trimmingCharacters(in: .whitespaces).prefix { $0 == open.marker }.count >= open.length }.map {
+                    indentation(of: $0) > item.indentation && $0.allSatisfy { $0 == open.marker || $0.isWhitespace }
+                } ?? false
+            } ?? false
+            guard isCode || indentation(of: line) > item.indentation, fence != nil || result.isEmpty || listMarker(line) == nil else { break }
             updateFence(text)
             var rest = Substring(line), removed = 0
             while removed < item.contentIndentation, let space = rest.first, space == " " || space == "\t" {
@@ -705,7 +713,7 @@ extension MarkdownHTMLRenderer {
             }
             if MarkdownHTMLSanitizer.forbiddenContainerTags.contains(tagName) {
                 if !selfClosing, !lineClosesTag(firstLineTokens, tagName: tagName) {
-                    if let endLine = findClosingBlockLine(for: tagName, startingAt: index, in: lines) {
+                    if let endLine = Self.findClosingBlockLine(for: tagName, startingAt: index, in: lines) {
                         index = endLine + 1
                     } else {
                         index += 1
@@ -741,7 +749,7 @@ extension MarkdownHTMLRenderer {
                 return MarkdownHTMLSanitizer.sanitizeFragment(trimmed, context: context, detailsCounter: detailsCounter)
             }
 
-            let matchedEndLine = findClosingBlockLine(for: tagName, startingAt: index, in: lines)
+            let matchedEndLine = Self.findClosingBlockLine(for: tagName, startingAt: index, in: lines)
 
             if MarkdownHTMLSanitizer.blockContainerTags.contains(tagName) {
                 let openEndOffset = openRaw.count
@@ -841,7 +849,7 @@ extension MarkdownHTMLRenderer {
         return false
     }
 
-    private func findClosingBlockLine(for tagName: String, startingAt startIndex: Int, in lines: [String]) -> Int? {
+    static func findClosingBlockLine(for tagName: String, startingAt startIndex: Int, in lines: [String]) -> Int? {
         var nesting = 0
         var activeFence: (marker: Character, length: Int)?
         for idx in startIndex..<lines.count {
@@ -917,7 +925,7 @@ extension MarkdownHTMLRenderer {
             if let first = remainingLines.first,
                first.trimmingCharacters(in: .whitespaces).lowercased().hasPrefix("<summary") {
                 var summaryLines: [String] = []
-                if let closeIdx = findClosingBlockLine(for: "summary", startingAt: 0, in: remainingLines) {
+                if let closeIdx = Self.findClosingBlockLine(for: "summary", startingAt: 0, in: remainingLines) {
                     let closeLine = remainingLines[closeIdx]
                     if closeIdx == 0, let split = splitAtFinalClosingTag(closeLine, tagName: "summary") {
                         summaryLines.append(split.before + "</summary>")
@@ -940,58 +948,22 @@ extension MarkdownHTMLRenderer {
             }
         }
 
-        // Partition remaining inner lines by blank lines to enforce the CommonMark blank-line rule.
-        var chunks: [(lines: [String], precededByBlank: Bool)] = []
-        var currentChunk: [String] = []
-        var pendingBlank = sawBlankBeforeRest
-        for line in remainingLines {
-            if line.trimmingCharacters(in: .whitespaces).isEmpty {
-                if !currentChunk.isEmpty {
-                    chunks.append((currentChunk, pendingBlank))
-                    currentChunk = []
-                }
-                pendingBlank = true
-            } else {
-                currentChunk.append(line)
-            }
+        // Up to the first blank line the content is HTML, after it Markdown (CommonMark). The Markdown stays in one
+        // piece, so that code, lists and inner blocks may hold blank lines. An inner `<details>` may hold Markdown too.
+        let start = sawBlankBeforeRest ? 0 : remainingLines.firstIndex {
+            let line = $0.trimmingCharacters(in: .whitespaces)
+            return line.isEmpty || line.lowercased().hasPrefix("<details")
+        } ?? remainingLines.count
+        if start > 0 {
+            let isHTML = remainingLines[0].trimmingCharacters(in: .whitespaces).hasPrefix("<")
+            let lines = remainingLines[..<start].map { isHTML ? $0.trimmingCharacters(in: .whitespaces) : $0 }
+            parts.append(MarkdownHTMLSanitizer.sanitizeFragment(lines.joined(separator: "\n"), context: context, detailsCounter: detailsCounter))
         }
-        if !currentChunk.isEmpty {
-            chunks.append((currentChunk, pendingBlank))
+        if start < remainingLines.count {
+            parts.append(renderBlocks(Array(remainingLines[start...]), references: references, depth: depth + 1,
+                                      headings: &headings, detailsCounter: detailsCounter))
         }
-
-        for chunk in chunks {
-            let trimmedFirst = chunk.lines.first?.trimmingCharacters(in: .whitespaces) ?? ""
-            if chunk.precededByBlank {
-                let normalizedChunk = chunk.lines.map { line -> String in
-                    let lt = line.trimmingCharacters(in: .whitespaces)
-                    if lt.hasPrefix("<") { return lt }
-                    return line
-                }
-                let rendered = renderBlocks(
-                    normalizedChunk,
-                    references: references,
-                    depth: depth + 1,
-                    headings: &headings,
-                    detailsCounter: detailsCounter
-                )
-                if !rendered.isEmpty { parts.append(rendered) }
-            } else if trimmedFirst.hasPrefix("<") {
-                let trimmedChunk = chunk.lines.map { $0.trimmingCharacters(in: .whitespaces) }.joined(separator: "\n")
-                let sanitized = MarkdownHTMLSanitizer.sanitizeFragment(
-                    trimmedChunk,
-                    context: context,
-                    detailsCounter: detailsCounter
-                )
-                if !sanitized.isEmpty { parts.append(sanitized) }
-            } else {
-                let sanitized = MarkdownHTMLSanitizer.sanitizeFragment(
-                    chunk.lines.joined(separator: "\n"),
-                    context: context,
-                    detailsCounter: detailsCounter
-                )
-                if !sanitized.isEmpty { parts.append(sanitized) }
-            }
-        }
+        parts.removeAll(where: \.isEmpty)
 
         parts.append(pair.closeHTML)
         return parts.joined(separator: "\n")
